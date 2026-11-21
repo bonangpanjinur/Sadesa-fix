@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   rpc: vi.fn(),
   invoke: vi.fn(),
+  getSession: vi.fn(),
   createSignedUrl: vi.fn(),
 }));
 
@@ -15,6 +16,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     from: mocks.from,
     rpc: mocks.rpc,
     functions: { invoke: mocks.invoke },
+    auth: { getSession: mocks.getSession },
     storage: { from: vi.fn(() => ({ createSignedUrl: mocks.createSignedUrl })) },
   },
 }));
@@ -85,6 +87,7 @@ async function clickAndFlush(button: HTMLElement) {
 describe('Admin QRIS GDC mapping controls', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getSession.mockResolvedValue({ data: { session: { access_token: 'admin-token' } }, error: null });
   });
 
   it('groups unresolved internal stages under the four agreed display statuses', async () => {
@@ -222,6 +225,7 @@ describe('Admin QRIS GDC mapping controls', () => {
 
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('gdc-qris-mpm', {
       body: { action: 'admin_preview', application_id: 'application-1' },
+      headers: { Authorization: 'Bearer admin-token' },
     }));
     expect(await screen.findByLabelText('QRIS dinamis sandbox Toko Uji')).toBeInTheDocument();
     expect(screen.getByText('QR UJI SANDBOX — JANGAN DIBAYAR')).toBeInTheDocument();
