@@ -89,11 +89,12 @@ async function processRequest(req: Request): Promise<Response> {
   if (!/^Bearer\s+\S+$/i.test(authHeader)) {
     return json({ error: 'Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.' }, 401, req);
   }
+  const accessToken = authHeader.replace(/^Bearer\s+/i, '');
   const userClient = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: authHeader } },
   });
-  const { data: authData, error: authError } = await userClient.auth.getUser();
+  const { data: authData, error: authError } = await userClient.auth.getUser(accessToken);
   if (authError || !authData.user) {
     console.warn('GDC QR MPM user session was rejected', { status: authError?.status ?? null });
     return json({ error: 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk kembali lalu coba lagi.' }, 401, req);

@@ -10,7 +10,8 @@ const authGuard = source.split("if (input.action === 'admin_preview') {")[0] ?? 
 describe('GDC QRIS MPM admin preview safety contract', () => {
   it('lets the handler validate the bearer token instead of rejecting it at the gateway', () => {
     expect(supabaseConfig).toMatch(/\[functions\.gdc-qris-mpm\][\s\S]*?verify_jwt = true/);
-    expect(source).toContain('userClient.auth.getUser()');
+    expect(source).toContain("const accessToken = authHeader.replace(/^Bearer\\s+/i, '');");
+    expect(source).toContain('userClient.auth.getUser(accessToken)');
     expect(source).toContain("userClient.rpc('is_admin')");
   });
 
