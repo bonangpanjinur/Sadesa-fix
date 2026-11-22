@@ -617,6 +617,8 @@ GDC_CHANNEL_ID
 GDC_DEVICE_ID
 ```
 
+`GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` bersifat opsional pada implementasi `gdc-qris-mpm`; jika tidak diatur atau kosong, header terkait tidak dikirim. Empat credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib.
+
 Vercel hanya membutuhkan variabel browser-safe:
 
 ```text

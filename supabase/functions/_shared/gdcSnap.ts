@@ -6,8 +6,8 @@ export interface GdcCredentials {
   clientSecret: string;
   privateKeyPem: string;
   partnerId: string;
-  channelId: string;
-  deviceId: string;
+  channelId?: string;
+  deviceId?: string;
 }
 
 export interface GdcResponse {
@@ -52,10 +52,12 @@ export function getGdcCredentials(): GdcCredentials {
     clientSecret: Deno.env.get("GDC_CLIENT_SECRET") || "",
     privateKeyPem: Deno.env.get("GDC_PRIVATE_KEY_PEM") || "",
     partnerId: Deno.env.get("GDC_PARTNER_ID") || "",
-    channelId: Deno.env.get("GDC_CHANNEL_ID") || "",
-    deviceId: Deno.env.get("GDC_DEVICE_ID") || "",
+    channelId: Deno.env.get("GDC_CHANNEL_ID")?.trim() || undefined,
+    deviceId: Deno.env.get("GDC_DEVICE_ID")?.trim() || undefined,
   };
-  if (Object.values(credentials).some((value) => !value)) throw new Error("Konfigurasi pembayaran GDC belum lengkap.");
+  if ([credentials.clientKey, credentials.clientSecret, credentials.privateKeyPem, credentials.partnerId].some((value) => !value)) {
+    throw new Error("Konfigurasi pembayaran GDC belum lengkap.");
+  }
   if (!/^[0-9a-f-]{36}$/i.test(credentials.partnerId)) throw new Error("Konfigurasi partner GDC tidak valid.");
   if (!GDC_API_BASE.startsWith("https://")) throw new Error("Base URL GDC harus menggunakan HTTPS.");
   return credentials;
@@ -86,7 +88,16 @@ export async function gdcPost(credentials: GdcCredentials, path: string, body: R
   const signature = await crypto.subtle.sign("HMAC", signingKey, encoder.encode(`POST:${path}:${token}:${payloadHash}:${now}`));
   const result = await fetch(`${GDC_API_BASE}${path}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-TIMESTAMP": now, "X-PARTNER-ID": credentials.partnerId, "X-EXTERNAL-ID": externalId || crypto.randomUUID(), "X-DEVICE-ID": credentials.deviceId, "CHANNEL-ID": credentials.channelId, "X-Signature": base64(new Uint8Array(signature)) },
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+      "X-TIMESTAMP": now,
+      "X-PARTNER-ID": credentials.partnerId,
+      "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
+      ...(credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
+      ...(credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      "X-Signature": base64(new Uint8Array(signature)),
+    },
     body: JSON.stringify(body),
   });
   const data = await result.json().catch(() => ({})) as GdcResponse;
