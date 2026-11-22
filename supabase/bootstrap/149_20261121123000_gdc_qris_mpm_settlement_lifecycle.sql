@@ -115,3 +115,84 @@ REVOKE ALL ON FUNCTION public.settle_gdc_qris_mpm_payment(uuid, uuid, text, uuid
 GRANT EXECUTE ON FUNCTION public.settle_gdc_qris_mpm_payment(uuid, uuid, text, uuid, text, numeric, timestamptz) TO service_role;
 
 NOTIFY pgrst, 'reload schema';
+
+
+-- Notify buyer and merchant separately from the generic order-status event.
+CREATE OR REPLACE FUNCTION public.notify_payment_received()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  merchant_user_id UUID;
+  notification_message TEXT;
+BEGIN
+  IF NOT (NEW.payment_status = 'PAID' AND OLD.payment_status IS DISTINCT FROM 'PAID') THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT m.user_id INTO merchant_user_id
+  FROM public.merchants AS m
+  WHERE m.id = NEW.merchant_id;
+
+  notification_message := 'Pembayaran pesanan #' || LEFT(NEW.id::TEXT, 8)
+    || ' sebesar Rp ' || TO_CHAR(COALESCE(NEW.total, 0), 'FM999G999G999G999')
+    || ' telah diterima.';
+
+  IF NEW.buyer_id IS NOT NULL THEN
+    PERFORM public.send_notification(
+      NEW.buyer_id,
+      'Pembayaran Diterima',
+      notification_message,
+      'success',
+      '/orders/' || NEW.id::TEXT
+    );
+    INSERT INTO public.notification_delivery_jobs (recipient_id, channel, template_key, payload)
+    VALUES (
+      NEW.buyer_id,
+      'push',
+      'payment_received_buyer',
+      jsonb_build_object(
+        'title', 'Pembayaran Diterima',
+        'body', notification_message,
+        'url', '/orders/' || NEW.id::TEXT,
+        'data', jsonb_build_object('type', 'payment_received', 'order_id', NEW.id::TEXT)
+      )
+    );
+  END IF;
+
+  IF merchant_user_id IS NOT NULL THEN
+    PERFORM public.send_notification(
+      merchant_user_id,
+      'Pembayaran Diterima',
+      'Pesanan #' || LEFT(NEW.id::TEXT, 8) || ' sudah dibayar dan siap diproses.',
+      'success',
+      '/merchant/orders?orderId=' || NEW.id::TEXT
+    );
+    INSERT INTO public.notification_delivery_jobs (recipient_id, channel, template_key, payload)
+    VALUES (
+      merchant_user_id,
+      'push',
+      'payment_received_merchant',
+      jsonb_build_object(
+        'title', 'Pembayaran Diterima',
+        'body', 'Pesanan #' || LEFT(NEW.id::TEXT, 8) || ' sudah dibayar dan siap diproses.',
+        'url', '/merchant/orders?orderId=' || NEW.id::TEXT,
+        'data', jsonb_build_object('type', 'payment_received', 'order_id', NEW.id::TEXT)
+      )
+    );
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS payment_received_notification_trigger ON public.orders;
+CREATE TRIGGER payment_received_notification_trigger
+AFTER UPDATE OF payment_status ON public.orders
+FOR EACH ROW
+EXECUTE FUNCTION public.notify_payment_received();
+
+REVOKE ALL ON FUNCTION public.notify_payment_received() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.notify_payment_received() TO service_role;

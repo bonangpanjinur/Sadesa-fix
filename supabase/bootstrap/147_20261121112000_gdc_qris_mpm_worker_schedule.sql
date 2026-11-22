@@ -41,7 +41,7 @@ BEGIN
       WHERE jobname IN ('gdc-qris-mpm-reconcile-expired', 'gdc-qris-mpm-reconcile-worker');
     PERFORM cron.schedule(
       'gdc-qris-mpm-reconcile-worker',
-      '*/5 * * * *',
+      '* * * * *',
       $job$
         SELECT net.http_post(
           url := (SELECT decrypted_secret FROM vault.decrypted_secrets WHERE name = 'SUPABASE_URL') || '/functions/v1/gdc-qris-reconcile',

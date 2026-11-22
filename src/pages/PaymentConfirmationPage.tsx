@@ -219,7 +219,10 @@ export default function PaymentConfirmationPage() {
     if (!isGdcMpmProvider || !orderId || !gdcPayment || !['PENDING'].includes(gdcPayment.status)) return;
     let cancelled = false;
     let timeout: number | undefined;
-    let delay = 5000;
+    // GDC throttles status queries at four seconds per user/order. Keep a
+    // stable five-second cadence instead of exponential backoff so a payment
+    // is reflected promptly while the page remains open.
+    const pollDelay = 5000;
     const deadline = order?.confirmation_deadline ? Date.parse(order.confirmation_deadline) : Number.POSITIVE_INFINITY;
     const poll = async () => {
       if (cancelled || Date.now() >= deadline) {
@@ -232,13 +235,12 @@ export default function PaymentConfirmationPage() {
         setGdcPayment(payment);
         await loadOrderAndPaymentInfo(false);
         if (payment.status === 'PAID' || payment.status === 'FAILED' || payment.status === 'EXPIRED') return;
-        delay = Math.min(delay * 2, 30000);
       } catch (error) {
         console.warn('Polling status QRIS GDC gagal:', error instanceof Error ? error.message : 'unknown');
       }
-      if (!cancelled) timeout = window.setTimeout(() => void poll(), delay);
+      if (!cancelled) timeout = window.setTimeout(() => void poll(), pollDelay);
     };
-    timeout = window.setTimeout(() => void poll(), delay);
+    timeout = window.setTimeout(() => void poll(), pollDelay);
     return () => {
       cancelled = true;
       if (timeout) window.clearTimeout(timeout);
