@@ -202,10 +202,13 @@ export default function PaymentConfirmationPage() {
     };
   }, [orderId, user, guestToken, authLoading, loadOrderAndPaymentInfo]);
 
-  // Trigger pembuatan QRIS dinamis jika opsi provider=gdc-mpm aktif
+  // QRIS dinamis harus dipulihkan dari order juga. Saat pengguna kembali dari
+  // aplikasi pembayaran lalu menekan "Bayar Sekarang" dari daftar order, URL
+  // tidak membawa query provider, tetapi payment_channel tetap tersimpan di DB.
   useEffect(() => {
     const attemptKey = orderId ? `${orderId}:gdc-mpm` : null;
-    if (isGdcMpmProvider && attemptKey && !authLoading && !gdcPayment && autoCreateAttemptedForRef.current !== attemptKey) {
+    const shouldLoadGdcPayment = isGdcMpmProvider || order?.payment_channel === 'QRIS_MPM_GDC';
+    if (shouldLoadGdcPayment && attemptKey && !authLoading && !gdcPayment && autoCreateAttemptedForRef.current !== attemptKey) {
       autoCreateAttemptedForRef.current = attemptKey;
       if (!user) {
         setGdcError('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.');
@@ -213,10 +216,11 @@ export default function PaymentConfirmationPage() {
       }
       void loadGdcPayment();
     }
-  }, [isGdcMpmProvider, orderId, user, authLoading, gdcPayment, loadGdcPayment]);
+  }, [isGdcMpmProvider, order?.payment_channel, orderId, user, authLoading, gdcPayment, loadGdcPayment]);
 
   useEffect(() => {
-    if (!isGdcMpmProvider || !orderId || !gdcPayment || !['PENDING'].includes(gdcPayment.status)) return;
+    const shouldPollGdcPayment = isGdcMpmProvider || order?.payment_channel === 'QRIS_MPM_GDC';
+    if (!shouldPollGdcPayment || !orderId || !gdcPayment || !['PENDING'].includes(gdcPayment.status)) return;
     let cancelled = false;
     let timeout: number | undefined;
     // GDC throttles status queries at four seconds per user/order. Keep a
@@ -245,7 +249,7 @@ export default function PaymentConfirmationPage() {
       cancelled = true;
       if (timeout) window.clearTimeout(timeout);
     };
-  }, [gdcPayment, isGdcMpmProvider, loadOrderAndPaymentInfo, order, orderId]);
+  }, [gdcPayment, isGdcMpmProvider, loadOrderAndPaymentInfo, order?.payment_channel, order, orderId]);
 
   const handleCopyAmount = () => {
     if (order?.total) {

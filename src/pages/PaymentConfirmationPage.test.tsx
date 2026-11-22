@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   navigate: vi.fn(),
   user: { id: 'buyer-1' },
   searchParams: new URLSearchParams(),
+  orderPaymentChannel: null as string | null,
   createGdcPayment: vi.fn(),
   queryGdcPayment: vi.fn(),
 }));
@@ -50,6 +51,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
   beforeEach(() => {
     mocks.user = { id: 'buyer-1' };
     mocks.searchParams = new URLSearchParams();
+    mocks.orderPaymentChannel = null;
     mocks.createGdcPayment.mockReset();
     mocks.queryGdcPayment.mockReset();
     const realtimeChannel = { on: vi.fn(), subscribe: vi.fn() };
@@ -63,6 +65,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
               total: 125_000,
               payment_method: 'TRANSFER',
               payment_status: 'PENDING_TRANSFER',
+              payment_channel: mocks.orderPaymentChannel,
               merchant_id: 'merchant-1',
               created_at: '2026-10-13T00:00:00.000Z',
               payment_destination_snapshot: {
@@ -144,5 +147,24 @@ describe('PaymentConfirmationPage authoritative order total', () => {
 
     await waitFor(() => expect(screen.getByText('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.')).toBeInTheDocument());
     expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+  });
+
+  it('restores the existing dynamic QRIS when reopened from orders without a provider query', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'persisted-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+
+    render(<PaymentConfirmationPage />);
+
+    await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledWith('order-1'));
+    await waitFor(() => expect(screen.getByText(/Scan kode QRIS di atas/)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Unduh QRIS' })).toBeInTheDocument();
   });
 });
