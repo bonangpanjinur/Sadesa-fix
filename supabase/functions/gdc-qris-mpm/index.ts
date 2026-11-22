@@ -11,8 +11,8 @@ const API_PATHS = {
 } as const;
 const queryThrottle = new Map<string, number>();
 const encoder = new TextEncoder();
+const DEFAULT_ALLOWED_ORIGINS = ['https://sadesa.id', 'https://www.sadesa.id'];
 const corsHeaders = {
-  "Access-Control-Allow-Origin": "https://sadesa.id",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
@@ -31,8 +31,9 @@ interface PaymentRow {
   paid_at: string | null;
 }
 function allowedOrigins(): Set<string> {
-  return new Set((Deno.env.get('ALLOWED_ORIGINS') || 'https://sadesa.id,https://www.sadesa.id')
-    .split(',').map((value) => value.trim()).filter(Boolean));
+  const configured = (Deno.env.get('ALLOWED_ORIGINS') || '')
+    .split(',').map((value) => value.trim()).filter(Boolean);
+  return new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured]);
 }
 function corsFor(req?: Request): Record<string, string> {
   const origin = req?.headers.get('origin') || '';
