@@ -53,6 +53,7 @@ export default function PaymentConfirmationPage() {
   // State khusus GDC QRIS MPM Dinamis
   const isGdcMpmProvider = searchParams.get('provider') === 'gdc-mpm';
   const preferredPaymentApp = getPaymentAppOption(searchParams.get('preferred'));
+  const configuredPaymentApps = PAYMENT_APP_OPTIONS.filter((app) => Boolean(getPaymentAppDeepLink(app.id)));
   const [gdcPayment, setGdcPayment] = useState<GdcQrisMpmPayment | null>(null);
   const [gdcLoading, setGdcLoading] = useState(false);
   const [gdcError, setGdcError] = useState<string | null>(null);
@@ -414,7 +415,7 @@ export default function PaymentConfirmationPage() {
                       Scan kode QRIS di atas menggunakan <strong>GoPay, OVO, ShopeePay, DANA, BCA, atau m-Banking</strong>. Pembayaran akan terverifikasi secara otomatis.
                     </p>
 
-                    <div className="mt-4 w-full rounded-lg border border-border bg-secondary/40 p-3 text-left">
+                    {configuredPaymentApps.length > 0 && <div className="mt-4 w-full rounded-lg border border-border bg-secondary/40 p-3 text-left">
                       <p className="text-xs font-semibold">Bayar dengan aplikasi pilihan</p>
                       {preferredPaymentApp && (
                         <p className="mt-1 text-[11px] text-muted-foreground">
@@ -422,7 +423,7 @@ export default function PaymentConfirmationPage() {
                         </p>
                       )}
                       <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        {PAYMENT_APP_OPTIONS.map((app) => (
+                        {configuredPaymentApps.map((app) => (
                           <Button
                             key={app.id}
                             type="button"
@@ -438,7 +439,7 @@ export default function PaymentConfirmationPage() {
                       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                         Jika deep link resmi provider tersedia, tombol akan membuka aplikasinya. Jika belum, QRIS otomatis diunduh agar dapat dipindai secara manual.
                       </p>
-                    </div>
+                    </div>}
 
                     <Button variant="outline" size="sm" onClick={downloadGdcQris} className="mt-4 gap-2">
                       <Download className="h-4 w-4" /> Unduh QRIS

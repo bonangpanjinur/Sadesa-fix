@@ -31,7 +31,7 @@ import { normalizeCheckoutProductQuantities } from '@/lib/normalizeCheckoutItems
 import { getCheckoutMerchantIds, hasMultipleCheckoutMerchants } from '@/lib/cartSelection';
 import { getCartItemKey } from '@/lib/cartItemIdentity';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
-import { PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
+import { getPaymentAppDeepLink, PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
 
 type PaymentMethod = 'TRANSFER' | 'ONLINE' | 'QRIS_DYNAMIC';
 
@@ -105,6 +105,7 @@ export default function CheckoutPage() {
   // indicator and CTA should not pretend the buyer still needs to choose them.
   const [hasChosenDelivery, setHasChosenDelivery] = useState(true);
   const hasChosenPayment = Boolean(paymentMethod);
+  const configuredPaymentApps = PAYMENT_APP_OPTIONS.filter((app) => Boolean(getPaymentAppDeepLink(app.id)));
   const [xenditAvailable, setXenditAvailable] = useState(false);
   const [paymentRecoveryError, setPaymentRecoveryError] = useState(false);
   const [retryingPayment, setRetryingPayment] = useState(false);
@@ -1285,11 +1286,11 @@ export default function CheckoutPage() {
                 <div className="flex-1">
                   <p className="font-bold text-sm">QRIS Dinamis GDC</p>
                   <p className="text-xs text-muted-foreground">QR unik dibuat setelah pesanan tersimpan dan dapat dipindai dari aplikasi pembayaran pilihan Anda.</p>
-                  {paymentMethod === 'QRIS_DYNAMIC' && (
+                  {paymentMethod === 'QRIS_DYNAMIC' && configuredPaymentApps.length > 0 && (
                     <div className="mt-3 space-y-2">
                       <p className="text-xs font-semibold text-foreground">Pilih aplikasi pembayaran</p>
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                        {PAYMENT_APP_OPTIONS.map((app) => (
+                        {configuredPaymentApps.map((app) => (
                           <Button
                             key={app.id}
                             type="button"
