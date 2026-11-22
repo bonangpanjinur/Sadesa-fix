@@ -228,7 +228,7 @@ beforeEach(() => {
   mockCheckout.items = [cartItem()];
   mockCheckout.stockRows = [{ id: 'product-1', name: 'Produk Demo', stock: 10 }];
   mockCheckout.merchantIsOpen = true;
-  mockCheckout.dynamicQrisEnabled = false;
+  mockCheckout.dynamicQrisEnabled = true;
   mockCheckout.merchantRows = [{
     id: 'merchant-1',
     name: 'Toko Demo',
@@ -319,7 +319,7 @@ describe('CheckoutPage scenario regressions', () => {
     ];
     renderCheckout();
 
-    const multiMerchantAlert = await screen.findByRole('alert');
+    const multiMerchantAlert = await screen.findByText('Checkout hanya dapat memproses satu toko per pesanan.');
     expect(multiMerchantAlert).toBeInTheDocument();
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
     expect(submitButton?.disabled).toBe(true);
@@ -368,21 +368,25 @@ describe('CheckoutPage scenario regressions', () => {
     expect(screen.queryByText('Pesanan Berhasil!')).not.toBeInTheDocument();
   });
 
-  it('shows active QRIS and bank transfer instructions without online checkout', async () => {
+  it('hides static QRIS and bank transfer instructions when dynamic QRIS is unavailable', async () => {
+    mockCheckout.dynamicQrisEnabled = false;
     await preparePickupCheckout();
 
-    expect(screen.getByText('QRIS toko')).toBeInTheDocument();
-    expect(screen.getByAltText('QRIS Toko Demo')).toHaveAttribute('src', 'https://example.com/merchant-qris.png');
-    expect(screen.getByText('1234567890')).toBeInTheDocument();
-    expect(screen.getByText('Bank SaDesa')).toBeInTheDocument();
+    expect(screen.queryByText('QRIS toko')).not.toBeInTheDocument();
+    expect(screen.queryByAltText('QRIS Toko Demo')).not.toBeInTheDocument();
+    expect(screen.queryByText('1234567890')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bank SaDesa')).not.toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('QRIS Dinamis merchant belum aktif');
     expect(screen.queryByRole('radio', { name: /online/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /transfer/i })).not.toBeInTheDocument();
   });
 
   it('blocks checkout until the merchant has an active QRIS', async () => {
+    mockCheckout.dynamicQrisEnabled = false;
     mockCheckout.merchantRows = [{ ...(mockCheckout.merchantRows[0] as Record<string, unknown>), qris_image_url: null, bank_name: null, bank_account_number: null, bank_account_name: null }];
     await preparePickupCheckout();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('QRIS atau rekening bank merchant belum tersedia');
+    expect(screen.getByRole('alert')).toHaveTextContent('QRIS Dinamis merchant belum aktif');
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
     expect(submitButton?.disabled).toBe(true);
     expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_marketplace_checkout')).toBe(false);

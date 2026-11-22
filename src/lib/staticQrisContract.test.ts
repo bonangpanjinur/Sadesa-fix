@@ -34,11 +34,12 @@ describe('static merchant QRIS contract', () => {
     expect(migration).toContain('Hanya pemilik merchant aktif yang dapat mengatur QRIS statis');
   });
 
-  it('renders the merchant upload and persists its URL through settings RPC', () => {
-    expect(settingsPage).toContain('bucket="qris-merchant-static"');
-    expect(settingsPage).toContain('path={`qris/${merchant.id}`}');
-    expect(settingsPage).toContain('qris_image_url: qrisImageUrl || null');
-    expect(settingsPage).toContain('QRIS statis, dan ajukan aktivasi QRIS Dinamis GDC');
+  it('hides legacy bank and static QRIS settings while preserving dynamic QRIS application', () => {
+    expect(settingsPage).not.toContain('bucket="qris-merchant-static"');
+    expect(settingsPage).not.toContain('QRIS Statis Toko');
+    expect(settingsPage).not.toContain('Rekening Bank');
+    expect(settingsPage).toContain('qris_image_url: merchant.qris_image_url');
+    expect(settingsPage).toContain('Kelola aktivasi QRIS Dinamis GDC langsung dari sini.');
     expect(settingsPage).toContain('MerchantQrisApplicationCard');
     expect(settingsPage).toContain('bankName={merchant.bank_name}');
     expect(dynamicQrisApplication).toContain('Pengajuan QRIS Dinamis GDC');

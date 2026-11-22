@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Save, Store, MapPin, FileText, Loader2, CreditCard, QrCode, Bell, Shield, CheckCircle2, Link as LinkIcon, Eye, EyeOff, Navigation, Tags } from 'lucide-react';
+import { Save, Store, MapPin, FileText, Loader2, CreditCard, Bell, Shield, CheckCircle2, Link as LinkIcon, Eye, EyeOff, Navigation, Tags } from 'lucide-react';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -22,7 +22,6 @@ import { MerchantLocationPicker } from '@/components/merchant/MerchantLocationPi
 import { fetchDistricts, fetchProvinces, fetchRegencies, fetchVillages } from '@/lib/addressApi';
 import { MerchantOperatingHoursCard } from '@/components/merchant/MerchantOperatingHoursCard';
 import { OrderAlarmSettingsControl } from '@/components/notifications/OrderAlarmSettingsControl';
-import { getStaticQrisPublicUrl } from '@/lib/staticQris';
 import { MerchantQrisApplicationCard } from '@/components/merchant/MerchantQrisApplicationCard';
 
 interface MerchantData {
@@ -78,7 +77,6 @@ export default function MerchantSettingsPage() {
   });
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
-  const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
 
   const { data: merchant, isLoading: fetchLoading } = useQuery<MerchantData | null>({
@@ -147,7 +145,6 @@ export default function MerchantSettingsPage() {
     });
     setImageUrl(merchant.image_url);
     setCoverImageUrl(merchant.cover_image_url);
-    setQrisImageUrl(getStaticQrisPublicUrl(merchant.qris_image_url));
 
     let active = true;
     const resolveAddressCodes = async () => {
@@ -206,7 +203,10 @@ export default function MerchantSettingsPage() {
           payment_cod_enabled: false,
           image_url: imageUrl || null,
           cover_image_url: coverImageUrl || null,
-          qris_image_url: qrisImageUrl || null,
+          // Legacy bank transfer and static QRIS are no longer configurable here.
+          // Preserve existing values so saving unrelated settings does not erase
+          // historical payment snapshots or merchant records.
+          qris_image_url: merchant.qris_image_url,
         },
         p_category_ids: selectedCategoryIds,
       });
@@ -479,7 +479,7 @@ export default function MerchantSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-5 w-5" />Pengaturan Pembayaran</CardTitle>
-            <CardDescription>Simpan rekening bank toko, kelola QRIS statis, dan ajukan aktivasi QRIS Dinamis GDC langsung dari sini.</CardDescription>
+            <CardDescription>Kelola aktivasi QRIS Dinamis GDC langsung dari sini.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div role="status" className="rounded-lg border border-warning/30 bg-warning/5 p-3">
@@ -487,47 +487,6 @@ export default function MerchantSettingsPage() {
               <p className="mt-1 text-xs text-muted-foreground">
                 Pembayaran tunai saat barang diterima sedang dinonaktifkan untuk marketplace. Pengaturan toko tidak dapat mengaktifkan COD; metode ini akan tetap nonaktif saat Anda menyimpan.
               </p>
-            </div>
-            <div role="status" className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">
-              <p className="font-medium">Pembayaran QRIS: statis dan dinamis</p>
-              <p className="mt-1 text-xs text-muted-foreground">QRIS statis toko dapat digunakan di checkout. Ajukan QRIS Dinamis GDC di bawah; metode dinamis tersedia setelah data merchant diverifikasi dan diaktifkan admin.</p>
-            </div>
-            <div className="space-y-4 border-t pt-4">
-              <h4 className="font-medium text-sm flex items-center gap-2"><CreditCard className="h-4 w-4" />Rekening Bank</h4>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Nama Bank</Label>
-                  <Input name="bank_name" value={formData.bank_name} onChange={handleChange} maxLength={100} placeholder="Contoh: BRI, BCA, Mandiri" />
-                </div>
-                <div className="space-y-2">
-                  <Label>Nomor Rekening</Label>
-                  <Input name="bank_account_number" value={formData.bank_account_number} onChange={handleChange} maxLength={50} inputMode="numeric" placeholder="Nomor rekening" />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Atas Nama</Label>
-                <Input name="bank_account_name" value={formData.bank_account_name} onChange={handleChange} maxLength={150} placeholder="Nama pemilik rekening" />
-              </div>
-              <p className="text-xs text-muted-foreground bg-muted p-2 rounded">Rekening bank ini disimpan untuk kebutuhan admin dan pencairan dana. Informasi rekening tidak ditampilkan kepada pembeli saat checkout.</p>
-            </div>
-            <div className="space-y-3 border-t pt-4">
-              <div>
-                <h4 className="flex items-center gap-2 text-sm font-medium"><QrCode className="h-4 w-4" />QRIS Statis Toko</h4>
-                <p className="mt-1 text-xs text-muted-foreground">Gunakan gambar QRIS resmi yang terdaftar atas nama toko ini. Pastikan gambar jelas dan pembeli dapat memindainya.</p>
-              </div>
-              <ImageUpload
-                value={qrisImageUrl}
-                onChange={setQrisImageUrl}
-                bucket="qris-merchant-static"
-                path={`qris/${merchant.id}`}
-                aspectRatio="square"
-                objectFit="contain"
-                maxSizeMB={5}
-                compressionOptions={{ force: true, outputFormat: 'jpeg', quality: 0.9, maxWidth: 1600, maxHeight: 1600 }}
-                stableFileName
-                placeholder="Upload QRIS statis toko"
-              />
-              <p className="text-xs text-muted-foreground">Format JPG/PNG, maksimal 5 MB. QRIS lama akan digantikan saat Anda menyimpan QRIS baru.</p>
             </div>
             <div
               className="border-t pt-6"
