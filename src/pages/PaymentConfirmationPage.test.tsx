@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   user: { id: 'buyer-1' },
   searchParams: new URLSearchParams(),
   orderPaymentChannel: null as string | null,
+  orderConfirmationDeadline: null as string | null,
   createGdcPayment: vi.fn(),
   queryGdcPayment: vi.fn(),
 }));
@@ -52,6 +53,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     mocks.user = { id: 'buyer-1' };
     mocks.searchParams = new URLSearchParams();
     mocks.orderPaymentChannel = null;
+    mocks.orderConfirmationDeadline = null;
     mocks.createGdcPayment.mockReset();
     mocks.queryGdcPayment.mockReset();
     const realtimeChannel = { on: vi.fn(), subscribe: vi.fn() };
@@ -68,6 +70,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
               payment_channel: mocks.orderPaymentChannel,
               merchant_id: 'merchant-1',
               created_at: '2026-10-13T00:00:00.000Z',
+              confirmation_deadline: mocks.orderConfirmationDeadline,
               payment_destination_snapshot: {
                 bank_name: 'Bank Test',
                 bank_account_number: '123456789',
@@ -166,5 +169,25 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledWith('order-1'));
     await waitFor(() => expect(screen.getByText(/Scan kode QRIS di atas/)).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Unduh QRIS' })).toBeInTheDocument();
+  });
+
+  it('shows the expiry message and hides the QR when the dynamic QR deadline has passed', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.orderConfirmationDeadline = '2026-01-01T00:00:00.000Z';
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'EXPIRED',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: null,
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByText('Batas pembayaran telah berakhir')).toBeInTheDocument();
+    expect(screen.queryByText(/Scan kode QRIS di atas/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unduh QRIS' })).not.toBeInTheDocument();
   });
 });
