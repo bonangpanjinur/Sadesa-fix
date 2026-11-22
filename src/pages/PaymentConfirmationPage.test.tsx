@@ -133,6 +133,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Coba Lagi' }));
     await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.getByText(/Scan kode QRIS di atas/)).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Unduh QRIS' })).toBeInTheDocument();
   });
 
   it('does not call the protected QRIS function without a logged-in buyer', async () => {

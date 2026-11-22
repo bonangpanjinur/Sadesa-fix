@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Copy, CheckCircle, QrCode as QrIcon, CreditCard, Clock, AlertTriangle, RefreshCw, Loader2 } from 'lucide-react';
+import { ArrowLeft, Copy, CheckCircle, QrCode as QrIcon, CreditCard, Clock, AlertTriangle, RefreshCw, Loader2, Download } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import { Button } from '@/components/ui/button';
@@ -55,6 +55,35 @@ export default function PaymentConfirmationPage() {
   const [gdcLoading, setGdcLoading] = useState(false);
   const [gdcError, setGdcError] = useState<string | null>(null);
   const autoCreateAttemptedForRef = useRef<string | null>(null);
+
+  const downloadGdcQris = useCallback(() => {
+    const svg = document.querySelector('[data-gdc-qris-code] svg');
+    if (!svg) return;
+    const svgData = new XMLSerializer().serializeToString(svg);
+    const svgUrl = URL.createObjectURL(new Blob([svgData], { type: 'image/svg+xml;charset=utf-8' }));
+    const image = new Image();
+    image.onload = () => {
+      const size = 800;
+      const canvas = document.createElement('canvas');
+      canvas.width = size;
+      canvas.height = size;
+      const context = canvas.getContext('2d');
+      if (!context) {
+        URL.revokeObjectURL(svgUrl);
+        return;
+      }
+      context.fillStyle = '#ffffff';
+      context.fillRect(0, 0, size, size);
+      context.drawImage(image, 40, 40, size - 80, size - 80);
+      URL.revokeObjectURL(svgUrl);
+      const link = document.createElement('a');
+      link.href = canvas.toDataURL('image/png');
+      link.download = `qris-${orderId || 'pembayaran'}.png`;
+      link.click();
+    };
+    image.onerror = () => URL.revokeObjectURL(svgUrl);
+    image.src = svgUrl;
+  }, [orderId]);
 
   const isGdcMpmPayment = isGdcMpmProvider || Boolean(gdcPayment) || order?.payment_channel === 'QRIS_MPM_GDC';
 
@@ -357,7 +386,7 @@ export default function PaymentConfirmationPage() {
                   </div>
                 ) : gdcPayment?.qr_content ? (
                   <div className="flex flex-col items-center w-full">
-                    <div className="p-4 bg-white rounded-xl border border-border shadow-sm my-2 flex justify-center">
+                    <div data-gdc-qris-code className="p-4 bg-white rounded-xl border border-border shadow-sm my-2 flex justify-center">
                       <QRCodeSVG
                         value={gdcPayment.qr_content}
                         size={220}
@@ -368,6 +397,10 @@ export default function PaymentConfirmationPage() {
                     <p className="text-xs text-muted-foreground max-w-xs mt-2">
                       Scan kode QRIS di atas menggunakan <strong>GoPay, OVO, ShopeePay, DANA, BCA, atau m-Banking</strong>. Pembayaran akan terverifikasi secara otomatis.
                     </p>
+
+                    <Button variant="outline" size="sm" onClick={downloadGdcQris} className="mt-4 gap-2">
+                      <Download className="h-4 w-4" /> Unduh QRIS
+                    </Button>
 
                     {/* Tombol Cek Status Manual */}
                     <Button
