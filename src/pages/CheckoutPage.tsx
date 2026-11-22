@@ -31,6 +31,7 @@ import { normalizeCheckoutProductQuantities } from '@/lib/normalizeCheckoutItems
 import { getCheckoutMerchantIds, hasMultipleCheckoutMerchants } from '@/lib/cartSelection';
 import { getCartItemKey } from '@/lib/cartItemIdentity';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
+import { PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
 
 type PaymentMethod = 'TRANSFER' | 'ONLINE' | 'QRIS_DYNAMIC';
 
@@ -99,6 +100,7 @@ export default function CheckoutPage() {
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [deliveryType, setDeliveryType] = useState<'PICKUP' | 'INTERNAL' | 'EXPEDITION'>('INTERNAL');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TRANSFER');
+  const [preferredPaymentApp, setPreferredPaymentApp] = useState<PaymentAppId | null>(null);
   // The first available options are visibly selected by default, so the step
   // indicator and CTA should not pretend the buyer still needs to choose them.
   const [hasChosenDelivery, setHasChosenDelivery] = useState(true);
@@ -832,7 +834,8 @@ export default function CheckoutPage() {
       });
       checkoutKeyRef.current = null;
       if (effectivePaymentMethod === 'QRIS_DYNAMIC') {
-        navigate(`/payment/${authoritativeOrderId}?provider=gdc-mpm`);
+        const preferred = preferredPaymentApp ? `&preferred=${encodeURIComponent(preferredPaymentApp)}` : '';
+        navigate(`/payment/${authoritativeOrderId}?provider=gdc-mpm${preferred}`);
         return;
       }
       if (effectivePaymentMethod === 'TRANSFER') {
@@ -1281,7 +1284,37 @@ export default function CheckoutPage() {
                 <RadioGroupItem value="QRIS_DYNAMIC" id="qris-dynamic" />
                 <div className="flex-1">
                   <p className="font-bold text-sm">QRIS Dinamis GDC</p>
-                  <p className="text-xs text-muted-foreground">QR unik dibuat setelah pesanan tersimpan dan diverifikasi otomatis.</p>
+                  <p className="text-xs text-muted-foreground">QR unik dibuat setelah pesanan tersimpan dan dapat dipindai dari aplikasi pembayaran pilihan Anda.</p>
+                  {paymentMethod === 'QRIS_DYNAMIC' && (
+                    <div className="mt-3 space-y-2">
+                      <p className="text-xs font-semibold text-foreground">Pilih aplikasi pembayaran</p>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {PAYMENT_APP_OPTIONS.map((app) => (
+                          <Button
+                            key={app.id}
+                            type="button"
+                            variant="outline"
+                            className={`h-auto justify-start px-3 py-2 text-left text-xs ${app.className} ${preferredPaymentApp === app.id ? 'ring-2 ring-primary ring-offset-1' : ''}`}
+                            onClick={() => setPreferredPaymentApp(app.id)}
+                          >
+                            <span className="font-semibold">{app.shortLabel}</span>
+                          </Button>
+                        ))}
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-0 text-xs text-muted-foreground"
+                        onClick={() => setPreferredPaymentApp(null)}
+                      >
+                        Gunakan QRIS universal
+                      </Button>
+                      <p className="text-[11px] leading-relaxed text-muted-foreground">
+                        QRIS yang sama tetap kompatibel dengan e-wallet dan mobile banking lain. Pilihan ini menjadi preferensi saat halaman pembayaran dibuka; deep link langsung hanya aktif jika provider sudah dikonfigurasi.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </label>
             )}
@@ -1322,6 +1355,7 @@ export default function CheckoutPage() {
           {paymentMethod === 'QRIS_DYNAMIC' && dynamicQrisAvailable && (
             <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-foreground" role="status">
               QR akan dibuat setelah pesanan tersimpan menggunakan Merchant ID GDC yang sudah diverifikasi admin. Pembayaran masuk langsung ke akun merchant.
+              {preferredPaymentApp && <span className="mt-1 block font-semibold">Preferensi: {PAYMENT_APP_OPTIONS.find((app) => app.id === preferredPaymentApp)?.shortLabel}</span>}
             </div>
           )}
 

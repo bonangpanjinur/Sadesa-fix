@@ -15,6 +15,7 @@ import { PaymentProofUpload } from '@/components/checkout/PaymentProofUpload';
 import { PaymentCountdown } from '@/components/checkout/PaymentCountdown';
 import { createOrGetGdcQrisMpm, queryGdcQrisMpmStatus, type GdcQrisMpmPayment } from '@/lib/gdcQrisMpmApi';
 import { getStaticQrisPublicUrl } from '@/lib/staticQris';
+import { getPaymentAppDeepLink, getPaymentAppOption, PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
 
 interface PaymentInfo {
   qrisImageUrl: string | null;
@@ -51,6 +52,7 @@ export default function PaymentConfirmationPage() {
 
   // State khusus GDC QRIS MPM Dinamis
   const isGdcMpmProvider = searchParams.get('provider') === 'gdc-mpm';
+  const preferredPaymentApp = getPaymentAppOption(searchParams.get('preferred'));
   const [gdcPayment, setGdcPayment] = useState<GdcQrisMpmPayment | null>(null);
   const [gdcLoading, setGdcLoading] = useState(false);
   const [gdcError, setGdcError] = useState<string | null>(null);
@@ -249,6 +251,20 @@ export default function PaymentConfirmationPage() {
     }
   };
 
+  const handleOpenPreferredPaymentApp = (appId: PaymentAppId) => {
+    const deepLink = getPaymentAppDeepLink(appId);
+    if (deepLink) {
+      window.location.href = deepLink;
+      return;
+    }
+    downloadGdcQris();
+    const app = getPaymentAppOption(appId);
+    toast({
+      title: `QRIS untuk ${app?.shortLabel || 'aplikasi pembayaran'} siap diunduh`,
+      description: `Buka ${app?.shortLabel || 'aplikasi pembayaran'} lalu scan QRIS yang diunduh. Deep link provider belum dikonfigurasi.`,
+    });
+  };
+
   if (loading) {
     return (
       <div className="mobile-shell bg-background flex flex-col min-h-screen items-center justify-center">
@@ -397,6 +413,32 @@ export default function PaymentConfirmationPage() {
                     <p className="text-xs text-muted-foreground max-w-xs mt-2">
                       Scan kode QRIS di atas menggunakan <strong>GoPay, OVO, ShopeePay, DANA, BCA, atau m-Banking</strong>. Pembayaran akan terverifikasi secara otomatis.
                     </p>
+
+                    <div className="mt-4 w-full rounded-lg border border-border bg-secondary/40 p-3 text-left">
+                      <p className="text-xs font-semibold">Bayar dengan aplikasi pilihan</p>
+                      {preferredPaymentApp && (
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          Preferensi dari checkout: <strong>{preferredPaymentApp.shortLabel}</strong>
+                        </p>
+                      )}
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {PAYMENT_APP_OPTIONS.map((app) => (
+                          <Button
+                            key={app.id}
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className={`h-auto justify-center px-2 py-2 text-xs ${app.className}`}
+                            onClick={() => handleOpenPreferredPaymentApp(app.id)}
+                          >
+                            {app.shortLabel}
+                          </Button>
+                        ))}
+                      </div>
+                      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
+                        Jika deep link resmi provider tersedia, tombol akan membuka aplikasinya. Jika belum, QRIS otomatis diunduh agar dapat dipindai secara manual.
+                      </p>
+                    </div>
 
                     <Button variant="outline" size="sm" onClick={downloadGdcQris} className="mt-4 gap-2">
                       <Download className="h-4 w-4" /> Unduh QRIS
