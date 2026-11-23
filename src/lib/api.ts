@@ -694,17 +694,19 @@ export async function fetchTourism(): Promise<Tourism[]> {
         social_media
       )
     `)
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .order('created_at', { ascending: false });
 
   if (error) {
     console.error('Error fetching tourism:', error);
-    return [];
+    throw error;
   }
 
   const result = (data || []).map(t => {
     const village = Array.isArray(t.villages) ? t.villages[0] : t.villages;
     return {
       id: t.id,
+      createdAt: t.created_at,
       villageId: t.village_id,
       villageName: village?.name || '',
       name: t.name,
@@ -749,6 +751,7 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
   const village = Array.isArray(data.villages) ? data.villages[0] : data.villages;
   return {
     id: data.id,
+    createdAt: data.created_at,
     villageId: data.village_id,
     villageName: village?.name || '',
     name: data.name,

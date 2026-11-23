@@ -116,6 +116,7 @@ export interface CartTopping {
 
 export interface Tourism {
   id: string;
+  createdAt?: string;
   villageId: string;
   villageName: string;
   name: string;

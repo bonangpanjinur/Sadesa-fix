@@ -8,8 +8,9 @@ import { TourismCard } from '@/components/TourismCard';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchTourism, fetchVillages } from '@/lib/api';
 import { useUserLocation, sortByDistance } from '@/hooks/useUserLocation';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { TourismSponsoredAd } from '@/components/tourism/TourismSponsoredAd';
+import { fetchActiveTourismAds, type TourismAd } from '@/lib/tourismAds';
 import {
   Select,
   SelectContent,
@@ -28,7 +29,7 @@ export default function TourismPage() {
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>(userLocation ? 'nearest' : 'popular');
 
-  const { data: tourismSpots = [], isLoading: tourismLoading } = useQuery<Tourism[]>({
+  const { data: tourismSpots = [], isLoading: tourismLoading, isError: tourismError, refetch: refetchTourism } = useQuery<Tourism[]>({
     queryKey: ['tourism-spots'],
     queryFn: fetchTourism,
     staleTime: 120_000,
@@ -38,6 +39,17 @@ export default function TourismPage() {
     queryKey: ['tourism-villages'],
     queryFn: fetchVillages,
     staleTime: 120_000,
+  });
+
+  const { data: bannerAds = [] } = useQuery<TourismAd[]>({
+    queryKey: ['tourism-ad-placement', 'banner'],
+    queryFn: () => fetchActiveTourismAds('banner'),
+    staleTime: 60_000,
+  });
+  const { data: featuredAds = [] } = useQuery<TourismAd[]>({
+    queryKey: ['tourism-ad-placement', 'featured'],
+    queryFn: () => fetchActiveTourismAds('featured'),
+    staleTime: 60_000,
   });
 
   const loading = tourismLoading || villagesLoading;
@@ -87,7 +99,7 @@ export default function TourismPage() {
     } else if (sortMode === 'popular') {
       result = [...result].sort((a, b) => (b.viewCount || 0) - (a.viewCount || 0));
     } else {
-      // newest – no specific sort field, keep default order
+      result = [...result].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     }
 
     return result;
@@ -116,11 +128,18 @@ export default function TourismPage() {
             Jelajahi destinasi wisata alam dan budaya
           </p>
 
+          {!hasActiveFilters && bannerAds.length > 0 && (
+            <section aria-label="Iklan wisata bersponsor" className="mb-4 grid gap-3 sm:grid-cols-2">
+              {bannerAds.map((ad) => <TourismSponsoredAd key={ad.id} ad={ad} variant="banner" />)}
+            </section>
+          )}
+
           {/* Search Bar */}
           <div className="relative mb-3">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <input
               type="text"
+              aria-label="Cari destinasi wisata"
               placeholder="Cari wisata..."
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -161,14 +180,15 @@ export default function TourismPage() {
             <div className="flex flex-wrap gap-1.5 mb-4">
               <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground mt-1" />
               {allFacilities.map(f => (
-                <Badge
+                <button
                   key={f}
-                  variant={selectedFacilities.includes(f) ? 'default' : 'outline'}
-                  className="text-[10px] cursor-pointer hover:opacity-80 transition"
+                  type="button"
+                  aria-pressed={selectedFacilities.includes(f)}
+                  className={`min-h-9 rounded-full border px-3 text-[10px] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selectedFacilities.includes(f) ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-foreground hover:bg-accent'}`}
                   onClick={() => toggleFacility(f)}
                 >
                   {f}
-                </Badge>
+                </button>
               ))}
             </div>
           )}
@@ -208,6 +228,12 @@ export default function TourismPage() {
                 </div>
               ))}
             </div>
+          ) : tourismError ? (
+            <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-6 text-center">
+              <p className="font-medium">Wisata gagal dimuat</p>
+              <p className="mt-1 text-sm text-muted-foreground">Periksa koneksi Anda, lalu coba lagi.</p>
+              <Button variant="outline" className="mt-3" onClick={() => void refetchTourism()}>Coba lagi</Button>
+            </div>
           ) : filteredTourism.length === 0 ? (
             <div className="text-center py-12">
               <MapPin className="h-10 w-10 text-muted-foreground/30 mx-auto mb-3" />
@@ -222,6 +248,7 @@ export default function TourismPage() {
             </div>
           ) : (
             <div className="space-y-4">
+              {!hasActiveFilters && featuredAds[0] && <TourismSponsoredAd ad={featuredAds[0]} variant="featured" />}
               {filteredTourism.map((tourism, idx) => (
                 <TourismCard key={tourism.id} tourism={tourism} index={idx} />
               ))}
