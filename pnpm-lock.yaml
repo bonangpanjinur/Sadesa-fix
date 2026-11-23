@@ -108,7 +108,7 @@ importers:
         specifier: ^1.9.21
         version: 1.9.21
       '@zxing/browser':
-        specifier: ^0.2.0
+        specifier: 0.2.0
         version: 0.2.0(@zxing/library@0.22.0)
       '@zxing/library':
         specifier: ^0.22.0
