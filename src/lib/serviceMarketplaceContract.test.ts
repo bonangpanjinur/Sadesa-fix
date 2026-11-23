@@ -16,6 +16,7 @@ const disputesPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminS
 const offeringsMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/156_20261123170000_service_offerings_and_pricing.sql'), 'utf8');
 const listingsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderListingsPage.tsx'), 'utf8');
 const adminOfferingsPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceOfferingsPage.tsx'), 'utf8');
+const unitQuotesMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/157_20261123180000_service_unit_quotes_and_invoice.sql'), 'utf8');
 
 describe('service marketplace transaction contract', () => {
   it('supports reviewed provider offerings and all pricing units', () => {
@@ -25,6 +26,15 @@ describe('service marketplace transaction contract', () => {
     expect(offeringsMigration).toContain('service_create_request_v3');
     expect(listingsPage).toContain("service_provider_upsert_offering");
     expect(adminOfferingsPage).toContain("service_admin_review_offering");
+  });
+  it('calculates unit quotes and invoice totals at the database boundary', () => {
+    expect(unitQuotesMigration).toContain('minimum_quantity');
+    expect(unitQuotesMigration).toContain('service_provider_propose_quote');
+    expect(unitQuotesMigration).toContain('v_total := round((p_unit_price * p_quantity) + p_travel_fee, 2)');
+    expect(unitQuotesMigration).toContain("offer_expires_at = now() + interval '7 days'");
+    expect(unitQuotesMigration).toContain('trg_service_validate_offering_request_quantity');
+    expect(servicesPage).toContain('p_requested_quantity: quantity');
+    expect(providerPage).toContain('service_provider_propose_quote');
   });
   it('publishes profiles atomically and requires verification before booking', () => {
     expect(providerRegistration).toContain("rpc('service_publish_profile'");
@@ -85,7 +95,7 @@ describe('service marketplace transaction contract', () => {
     expect(migration).toContain('CREATE OR REPLACE FUNCTION public.service_provider_propose_price');
     expect(migration).toContain('CREATE OR REPLACE FUNCTION public.service_requester_accept_price');
     expect(requesterPage).toContain("rpc('service_requester_accept_price'");
-    expect(providerPage).toContain("rpc('service_provider_propose_price'");
+    expect(providerPage).toMatch(/rpc\('service_provider_propose_(price|quote)'/);
   });
 
   it('enforces provider minimum tariff and reads the admin fee policy server-side', () => {
