@@ -35011,7 +35011,7 @@ LEFT JOIN public.pos_tenants tenant ON tenant.merchant_id = tx.merchant_id
 LEFT JOIN LATERAL (
   SELECT
     count(*)::integer AS active_outlet_count,
-    min(outlet.id) AS only_outlet_id
+    (array_agg(outlet.id))[1] AS only_outlet_id
   FROM public.pos_outlets outlet
   WHERE outlet.tenant_id = tenant.id AND outlet.is_active = true
 ) outlet_counts ON true

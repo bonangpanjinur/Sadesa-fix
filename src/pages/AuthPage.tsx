@@ -80,7 +80,7 @@ export default function AuthPage() {
     }
 
     const fieldErrors: Record<string, string> = {};
-    result.error.errors.forEach((err) => {
+    result.error.issues.forEach((err) => {
       const field = err.path[0];
       if (typeof field === 'string' && !fieldErrors[field]) {
         fieldErrors[field] = err.message;
@@ -103,7 +103,7 @@ export default function AuthPage() {
     const result = schema.safeParse(formData);
     const fieldError = result.success
       ? undefined
-      : result.error.errors.find((error) => error.path[0] === field)?.message;
+      : result.error.issues.find((error) => error.path[0] === field)?.message;
     setErrors(prev => ({ ...prev, [field]: fieldError ?? '' }));
   };
 
