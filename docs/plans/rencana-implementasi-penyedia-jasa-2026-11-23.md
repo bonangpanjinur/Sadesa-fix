@@ -1,7 +1,7 @@
 # Rencana Implementasi Fitur Penyedia Jasa SaDesa
 
 **Branch kerja:** `penyedia-jasa`
-**Status:** fase 0 selesai sebagian; fase 1 selesai; fase 2 selesai secara lokal; fase 3 pilot tersedia namun production belum; fase 4–6 belum selesai dan memerlukan kelanjutan/policy operasional.
+**Status per 23 November 2026:** Fase 0 selesai sebagian; Fase 1 selesai di branch; Fase 2 implementasinya selesai di branch tetapi belum divalidasi di staging; Fase 3 pilot manual selesai namun gateway production belum; Fase 4 dan 6 belum selesai; Fase 5 belum dimulai dan rental tetap ditutup. Perubahan kode Fase 1–2 sudah dipush ke branch ini. Migration 158/159 belum diterapkan ke production.
 **Target utama:** marketplace jasa lokal dengan kategori dinamis, listing jasa provider, tarif berbasis unit, pembayaran aman, dan payout terkontrol.
 
 ## Arah produk
@@ -31,7 +31,7 @@ Akun bisnis tetap eksklusif: satu akun hanya dapat menjadi salah satu dari pedag
 
 **Hasil yang ditargetkan:** provider dapat membuat beberapa jasa yang dapat ditampilkan di direktori.
 
-**Status: SELESAI.** Katalog provider, preview kartu, arsip aman, detail listing, dan filter direktori telah tersedia.
+**Status: SELESAI DI BRANCH; STAGING/PRODUCTION BELUM DIVERIFIKASI.** Katalog provider, preview kartu, arsip aman, detail listing, dan filter direktori tersedia dalam implementasi branch `penyedia-jasa`.
 
 Database dan keamanan:
 
@@ -62,7 +62,7 @@ Frontend buyer:
 
 **Hasil yang ditargetkan:** request menyimpan snapshot listing, unit, quantity/durasi, dan breakdown harga.
 
-**Status: SELESAI SECARA LOKAL.** UI buyer/provider dan RPC/migration sudah terhubung untuk detail per unit, quote, invoice snapshot, biaya perjalanan, expiry, dan re-quote. Migration belum diterapkan atau diuji pada staging/production.
+**Status: IMPLEMENTASI SELESAI DI BRANCH; VALIDASI STAGING DAN DEPLOYMENT BELUM.** UI buyer/provider serta RPC/migration telah disiapkan untuk detail per unit, quote, invoice snapshot, biaya perjalanan, expiry, dan re-quote. Migration 158/159 belum diterapkan ke production; staging E2E/RLS juga belum diverifikasi.
 
 - [x] Buyer memilih listing, bukan hanya provider.
 - [x] Form request menerima quantity dan detail sesuai unit; RPC memvalidasi dan menyimpan snapshot pekerjaan.
@@ -84,7 +84,7 @@ Form dinamis per pricing unit:
 
 ### Fase 3 — pembayaran aman
 
-**Status pilot: SELESAI. Status production: BELUM SELESAI.**
+**Status: SELESAI SEBAGIAN — pilot manual tersedia; pembayaran gateway production BELUM SELESAI.**
 
 Pilot manual yang sudah tersedia:
 
@@ -120,7 +120,7 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 
 ### Fase 5 — rental dan jadwal
 
-**Status: BELUM DIMULAI / RENTAL TETAP DITUTUP.** Jangan membuka tombol rental sebelum semua kontrol berikut tersedia:
+**Status: BELUM DIMULAI — RENTAL TETAP DITUTUP.** Jangan membuka tombol rental sebelum semua kontrol berikut tersedia:
 
 - [ ] Availability calendar dan conflict check.
 - [ ] Booking hold dengan expiry.
@@ -144,29 +144,23 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 
 ## Status keseluruhan dan pekerjaan yang harus segera dikerjakan
 
-### Sudah selesai
+### Selesai pada implementasi branch
 
-1. Branch kerja terpisah dan tidak mengubah `main`.
-2. Audit dan rencana implementasi.
-3. Role `service_provider` eksklusif.
-4. Kategori/subkategori jasa dinamis.
-5. Provider profile dan verifikasi provider.
-6. Listing jasa multi-item per provider.
-7. Unit tarif jam/hari/proyek/selesai.
-8. Minimum quantity dan validasi ownership/RLS/RPC.
-9. Request dari listing dengan snapshot unit dan harga minimum.
-10. Quote provider berbasis harga-unit × quantity dengan fee server-side.
-11. Pembayaran pilot melalui admin/escrow, bukti pembayaran, dispute, refund, dan payout manual.
+1. Branch kerja `penyedia-jasa` terpisah; `main` tidak diubah. Perubahan fitur telah dipush ke GitHub.
+2. Audit dan rencana implementasi, role `service_provider` eksklusif, kategori/subkategori dinamis, serta profil dan verifikasi provider.
+3. Katalog listing multi-item, unit tarif jam/hari/proyek/selesai, minimum quantity, detail listing, filter buyer, dan pengarsipan listing dengan ownership check.
+4. Request dari listing dengan snapshot unit/harga; form dinamis per unit; quote harga-unit × quantity dengan fee server-side; invoice snapshot, expiry quote, dan re-quote.
+5. Pilot pembayaran manual melalui admin/platform, upload bukti privat, review admin, dispute/refund, dan payout manual.
 
-### Harus segera dikerjakan — urutan prioritas
+### Belum selesai / belum diverifikasi
 
-1. **Payout method provider terverifikasi:** tabel rekening/QRIS payout, masking, verifikasi admin, default method, dan snapshot ke payout queue.
-2. **Invoice buyer Phase 2:** selesai secara lokal; deploy migration dan staging E2E masih harus dilakukan.
-3. **Enforce expiry quote:** RPC, expiry payment/acceptance, dan re-quote telah diimplementasikan lokal; validasi staging masih diperlukan.
-4. **Form unit dinamis:** selesai secara lokal; uji buyer/provider staging masih diperlukan.
-5. **Normalisasi status listing:** tetapkan kontrak final `DRAFT/PENDING/PUBLISHED/REJECTED/ARCHIVED` atau dokumentasikan resmi penggunaan `VERIFIED + is_active`.
-6. **Detail listing, filter buyer, dan arsip provider:** selesai pada Fase 1.
-7. **Staging E2E/RLS test:** uji buyer/provider/admin dengan akun berbeda, termasuk ownership listing, minimum quantity, quote expiry, dan payout authorization.
+1. **Validasi staging Fase 1–2:** migrasi/bootstrap yang relevan, E2E buyer/provider/admin, RLS/ownership, arsip listing, minimum quantity, snapshot invoice, expiry/re-quote, dan otorisasi payout belum dibuktikan di staging.
+2. **Prasyarat deployment production:** migration 158/159 belum diterapkan. Tunggu bukti backup/PITR yang terverifikasi serta detail staging; jalankan dan verifikasi staging dahulu sebelum menilai deployment production. Audit production terakhir bersifat read-only.
+3. **Fase 0:** finalisasi biaya transport/kunjungan, batas quantity/durasi, fee dan biaya transfer, serta persetujuan operasional untuk expiry quote 7 hari dan kebijakan pembatalan/deadline.
+4. **Fase 3 production:** payment intent, idempotency, webhook tervalidasi, status gateway, retry aman, dan reconciliation worker.
+5. **Fase 4 payout:** metode payout provider yang dimasking dan diverifikasi admin, snapshot metode, status transfer/reconciliation, bukti transfer, dan maker-checker.
+6. **Fase 6 operasional/trust:** timeline status, dashboard SLA/assignee, rating setelah completion final, laporan rekonsiliasi, abuse/report, serta refresh/filter inbox.
+7. **Fase 5 rental:** belum dimulai; tetap ditutup sampai seluruh kontrol availability, deposit, handover/return, late fee, refund, cancellation, dan no-show tersedia.
 
 ### Belum boleh dibuka
 
@@ -179,11 +173,11 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 
 | Route | Fungsi | Status |
 |---|---|---|
-| `/services` | Direktori listing jasa, kategori, pencarian, filter | Sebagian selesai |
+| `/services` | Direktori listing jasa, kategori, pencarian, filter | Implementasi selesai di branch; staging/production belum diverifikasi |
 | `/services/:listingId` | Detail jasa dan profil provider; request dimulai dari listing terpilih | Selesai |
 | `/services/requests/new` | Request dari listing terpilih | Sebagian selesai melalui dialog |
-| `/services/requests` | Request buyer, invoice, pembayaran, status, dispute | Fase 2 selesai lokal; perlu staging E2E |
-| `/services/provider-history` | Inbox pekerjaan dan status provider | Fase 2 selesai lokal; perlu staging E2E |
+| `/services/requests` | Request buyer, invoice, pembayaran, status, dispute | Implementasi Fase 2 selesai di branch; perlu staging E2E |
+| `/services/provider-history` | Inbox pekerjaan dan status provider | Implementasi tersedia di branch; perlu staging E2E dan penyelesaian fitur operasional Fase 6 |
 | `/services/provider/listings` | CRUD listing provider | Sudah ada dengan route aktual `/services/provider-listings` |
 | `/services/provider/payout` | Metode payout provider dan status verifikasi | Belum |
 | `/admin/services` | Review provider, listing, payment, payout, laporan | Sebagian selesai |
