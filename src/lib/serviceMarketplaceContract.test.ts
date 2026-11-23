@@ -13,8 +13,19 @@ const requesterPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceRequ
 const providerPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderHistoryPage.tsx'), 'utf8');
 const adminPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServicesPage.tsx'), 'utf8');
 const disputesPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceDisputesPage.tsx'), 'utf8');
+const offeringsMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/156_20261123170000_service_offerings_and_pricing.sql'), 'utf8');
+const listingsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderListingsPage.tsx'), 'utf8');
+const adminOfferingsPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceOfferingsPage.tsx'), 'utf8');
 
 describe('service marketplace transaction contract', () => {
+  it('supports reviewed provider offerings and all pricing units', () => {
+    expect(offeringsMigration).toContain('CREATE TABLE IF NOT EXISTS public.service_offerings');
+    expect(offeringsMigration).toContain("'PER_HOUR','PER_DAY','PER_PROJECT','PER_COMPLETION'");
+    expect(offeringsMigration).toContain('service_provider_upsert_offering');
+    expect(offeringsMigration).toContain('service_create_request_v3');
+    expect(listingsPage).toContain("service_provider_upsert_offering");
+    expect(adminOfferingsPage).toContain("service_admin_review_offering");
+  });
   it('publishes profiles atomically and requires verification before booking', () => {
     expect(providerRegistration).toContain("rpc('service_publish_profile'");
     expect(migration).toContain("verification_status = 'PENDING'");

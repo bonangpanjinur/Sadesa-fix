@@ -147,6 +147,8 @@ const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
 const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
+const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
+const AdminServiceOfferingsPage = lazy(() => import("./pages/admin/AdminServiceOfferingsPage"));
 
 // Courier Pages
 const CourierHistoryPage = lazy(() => import("./pages/courier/CourierHistoryPage"));
@@ -583,6 +585,8 @@ const App = () => (
                   <ServiceProviderHistoryPage />
                 </ProtectedRoute>
               } />
+              <Route path="/services/provider-listings" element={<ServiceProviderListingsPage />} />
+              <Route path="/admin/services/offerings" element={<AdminServiceOfferingsPage />} />
               <Route path="/help" element={<HelpPage />} />
               <Route path="/contact" element={<HelpPage />} />
               <Route path="/about" element={<AboutPage />} />
