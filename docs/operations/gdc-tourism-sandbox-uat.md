@@ -7,9 +7,9 @@
 
 ## 1. Hasil readiness saat runbook ini ditulis
 
-Belum ada UAT provider atau database yang dijalankan. Execution environment pengembangan tidak memiliki URL/kunci Supabase staging, kredensial sandbox GDC, `psql`, Supabase CLI, atau Deno. Karena itu tidak ada bukti migration 158 diterapkan, Edge Function terdeploy, QR dibuat, atau status settlement berhasil.
+Belum ada UAT provider atau database yang dijalankan. Execution environment pengembangan tidak memiliki URL/kunci Supabase staging, kredensial sandbox GDC, `psql`, Supabase CLI, atau Deno. Karena itu tidak ada bukti migration 158–159 diterapkan, Edge Function terdeploy, QR dibuat, settlement berhasil, tiket diterbitkan, atau check-in tercatat.
 
-Implementasi saat ini menguji jalur pembayaran untuk booking `CONFIRMED` dan `UNPAID`. Settlement mengubah `tourism_bookings.payment_status` menjadi `PAID`; implementasi **belum menerbitkan tiket atau menyediakan check-in**, sehingga UAT pembayaran bukan UAT perjalanan penuh. Rekonsiliasi GDC wisata hanya berjalan saat buyer memanggil status; belum ada worker wisata untuk buyer yang menutup halaman. Timeout create yang membuat hasil provider tidak diketahui tetapi belum menyimpan `reference_no` tidak dapat direkonsiliasi otomatis. Perilaku tersebut adalah blocker produksi.
+Branch kini menyediakan migration 159 dan UI untuk menerbitkan satu QR tiket grup per booking hanya setelah settlement GDC valid, serta check-in satu kali untuk seluruh grup oleh `admin_desa` desa terkait atau admin global. Kode sudah memiliki tes kontrak dan build lokal, tetapi **belum diterapkan atau diuji pada PostgreSQL/Supabase staging**, jadi tiket/check-in belum terverifikasi runtime. Rekonsiliasi GDC wisata masih hanya berjalan saat buyer meminta status; belum ada worker wisata untuk buyer yang menutup halaman. Timeout create yang tidak menyimpan `reference_no` belum dapat direkonsiliasi otomatis. Itu tetap blocker pilot/produksi.
 
 ## 2. Batas aman dan kontrol environment
 
@@ -18,7 +18,7 @@ Semua langkah provider harus menggunakan akun/kredensial sandbox dari GDC dan pr
 Konfirmasi sebelum test:
 
 - Project ref dan `VITE_SUPABASE_URL` adalah staging yang sama; gunakan data sintetis dan akun buyer/admin khusus UAT.
-- Database staging telah menjalankan bootstrap canonical sampai 158 **melalui prosedur staging yang disetujui**, termasuk 156–157. Script staging sekarang menerapkan seluruh bundle; jangan menjalankannya tanpa tinjauan risiko dan staging DB URL yang benar.
+- Database staging telah menjalankan bootstrap canonical sampai 159 **melalui prosedur staging yang disetujui**, termasuk 156–158. Script staging sekarang menerapkan seluruh bundle; jangan menjalankannya tanpa tinjauan risiko dan staging DB URL yang benar.
 - `verify_jwt = true` untuk `gdc-tourism-payment`; function versi commit yang diuji sudah dideploy ke project staging.
 - Runtime secret Supabase managed tersedia; secret GDC yang dipasang adalah khusus sandbox. Pastikan host di `GDC_API_BASE_URL` tetap sandbox.
 - Pemilik product/finance/ops telah memilih model beneficiary sandbox dan memverifikasi MID/account sandbox melalui GDC. Jangan membuat mapping dari nama desa atau mengisi MID dummy.
@@ -42,13 +42,15 @@ order by environment, status;
 select to_regclass('public.gdc_tourism_payments') as tourism_ledger,
        to_regprocedure('public.start_gdc_tourism_payment(uuid,uuid,uuid,uuid)') as start_rpc,
        to_regprocedure('public.record_gdc_tourism_qr_result(uuid,text,text,text,boolean)') as qr_result_rpc,
-       to_regprocedure('public.settle_gdc_tourism_payment(uuid,uuid,text,uuid,text,numeric,timestamp with time zone)') as settle_rpc;
+       to_regprocedure('public.settle_gdc_tourism_payment(uuid,uuid,text,uuid,text,numeric,timestamp with time zone)') as settle_rpc,
+       to_regprocedure('public.checkin_tourism_group_ticket(uuid)') as group_ticket_checkin_rpc;
 
 select c.relname, c.relrowsecurity
 from pg_class c
 join pg_namespace n on n.oid = c.relnamespace
 where n.nspname = 'public'
-  and c.relname in ('gdc_tourism_payments','tourism_gdc_village_accounts','tourism_gdc_settings')
+  and c.relname in ('gdc_tourism_payments','tourism_gdc_village_accounts','tourism_gdc_settings',
+                    'tourism_group_tickets','tourism_group_ticket_checkins')
 order by c.relname;
 
 select has_function_privilege('authenticated',
@@ -59,7 +61,7 @@ select has_function_privilege('authenticated',
   as service_role_can_settle;
 ```
 
-Harapan: semua relation/function ditemukan, RLS aktif pada tabel ledger/settings/mapping, `authenticated_can_settle=false`, dan `service_role_can_settle=true`. Saat gate belum disetujui, setting tetap `enabled=false`. Catat hasil tanpa connection string atau data beneficiary.
+Harapan: semua relation/function ditemukan, RLS aktif pada ledger/settings/mapping/tabel tiket/audit, `authenticated_can_settle=false`, dan `service_role_can_settle=true`. Tabel tiket hanya dapat dibaca buyer pemilik booking; petugas menggunakan RPC check-in dan tidak membaca token tiket dari tabel. Saat gate belum disetujui, setting tetap `enabled=false`. Catat hasil tanpa connection string atau data beneficiary.
 
 ## 3. Data fixture UAT
 
@@ -90,9 +92,13 @@ Untuk setiap kasus isi kolom **Hasil aktual**, **Pass/Fail**, **waktu UTC**, **o
 | IDEM-01 | Klik create dua kali cepat dan ulangi setelah refresh halaman. | Maksimal satu active attempt; response mengembalikan payment/reference/QR yang sama; tidak ada attempt provider aktif ganda. Catat apakah kontrak external-ID GDC memastikan deduplikasi saat response pertama timeout. |
 | STATUS-01 | Periksa status QR yang belum dibayar. | GDC response identity/reference/service code cocok; status tetap pending; polling lebih cepat dari throttle tidak menghubungi provider berulang. |
 | PAID-01 | Bayar QR menggunakan hanya metode pembayaran uji GDC sandbox yang disetujui. Query status berulang sampai terminal. | Provider melaporkan status paid (`00`), reference/external/partner ID cocok, currency IDR dan nominal tepat; ledger wisata dan booking `payment_status` berubah ke `PAID` satu kali. Ulang query tidak menduplikasi. Order marketplace tidak berubah. |
+| TICKET-01 | Setelah PAID valid, buyer muat ulang `/tourism/bookings`; cek tabel tiket melalui query read-only yang disetujui. Ulangi query status dan settlement. | Tepat satu tiket grup `ISSUED` untuk satu booking, `group_size = tourism_bookings.persons`; QR hanya terlihat pada akun buyer pemilik; tidak ada tiket untuk unpaid, `PAID_REVIEW`, mismatch atau booking lain. Retry tidak membuat tiket kedua. |
+| CHECKIN-01 | Pada tanggal kunjungan lokal `Asia/Jakarta`, petugas `admin_desa` desa yang tepat scan QR lalu menekan “Validasi & check-in”. Scan kode yang sama untuk kedua kalinya. | Scan pertama `CHECKED_IN`, seluruh grup dicatat sekali dengan actor/waktu; scan ulang `ALREADY_USED`; satu row audit dan satu tiket redeemed. Tidak ada check-in sebagian. |
+| CHECKIN-02 | Uji QR tidak valid, petugas desa lain, buyer biasa, booking bukan tanggal hari ini, tiket void/tidak eligible, dan akses langsung ke tabel token. | Ditolak tanpa membocorkan detail lintas desa; tidak ada mutasi untuk semua skenario negatif; authenticated user tidak dapat membaca tiket milik user lain atau memanggil hak settlement. |
+| TICKET-LIFE-01 | Coba menandai booking PAID sebagai `COMPLETED` sebelum check-in dan membatalkannya sebelum workflow refund tersedia. Setelah check-in, ulangi complete sesuai aturan tanggal. | Complete sebelum redeem dan cancel booking paid ditolak; setelah redemption, transisi selesai yang sah berhasil. Pembatalan tidak menghapus/menjual ulang kuota tanpa keputusan refund. |
 | FAIL-01 | Gunakan skenario reject/failed resmi sandbox GDC, bila tersedia. | Tidak ada status paid; tidak ada settlement marketplace; kuota/status booking mengikuti kebijakan yang disetujui dan tidak tertandai lunas. |
 | EXP-01 | Biarkan QR melewati expiry tanpa membayar, lalu query status. | Status menjadi expired secara aman; booking tidak menjadi paid; UI tidak menawarkan QR baru secara otomatis. Pastikan kapan kapasitas booking/hold dilepas—flow booking hold saat ini 24 jam dan belum diselaraskan otomatis ke TTL QR 15 menit. |
-| LATE-01 | Bila GDC sandbox memungkinkan: bayar sesudah window payment/hold yang disetujui, lalu query. | Payment `PAID_REVIEW`, booking tidak auto-paid/confirmed ulang, ada alasan review, buyer mendapat instruksi bantuan. Tidak ada tiket (ticket issuance belum tersedia). |
+| LATE-01 | Bila GDC sandbox memungkinkan: bayar sesudah window payment/hold yang disetujui, lalu query. | Payment `PAID_REVIEW`, booking tidak auto-paid/confirmed ulang, ada alasan review, buyer mendapat instruksi bantuan. Tidak ada tiket otomatis untuk pembayaran `PAID_REVIEW`; penerbitan setelah keputusan manual membutuhkan workflow terpisah yang belum tersedia. |
 | MISMATCH-01 | Gunakan simulator/mocked response staging yang terkontrol untuk amount/currency/reference mismatch; jangan memanipulasi transaksi dana nyata. | Status tidak menjadi paid; state masuk review/error aman; booking tidak berubah; bukti mencakup log tersanitasi. |
 | TIMEOUT-01 | Simulasikan provider timeout saat create dan saat query menggunakan proxy/mock yang disetujui. | Query timeout tetap `UNKNOWN`, bukan paid/failed; tidak membuat QR ganda. Jika create sukses di provider tapi response hilang, pastikan cara rekonsiliasi berdasarkan partner/external reference tersedia. **Saat ini tidak ada recovery otomatis jika reference belum tersimpan; kasus ini blocker sampai kontrak/provider lookup diuji dan runbook manual dibuat.** |
 | DB-01 | Coba panggil settlement RPC sebagai authenticated user biasa dan ubah payment ledger melalui anon/authenticated API. | Ditolak karena privilege/RLS; hanya service role yang dapat menyelesaikan pembayaran atau menulis ledger. |
@@ -118,14 +124,14 @@ Jangan mengunggah QR/payment payload aktif ke issue umum, chat, dokumentasi repo
 
 ### Lulus “Sandbox payment flow” hanya jika
 
-- database staging menegaskan migration 156–158 dan grant/RLS/unique index sesuai;
-- create, status pending, paid valid, duplicate query, expiry, failure, negative authorization, mismatch/timeout test, log redaction, dan marketplace regression selesai serta dibuktikan;
+- database staging menegaskan migration 156–159 dan grant/RLS/unique index serta RPC ticket sesuai;
+- create, status pending, paid valid, duplicate query/ticket, check-in dan replay, expiry, failure, negative authorization, mismatch/timeout test, log redaction, dan marketplace regression selesai serta dibuktikan;
 - nominal/reference/currency cocok pada database dan GDC sandbox; tidak ada settlement silang antar-domain;
 - fitur flag dimatikan setelah UAT dan seluruh anomali mempunyai owner serta rencana penanganan.
 
 ### Tidak sama dengan “siap pilot/produksi”
 
-Walaupun sandbox payment flow lulus, **jangan** nyatakan sistem siap pilot/produksi sebelum beneficiary dan aliran dana disetujui Product/Finance/Ops, reconciler asynchronous dan penanganan create-unknown siap, UI/operasi refund/manual review tersedia, tiket/check-in dibangun dan diuji, runbook support/monitoring/kill switch disetujui, serta UAT desa ditandatangani. Migration 158 dan function harus dilalui melalui deployment staging resmi; tidak ada perubahan production dari runbook ini.
+Walaupun sandbox payment flow dan tiket/check-in lulus, **jangan** nyatakan sistem siap pilot/produksi sebelum beneficiary dan aliran dana disetujui Product/Finance/Ops, reconciler asynchronous dan penanganan create-unknown siap, UI/operasi refund/manual review tersedia, tiket/check-in migration 159 diverifikasi runtime, runbook support/monitoring/kill switch disetujui, serta UAT desa ditandatangani. Migration 158–159 dan function harus melalui deployment staging resmi; tidak ada perubahan production dari runbook ini.
 
 ## 7. Keputusan dan blocker yang terbuka
 
@@ -136,7 +142,7 @@ Walaupun sandbox payment flow lulus, **jangan** nyatakan sistem siap pilot/produ
 | B-03 | Model beneficiary per desa vs merchant/operator induk + payout | Product/Finance/Ops | Belum diputuskan; mapping dilarang diisi sebelum verifikasi. |
 | B-04 | Pemilik setting DB dan secret flag sandbox, prosedur approval dan penonaktifan | Platform/Security | Belum diset; kedua gate harus tetap false sampai staging window disetujui. |
 | B-05 | Worker query/reconciliation tourism dan alert backlog payment unknown | Backend/Operations | Belum ada; polling buyer saja tidak cukup untuk reliabilitas produksi. |
-| B-06 | Tiket, check-in, refund, manual review workflow, dan status operasi | Product/Backend/Ops | Belum termasuk implementasi pembayaran fase ini. |
+| B-06 | Tiket/check-in runtime, refund, manual review workflow, dan status operasi | Product/Backend/Ops | Kode tiket grup dan check-in ada di branch (migration 159); belum diterapkan atau diuji di staging. Refund/manual review operasional tetap belum tersedia. |
 | B-07 | Masa berlaku QR 15 menit dibanding booking capacity hold 24 jam dan kebijakan rebook/refund | Product/Ops/Finance | Belum diselaraskan; perlu keputusan sebelum expiry UAT dinyatakan lulus. |
 
 **Status keseluruhan saat ini: BLOCKED / NOT RUN.** Lingkungan pengembangan tidak memiliki akses untuk menjalankan UAT. Jangan ubah status menjadi `PASS` sampai bukti tiap kasus dan persetujuan owner tersedia.

@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Package, Plus, Edit, Trash2, Users, Clock, Star, Eye, EyeOff, DollarSign } from 'lucide-react';
+import { Package, Plus, Edit, Trash2, Users, Clock, Star, Eye, EyeOff, DollarSign, TicketCheck } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { TourismInventoryManager } from '@/components/desa/TourismInventoryManager';
+import { TourismGroupTicketCheckIn } from '@/components/desa/TourismGroupTicketCheckIn';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -80,7 +81,7 @@ const BOOKING_STATUS: Record<string, { label: string; color: string }> = {
 };
 
 export default function DesaPaketWisataPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<TourismPackage | null>(null);
@@ -250,6 +251,9 @@ export default function DesaPaketWisataPage() {
                 <Badge variant="destructive" className="ml-1">{activePendingCount}</Badge>
               )}
             </TabsTrigger>
+            <TabsTrigger value="checkin" className="gap-2">
+              <TicketCheck className="h-4 w-4" /> Check-in tiket
+            </TabsTrigger>
           </TabsList>
 
           {/* Packages Tab */}
@@ -374,6 +378,10 @@ export default function DesaPaketWisataPage() {
                 })}
               </div>
             )}
+          </TabsContent>
+
+          <TabsContent value="checkin">
+            <TourismGroupTicketCheckIn canCheckIn={Boolean(villageId) || isAdmin} />
           </TabsContent>
         </Tabs>
       </div>

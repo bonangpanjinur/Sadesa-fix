@@ -27,6 +27,15 @@ interface TourismBookingRow {
   created_at: string;
 }
 interface TourismPackageRow { id: string; name: string; }
+interface TourismGroupTicketRow {
+  id: string;
+  booking_id: string;
+  ticket_code: string;
+  group_size: number;
+  status: 'ISSUED' | 'REDEEMED' | 'VOID';
+  issued_at: string;
+  checked_in_at: string | null;
+}
 
 const paymentStatusLabel: Record<string, string> = {
   CREATING: 'Menyiapkan QR', PENDING: 'Menunggu pembayaran', UNKNOWN: 'Status belum pasti',
@@ -61,12 +70,27 @@ export default function TourismBookingsPage() {
     },
   });
   const nameById = new Map(packages.map((item) => [item.id, item.name]));
+  const bookingIds = rows.map((row) => row.id);
+  const { data: tickets = [], isError: ticketsError, isLoading: ticketsLoading } = useQuery<TourismGroupTicketRow[]>({
+    queryKey: ['my-tourism-group-tickets', user?.id, bookingIds],
+    enabled: !!user?.id && bookingIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase.from('tourism_group_tickets')
+        .select('id, booking_id, ticket_code, group_size, status, issued_at, checked_in_at')
+        .in('booking_id', bookingIds).order('issued_at', { ascending: false });
+      if (error) throw error;
+      return (data || []) as TourismGroupTicketRow[];
+    },
+  });
 
   const createMutation = useMutation({
     mutationFn: (bookingId: string) => createOrGetGdcTourismPayment(bookingId),
     onSuccess: (payment) => {
       setPayments((previous) => ({ ...previous, [payment.booking_id]: payment }));
-      if (payment.status === 'PAID') void queryClient.invalidateQueries({ queryKey: ['my-tourism-bookings', user?.id] });
+      if (payment.status === 'PAID') {
+        void queryClient.invalidateQueries({ queryKey: ['my-tourism-bookings', user?.id] });
+        void queryClient.invalidateQueries({ queryKey: ['my-tourism-group-tickets', user?.id] });
+      }
       if (payment.status === 'PAID_REVIEW') toast({ title: 'Pembayaran perlu diperiksa', description: 'Hubungi admin desa; jangan lakukan pembayaran kedua.' });
     },
     onError: (error) => toast({ title: 'Pembayaran belum dapat dimulai', description: error instanceof Error ? error.message : 'Silakan coba lagi nanti.', variant: 'destructive' }),
@@ -75,7 +99,10 @@ export default function TourismBookingsPage() {
     mutationFn: (bookingId: string) => queryGdcTourismPaymentStatus(bookingId),
     onSuccess: (payment) => {
       setPayments((previous) => ({ ...previous, [payment.booking_id]: payment }));
-      if (payment.status === 'PAID') void queryClient.invalidateQueries({ queryKey: ['my-tourism-bookings', user?.id] });
+      if (payment.status === 'PAID') {
+        void queryClient.invalidateQueries({ queryKey: ['my-tourism-bookings', user?.id] });
+        void queryClient.invalidateQueries({ queryKey: ['my-tourism-group-tickets', user?.id] });
+      }
       if (payment.status === 'PAID_REVIEW') toast({ title: 'Pembayaran perlu diperiksa', description: 'Hubungi admin desa; status ini tidak menerbitkan tiket otomatis.' });
     },
     onError: (error) => toast({ title: 'Status belum dapat dipastikan', description: error instanceof Error ? error.message : 'Silakan periksa lagi beberapa saat nanti.', variant: 'destructive' }),
@@ -114,6 +141,7 @@ export default function TourismBookingsPage() {
 
           {rows.map((booking) => {
             const payment = payments[booking.id];
+            const ticket = tickets.find((item) => item.booking_id === booking.id);
             const canPay = booking.status === 'CONFIRMED' && booking.payment_status !== 'PAID';
             const payState = payment?.status || (booking.payment_status === 'PAID' ? 'PAID' : null);
             const qrVisible = payment?.status === 'PENDING' && !!payment.qr_content;
@@ -156,6 +184,24 @@ export default function TourismBookingsPage() {
                   {payment?.status === 'UNKNOWN' && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Hasil request belum pasti. Gunakan tombol pulihkan di bawah; sistem memakai reference yang sama agar tidak membuat attempt baru.</p>}
                   {payment?.status === 'PAID' && <p className="flex items-center gap-2 text-sm text-emerald-700"><CheckCircle2 className="h-4 w-4" />Pembayaran terverifikasi. Ikuti instruksi admin desa untuk kunjungan.</p>}
                   {payment?.status === 'PAID_REVIEW' && <p className="text-sm text-destructive">Pembayaran masuk ke pemeriksaan manual dan belum menerbitkan tiket otomatis. Hubungi admin desa.</p>}
+                  {ticket && (
+                    <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 text-center">
+                      <div className="flex items-center justify-center gap-2 font-semibold text-emerald-800">
+                        <CheckCircle2 className="h-4 w-4" />Tiket grup · {ticket.group_size} peserta
+                      </div>
+                      {ticket.status === 'ISSUED' ? (
+                        <>
+                          <div className="mx-auto w-fit rounded-lg border bg-white p-3"><QRCodeSVG value={ticket.ticket_code} size={208} level="M" includeMargin aria-label={`Tiket grup ${ticket.group_size} peserta`} /></div>
+                          <p className="text-xs text-muted-foreground">Tunjukkan QR ini kepada petugas saat kunjungan. Satu kali scan akan check-in seluruh grup.</p>
+                        </>
+                      ) : ticket.status === 'REDEEMED' ? (
+                        <p className="text-sm text-emerald-800">Tiket sudah digunakan pada {ticket.checked_in_at ? format(new Date(ticket.checked_in_at), 'd MMM yyyy, HH:mm', { locale: id }) : 'waktu yang tercatat'}.</p>
+                      ) : <p className="text-sm text-muted-foreground">Tiket ini tidak lagi berlaku. Hubungi admin desa.</p>}
+                    </div>
+                  )}
+                  {!ticket && booking.payment_status === 'PAID' && ticketsError && <p className="text-sm text-amber-800">Data tiket belum dapat dimuat. Muat ulang halaman atau hubungi admin desa; status lunas tidak berubah.</p>}
+                  {!ticket && booking.payment_status === 'PAID' && ticketsLoading && <p className="text-sm text-amber-800">Pembayaran tercatat lunas. Tiket grup sedang dimuat.</p>}
+                  {!ticket && booking.payment_status === 'PAID' && !ticketsLoading && !ticketsError && <p className="text-sm text-amber-800">Pembayaran tercatat lunas tetapi tiket belum tersedia. Jangan membuat booking baru; hubungi admin desa.</p>}
                   {payment?.status === 'EXPIRED' && payment.reference_no && (
                     <Button variant="outline" className="w-full" disabled={busy} onClick={() => statusMutation.mutate(booking.id)}>
                       Periksa pembayaran yang terlambat
