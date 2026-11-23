@@ -16,6 +16,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { toast } from '@/hooks/use-toast';
 import { formatPrice, safeGoBack } from '@/lib/utils';
+import { validateTourismBookingInput } from '@/lib/tourismBookingValidation';
 import { format, addDays } from 'date-fns';
 
 interface TourismPackage {
@@ -73,7 +74,7 @@ export default function TourismBookingPage() {
     enabled: !!pkg?.village_id,
   });
 
-  const personCount = parseInt(persons) || 1;
+  const personCount = Number.parseInt(persons, 10) || 0;
   const guideRate = guides.find(g => g.id === selectedGuideId)?.daily_rate || 0;
   const packageTotal = (pkg?.price || 0) * personCount;
   const guideTotal = guideRate * (pkg?.duration_days || 1);
@@ -109,11 +110,19 @@ export default function TourismBookingPage() {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!visitDate) { toast({ title: 'Pilih tanggal kunjungan', variant: 'destructive' }); return; }
-    if (!contactName.trim()) { toast({ title: 'Isi nama kontak', variant: 'destructive' }); return; }
-    if (!contactPhone.trim()) { toast({ title: 'Isi nomor HP', variant: 'destructive' }); return; }
-    if (pkg && personCount < pkg.min_persons) {
-      toast({ title: `Minimal ${pkg.min_persons} peserta`, variant: 'destructive' }); return;
+    const validationError = validateTourismBookingInput({
+      isPackageActive: pkg?.is_active === true,
+      visitDate,
+      earliestVisitDate: minDate,
+      persons: personCount,
+      minPersons: pkg?.min_persons ?? 1,
+      maxPersons: pkg?.max_persons ?? 1,
+      contactName,
+      contactPhone,
+    });
+    if (validationError) {
+      toast({ title: validationError, variant: 'destructive' });
+      return;
     }
     bookMutation.mutate();
   };
@@ -137,6 +146,19 @@ export default function TourismBookingPage() {
         <div className="p-6 text-center">
           <p className="text-muted-foreground">Paket wisata tidak ditemukan</p>
           <Button variant="outline" className="mt-4" onClick={() => navigate(-1)}>Kembali</Button>
+        </div>
+        <BottomNav />
+      </div>
+    );
+  }
+
+  if (!pkg.is_active) {
+    return (
+      <div className="mobile-shell bg-background">
+        <Header />
+        <div className="p-6 text-center space-y-4">
+          <p className="text-muted-foreground">Paket wisata ini sedang tidak menerima booking.</p>
+          <Button variant="outline" onClick={() => navigate('/tourism')}>Jelajahi wisata lain</Button>
         </div>
         <BottomNav />
       </div>
@@ -240,6 +262,7 @@ export default function TourismBookingPage() {
                     type="number"
                     min={pkg.min_persons}
                     max={pkg.max_persons}
+                    step={1}
                     value={persons}
                     onChange={e => setPersons(e.target.value)}
                   />
@@ -282,11 +305,11 @@ export default function TourismBookingPage() {
               <CardContent className="space-y-4">
                 <div className="space-y-2">
                   <Label>Nama Lengkap *</Label>
-                  <Input value={contactName} onChange={e => setContactName(e.target.value)} placeholder="Nama pemesan" />
+                  <Input value={contactName} maxLength={120} onChange={e => setContactName(e.target.value)} placeholder="Nama pemesan" />
                 </div>
                 <div className="space-y-2">
                   <Label>No. HP / WhatsApp *</Label>
-                  <Input value={contactPhone} onChange={e => setContactPhone(e.target.value)} placeholder="08xxxxxxxxxx" />
+                  <Input value={contactPhone} maxLength={24} inputMode="tel" onChange={e => setContactPhone(e.target.value)} placeholder="08xxxxxxxxxx" />
                 </div>
               </CardContent>
             </Card>
