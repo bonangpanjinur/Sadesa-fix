@@ -43,6 +43,14 @@ interface Guide {
   is_available: boolean;
 }
 
+interface PackageAvailability {
+  service_date: string;
+  capacity: number;
+  reserved: number;
+  available: number;
+  is_closed: boolean;
+}
+
 export default function TourismBookingPage() {
   const { packageId } = useParams<{ packageId: string }>();
   const navigate = useNavigate();
@@ -55,7 +63,7 @@ export default function TourismBookingPage() {
   const [notes, setNotes] = useState('');
   const [selectedGuideId, setSelectedGuideId] = useState<string>('');
   const [requestId] = useState(() => crypto.randomUUID());
-  const [submittedBooking, setSubmittedBooking] = useState<{ total_price: number; booking_id: string } | null>(null);
+  const [submittedBooking, setSubmittedBooking] = useState<{ total_price: number; booking_id: string; hold_expires_at: string } | null>(null);
 
   const { data: pkg, isLoading: pkgLoading } = useQuery<TourismPackage | null>({
     queryKey: ['tourism-package-detail', packageId],
@@ -73,6 +81,20 @@ export default function TourismBookingPage() {
       return (data || []) as Guide[];
     },
     enabled: !!pkg?.village_id,
+  });
+
+  const availabilityQuery = useQuery<PackageAvailability[]>({
+    queryKey: ['tourism-package-availability', pkg?.id, visitDate],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_tourism_package_availability' as never, {
+        p_package_id: pkg!.id,
+        p_from_date: visitDate,
+        p_to_date: visitDate,
+      } as never);
+      if (error) throw error;
+      return (data || []) as unknown as PackageAvailability[];
+    },
+    enabled: !!pkg?.id && /^\d{4}-\d{2}-\d{2}$/.test(visitDate),
   });
 
   const personCount = Number.parseInt(persons, 10) || 0;
@@ -96,7 +118,7 @@ export default function TourismBookingPage() {
         p_request_id: requestId,
       } as never);
       if (error) throw error;
-      return data as unknown as { booking_id: string; total_price: number };
+      return data as unknown as { booking_id: string; total_price: number; hold_expires_at: string };
     },
     onSuccess: (booking) => {
       setSubmittedBooking(booking);
@@ -120,6 +142,15 @@ export default function TourismBookingPage() {
     });
     if (validationError) {
       toast({ title: validationError, variant: 'destructive' });
+      return;
+    }
+    const availability = availabilityQuery.data?.[0];
+    if (availabilityQuery.isError || !availability) {
+      toast({ title: 'Tanggal belum tersedia', description: 'Pilih tanggal yang dibuka pengelola dan coba periksa kembali.', variant: 'destructive' });
+      return;
+    }
+    if (availability.is_closed || availability.available < personCount) {
+      toast({ title: 'Kapasitas tidak mencukupi', description: `Sisa kuota tanggal ini ${availability.available} peserta.`, variant: 'destructive' });
       return;
     }
     bookMutation.mutate();
@@ -173,6 +204,9 @@ export default function TourismBookingPage() {
           <h2 className="text-xl font-bold">Permintaan Booking Terkirim</h2>
           <p className="text-muted-foreground text-sm max-w-xs">
             Permintaan untuk <strong>{pkg.name}</strong> sudah dikirim ke admin desa. Booking ini belum dikonfirmasi dan belum dibayar; admin desa akan menghubungi Anda.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Kapasitas ditahan sampai {new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(submittedBooking.hold_expires_at))} WIB.
           </p>
           <div className="bg-muted rounded-xl p-4 text-left space-y-2">
             <div className="flex justify-between text-sm">
@@ -253,6 +287,18 @@ export default function TourismBookingPage() {
                 <div className="space-y-2">
                   <Label>Tanggal Kunjungan *</Label>
                   <Input type="date" min={minDate} value={visitDate} onChange={e => setVisitDate(e.target.value)} />
+                  {visitDate && availabilityQuery.isFetching && <p className="text-xs text-muted-foreground">Memeriksa kuota tanggal...</p>}
+                  {visitDate && !availabilityQuery.isFetching && availabilityQuery.data?.[0] && (
+                    <p className="text-xs text-muted-foreground">
+                      {availabilityQuery.data[0].is_closed
+                        ? 'Tanggal ini ditutup oleh pengelola.'
+                        : `Sisa kuota: ${availabilityQuery.data[0].available} dari ${availabilityQuery.data[0].capacity} peserta.`}
+                    </p>
+                  )}
+                  {visitDate && !availabilityQuery.isFetching && !availabilityQuery.isError && availabilityQuery.data?.length === 0 && (
+                    <p className="text-xs text-amber-700">Tanggal ini belum dibuka untuk booking.</p>
+                  )}
+                  {visitDate && availabilityQuery.isError && <p className="text-xs text-destructive">Ketersediaan gagal diperiksa. Coba lagi.</p>}
                 </div>
                 <div className="space-y-2">
                   <Label>Jumlah Peserta *</Label>
@@ -334,7 +380,7 @@ export default function TourismBookingPage() {
               </CardContent>
             </Card>
 
-            <Button type="submit" className="w-full" size="lg" disabled={bookMutation.isPending}>
+            <Button type="submit" className="w-full" size="lg" disabled={bookMutation.isPending || availabilityQuery.isFetching}>
               {bookMutation.isPending ? (
                 <><Loader2 className="h-4 w-4 mr-2 animate-spin" /> Memproses...</>
               ) : 'Kirim Permintaan Booking'}
