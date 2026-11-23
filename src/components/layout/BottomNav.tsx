@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Home, Receipt, User, Search } from 'lucide-react';
+import { Home, Map, Receipt, User, Search } from 'lucide-react';
 import { useCart } from '@/contexts/CartContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -11,6 +11,7 @@ import { FloatingCartButton } from './FloatingCartButton';
 const navItems = [
   { path: '/', icon: Home, label: 'Beranda' },
   { path: '/products', icon: Search, label: 'Jelajah' },
+  { path: '/tourism', icon: Map, label: 'Wisata' },
   { path: '/orders', icon: Receipt, label: 'Pesanan' },
   { path: '/account', icon: User, label: 'Akun' },
 ];
@@ -118,7 +119,7 @@ export const BottomNav = React.forwardRef<HTMLElement, React.HTMLAttributes<HTML
       <FloatingCartButton />
       <nav ref={ref} aria-label="Navigasi utama" className="safe-area-bottom fixed bottom-3 left-3 right-3 z-30 mx-auto flex max-w-[480px] gap-1 rounded-[1.75rem] border border-white/80 bg-white/90 px-2 pt-2 shadow-[0_18px_45px_-18px_rgba(20,45,35,0.38)] backdrop-blur-2xl">
         {navItems.map(({ path, icon: Icon, label }) => {
-        const isActive = location.pathname === path;
+        const isActive = location.pathname === path || (path === '/tourism' && location.pathname.startsWith('/tourism/'));
         const badgeCount = getBadgeCount(path);
 
         return (

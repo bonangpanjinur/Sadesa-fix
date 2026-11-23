@@ -774,6 +774,8 @@ const Index = () => {
         <>
           <h1 className="sr-only">Belanja kuliner dan layanan lokal di SaDesa</h1>
           <div className="mt-6 space-y-6 pb-6">
+          <HomeServiceCards />
+          <MealTimeReminder />
           {activeOrder && (
             <Dialog>
               <DialogTrigger asChild>
@@ -808,17 +810,12 @@ const Index = () => {
               </DialogContent>
             </Dialog>
           )}
-          {orderedSections.filter((section) => section.id !== 'contextual-recommendation').map((section) => {
+          {orderedSections.filter((section) => section.id !== 'contextual-recommendation' && section.id !== 'categories').map((section) => {
             const content = renderSection(section.id);
             if (!content) return null;
             return (
               <div key={section.id}>
                 {content}
-                {section.id === 'categories' && (
-                  <div className="mt-5">
-                    <MealTimeReminder />
-                  </div>
-                )}
               </div>
             );
           })}

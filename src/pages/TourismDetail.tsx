@@ -11,13 +11,35 @@ import {
   MessageCircle,
   Instagram,
   Eye,
-  ChevronRight
+  ChevronRight,
+  Phone,
+  ExternalLink,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fetchTourismById } from '@/lib/api';
 import { safeGoBack } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tourism } from '@/types';
+
+function safeWebUrl(value?: string | null): string | null {
+  const input = value?.trim();
+  if (!input) return null;
+  try {
+    const url = new URL(/^https?:\/\//i.test(input) ? input : `https://${input}`);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}
+
+function safeTelephoneHref(value?: string | null): string | null {
+  const input = value?.trim();
+  if (!input) return null;
+  const sanitized = input.replace(/[^\d+]/g, '');
+  const digits = sanitized.replace(/\D/g, '');
+  return digits.length >= 8 && digits.length <= 15 ? `tel:${sanitized}` : null;
+}
 
 export default function TourismDetail() {
   const { id } = useParams();
@@ -71,9 +93,16 @@ export default function TourismDetail() {
     );
   }
 
-  const handleWhatsAppClick = () => {
-    window.open(tourism.waLink, '_blank');
-  };
+  const whatsappUrl = safeWebUrl(tourism.waLink);
+  const phoneHref = safeTelephoneHref(tourism.villageContactPhone);
+  const villageSocialLink = Object.values(tourism.villageSocialMedia || {}).find(value => safeWebUrl(value));
+  const socialUrl = safeWebUrl(tourism.sosmedLink) || safeWebUrl(villageSocialLink);
+  const hasCoordinates = Number.isFinite(tourism.locationLat)
+    && Number.isFinite(tourism.locationLng)
+    && (tourism.locationLat !== 0 || tourism.locationLng !== 0);
+  const mapsUrl = hasCoordinates
+    ? `https://www.google.com/maps/search/?api=1&query=${tourism.locationLat},${tourism.locationLng}`
+    : null;
 
   return (
     <div className="mobile-shell bg-card flex flex-col min-h-screen relative">
@@ -150,20 +179,68 @@ export default function TourismDetail() {
           <div className="flex gap-3 my-6">
             <div className="flex-1 bg-secondary rounded-2xl p-3 text-center border border-border">
               <Clock className="h-4 w-4 text-muted-foreground mx-auto mb-1" />
-              <div className="font-bold text-sm text-foreground">Setiap Hari</div>
-              <div className="text-[10px] text-muted-foreground">Waktu Kunjungan</div>
+              <div className="font-bold text-sm text-foreground">Perlu konfirmasi</div>
+              <div className="text-[10px] text-muted-foreground">Jam kunjungan</div>
             </div>
             <div className="flex-1 bg-secondary rounded-2xl p-3 text-center border border-border">
               <Star className="h-4 w-4 text-gold mx-auto mb-1" />
-              <div className="font-bold text-sm text-foreground">Gratis</div>
-              <div className="text-[10px] text-muted-foreground">Tidak Ada Tiket</div>
+              <div className="font-bold text-sm text-foreground">Tanya pengelola</div>
+              <div className="text-[10px] text-muted-foreground">Harga dan tiket</div>
             </div>
           </div>
 
           <h3 className="font-bold text-foreground mb-2">Tentang Wisata</h3>
           <p className="text-sm text-muted-foreground leading-relaxed mb-6">
-            {tourism.description}
+            {tourism.description || 'Informasi destinasi belum dilengkapi. Silakan hubungi pengelola untuk keterangan lebih lanjut.'}
           </p>
+
+          <div className="bg-secondary rounded-2xl p-4 mb-6 border border-border">
+            <h3 className="font-bold text-foreground mb-3">Kontak dan lokasi</h3>
+            <div className="flex flex-wrap gap-2">
+              {phoneHref && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={phoneHref}><Phone className="h-4 w-4 mr-2" />Telepon pengelola</a>
+                </Button>
+              )}
+              {whatsappUrl && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+                    <MessageCircle className="h-4 w-4 mr-2" />WhatsApp
+                  </a>
+                </Button>
+              )}
+              {socialUrl && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={socialUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="h-4 w-4 mr-2" />Media sosial
+                  </a>
+                </Button>
+              )}
+              {mapsUrl && (
+                <Button asChild variant="outline" size="sm">
+                  <a href={mapsUrl} target="_blank" rel="noopener noreferrer">
+                    <MapPin className="h-4 w-4 mr-2" />Buka peta
+                  </a>
+                </Button>
+              )}
+            </div>
+            {!phoneHref && !whatsappUrl && !socialUrl && (
+              <p className="text-sm text-muted-foreground">
+                Kontak destinasi belum tersedia.{' '}
+                <Link to={`/village/${tourism.villageId}`} className="font-semibold text-primary underline underline-offset-2">
+                  Lihat kontak desa
+                </Link>
+              </p>
+            )}
+            {!hasCoordinates && (
+              <p className="mt-3 text-xs text-muted-foreground">
+                Lokasi peta belum dicantumkan; hubungi pengelola sebelum berkunjung.
+              </p>
+            )}
+            <p className="mt-3 text-xs text-muted-foreground">
+              Wisata ini ditampilkan sebagai informasi. Pemesanan dan pembayaran belum dibuka.
+            </p>
+          </div>
 
           {tourism.facilities.length > 0 && (
             <>
@@ -186,23 +263,27 @@ export default function TourismDetail() {
 
       {/* Sticky CTA */}
       <div className="absolute bottom-0 w-full bg-card border-t border-border p-4 px-6 shadow-lg flex gap-3 z-20">
-        {tourism.sosmedLink && (
-          <Button
-            variant="outline"
-            size="icon"
-            onClick={() => window.open(tourism.sosmedLink, '_blank')}
-            className="flex-shrink-0"
-          >
-            <Instagram className="h-5 w-5" />
+        {whatsappUrl ? (
+          <Button asChild className="flex-1 bg-primary text-primary-foreground shadow-brand font-bold">
+            <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
+              <MessageCircle className="h-5 w-5 mr-2" />Hubungi lewat WhatsApp
+            </a>
+          </Button>
+        ) : phoneHref ? (
+          <Button asChild className="flex-1 bg-primary text-primary-foreground shadow-brand font-bold">
+            <a href={phoneHref}><Phone className="h-5 w-5 mr-2" />Telepon pengelola</a>
+          </Button>
+        ) : socialUrl ? (
+          <Button asChild className="flex-1 bg-primary text-primary-foreground shadow-brand font-bold">
+            <a href={socialUrl} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="h-5 w-5 mr-2" />Hubungi melalui media sosial
+            </a>
+          </Button>
+        ) : (
+          <Button asChild variant="outline" className="flex-1 font-bold">
+            <Link to={`/village/${tourism.villageId}`}>Lihat kontak desa</Link>
           </Button>
         )}
-        <Button
-          onClick={handleWhatsAppClick}
-          className="flex-1 bg-primary text-primary-foreground shadow-brand font-bold"
-        >
-          <MessageCircle className="h-5 w-5 mr-2" />
-          Hubungi Pengelola
-        </Button>
       </div>
     </div>
   );

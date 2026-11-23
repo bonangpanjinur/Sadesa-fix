@@ -125,6 +125,8 @@ export interface Tourism {
   locationLng: number;
   waLink: string;
   sosmedLink?: string;
+  villageContactPhone?: string;
+  villageSocialMedia?: Record<string, string>;
   facilities: string[];
   isActive: boolean;
   viewCount?: number;

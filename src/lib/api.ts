@@ -681,7 +681,7 @@ export async function fetchVillages(): Promise<Village[]> {
 
 // Fetch tourism spots
 export async function fetchTourism(): Promise<Tourism[]> {
-  const cached = getCached<Tourism[]>('tourism');
+  const cached = getCached<Tourism[]>('tourism-public-v2');
   if (cached) return cached;
 
   const { data, error } = await supabase
@@ -689,31 +689,39 @@ export async function fetchTourism(): Promise<Tourism[]> {
     .select(`
       *,
       villages (
-        name
+        name,
+        contact_phone,
+        social_media
       )
-    `);
+    `)
+    .eq('is_active', true);
 
   if (error) {
     console.error('Error fetching tourism:', error);
     return [];
   }
 
-  const result = (data || []).map(t => ({
-    id: t.id,
-    villageId: t.village_id,
-    villageName: t.villages?.name || '',
-    name: t.name,
-    description: t.description || '',
-    image: villageImages[t.village_id] || t.image_url || villageBojong,
-    locationLat: Number(t.location_lat) || 0,
-    locationLng: Number(t.location_lng) || 0,
-    waLink: t.wa_link || '',
-    sosmedLink: t.sosmed_link || '',
-    facilities: t.facilities || [],
-    isActive: t.is_active,
-    viewCount: t.view_count,
-  }));
-  setCache('tourism', result);
+  const result = (data || []).map(t => {
+    const village = Array.isArray(t.villages) ? t.villages[0] : t.villages;
+    return {
+      id: t.id,
+      villageId: t.village_id,
+      villageName: village?.name || '',
+      name: t.name,
+      description: t.description || '',
+      image: villageImages[t.village_id] || t.image_url || villageBojong,
+      locationLat: Number(t.location_lat) || 0,
+      locationLng: Number(t.location_lng) || 0,
+      waLink: t.wa_link || '',
+      sosmedLink: t.sosmed_link || '',
+      villageContactPhone: village?.contact_phone || '',
+      villageSocialMedia: (village?.social_media as Record<string, string> | null) || {},
+      facilities: t.facilities || [],
+      isActive: t.is_active,
+      viewCount: t.view_count,
+    };
+  });
+  setCache('tourism-public-v2', result);
   return result;
 }
 
@@ -724,10 +732,13 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
     .select(`
       *,
       villages (
-        name
+        name,
+        contact_phone,
+        social_media
       )
     `)
     .eq('id', id)
+    .eq('is_active', true)
     .maybeSingle();
 
   if (error || !data) {
@@ -735,10 +746,11 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
     return null;
   }
 
+  const village = Array.isArray(data.villages) ? data.villages[0] : data.villages;
   return {
     id: data.id,
     villageId: data.village_id,
-    villageName: data.villages?.name || '',
+    villageName: village?.name || '',
     name: data.name,
     description: data.description || '',
     image: villageImages[data.village_id] || data.image_url || villageBojong,
@@ -746,6 +758,8 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
     locationLng: Number(data.location_lng) || 0,
     waLink: data.wa_link || '',
     sosmedLink: data.sosmed_link || '',
+    villageContactPhone: village?.contact_phone || '',
+    villageSocialMedia: (village?.social_media as Record<string, string> | null) || {},
     facilities: data.facilities || [],
     isActive: data.is_active,
     viewCount: data.view_count,
