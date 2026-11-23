@@ -12,6 +12,7 @@ const providerRegistration = readFileSync(resolve(process.cwd(), 'src/components
 const requesterPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceRequestsPage.tsx'), 'utf8');
 const providerPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderHistoryPage.tsx'), 'utf8');
 const adminPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServicesPage.tsx'), 'utf8');
+const adminPayoutControls = readFileSync(resolve(process.cwd(), 'src/components/admin/ServicePayoutControls.tsx'), 'utf8');
 const disputesPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceDisputesPage.tsx'), 'utf8');
 const offeringsMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/156_20261123170000_service_offerings_and_pricing.sql'), 'utf8');
 const listingsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderListingsPage.tsx'), 'utf8');
@@ -161,7 +162,8 @@ describe('service marketplace transaction contract', () => {
     expect(migration).toContain('Actual bank transfer reference is required');
     expect(migration).toContain('external_transfer_reference = trim(p_external_transfer_reference)');
     expect(migration).toContain("REVOKE ALL ON FUNCTION public.service_admin_release_payout(uuid,text) FROM PUBLIC, anon, authenticated");
-    expect(adminPage).toContain("p_external_transfer_reference: transferReference");
+    expect(adminPage).not.toContain("db.rpc('service_admin_release_payout'");
+    expect(adminPayoutControls).toContain("p_external_transfer_reference: reference.trim()");
   });
 
   it('keeps refund approved separate from refund transfer reconciliation', () => {
