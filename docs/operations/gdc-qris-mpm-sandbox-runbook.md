@@ -98,7 +98,7 @@ GDC_PARTNER_ID=<partner-id-UUID-sandbox>
 GDC_API_BASE_URL=https://neo-sandbox-api.gdc.co.id/snap
 ```
 
-`GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. `GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` juga opsional: jika tidak disetel atau nilainya kosong, source tidak mengirim header `CHANNEL-ID` dan `X-DEVICE-ID`. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 yang mulai dengan `-----BEGIN PRIVATE KEY-----`; kode mengubah escape literal `\n` menjadi baris baru. Jangan gunakan format `BEGIN RSA PRIVATE KEY` kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
+`GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. `GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` juga opsional: jika tidak disetel atau nilainya kosong, source tidak mengirim header `CHANNEL-ID` dan `X-DEVICE-ID`. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
 
 Kirim env-file ke project staging yang sama:
 

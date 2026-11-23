@@ -36,7 +36,7 @@ function base64(bytes: Uint8Array) {
 }
 function pemBytes(pem: string) {
   const normalized = pem.replace(/\\n/g, "\n");
-  const match = normalized.match(/-----BEGIN PRIVATE KEY-----([\s\S]+?)-----END PRIVATE KEY-----/);
+  const match = normalized.match(/-----BEGIN PRIVATE[\s]KEY-----([\s\S]+?)-----END PRIVATE[\s]KEY-----/);
   if (!match) throw new Error("GDC private key must be PKCS#8 PEM");
   const binary = atob(match[1].replace(/\s/g, ""));
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));

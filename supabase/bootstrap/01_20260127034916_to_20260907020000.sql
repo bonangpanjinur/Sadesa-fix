@@ -35766,10 +35766,15 @@ BEGIN
   FOR v_table IN
     SELECT DISTINCT c.table_schema, c.table_name
     FROM information_schema.columns c
+    JOIN pg_catalog.pg_class AS rel ON rel.relname = c.table_name
+    JOIN pg_catalog.pg_namespace AS ns
+      ON ns.oid = rel.relnamespace
+     AND ns.nspname = c.table_schema
     WHERE c.table_schema = 'public'
       AND c.column_name = 'tenant_id'
       AND c.table_name LIKE 'pos_%'
       AND c.table_name <> 'pos_tenants'
+      AND rel.relkind IN ('r', 'p')
   LOOP
     EXECUTE format(
       'DROP TRIGGER IF EXISTS enforce_active_pos_tenant_mutation ON %I.%I',
