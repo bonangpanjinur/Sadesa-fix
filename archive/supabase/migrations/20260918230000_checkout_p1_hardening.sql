@@ -5,10 +5,14 @@
 -- 4) reject online checkout while the provider is disabled;
 -- 5) provide a scoped buyer RPC for transfer proof updates.
 
-REVOKE ALL ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)
-  FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)
-  TO service_role;
+DO $checkout_legacy_overload_acl$
+BEGIN
+  IF to_regprocedure('public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)') IS NOT NULL THEN
+    EXECUTE 'REVOKE ALL ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric) FROM PUBLIC, anon, authenticated';
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric) TO service_role';
+  END IF;
+END;
+$checkout_legacy_overload_acl$;
 
 CREATE OR REPLACE FUNCTION public.create_marketplace_checkout(
   p_items jsonb,
