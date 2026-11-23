@@ -849,7 +849,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/admin/orders" element={
-                <ProtectedRoute allowedRoles={['admin']}>
+                <ProtectedRoute allowedRoles={['admin', 'super_admin']}>
                   <AdminOrdersPage />
                 </ProtectedRoute>
               } />

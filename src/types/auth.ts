@@ -1,6 +1,6 @@
 // Auth and Role types
 
-export type AppRole = 'admin' | 'buyer' | 'verifikator' | 'merchant' | 'courier' | 'admin_desa' | 'service_provider';
+export type AppRole = 'admin' | 'super_admin' | 'buyer' | 'verifikator' | 'merchant' | 'courier' | 'admin_desa' | 'service_provider';
 
 export interface UserWithRoles {
   id: string;
@@ -22,6 +22,12 @@ export const ROLE_CONFIGS: Record<AppRole, RoleConfig> = {
     label: 'Admin Pusat',
     redirectPath: '/admin',
     allowedPaths: ['/admin', '/admin/*'],
+  },
+  super_admin: {
+    role: 'super_admin',
+    label: 'Super Admin',
+    redirectPath: '/admin/orders',
+    allowedPaths: ['/admin/orders'],
   },
   admin_desa: {
     role: 'admin_desa',
@@ -62,7 +68,7 @@ export const ROLE_CONFIGS: Record<AppRole, RoleConfig> = {
 };
 
 // Priority order for role-based redirect (higher priority roles redirect first)
-export const ROLE_PRIORITY: AppRole[] = ['admin', 'admin_desa', 'verifikator', 'merchant', 'courier', 'service_provider', 'buyer'];
+export const ROLE_PRIORITY: AppRole[] = ['admin', 'super_admin', 'admin_desa', 'verifikator', 'merchant', 'courier', 'service_provider', 'buyer'];
 
 export function getRedirectPathForRoles(roles: AppRole[]): string {
   for (const role of ROLE_PRIORITY) {
