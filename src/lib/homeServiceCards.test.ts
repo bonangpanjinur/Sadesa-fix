@@ -6,11 +6,12 @@ import {
 } from './homeServiceCards';
 
 describe('homepage service cards', () => {
-  it('keeps the three requested primary categories and their routes', () => {
+  it('keeps the primary categories, including the direct Wisata route', () => {
     expect(HOMEPAGE_SERVICE_CARDS.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: 'Makanan & Minuman', href: '/products?type=kuliner' },
       { title: 'Ojek', href: '/ride' },
       { title: 'Belanja', href: '/products?type=belanja' },
+      { title: 'Wisata', href: '/tourism' },
     ]);
   });
 
@@ -33,6 +34,7 @@ describe('homepage service cards', () => {
       food: 'https://example.com/food.webp',
       ojek: null,
       shopping: null,
+      tourism: null,
     });
   });
 });
