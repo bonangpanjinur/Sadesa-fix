@@ -145,6 +145,7 @@ const AdminSEOPage = lazy(() => import("./pages/admin/AdminSEOPage"));
 const AdminExpeditionProvidersPage = lazy(() => import("./pages/admin/AdminExpeditionProvidersPage"));
 const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
+const ServiceOfferingDetailsPage = lazy(() => import("./pages/ServiceOfferingDetailsPage"));
 const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
 const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
@@ -579,6 +580,7 @@ const App = () => (
               <Route path="/file-handler" element={<PwaFileHandlerPage />} />
               <Route path="/protocol-handler" element={<PwaProtocolHandlerPage />} />
               <Route path="/services" element={<ServicesPage />} />
+              <Route path="/services/:listingId" element={<ServiceOfferingDetailsPage />} />
               <Route path="/services/requests" element={<ServiceRequestsPage />} />
               <Route path="/services/provider-history" element={
                 <ProtectedRoute allowedRoles={['service_provider']}>

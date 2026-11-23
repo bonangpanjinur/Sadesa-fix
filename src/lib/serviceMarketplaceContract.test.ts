@@ -17,6 +17,10 @@ const offeringsMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstr
 const listingsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderListingsPage.tsx'), 'utf8');
 const adminOfferingsPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceOfferingsPage.tsx'), 'utf8');
 const unitQuotesMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/157_20261123180000_service_unit_quotes_and_invoice.sql'), 'utf8');
+const offeringDetailsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceOfferingDetailsPage.tsx'), 'utf8');
+const archiveMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/158_20261123190000_service_provider_archive_offering.sql'), 'utf8');
+const phase2Migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/159_20261123193000_service_unit_request_and_quote_expiry.sql'), 'utf8');
+const appRouter = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
 
 describe('service marketplace transaction contract', () => {
   it('supports reviewed provider offerings and all pricing units', () => {
@@ -27,15 +31,53 @@ describe('service marketplace transaction contract', () => {
     expect(listingsPage).toContain("service_provider_upsert_offering");
     expect(adminOfferingsPage).toContain("service_admin_review_offering");
   });
+  it('completes Phase 1 listing discovery, detail, preview, and safe archive contracts', () => {
+    expect(servicesPage).toContain('service_area');
+    expect(servicesPage).toContain('Filter unit tarif');
+    expect(servicesPage).toContain('Filter rating minimum');
+    expect(servicesPage).toContain('Harga mulai maks.');
+    expect(appRouter).toContain('path="/services/:listingId"');
+    expect(offeringDetailsPage).toContain("rpc('service_create_request_v4'");
+    expect(offeringDetailsPage).toContain('p_offering_id: listing.id');
+    expect(listingsPage).toContain('Preview kartu jasa');
+    expect(listingsPage).toContain('service_provider_archive_offering');
+    expect(archiveMigration).toContain("verification_status = 'ARCHIVED'");
+    expect(archiveMigration).toContain('profile.provider_id = auth.uid()');
+    expect(archiveMigration).toContain('request and invoice snapshots remain unchanged');
+  });
   it('calculates unit quotes and invoice totals at the database boundary', () => {
     expect(unitQuotesMigration).toContain('minimum_quantity');
     expect(unitQuotesMigration).toContain('service_provider_propose_quote');
     expect(unitQuotesMigration).toContain('v_total := round((p_unit_price * p_quantity) + p_travel_fee, 2)');
     expect(unitQuotesMigration).toContain("offer_expires_at = now() + interval '7 days'");
     expect(unitQuotesMigration).toContain('trg_service_validate_offering_request_quantity');
-    expect(servicesPage).toContain('p_requested_quantity: quantity');
+    expect(offeringDetailsPage).toContain('p_requested_quantity: quantity');
     expect(providerPage).toContain('service_provider_propose_quote');
   });
+  it('persists unit-specific buyer details, travel fee, invoice snapshots, and quote expiry enforcement', () => {
+    expect(phase2Migration).toContain('CREATE OR REPLACE FUNCTION public.service_create_request_v4(');
+    expect(phase2Migration).toContain("v_offering.pricing_unit = 'PER_HOUR'");
+    expect(phase2Migration).toContain("v_offering.pricing_unit = 'PER_DAY'");
+    expect(phase2Migration).toContain("v_offering.pricing_unit = 'PER_PROJECT'");
+    expect(phase2Migration).toContain("v_offering.pricing_unit = 'PER_COMPLETION'");
+    expect(phase2Migration).toContain("offer_expires_at = now() + interval '7 days'");
+    expect(phase2Migration).toContain('Quote has expired; ask the provider for a new quote');
+    expect(phase2Migration).toContain('v_request.payment_due_at <= now()');
+    expect(offeringDetailsPage).toContain('workStartTime');
+    expect(offeringDetailsPage).toContain('workStartDate');
+    expect(offeringDetailsPage).toContain('workScope');
+    expect(offeringDetailsPage).toContain('acceptanceCriteria');
+    expect(requesterPage).toContain('Rincian invoice jasa');
+    expect(requesterPage).toContain('Batas pembayaran');
+    expect(requesterPage).toContain('Estimasi payout provider');
+    expect(providerPage).toContain('p_travel_fee: travelFee');
+    expect(providerPage).toContain('Biaya perjalanan (Rp)');
+    expect(providerPage).toContain('ProviderWorkDetails');
+    expect(providerPage).toContain('canProposeQuote');
+    expect(requesterPage).toContain('quoteExpired');
+    expect(requesterPage).toContain('request.status === \'WAITING_PAYMENT\' && !quoteExpired');
+  });
+
   it('publishes profiles atomically and requires verification before booking', () => {
     expect(providerRegistration).toContain("rpc('service_publish_profile'");
     expect(migration).toContain("verification_status = 'PENDING'");
@@ -79,11 +121,11 @@ describe('service marketplace transaction contract', () => {
   });
 
   it('keeps service discovery and provider onboarding distinct while gating rentals', () => {
-    expect(servicesPage).toContain('categoryGroups');
-    expect(servicesPage).toContain("p_service_type: 'JOB'");
-    expect(servicesPage).toContain('Penyewaan barang / perlengkapan');
-    expect(servicesPage).toContain('Penyewaan (belum tersedia)');
-    expect(servicesPage).toContain('disabled={selectedCategoryIsRental}');
+    expect(servicesPage).toContain(".from('service_categories')");
+    expect(servicesPage).toContain('canRegisterProvider');
+    expect(offeringDetailsPage).toContain("slug === 'sewa'");
+    expect(offeringDetailsPage).toContain('Penyewaan belum tersedia');
+    expect(offeringDetailsPage).toContain("rpc('service_create_request_v4'");
     expect(providerRegistration).toContain('providerGroups');
     expect(providerRegistration).toContain('Keahlian yang ditawarkan');
   });

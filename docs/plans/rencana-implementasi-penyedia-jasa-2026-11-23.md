@@ -1,7 +1,7 @@
 # Rencana Implementasi Fitur Penyedia Jasa SaDesa
 
 **Branch kerja:** `penyedia-jasa`
-**Status:** fase 0 selesai sebagian; fase 1 selesai dengan gap minor; fase 2 berjalan dan fondasi server-side selesai sebagian; fase 3 pilot tersedia; fase 4–6 belum selesai.
+**Status:** fase 0 selesai sebagian; fase 1 selesai; fase 2 selesai secara lokal; fase 3 pilot tersedia namun production belum; fase 4–6 belum selesai dan memerlukan kelanjutan/policy operasional.
 **Target utama:** marketplace jasa lokal dengan kategori dinamis, listing jasa provider, tarif berbasis unit, pembayaran aman, dan payout terkontrol.
 
 ## Arah produk
@@ -31,7 +31,7 @@ Akun bisnis tetap eksklusif: satu akun hanya dapat menjadi salah satu dari pedag
 
 **Hasil yang ditargetkan:** provider dapat membuat beberapa jasa yang dapat ditampilkan di direktori.
 
-**Status: SELESAI DENGAN GAP MINOR.** Katalog provider sudah usable; detail listing, filter lanjutan, archive action, dan normalisasi status perlu dirapikan.
+**Status: SELESAI.** Katalog provider, preview kartu, arsip aman, detail listing, dan filter direktori telah tersedia.
 
 Database dan keamanan:
 
@@ -40,7 +40,7 @@ Database dan keamanan:
 - [x] `pricing_unit`, `min_price`, `minimum_quantity`, dan `estimated_duration_minutes` tersedia.
 - [x] RLS read publik hanya untuk listing aktif dan terverifikasi dari provider aktif dan terverifikasi.
 - [x] Create/update/review dilakukan melalui RPC dengan ownership check.
-- [~] Status review saat ini menggunakan `PENDING`, `VERIFIED`, `REJECTED`, dan `ARCHIVED`; nomenklatur final `DRAFT/PUBLISHED` belum dinormalisasi.
+- [x] Kontrak status memakai `PENDING`, `VERIFIED`, `REJECTED`, dan `ARCHIVED`; `VERIFIED + is_active=true` berarti ditayangkan, sedangkan arsip memakai `ARCHIVED + is_active=false`.
 
 Frontend provider:
 
@@ -49,38 +49,38 @@ Frontend provider:
 - [x] Pilihan subkategori dinamis dari database.
 - [x] Pilihan unit tarif dan minimum quantity.
 - [x] Status review dan catatan admin tersedia pada database/admin review.
-- [~] Preview kartu jasa khusus sebelum submit belum dibuat.
-- [ ] Tombol arsip belum tersedia di UI provider; hard delete listing yang pernah dipakai transaksi tetap tidak dibuka oleh RLS.
+- [x] Preview kartu jasa khusus sebelum submit.
+- [x] Provider dapat mengarsipkan listing melalui RPC ownership-checked; hard delete tidak tersedia dan snapshot request/invoice lama tetap dipertahankan.
 
 Frontend buyer:
 
 - [x] Direktori menampilkan listing terverifikasi dan harga mulai dengan unit tarif.
-- [ ] Filter unit tarif, area, harga minimum, dan rating belum lengkap.
-- [ ] Route detail listing sebelum request belum dibuat.
+- [x] Filter unit tarif, area layanan, batas harga mulai, dan rating.
+- [x] Route detail listing sebelum request: `/services/:listingId`.
 
 ### Fase 2 — request dan invoice berbasis unit
 
 **Hasil yang ditargetkan:** request menyimpan snapshot listing, unit, quantity/durasi, dan breakdown harga.
 
-**Status: BERJALAN / SELESAI SEBAGIAN.** Fondasi server-side sudah selesai. Pekerjaan terdekat adalah invoice buyer, expiry enforcement saat acceptance/payment, input biaya perjalanan, dan form dinamis per unit.
+**Status: SELESAI SECARA LOKAL.** UI buyer/provider dan RPC/migration sudah terhubung untuk detail per unit, quote, invoice snapshot, biaya perjalanan, expiry, dan re-quote. Migration belum diterapkan atau diuji pada staging/production.
 
 - [x] Buyer memilih listing, bukan hanya provider.
-- [~] Form request sudah menerima quantity berdasarkan unit; form spesifik jadwal/durasi dan acceptance criteria belum lengkap.
+- [x] Form request menerima quantity dan detail sesuai unit; RPC memvalidasi dan menyimpan snapshot pekerjaan.
 - [x] Provider dapat mengirim quote `unit_price` dan `quantity`.
 - [x] Total quote dihitung server-side sebagai harga-unit × quantity + biaya tambahan tervalidasi.
-- [~] Biaya perjalanan sudah didukung RPC, tetapi belum tersedia sebagai input UI aktif.
+- [x] Provider dapat mengisi biaya perjalanan pada quote; total tetap dihitung dan fee/payout disimpan server-side.
 - [x] Quote memiliki expiry server-side 7 hari.
 - [x] RPC membuat snapshot harga/unit dan fee; client tidak menentukan total final.
-- [~] Buyer menyetujui total final melalui flow lama, tetapi belum menampilkan breakdown invoice baru secara lengkap.
-- [ ] Invoice buyer menampilkan harga jasa, fee platform, biaya perjalanan, deadline pembayaran, expiry quote, dan estimasi payout.
-- [ ] Acceptance/payment menolak quote yang sudah kadaluarsa dan menyediakan mekanisme quote ulang.
+- [x] Buyer menyetujui quote final dan melihat breakdown harga unit, quantity, perjalanan, fee, total, expiry, deadline, dan estimasi payout.
+- [x] Invoice buyer menampilkan harga jasa, fee platform, biaya perjalanan, deadline pembayaran, expiry quote, dan estimasi payout dari snapshot server.
+- [x] Acceptance dan pengajuan bukti pembayaran baru menolak quote kedaluwarsa; provider dapat mengirim quote ulang bila belum ada bukti aktif dan deadline pembayaran belum lewat.
 
-Form dinamis yang masih harus dibuat:
+Form dinamis per pricing unit:
 
-- [ ] Per jam: jumlah jam dan waktu mulai.
-- [ ] Per hari: jumlah hari serta tanggal mulai/selesai.
-- [ ] Per proyek: scope, deliverable, dan estimasi selesai.
-- [ ] Per selesai: deskripsi output dan acceptance criteria.
+- [x] Per jam: quantity jam dan waktu mulai.
+- [x] Per hari: quantity hari serta tanggal mulai/selesai.
+- [x] Per proyek: scope, deliverable, dan estimasi selesai.
+- [x] Per selesai: deskripsi output dan acceptance criteria.
 
 ### Fase 3 — pembayaran aman
 
@@ -161,11 +161,11 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 ### Harus segera dikerjakan — urutan prioritas
 
 1. **Payout method provider terverifikasi:** tabel rekening/QRIS payout, masking, verifikasi admin, default method, dan snapshot ke payout queue.
-2. **Invoice buyer Phase 2:** tampilkan breakdown harga-unit, quantity, biaya perjalanan, fee platform, total, deadline, expiry quote, dan estimasi payout.
-3. **Enforce expiry quote:** RPC acceptance/payment harus menolak quote kadaluarsa dan menyediakan quote ulang.
-4. **Form unit dinamis:** jam membutuhkan waktu mulai; hari membutuhkan tanggal mulai/selesai; project membutuhkan scope/deliverable; selesai membutuhkan acceptance criteria.
+2. **Invoice buyer Phase 2:** selesai secara lokal; deploy migration dan staging E2E masih harus dilakukan.
+3. **Enforce expiry quote:** RPC, expiry payment/acceptance, dan re-quote telah diimplementasikan lokal; validasi staging masih diperlukan.
+4. **Form unit dinamis:** selesai secara lokal; uji buyer/provider staging masih diperlukan.
 5. **Normalisasi status listing:** tetapkan kontrak final `DRAFT/PENDING/PUBLISHED/REJECTED/ARCHIVED` atau dokumentasikan resmi penggunaan `VERIFIED + is_active`.
-6. **Detail listing dan filter buyer:** route detail listing, filter unit/area/harga/rating, serta archive action provider.
+6. **Detail listing, filter buyer, dan arsip provider:** selesai pada Fase 1.
 7. **Staging E2E/RLS test:** uji buyer/provider/admin dengan akun berbeda, termasuk ownership listing, minimum quantity, quote expiry, dan payout authorization.
 
 ### Belum boleh dibuka
@@ -180,10 +180,10 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 | Route | Fungsi | Status |
 |---|---|---|
 | `/services` | Direktori listing jasa, kategori, pencarian, filter | Sebagian selesai |
-| `/services/:listingId` | Detail jasa dan profil provider | Belum |
+| `/services/:listingId` | Detail jasa dan profil provider; request dimulai dari listing terpilih | Selesai |
 | `/services/requests/new` | Request dari listing terpilih | Sebagian selesai melalui dialog |
-| `/services/requests` | Request buyer, invoice, pembayaran, status, dispute | Sudah ada; invoice unit belum lengkap |
-| `/services/provider-history` | Inbox pekerjaan dan status provider | Sudah ada; quote unit sudah ditambahkan |
+| `/services/requests` | Request buyer, invoice, pembayaran, status, dispute | Fase 2 selesai lokal; perlu staging E2E |
+| `/services/provider-history` | Inbox pekerjaan dan status provider | Fase 2 selesai lokal; perlu staging E2E |
 | `/services/provider/listings` | CRUD listing provider | Sudah ada dengan route aktual `/services/provider-listings` |
 | `/services/provider/payout` | Metode payout provider dan status verifikasi | Belum |
 | `/admin/services` | Review provider, listing, payment, payout, laporan | Sebagian selesai |
@@ -205,7 +205,7 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 
 - [x] Provider dapat membuat lebih dari satu listing jasa.
 - [x] Listing menyimpan kategori/subkategori dinamis dan unit tarif yang valid.
-- [~] Buyer dapat menemukan listing berdasarkan kategori; filter unit/area/harga/rating belum lengkap.
+- [x] Buyer dapat menemukan dan memfilter listing berdasarkan kategori, unit, area layanan, batas harga mulai, dan rating.
 - [x] Harga mulai ditampilkan dengan unit yang benar.
 - [x] Request menyimpan listing, unit, quantity, dan snapshot harga.
 - [x] RPC menolak listing provider lain, unit invalid, quantity invalid, dan harga di bawah minimum pada quote.
@@ -213,6 +213,6 @@ QRIS provider hanya boleh dimodelkan sebagai **payout method terverifikasi**, bu
 - [x] Rental tetap tertutup sampai settlement deposit/return tersedia.
 - [x] Pembayaran pilot tetap melalui admin/platform dan tidak bocor ke QRIS pribadi provider.
 - [ ] Payout provider menggunakan metode payout yang diverifikasi admin.
-- [ ] Invoice unit lengkap dan expiry quote ditegakkan pada acceptance/payment.
+- [x] Invoice unit lengkap dan expiry quote ditegakkan pada acceptance/payment (implementasi lokal; staging belum).
 - [ ] Dynamic staging E2E/RLS test lulus.
 - [x] Tidak ada perubahan pada branch `main`.
