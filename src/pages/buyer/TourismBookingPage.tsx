@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Calendar, Users, DollarSign, Clock, CheckCircle2, Loader2, MapPin, Phone } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
@@ -230,6 +230,9 @@ export default function TourismBookingPage() {
               Beranda
             </Button>
           </div>
+          <Button asChild variant="outline" className="w-full">
+            <Link to="/tourism/bookings">Lihat booking saya dan status pembayaran</Link>
+          </Button>
         </div>
       </div>
     );

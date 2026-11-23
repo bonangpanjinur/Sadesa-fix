@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 365,
-  "bundle_count": 159,
+  "migration_count": 366,
+  "bundle_count": 160,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1481,6 +1481,14 @@
       ],
       "sha256": "1cbc595c8cfa2de398bbf618876205c6b1a2568ee12d32e8b4351425c1937f44",
       "bytes": 14767
+    },
+    {
+      "file": "158_20261123220000_gdc_tourism_sandbox_payments.sql",
+      "source_files": [
+        "158_20261123220000_gdc_tourism_sandbox_payments.sql"
+      ],
+      "sha256": "4ed96e26027f84f2e86e825ae10669a253ad3ef6fe4b2faa6ee54cf46764d8e9",
+      "bytes": 14747
     }
   ]
 }
