@@ -42,6 +42,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { formatPrice, cn } from '@/lib/utils';
+import { escapeAdminOrderCsvCell, getAdminOrderLocalDate } from '@/lib/adminOrders';
 
 interface OrderItem {
   id: string;
@@ -296,11 +297,10 @@ export default function AdminOrdersPage() {
       toast.info('Tidak ada data pesanan untuk diekspor');
       return;
     }
-    const escapeCsv = (value: unknown) => `"${String(value ?? '').replace(/"/g, '""')}"`;
     const csvContent = [
       exportHeaders,
       ...getExportRows(data),
-    ].map((row) => row.map(escapeCsv).join(',')).join('\r\n');
+    ].map((row) => row.map(escapeAdminOrderCsvCell).join(',')).join('\r\n');
     const date = new Date().toISOString().split('T')[0];
     downloadExport(`\uFEFF${csvContent}`, `pesanan-umkm-${date}.csv`, 'text/csv;charset=utf-8;');
     toast.success(`${data.length} pesanan berhasil diekspor ke CSV`);
@@ -329,13 +329,19 @@ export default function AdminOrdersPage() {
       'PENDING_CONFIRMATION': { label: 'Menunggu Konfirmasi', variant: 'warning' },
       'CONFIRMED': { label: 'Dikonfirmasi', variant: 'info' },
       'PROCESSED': { label: 'Diproses', variant: 'warning' },
+      'READY': { label: 'Siap Diambil/Dikirim', variant: 'info' },
       'ASSIGNED': { label: 'Kurir Ditugaskan', variant: 'pending' },
+      'COURIER_ASSIGNED': { label: 'Kurir Ditugaskan', variant: 'pending' },
+      'COURIER_ACCEPTED': { label: 'Kurir Menerima', variant: 'pending' },
+      'COURIER_REJECTED': { label: 'Kurir Menolak', variant: 'destructive' },
       'PICKED_UP': { label: 'Diambil Kurir', variant: 'pending' },
       'DELIVERING': { label: 'Diantar Penjual', variant: 'pending' },
       'SENT': { label: 'Dikirim', variant: 'pending' },
       'DELIVERED': { label: 'Sampai', variant: 'warning' },
       'DONE': { label: 'Selesai', variant: 'success' },
       'REJECTED': { label: 'Ditolak', variant: 'destructive' },
+      'REJECTED_BY_BUYER': { label: 'Dibatalkan Pembeli', variant: 'destructive' },
+      'REFUNDED': { label: 'Dana Dikembalikan', variant: 'destructive' },
       'CANCELLED': { label: 'Dibatalkan', variant: 'destructive' },
       'CANCELED': { label: 'Dibatalkan', variant: 'destructive' },
     };
@@ -554,7 +560,11 @@ export default function AdminOrdersPage() {
         { value: 'PENDING_CONFIRMATION', label: 'Menunggu Konfirmasi' },
         { value: 'CONFIRMED', label: 'Dikonfirmasi' },
         { value: 'PROCESSED', label: 'Diproses' },
+        { value: 'READY', label: 'Siap Diambil/Dikirim' },
         { value: 'ASSIGNED', label: 'Kurir Ditugaskan' },
+        { value: 'COURIER_ASSIGNED', label: 'Kurir Ditugaskan (legacy)' },
+        { value: 'COURIER_ACCEPTED', label: 'Kurir Menerima' },
+        { value: 'COURIER_REJECTED', label: 'Kurir Menolak' },
         { value: 'PICKED_UP', label: 'Diambil Kurir' },
         { value: 'DELIVERING', label: 'Diantar Penjual' },
         { value: 'SENT', label: 'Dikirim' },
@@ -563,6 +573,8 @@ export default function AdminOrdersPage() {
         { value: 'CANCELED', label: 'Dibatalkan' },
         { value: 'CANCELLED', label: 'Dibatalkan (legacy)' },
         { value: 'REJECTED', label: 'Ditolak' },
+        { value: 'REJECTED_BY_BUYER', label: 'Dibatalkan Pembeli' },
+        { value: 'REFUNDED', label: 'Dana Dikembalikan' },
       ],
     },
     {
@@ -583,13 +595,14 @@ export default function AdminOrdersPage() {
       options: [
         { value: 'PICKUP', label: 'Ambil Sendiri' },
         { value: 'INTERNAL', label: 'Diantar' },
+        { value: 'EXPEDITION', label: 'Ekspedisi' },
       ],
     },
   ];
 
   const dateFilteredOrders = useMemo(() => {
     return orders.filter((order) => {
-      const orderDate = new Date(order.created_at).toISOString().slice(0, 10);
+      const orderDate = getAdminOrderLocalDate(order.created_at);
       return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
     });
   }, [orders, dateFrom, dateTo]);
