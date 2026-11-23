@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 363,
-  "bundle_count": 157,
+  "migration_count": 364,
+  "bundle_count": 158,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1465,6 +1465,14 @@
       ],
       "sha256": "d82660fca9be36715153d60d518bcb03fd2a4be65019f8cf1dd24a8f56ad2104",
       "bytes": 20414
+    },
+    {
+      "file": "156_20261123195000_tourism_secure_booking_create.sql",
+      "source_files": [
+        "156_20261123195000_tourism_secure_booking_create.sql"
+      ],
+      "sha256": "6847e97746a52b1cb27dd74396cad6bc1d84e88397fd46a4100077ee5f373911",
+      "bytes": 5793
     }
   ]
 }

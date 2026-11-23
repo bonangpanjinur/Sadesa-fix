@@ -54,7 +54,8 @@ export default function TourismBookingPage() {
   const [contactPhone, setContactPhone] = useState('');
   const [notes, setNotes] = useState('');
   const [selectedGuideId, setSelectedGuideId] = useState<string>('');
-  const [submitted, setSubmitted] = useState(false);
+  const [requestId] = useState(() => crypto.randomUUID());
+  const [submittedBooking, setSubmittedBooking] = useState<{ total_price: number; booking_id: string } | null>(null);
 
   const { data: pkg, isLoading: pkgLoading } = useQuery<TourismPackage | null>({
     queryKey: ['tourism-package-detail', packageId],
@@ -84,24 +85,21 @@ export default function TourismBookingPage() {
   const bookMutation = useMutation({
     mutationFn: async () => {
       if (!user || !pkg) throw new Error('Data tidak lengkap');
-      const { error } = await supabase.from('tourism_bookings').insert({
-        package_id: pkg.id,
-        village_id: pkg.village_id,
-        buyer_id: user.id,
-        guide_id: selectedGuideId || null,
-        visit_date: visitDate,
-        persons: personCount,
-        total_price: grandTotal,
-        status: 'PENDING',
-        notes: notes || null,
-        contact_name: contactName.trim(),
-        contact_phone: contactPhone.trim(),
-        payment_status: 'UNPAID',
-      });
+      const { data, error } = await supabase.rpc('create_tourism_booking' as never, {
+        p_package_id: pkg.id,
+        p_guide_id: selectedGuideId || null,
+        p_visit_date: visitDate,
+        p_persons: personCount,
+        p_contact_name: contactName.trim(),
+        p_contact_phone: contactPhone.trim(),
+        p_notes: notes.trim() || null,
+        p_request_id: requestId,
+      } as never);
       if (error) throw error;
+      return data as unknown as { booking_id: string; total_price: number };
     },
-    onSuccess: () => {
-      setSubmitted(true);
+    onSuccess: (booking) => {
+      setSubmittedBooking(booking);
     },
     onError: (err: unknown) => {
       toast({ title: 'Gagal melakukan booking', description: err instanceof Error ? err.message : 'Terjadi kesalahan', variant: 'destructive' });
@@ -165,16 +163,16 @@ export default function TourismBookingPage() {
     );
   }
 
-  if (submitted) {
+  if (submittedBooking) {
     return (
       <div className="mobile-shell bg-background flex flex-col items-center justify-center min-h-screen px-6">
         <div className="text-center space-y-4">
           <div className="w-20 h-20 rounded-full bg-emerald-100 flex items-center justify-center mx-auto">
             <CheckCircle2 className="h-10 w-10 text-emerald-600" />
           </div>
-          <h2 className="text-xl font-bold">Booking Berhasil!</h2>
+          <h2 className="text-xl font-bold">Permintaan Booking Terkirim</h2>
           <p className="text-muted-foreground text-sm max-w-xs">
-            Permintaan booking untuk <strong>{pkg.name}</strong> telah dikirim ke admin desa. Anda akan dihubungi dalam 1x24 jam.
+            Permintaan untuk <strong>{pkg.name}</strong> sudah dikirim ke admin desa. Booking ini belum dikonfirmasi dan belum dibayar; admin desa akan menghubungi Anda.
           </p>
           <div className="bg-muted rounded-xl p-4 text-left space-y-2">
             <div className="flex justify-between text-sm">
@@ -187,7 +185,7 @@ export default function TourismBookingPage() {
             </div>
             <div className="flex justify-between text-sm font-bold">
               <span>Total</span>
-              <span className="text-primary">{formatPrice(grandTotal)}</span>
+              <span className="text-primary">{formatPrice(submittedBooking.total_price)}</span>
             </div>
           </div>
           <div className="flex gap-3 w-full">
