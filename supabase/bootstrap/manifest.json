@@ -218,8 +218,8 @@
       "source_files": [
         "03_20260908190000_to_20260922114500.sql"
       ],
-      "sha256": "27c539fb8f17122e84eb4781c1128b4590d519e27c80b0bc5b0119a181d5be5b",
-      "bytes": 122763
+      "sha256": "1535c3afe26cf0765293f6d37dc5c28bc000e5a6dc4b8aa15552b7d3c664a340",
+      "bytes": 122762
     },
     {
       "file": "04_20260909190000_to_20260911072000.sql",
@@ -269,8 +269,8 @@
         "20260922160000_remove_cod_service_fee.sql",
         "20260922163000_repair_marketplace_checkout_overload.sql"
       ],
-      "sha256": "1310d552b40de88b54d5c6a75fa78c7bd899dfe8cebeb683e9cda195bee53575",
-      "bytes": 85193
+      "sha256": "e36a2bfe22dba1fd362b49f261680aa88cbdd906aa3b8005690e7efd82e91531",
+      "bytes": 85192
     },
     {
       "file": "09_20260922170000_dual_buyer_roles.sql",
