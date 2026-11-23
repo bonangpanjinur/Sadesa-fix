@@ -192,44 +192,154 @@ Setelah settlement saja, issue token acak/opaque untuk tiap tiket atau satu tike
 
 Portal desa ke depan menampilkan kalender/kapasitas, booking masuk, status payment read-only, scan/check-in, cancel/reschedule sesuai policy dan ekspor laporan. Pembeli menerima notifikasi ketika booking diterima, QR dibuat, pembayaran terverifikasi, tiket terbit, perubahan/cancel/refund terjadi. Outbox/notification worker harus idempotent agar event retry tidak menggandakan notifikasi/tiket.
 
-## 10. Tahapan dan deliverable implementasi
+## 10. Roadmap fase, prioritas, dan kriteria kelulusan
 
-### Fase 0 — Keputusan produk, finance, GDC
+Roadmap ini memisahkan urutan nilai produk dari urutan dependensi teknis. Prioritas tertinggi adalah membuat informasi destinasi tepercaya dan transaksi tiket yang aman. Booking paket/aktivitas menyusul pada fondasi yang sama. Homestay memerlukan model inventori rentang tanggal tersendiri, sehingga tidak dipaksakan ke model tiket harian. Produk UMKM tetap menggunakan marketplace. Payment GDC adalah gate yang berdiri sendiri: tidak ada pembayaran nyata sebelum keputusan penerima dana, settlement, dan rekonsiliasi disetujui.
 
-- Putuskan MID per desa atau merchant induk + payout; verifikasi model ini disetujui GDC.
-- Sepakati beneficiary/nama QR, settlement timing, fee, payout, pajak, refund/cancel/no-show, batas transaksi, expiry dan proses dispute/support.
-- Putuskan tiket instant-confirm vs paket/homestay yang perlu konfirmasi; aturan kapasitas, timezone, cutoff dan hold TTL.
-- Verifikasi contract GDC sandbox untuk QR MPM, response/query, expiry, retry dan refund; jangan mengklaim refund API otomatis sebelum dikonfirmasi.
+Estimasi sprint di bawah adalah perkiraan perencanaan, bukan komitmen tanggal. Asumsi awal: satu squad kecil (1–2 engineer full-stack/backend, dukungan product/ops/QA paruh waktu). Jika kontrak GDC, keputusan keuangan, atau akses staging belum tersedia, waktu kalender akan bertambah; fase selanjutnya tidak boleh dilewati hanya untuk mengejar tanggal.
 
-**Gate:** jangan mulai integrasi produksi bila pemilik penerimaan dan rekonsiliasi dana belum jelas.
+### Prioritas lintas fase
 
-### Fase 1 — Katalog, booking aman, tiket (fondasi pertama)
+| Prioritas | Arti | Cakupan pertama | Syarat naik prioritas |
+|---|---|---|---|
+| P0 — Wajib sebelum transaksi | Keamanan, kejelasan harga, dan kontrol kapasitas; tanpa ini transaksi berisiko | Katalog dasar, harga/jadwal, booking server-side, hold kuota, audit, model penerima dana | Kriteria acceptance dan tes negatif lulus; pemilik operasional serta keuangan ditetapkan |
+| P1 — Wajib untuk pilot berbayar tiket | Pengunjung dapat membayar dan petugas dapat memvalidasi tiket secara aman | Payment ledger GDC, QR/status, settlement khusus wisata, tiket, check-in, rekonsiliasi, dukungan | UAT sandbox lengkap dan persetujuan terpisah untuk pilot produksi |
+| P2 — Perluasan layanan | Menambah supply layanan dengan aturan operasional lebih kompleks | Paket/aktivitas/pemandu terjadwal, homestay dengan kalender kamar dan approval | Tiket pilot stabil; desa siap mengelola inventori, kebijakan, dan respons booking |
+| P3 — Pertumbuhan dan optimasi | Memperbaiki discovery dan konversi tanpa mengganggu transaksi inti | Etalase UMKM via marketplace, funnel analytics, optimasi konten dan laporan | Kualitas data dan definisi metrik disepakati; privasi tetap dijaga |
 
-1. Finalkan schema offering, price rules, slot, booking items/snapshots dan model homestay separuh (jangan backfill yang tidak diperlukan).
-2. Tambah migration additive forward-only, index, constraints, grants, RLS, function dan backfill/report yang dapat diulang.
-3. Implementasikan `create_tourism_booking`, cancel/expiry dan pengelolaan kapasitas atomik; tes idempotency, concurrency dan access.
-4. Ganti buyer direct insert dengan RPC, tampilkan quote resmi, breakdown biaya dan status jelas. Tidak ada GDC QR di fase ini.
-5. Detail destinasi menampilkan data harga/jam/aturan aktual dan CTA penawaran; jangan menyatakan tiket lunas/valid sebelum settlement.
+### Fase 0 — Keputusan produk, operasi, dan GDC (discovery; 1 sprint perencanaan)
 
-### Fase 2 — GDC sandbox
+**Prioritas: P0. Dependensi: tidak ada.** Fase ini menghilangkan keputusan yang dapat mengubah model database atau arus dana. Product, finance, desa/ops, dan engineering harus bersama-sama menyepakati keputusan; engineering tidak menetapkan kebijakan dana atas nama pemilik bisnis.
 
-1. Buat payment ledger wisata, indexes/RLS deny-by-default, mapping verified dan feature flag default `false`.
-2. Implementasikan Edge Function `gdc-tourism-payment` create/status dengan JWT, service role minimum, helper bersama, idempotency, timeouts dan safe logs.
-3. Tambah settlement/expire/refund-review RPC dengan row lock, currency/amount/reference match, deadlines, idempotency, hold release dan outbox.
-4. Tambah buyer QR payment UI, timer/query throttling, refresh status dari DB, dan state pending/paid/expired/unknown/fail.
-5. Jalankan tests handler mock dan integrasi GDC sandbox: success, duplicate/out-of-order, timeout, retry, nominal mismatch, expired/late paid, concurrency, unauthorized, mapping inactive.
+Pekerjaan:
+1. Petakan dua skenario penerima dana: MID per desa atau merchant/operator induk dengan ledger payable dan payout. Minta GDC mengonfirmasi eligibility, onboarding, nama yang tampil di QR, settlement, biaya, limit, refund, dan dokumen yang diperlukan. Catat jawaban tertulis dan pihak penanggung jawab.
+2. Tetapkan siapa merchant of record, siapa menanggung biaya provider/pajak, kapan dana dianggap diterima desa, bagaimana payout dan rekonsiliasi dilakukan, serta siapa menangani dispute, salah bayar, refund, dan pembayaran terlambat.
+3. Definisikan aturan produk tiket: tiket per orang atau grup, kategori harga yang benar-benar diperlukan, tanggal/sesi, kapasitas, jam layanan, cutoff pembelian, hold TTL, pembatalan, reschedule, no-show, dan prosedur ketika kuota atau jadwal salah.
+4. Tetapkan perilaku tiap penawaran: tiket masuk dapat instant-confirm; paket/pemandu dapat memerlukan konfirmasi. Tentukan dengan eksplisit kapan pembayaran diminta dan kapan booking dianggap pasti.
+5. Audit kolom/status saat ini, consumer UI, kontrak GDC yang tersedia, workflow `supabase/bootstrap`, environment staging, serta kebutuhan migrasi data paket lama. Buat decision record dan daftar asumsi yang belum terjawab.
 
-### Fase 3 — Tiket dan portal operasi
+**Deliverable:** decision record penerima dana dan kebijakan transaksi; state diagram booking/payment yang disepakati; definisi tiket pilot; daftar perubahan schema/API; rencana UAT dan pemilik insiden.
 
-Issue tiket setelah settlement, check-in satu kali, role petugas per desa, notifikasi buyer/desa, kalender, kuota tersisa, booking ops, laporan gross/fee/net dan rekonsiliasi.
+**Selesai bila:** semua pertanyaan yang memblokir penerima dana, jumlah yang dibayar, pembatalan/refund, masa hold, dan konfirmasi booking memiliki keputusan tertulis. GDC sandbox dan akses staging teridentifikasi.
 
-### Fase 4 — Homestay dan layanan konfirmasi
+**Gate:** bila penerima dana atau rekonsiliasi belum jelas, lanjutkan hanya pekerjaan katalog dan booking tanpa pembayaran. Jangan membuat MID dummy atau membuka flag pembayaran.
 
-Tambah room inventory, stay date overlap protection, price per night/season, approval workflow, deposit/payment timing, change/cancel/no-show/refund controls. Tambah activity/guide scheduling dan konflik ketersediaan.
+### Fase 1 — Kualitas katalog dan jalur booking tanpa pembayaran (fondasi; 1–2 sprint)
 
-### Fase 5 — Marketplace produk desa dan optimasi
+**Prioritas: P0. Dependensi: fase 0 untuk aturan katalog/harga.** Tujuan fase ini adalah pengunjung memahami apa yang dibeli dan sistem tidak mempercayai harga dari browser. GDC belum diaktifkan.
 
-Tampilkan kerajinan/produk melalui marketplace flow existing. Tambah funnel analitik (view → offer → booking → QR → paid → check-in), occupancy, cancellation/no-show, net settlement, source traffic dan laporan desa tanpa mempublikasikan data pribadi.
+Pekerjaan produk dan web:
+1. Rapikan detail destinasi: alamat/peta, cara menuju lokasi, jam buka dan hari tutup, fasilitas, aksesibilitas, aturan kunjungan, kontak bantuan, foto, harga, ketersediaan, dan waktu pembaruan. Informasi yang belum lengkap harus berlabel “belum tersedia”, bukan default yang menyesatkan.
+2. Buat CTA terpisah untuk tiket, paket/aktivitas, pemandu, dan homestay. Jangan tampilkan CTA booking untuk offering nonaktif atau belum memiliki harga/jadwal yang sah.
+3. Tampilkan unit harga, tanggal layanan, kuantitas, minimum/maksimum peserta, inclusions, exclusions, kebijakan, serta breakdown total dari quote server. Tandai bahwa ini belum dibayar dan bukan tiket masuk.
+4. Ganti direct insert booking buyer dengan RPC terotorisasi. Pertahankan validasi frontend sebagai UX saja; harga, user, kapasitas, dan status ditentukan server/database.
+
+Pekerjaan backend/data:
+1. Finalkan schema additive untuk offering, price rules, slot, booking item dan snapshot harga. Backfill hanya paket aktif/valid yang diperlukan; hasil yang gagal dipetakan masuk laporan untuk koreksi manual.
+2. Tambahkan unique/check constraints, index, RLS/grants, audit, dan migration forward-only di bundle canonical `supabase/bootstrap`. Uji migration dari baseline dan skema staging yang representatif.
+3. Buat RPC quote/create/cancel/expire. RPC create menghitung ulang harga dan kapasitas, memvalidasi ownership/eligibility, menerapkan idempotency, lalu membuat hold dengan expiry. Client tidak dapat memilih total atau mengubah status.
+4. Gunakan row lock atau counter atomik yang dipilih konsisten untuk mencegah oversell. Pastikan expiry/cancel melepas kapasitas tepat satu kali.
+5. Tambahkan state UI `PENDING_PAYMENT` tanpa QR atau tiket valid. Untuk menghindari menyamarkan reservasi sebagai confirmed, beri pesan jelas “belum dibayar” dan waktu hold bila kebijakan memperbolehkan hold tanpa pembayaran.
+
+**Deliverable:** katalog lebih lengkap; quote server; booking aman tanpa payment; schema dan RLS; laporan backfill; tes RPC, akses, idempotency, race capacity dan regresi UI.
+
+**Selesai bila:** browser tidak dapat menetapkan total/payment status; dua pemesan serentak tidak dapat membeli slot terakhir yang sama; harga dan snapshot konsisten; buyer hanya dapat membaca booking miliknya; expiry tidak meninggalkan kuota tertahan; tidak ada indikasi tiket sudah lunas.
+
+**Gate:** jangan mulai QR GDC sampai tes negatif RLS/RPC dan tes kapasitas lulus di staging. Jika ada mismatch data legacy, hentikan backfill entri bermasalah dan selesaikan melalui laporan, bukan asumsi.
+
+### Fase 2 — Integrasi GDC QRIS MPM di sandbox (pembayaran non-produksi; 2–3 sprint)
+
+**Prioritas: P1. Dependensi: keputusan fase 0, fondasi booking fase 1, kontrak dan kredensial sandbox GDC.** Fase ini membuktikan alur teknis; bukan izin menerima pembayaran publik.
+
+Pekerjaan backend dan keamanan:
+1. Buat payment ledger wisata terpisah, mapping beneficiary yang diverifikasi, unique provider references, aturan satu attempt aktif, RLS deny-by-default, audit, dan feature flag default `false`.
+2. Implementasikan `gdc-tourism-payment` untuk create/status. Edge Function memvalidasi JWT dan kepemilikan booking, membaca amount serta beneficiary dari database, menggunakan helper/signing bersama dan secrets server-side, dan tidak menerima amount/MID/status dari client.
+3. Tambahkan RPC claim/create attempt idempotent sebelum panggilan provider; definisikan perilaku timeout/unknown agar retry tidak membuat QR ganda. Cocokkan semua identifier provider yang diperlukan sebelum status dianggap milik pembayaran tersebut.
+4. Buat settlement tourism-only yang mengunci ledger/booking dan membandingkan amount, currency, reference, expiry, serta state. Settlement duplicate harus idempotent. Mismatch atau pembayaran terlambat masuk review; jangan otomatis menerbitkan tiket.
+5. Simpan event outbox untuk notifikasi dan rekonsiliasi. Batasi status polling menggunakan kebijakan durable, bukan hanya cache memori instance function.
+
+Pekerjaan web dan observability:
+1. Tampilkan QR sandbox, nominal IDR, waktu kedaluwarsa, status pending/paid/expired/unknown, dan instruksi aman. QR dan status hanya berasal dari respons server.
+2. Hindari polling agresif; sediakan refresh status yang aman dan pulihkan status dari database ketika halaman dimuat ulang. Tampilkan instruksi bantuan untuk pembayaran unknown tanpa menyuruh user membayar dua kali.
+3. Catat correlation ID dan state transition yang aman. Buat dashboard/alert untuk payment unknown, amount/reference mismatch, keterlambatan settlement, hold expired, dan error provider tanpa mengekspos credential, QR payload penuh, MID lengkap, atau PII.
+
+**Deliverable:** integrasi sandbox; skenario kontrak provider terdokumentasi; ledger dan settlement idempotent; UI buyer sandbox; runbook kasus pending/unknown/late-paid; laporan hasil tes.
+
+**Selesai bila:** seluruh skenario sukses/gagal di bagian tes pada dokumen ini lulus; duplicate callback/query tidak menggandakan settlement/tiket; timeout tidak dianggap gagal final atau paid; payment marketplace tetap lulus regression; tidak ada credential/PII sensitif pada log.
+
+**Gate:** sandbox lulus bukan berarti produksi siap. Mapping beneficiary, fee/payout, refund, support, monitor, dan persetujuan finance/ops tetap wajib sebelum fase pilot.
+
+### Fase 3 — Tiket, check-in, dan pilot terkendali (P1; 1–2 sprint persiapan ditambah masa pilot)
+
+**Prioritas: P1. Dependensi: fase 2 lulus sandbox dan persetujuan produksi terpisah.** Pilot dimulai pada satu atau sejumlah kecil desa yang siap, dengan offering dan batas transaksi yang disepakati.
+
+Pekerjaan:
+1. Terbitkan token tiket opaque hanya dari settlement valid. Terapkan unique constraint/event idempotency agar satu booking tidak menerbitkan tiket berulang. QR tiket tidak berisi kontak atau data pribadi.
+2. Buat halaman “Tiket saya” dan tampilan petugas. Check-in harus berupa operasi atomik satu kali, terikat ke desa/role petugas, merekam waktu dan petugas; scan kedua menolak dengan alasan yang jelas.
+3. Sediakan portal operasional minimal: kalender/kuota, daftar booking, status pembayaran read-only, lookup tiket, pembatalan melalui workflow sah, dan ekspor rekonsiliasi dengan total gross/fee/net sesuai definisi finance.
+4. Kirim notifikasi booking dibuat, QR dibuat, paid/confirmed, tiket terbit, expired/cancelled. Notifikasi dikirim lewat outbox dan aman saat retry.
+5. Siapkan prosedur gangguan internet/provider, pemindaian gagal, tiket ganda, pembayaran unknown/terlambat, refund, pembatalan oleh desa, serta eskalasi ke support. Rekonsiliasi settlement provider dengan ledger aplikasi sebelum menutup hari operasional.
+6. Lakukan pilot bertahap dengan kill switch untuk booking/payment baru. Pantau funnel, sukses bayar, pending/unknown, mismatch, check-in, refund, kontak support, dan insiden; review rutin sebelum memperluas desa/limit.
+
+**Deliverable:** tiket QR dan check-in; portal petugas; laporan/rekonsiliasi harian; runbook dan monitoring; UAT desa; laporan pilot dan keputusan go/no-go.
+
+**Selesai bila:** setiap tiket yang dipindai memiliki booking paid yang valid; tiket tak dapat diredeem dua kali; petugas tidak dapat melihat desa lain; transaksi provider cocok dengan ledger; operasional mampu menangani pengecualian; tidak ada insiden keamanan kritis selama periode pilot yang ditetapkan pemilik produk.
+
+**Gate:** perluasan hanya setelah product, finance, ops, engineering menyetujui hasil pilot dan kapasitas support. Jangan menghapus ledger atau mematikan status-query untuk pembayaran yang sudah dibuat saat rollback.
+
+### Fase 4 — Paket, aktivitas, dan pemandu terjadwal (P2; 1–2 sprint per kelompok layanan)
+
+**Prioritas: P2. Dependensi: fondasi kapasitas fase 1 dan pola settlement/tiket fase 3 stabil.** Prioritaskan penawaran yang paling sering diminta dan datanya siap; jangan mengaktifkan seluruh jenis layanan sekaligus.
+
+Pekerjaan:
+1. Migrasikan paket lama secara bertahap ke model offering dan verifikasi harga, minimum/maksimum peserta, itinerary, durasi, inclusions, dan status aktif dengan pengelola desa.
+2. Tambahkan jadwal berkapasitas untuk tur/aktivitas dan availability pemandu; satu pemesanan mengunci seluruh resource terkait secara konsisten agar tidak terjadi double booking.
+3. Jika layanan memerlukan persetujuan pengelola, buat state “permintaan booking” yang berbeda dari confirmed. Tetapkan tenggat respons, notifikasi pengingat, serta perilaku pembayaran sebelum/sesudah persetujuan.
+4. Tangani pembatalan, reschedule, perubahan jumlah peserta, kelebihan kapasitas, ketidaktersediaan pemandu, dan aturan refund secara eksplisit. Perubahan sesudah bayar harus menghasilkan audit dan penyesuaian ledger, bukan edit langsung.
+5. Uji konflik dua jadwal, perubahan kapasitas, pemulihan setelah timeout, dan skenario pengelola tidak merespons. Lakukan rollout per offering/desa menggunakan flag.
+
+**Deliverable:** kalender paket/aktivitas/pemandu; workflow approval; aturan perubahan/cancel; laporan operasional per layanan; uji UAT pengelola.
+
+**Selesai bila:** tidak ada overlap resource pada transaksi serentak; status permintaan dan confirmed dibedakan; user memperoleh instruksi yang benar; perubahan pembayaran dapat direkonsiliasi; pengelola mampu mengelola jadwal tanpa akses lintas desa.
+
+### Fase 5 — Homestay dan layanan menginap (P2; beberapa sprint, setelah desain domain disetujui)
+
+**Prioritas: P2. Dependensi: kesiapan operasional tiap properti, aturan inventori dan kebijakan pembayaran.** Homestay lebih kompleks daripada tiket karena memakai rentang tanggal, kamar/unit, durasi inap, dan kemungkinan approval. Jangan mengestimasi atau implementasi sebagai sekadar slot tiket.
+
+Pekerjaan:
+1. Validasi inventori per properti: unit/kamar, kapasitas tamu, fasilitas, kalender blocked dates, jam check-in/out, minimum stay, harga per malam/musim, pajak/biaya, deposit, dan kebijakan anak/extra bed.
+2. Tetapkan pemilik kalender dan SLA respons. Pilih instant booking hanya bila inventori selalu mutakhir; jika perlu persetujuan, gunakan request-to-book dan jangan menyatakan kamar terjamin sebelum approval.
+3. Rancang overlap protection database untuk interval check-in/check-out serta transaksi konkurensial. Pastikan hold expiry, approval expiry, pembatalan, reschedule, no-show, refund, dan perubahan tanggal tidak menjual kamar ganda.
+4. Tentukan kapan charge dilakukan: seluruh nilai, deposit, atau setelah host konfirmasi. Ledger harus mempertahankan harga per malam dan snapshot kebijakan saat pemesanan.
+5. Uji berbagai durasi, check-in/out boundary, perubahan zona waktu, dua permintaan bersamaan untuk unit terakhir, host menolak/tidak merespons, dan settlement terlambat.
+
+**Deliverable:** kalender kamar; halaman detail akomodasi; request/confirmation; pembayaran sesuai kebijakan; notifikasi guest/host; laporan occupancy dan pembatalan.
+
+**Selesai bila:** overlap tanggal yang dilarang tertolak di database; tidak ada double booking pada tes concurrency; guest tahu status konfirmasi dan kebijakan sebelum membayar; laporan dan rekonsiliasi sesuai unit serta periode inap.
+
+### Fase 6 — Produk UMKM dan optimasi pertumbuhan (P3; setelah alur wisata stabil)
+
+**Prioritas: P3. Dependensi: marketplace checkout produk yang ada tetap stabil; bukan prasyarat tiket.** Hindari menyatukan order produk fisik dengan booking wisata.
+
+Pekerjaan:
+1. Tampilkan produk kerajinan/UMKM pada halaman desa sebagai discovery/etalase yang mengarah ke katalog dan checkout marketplace existing. Pastikan penjual, stok, pengiriman, retur, dan pembayaran tetap mengikuti domain marketplace.
+2. Ukur funnel destinasi → penawaran → booking → QR → paid → tiket → check-in; untuk homestay gunakan inquiry → request → confirmed → stay. Definisikan metrik, zona waktu, deduplikasi event dan akses laporan sebelum instrumentasi.
+3. Tambahkan analitik agregat: konversi, kapasitas terjual, utilization/occupancy, pembatalan/no-show, pembayaran pending, nilai bruto/neto, dan waktu respons pengelola. Sembunyikan atau agregasikan PII.
+4. Gunakan data pilot untuk memperbaiki pencarian, filter, kualitas foto/konten, rekomendasi, dan proses bantuan. Lakukan eksperimen terkontrol tanpa mengubah harga/kebijakan transaksi tanpa persetujuan.
+
+**Deliverable:** etalase produk terhubung; dashboard funnel dan operasional; definisi metrik; backlog optimasi yang diprioritaskan dari data.
+
+**Selesai bila:** order produk tetap di marketplace; metrik dapat direkonsiliasi dengan sumber data; dashboard tidak membuka PII; keputusan optimasi mempunyai baseline dan pemilik.
+
+### Urutan rilis dan kontrol perubahan
+
+1. Rilis fase 0 dan fase 1 terlebih dahulu; jika belum ada keputusan finance/GDC, tetap batasi produk ke katalog dan booking non-payment.
+2. Rilis fase 2 hanya di staging/sandbox. Feature flag tetap `false` di production selama UAT.
+3. Aktifkan fase 3 secara pilot setelah persetujuan tertulis, observability, runbook, dan rollback diverifikasi. Mulai dari satu desa/kelompok layanan dan limit yang disetujui.
+4. Fase 4 dan 5 dikirim bertahap per tipe offering; jangan gabungkan rollout homestay dengan perubahan settlement tiket dalam satu rilis besar.
+5. Fase 6 menyusul setelah stabilitas transaksi dan kualitas data cukup. Setiap fase memiliki changelog, owner, hasil tes, metrik go/no-go, serta keputusan rollback.
+
+Perubahan schema/provider dengan dampak lintas fase harus ditinjau backend, security, product, dan finance. Jangan memulai fase berikutnya hanya karena kode selesai; kriteria acceptance, UAT, dan kesiapan support adalah syarat rilis.
 
 ## 11. Backlog engineering dan definisi selesai
 
