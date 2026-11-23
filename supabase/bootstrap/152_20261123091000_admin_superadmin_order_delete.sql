@@ -1,5 +1,7 @@
 -- DesaMart canonical forward-only hardening for permanent canceled-order deletion.
 -- Server-side role checks are authoritative; merchants and all other roles are denied.
+ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'super_admin';
+
 CREATE OR REPLACE FUNCTION public.admin_delete_canceled_order(p_order_id uuid)
 RETURNS void
 LANGUAGE plpgsql

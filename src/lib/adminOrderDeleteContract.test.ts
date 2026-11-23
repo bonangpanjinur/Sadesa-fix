@@ -8,6 +8,7 @@ const migrationSql = readFileSync(
 
 describe('admin canceled-order deletion database contract', () => {
   it('requires an authenticated admin or super admin and denies all other roles', () => {
+    expect(migrationSql).toContain("ALTER TYPE public.app_role ADD VALUE IF NOT EXISTS 'super_admin'");
     expect(migrationSql).toContain('IF auth.uid() IS NULL');
     expect(migrationSql).toContain("public.has_role(auth.uid(), 'admin'::public.app_role)");
     expect(migrationSql).toContain("public.has_role(auth.uid(), 'super_admin'::public.app_role)");
