@@ -776,7 +776,7 @@ export default function CheckoutPage() {
       }
       let paymentNeedsRecovery = false;
 
-      if (user && effectivePaymentMethod === 'ONLINE' && xenditAvailable) {
+      if (user && (effectivePaymentMethod as string) === 'ONLINE' && xenditAvailable) {
         try {
           const invoice = await createPaymentInvoice({ orderId: authoritativeOrderId });
           // The order is already committed and the invoice is ready. Clear the
@@ -800,7 +800,6 @@ export default function CheckoutPage() {
           setPaymentRecoveryError(true);
         }
       }
-
       selectedItems.forEach(item => {
         if (item.toppings?.length) removeFromCart(item.product.id, item.toppings);
         else removeFromCart(item.product.id);
