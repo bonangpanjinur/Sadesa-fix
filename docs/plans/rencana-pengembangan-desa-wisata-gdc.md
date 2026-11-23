@@ -1,5 +1,7 @@
 # Rencana Pengembangan Desa Wisata — Tiket, Booking, dan GDC
 
+> **Status dokumen:** draft lama; seluruh rencana produk dan tahapannya telah digabung ke [Rencana Final Pengembangan Desa Wisata — Tiket, Booking, dan GDC](./rencana-final-desa-wisata-gdc.md). Gunakan dokumen final sebagai acuan.
+
 **Status:** rencana bertahap; fase UI booking awal mulai di branch `desa-wisata`  
 **Fokus produk:** transaksi destinasi wisata dan layanan lokal terkait (tiket masuk, tur/paket, homestay, pemandu, aktivitas). Penjualan kerajinan/produk desa menjadi jalur lanjutan, bukan fokus fase pertama.  
 **Payment rail:** GDC QRIS MPM yang sudah digunakan marketplace SaDesa. Tidak menambahkan Xendit atau provider pembayaran paralel.

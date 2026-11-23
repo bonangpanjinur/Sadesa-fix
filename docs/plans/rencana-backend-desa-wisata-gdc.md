@@ -1,5 +1,7 @@
 # Rencana Backend Desa Wisata — Booking, Inventori, dan GDC QRIS MPM
 
+> **Status dokumen:** draft lama; seluruh rancangan backend dan produk telah digabung ke [Rencana Final Pengembangan Desa Wisata — Tiket, Booking, dan GDC](./rencana-final-desa-wisata-gdc.md). Gunakan dokumen final sebagai acuan.
+
 **Branch target:** `desa-wisata`  
 **Status:** rancangan teknis; belum ada migration/Edge Function baru yang diterapkan.  
 **Dokumen produk terkait:** [`rencana-pengembangan-desa-wisata-gdc.md`](./rencana-pengembangan-desa-wisata-gdc.md)
