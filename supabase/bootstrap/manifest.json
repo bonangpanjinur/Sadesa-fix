@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 363,
-  "bundle_count": 157,
+  "migration_count": 367,
+  "bundle_count": 161,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1465,6 +1465,38 @@
       ],
       "sha256": "d82660fca9be36715153d60d518bcb03fd2a4be65019f8cf1dd24a8f56ad2104",
       "bytes": 20414
+    },
+    {
+      "file": "156_20261123195000_tourism_secure_booking_create.sql",
+      "source_files": [
+        "156_20261123195000_tourism_secure_booking_create.sql"
+      ],
+      "sha256": "6847e97746a52b1cb27dd74396cad6bc1d84e88397fd46a4100077ee5f373911",
+      "bytes": 5793
+    },
+    {
+      "file": "157_20261123210000_tourism_dated_inventory.sql",
+      "source_files": [
+        "157_20261123210000_tourism_dated_inventory.sql"
+      ],
+      "sha256": "1cbc595c8cfa2de398bbf618876205c6b1a2568ee12d32e8b4351425c1937f44",
+      "bytes": 14767
+    },
+    {
+      "file": "158_20261123220000_gdc_tourism_sandbox_payments.sql",
+      "source_files": [
+        "158_20261123220000_gdc_tourism_sandbox_payments.sql"
+      ],
+      "sha256": "4ed96e26027f84f2e86e825ae10669a253ad3ef6fe4b2faa6ee54cf46764d8e9",
+      "bytes": 14747
+    },
+    {
+      "file": "159_20261124053000_tourism_group_tickets_checkin.sql",
+      "source_files": [
+        "159_20261124053000_tourism_group_tickets_checkin.sql"
+      ],
+      "sha256": "63e62ce1273a44d4bad00e60168bdf3651844390db6c4cefef41c4acac0b4284",
+      "bytes": 8917
     }
   ]
 }

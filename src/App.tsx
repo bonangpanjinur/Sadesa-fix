@@ -292,6 +292,7 @@ const DesaReferralEarningsPage = lazy(() => import("./pages/desa/DesaReferralEar
 
 // P3: Buyer Tourism Booking
 const TourismBookingPage = lazy(() => import("./pages/buyer/TourismBookingPage"));
+const TourismBookingsPage = lazy(() => import("./pages/buyer/TourismBookingsPage"));
 
 // Buyer Pages
 const CashbackPage = lazy(() => import("./pages/buyer/CashbackPage"));
@@ -539,6 +540,11 @@ const App = () => (
               <Route path="/tourism/booking/:packageId" element={
                 <ProtectedRoute>
                   <TourismBookingPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/tourism/bookings" element={
+                <ProtectedRoute>
+                  <TourismBookingsPage />
                 </ProtectedRoute>
               } />
               <Route path="/village/:id" element={<VillageDetailPage />} />
