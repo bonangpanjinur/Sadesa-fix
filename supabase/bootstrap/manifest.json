@@ -983,8 +983,8 @@
       "source_files": [
         "20261010150000_merchant_payment_setup_push_alert.sql"
       ],
-      "sha256": "cbcc6c048c072cf3eff38b1a529016fab563068554127e5288054122bd8e661c",
-      "bytes": 6028
+      "sha256": "73dfe16b6002914809775cd21e8a99841cf9460b6aaa3e83740db0ac099269ed",
+      "bytes": 6023
     },
     {
       "file": "97_20261010170000_push_delivery_logs.sql",

@@ -1,7 +1,7 @@
 -- DesaMart repeatable canonical bootstrap bundle.
 -- SAFE TO RE-RUN: queues at most one push alert per incomplete payment-setup cycle.
 -- ===== BEGIN SOURCE: 20261010150000_merchant_payment_setup_push_alert.sql =====
-DO $bootstrap_do_merchant_payment_setup_push_alert$
+DO $bootstrap_do_merchant_payment_setup_alert$
 BEGIN
   EXECUTE $bootstrap_sql_merchant_payment_setup_alert$
 -- Alert approved merchants who have not configured a complete bank account or a QRIS image.
