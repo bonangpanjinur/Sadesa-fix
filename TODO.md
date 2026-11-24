@@ -6,6 +6,11 @@
 - [x] Tambahkan guard database agar offering baru tidak dapat menggunakan unit per selesai; offering lama diarsipkan aman.
 - [ ] Tahap lanjutan: tabel review jasa dan RPC submit review setelah request COMPLETED, dengan moderasi admin dan agregasi rating provider.
 
+## Penyedia jasa — katalog publik dan promosi
+- [x] Tampilkan direktori provider terverifikasi sebagai kartu profil meski provider belum memiliki listing aktif, tanpa menampilkan profil nonaktif.
+- [x] Tampilkan seluruh kategori jasa aktif dengan urutan stabil dan empty state yang tetap memberi akses ke profil provider.
+- [x] Ubah label kartu layanan homepage menjadi kategori promosi lokal: Makanan & Minuman, Transportasi, UMKM Lokal, Wisata Desa, dan Jasa & Sewa.
+
 ## Homepage — menu layanan utama
 
 - [x] Pertahankan lima menu utama dengan tujuan yang jelas: **Makanan & Minuman**, **Ojek**, **Belanja**, **Wisata**, dan **Jasa**.

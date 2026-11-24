@@ -22,9 +22,9 @@ const serviceCardIcons: Record<HomepageServiceCardId, LucideIcon> = {
 const serviceCardDescriptions: Record<HomepageServiceCardId, string> = {
   food: 'Hidangan lokal',
   ojek: 'Antar & jemput',
-  shopping: 'Kebutuhan harian',
+  shopping: 'Produk unggulan warga',
   tourism: 'Jelajahi desa',
-  services: 'Bantuan terpercaya',
+  services: 'Jasa dan sewa terdekat',
 };
 
 const serviceCardStyles: Record<HomepageServiceCardId, { tile: string; icon: string }> = {
@@ -79,7 +79,13 @@ export function HomeServiceCards() {
 
   return (
     <section className="mx-4" aria-labelledby="homepage-services-title" data-feature-tour="buyer-discover">
-      <h2 id="homepage-services-title" className="sr-only">Layanan utama SaDesa</h2>
+      <div className="mb-2 flex items-end justify-between px-1">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Jelajah lokal</p>
+          <h2 id="homepage-services-title" className="font-heading text-base font-extrabold tracking-[-0.02em] text-foreground">Temukan yang dekat</h2>
+        </div>
+        <span className="text-[10px] text-muted-foreground">Pilihan untuk Anda</span>
+      </div>
       <div className="grid grid-cols-5 overflow-hidden rounded-[1.55rem] border border-[#dfece1] bg-white shadow-[0_18px_40px_-26px_rgba(1,87,48,0.44)]">
         {HOMEPAGE_SERVICE_CARDS.map((card) => {
           const Icon = serviceCardIcons[card.id];
