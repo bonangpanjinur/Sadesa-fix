@@ -10,6 +10,7 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
+import { isValidKtpNumber } from '@/lib/identityValidation';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 
@@ -17,7 +18,7 @@ type Category = { id: string; name: string; sort_order: number; subcategories: {
 type Requirement = { id: string; category_id: string | null; data_key: string; label: string; description: string | null; field_type: 'text' | 'textarea' | 'number' | 'select' | 'file'; is_required: boolean; validation_rules?: { options?: string[] }; accepted_mime_types: string[]; max_file_size_mb: number; sort_order: number };
 type RequirementFile = { requirement_id: string; original_name: string; mime_type: string; size_bytes: number; created_at: string };
 type RequirementReview = { requirement_id: string; status: 'PENDING' | 'APPROVED' | 'NEEDS_REVISION'; note: string | null };
-type AccountProfile = { phone: string | null; address: string | null; address_detail: string | null; province_name: string | null; city_name: string | null; district_name: string | null; village_name: string | null };
+type AccountProfile = { phone: string | null; ktp_number: string | null; address: string | null; address_detail: string | null; province_name: string | null; city_name: string | null; district_name: string | null; village_name: string | null };
 type ProviderApplication = {
   id: string;
   provider_name: string;
@@ -40,15 +41,15 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
   const [open, setOpen] = useState(openOnMount);
   const [confirmReReviewOpen, setConfirmReReviewOpen] = useState(false);
   const [referralError, setReferralError] = useState('');
-  const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', min_price: '', referralCode: '', skills: [] as string[], requirements: {} as Record<string, string> });
+  const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', ktpNumber: '', min_price: '', referralCode: '', skills: [] as string[], requirements: {} as Record<string, string> });
   const [requirementFiles, setRequirementFiles] = useState<Record<string, File | null>>({});
   const [existingRequirementFiles, setExistingRequirementFiles] = useState<Record<string, RequirementFile>>({});
   const { data: accountProfile } = useQuery<AccountProfile>({
     queryKey: ['service-provider-account-profile', userId],
     queryFn: async () => {
-      const { data, error } = await db.from('profiles').select('phone,address,address_detail,province_name,city_name,district_name,village_name').eq('user_id', userId).maybeSingle();
+      const { data, error } = await db.from('profiles').select('phone,ktp_number,address,address_detail,province_name,city_name,district_name,village_name').eq('user_id', userId).maybeSingle();
       if (error) throw error;
-      return (data as AccountProfile | null) || { phone: null, address: null, address_detail: null, province_name: null, city_name: null, district_name: null, village_name: null };
+      return (data as AccountProfile | null) || { phone: null, ktp_number: null, address: null, address_detail: null, province_name: null, city_name: null, district_name: null, village_name: null };
     },
     staleTime: 300000,
   });
@@ -106,10 +107,14 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     if (openOnMount) setOpen(true);
   }, [openOnMount]);
   useEffect(() => {
-    if (accountProfile?.phone && !post.phone && !application?.phone) {
-      setPost((current) => ({ ...current, phone: accountProfile.phone || current.phone }));
+    if (accountProfile && ((!post.phone && !application?.phone && accountProfile.phone) || (!post.ktpNumber && accountProfile.ktp_number))) {
+      setPost((current) => ({
+        ...current,
+        phone: current.phone || (application?.phone ? current.phone : accountProfile.phone || ''),
+        ktpNumber: current.ktpNumber || accountProfile.ktp_number || '',
+      }));
     }
-  }, [accountProfile?.phone, application?.phone, post.phone]);
+  }, [accountProfile, application?.phone, post.ktpNumber, post.phone]);
 
   function editApplication() {
     if (application) {
@@ -119,6 +124,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         bio: application.bio || '',
         village: application.village || '',
         phone: application.phone || accountProfile?.phone || '',
+        ktpNumber: accountProfile?.ktp_number || post.ktpNumber,
         min_price: String(application.min_price || ''),
         referralCode: application.verifikator_code || '',
         skills: application.service_skills?.map((skill) => skill.subcategory_id) || [],
@@ -127,7 +133,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       setRequirementFiles({});
       setExistingRequirementFiles(Object.fromEntries((requirementData?.files || []).map((file) => [file.requirement_id, file])));
     } else {
-      setPost((current) => ({ ...current, phone: accountProfile?.phone || current.phone }));
+      setPost((current) => ({ ...current, phone: accountProfile?.phone || current.phone, ktpNumber: accountProfile?.ktp_number || current.ktpNumber }));
     }
     setReferralError('');
     setOpen(true);
@@ -190,6 +196,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       toast.error('Nama, judul, nomor telepon valid, harga minimum, dan minimal satu keahlian wajib diisi.');
       return;
     }
+    if (!isValidKtpNumber(post.ktpNumber)) {
+      toast.error('NIK wajib diisi dengan 16 digit angka yang valid.');
+      return;
+    }
     const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] && !existingRequirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
     if (requirementsLoading) { toast.error('Persyaratan pendaftaran masih dimuat. Coba lagi.'); return; }
     if (missingRequirements.length) { toast.error(`Lengkapi persyaratan: ${missingRequirements.map((requirement) => requirement.label).join(', ')}`); return; }
@@ -208,6 +218,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       p_min_price: minPrice,
       p_subcategory_ids: post.skills,
       p_verifikator_code: referralCode || null,
+      p_ktp_number: post.ktpNumber,
     });
     if (error) {
       if (error.message?.toLowerCase().includes('referral code')) setReferralError(error.message);
@@ -277,6 +288,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         <Input maxLength={120} placeholder="Judul layanan, mis. Teknisi elektronik panggilan" value={post.headline} onChange={(e) => setPost({ ...post, headline: e.target.value })} />
         <Input type="tel" maxLength={30} placeholder={accountProfile?.phone ? `Nomor WhatsApp dari profil: ${accountProfile.phone}` : "08xxxxxxxxxx"} value={post.phone} onChange={(e) => setPost({ ...post, phone: e.target.value })} />
         <p className="-mt-2 text-xs text-muted-foreground">Nomor WhatsApp diambil dari profil akun. Anda tetap dapat mengubahnya jika ingin memakai nomor khusus layanan.</p>
+        <div className="space-y-1"><label htmlFor="service-ktp-number" className="text-sm font-semibold">NIK (16 digit)</label><Input id="service-ktp-number" inputMode="numeric" autoComplete="off" maxLength={16} placeholder="Masukkan 16 digit NIK" value={post.ktpNumber} onChange={(e) => setPost({ ...post, ktpNumber: e.target.value.replace(/\D/g, '').slice(0, 16) })} /><p className="text-xs text-muted-foreground">NIK digunakan untuk verifikasi penyedia jasa.</p></div>
         <Textarea maxLength={2000} placeholder="Pengalaman, layanan, dan area yang dilayani" value={post.bio} onChange={(e) => setPost({ ...post, bio: e.target.value })} />
         <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3"><p className="text-sm font-bold text-emerald-950">Alamat layanan mengikuti profil akun</p><p className="text-xs leading-relaxed text-emerald-900/75">Alamat lengkap dan titik Google Maps provider diambil dari Profil Akun agar konsisten dan mudah ditemukan berdasarkan jarak.</p><p className="text-sm text-emerald-950">{accountAddress || 'Alamat utama belum lengkap.'}</p>{!hasCompleteAccountAddress && <p className="text-xs font-semibold text-destructive">Lengkapi alamat utama di menu profil sebelum mengirim pendaftaran.</p>}</div>
         <Input type="number" min="0" step="1000" placeholder="Harga minimum jasa (Rp)" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} />
