@@ -14,3 +14,13 @@ Menyelaraskan fitur jasa untuk tiga aktor: admin, penyedia jasa, dan penyewa/pem
 
 ## Implementasi
 Perubahan UI dipusatkan pada halaman katalog publik, detail jasa, listing provider, request buyer/provider, dan review listing admin. Migration baru menutup pembuatan/penayangan offering per selesai dan mengarsipkan offering lama tanpa mengubah histori request lama.
+
+## Penyegaran homepage — menu layanan utama
+
+Homepage mempertahankan lima tujuan utama: **Makanan & Minuman**, **Ojek**, **Belanja**, **Wisata**, dan **Jasa**. Panel layanan menggunakan pendekatan marketplace lokal yang tenang dan ramah: satu surface putih yang ringan, ikon berbentuk lingkaran dengan kontras hijau SaDesa, pembatas vertikal yang membantu pemindaian, serta state hover/focus/active yang terasa langsung tanpa mengubah route.
+
+Prinsip implementasi:
+- Hierarki visual mengutamakan ikon lalu label layanan; deskripsi konteks menjadi bantuan tambahan pada layar yang lebih lebar dan tetap tersedia untuk pembaca layar di mobile.
+- Ukuran ikon dan padding dikurangi secara terukur pada viewport sempit agar lima pilihan tidak saling bertabrakan, sementara target sentuh tetap cukup besar.
+- Kontrak route dan sumber ikon remote tetap sama; kegagalan gambar remote selalu kembali ke ikon Lucide.
+- Jarak atas konten dipadatkan agar menu utama muncul lebih cepat setelah header dan alamat pengantaran.

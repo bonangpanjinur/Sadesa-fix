@@ -18,6 +18,14 @@ const serviceCardIcons: Record<HomepageServiceCardId, LucideIcon> = {
   services: Wrench,
 };
 
+const serviceCardDescriptions: Record<HomepageServiceCardId, string> = {
+  food: 'Hidangan lokal',
+  ojek: 'Antar & jemput',
+  shopping: 'Kebutuhan harian',
+  tourism: 'Jelajahi desa',
+  services: 'Bantuan terpercaya',
+};
+
 function isSvgUrl(url: string) {
   return /\.svg(?:[?#]|$)/i.test(url) || url.includes('/service-icons/');
 }
@@ -46,22 +54,25 @@ export function HomeServiceCards() {
   });
 
   return (
-    <section className="mx-4" aria-label="Menu utama" data-feature-tour="buyer-discover">
-      <div className="grid grid-cols-5 overflow-hidden rounded-[1.8rem] border border-[#e3eee4] bg-white shadow-[0_16px_34px_-24px_rgba(1,87,48,0.4)]">
+    <section className="mx-4" aria-labelledby="homepage-services-title" data-feature-tour="buyer-discover">
+      <h2 id="homepage-services-title" className="sr-only">Layanan utama SaDesa</h2>
+      <div className="grid grid-cols-5 overflow-hidden rounded-[1.55rem] border border-[#dfece1] bg-white shadow-[0_18px_40px_-26px_rgba(1,87,48,0.44)]">
         {HOMEPAGE_SERVICE_CARDS.map((card) => {
           const Icon = serviceCardIcons[card.id];
           const imageUrl = imageOverrides[card.id];
           const svgIcon = imageUrl ? isSvgUrl(imageUrl) : false;
+          const descriptionId = `homepage-service-description-${card.id}`;
 
           return (
             <Link
               key={card.id}
               to={card.href}
               aria-label={card.title}
-              className="group relative flex min-w-0 flex-col items-center justify-center gap-3 border-r border-[#e4ece5] px-2 py-5 text-center transition-colors duration-200 last:border-r-0 hover:bg-[#f7fbf6] focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#44a31b] active:bg-[#edf7e8]"
+              aria-describedby={descriptionId}
+              className="group relative flex min-h-[8.9rem] min-w-0 flex-col items-center justify-between gap-2 border-r border-[#e4ece5] px-1 py-4 text-center transition-[background-color,transform] duration-200 last:border-r-0 hover:bg-[#f7fbf6] focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#44a31b] active:bg-[#edf7e8] sm:min-h-[9.65rem] sm:px-2 sm:py-5"
             >
-              <span aria-hidden="true" className="relative flex h-[4.4rem] w-[4.4rem] shrink-0 items-center justify-center rounded-full bg-[#edf7e8] text-[#08713f] transition-transform duration-200 group-hover:scale-[1.04]">
-                <Icon className="h-8 w-8 stroke-[1.8]" />
+              <span aria-hidden="true" className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[#edf7e8] text-[#08713f] ring-1 ring-[#d9ecd5] transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.04] group-active:scale-95 sm:h-[4.4rem] sm:w-[4.4rem]">
+                <Icon className="h-6 w-6 stroke-[1.8] sm:h-8 sm:w-8" />
                 {imageUrl && (
                   <img
                     src={svgIcon ? imageUrl : optimizeSupabaseImage(imageUrl, 240)}
@@ -71,12 +82,17 @@ export function HomeServiceCards() {
                     loading="lazy"
                     decoding="async"
                     onError={(event) => { event.currentTarget.hidden = true; }}
-                    className="absolute h-[4.4rem] w-[4.4rem] rounded-full object-contain bg-[#edf7e8] p-3"
+                    className="absolute h-14 w-14 rounded-full bg-[#edf7e8] object-contain p-3 sm:h-[4.4rem] sm:w-[4.4rem]"
                   />
                 )}
               </span>
-              <span className="min-h-[2.5rem] text-[13px] font-bold leading-tight tracking-[-0.02em] text-[#153c2c] sm:text-sm">
-                {card.title}
+              <span className="flex min-h-[2.65rem] flex-col items-center justify-center px-0.5">
+                <span className="line-clamp-2 text-[11px] font-extrabold leading-[1.18] tracking-[-0.025em] text-[#153c2c] sm:text-[13px]">
+                  {card.title}
+                </span>
+                <span id={descriptionId} className="sr-only text-[10px] leading-tight text-[#5b7767] sm:not-sr-only sm:mt-1 sm:line-clamp-1">
+                  {serviceCardDescriptions[card.id]}
+                </span>
               </span>
             </Link>
           );
