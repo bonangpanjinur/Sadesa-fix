@@ -4,13 +4,13 @@
 **Branch:** `feat/payout-consolidation`
 **Tanggal laporan:** 24 November 2026
 **Email Git author:** `bopan86@gmail.com`
-**Status deployment:** Edge Function `gdc-payout` versi 1 aktif di proyek Supabase `Sadesa`; migration belum diterapkan dan safety switch payout tetap nonaktif.
+**Status deployment:** Migration 160–162 telah diterapkan dan Edge Function `gdc-payout` versi 1 aktif di proyek Supabase `Sadesa`; seluruh payout gate tetap nonaktif.
 
 ## Ringkasan
 
 Tahap 1 dan Tahap 2 sudah selesai diimplementasikan dan dipush ke branch fitur. Branch terbaru berisi commit `4bd02c5b10b0d43de2af0c9817b9ec184736087f` untuk fondasi ledger/formula dan `57dc76b6199c1c2db245b5d84f1b86d3314b8eee` untuk migrasi UI merchant/admin. Kedua commit fitur menggunakan email author `bopan86@gmail.com`.
 
-Implementasi belum berarti payout sudah aktif di production. Migration baru belum dijalankan ke database production, provider payout GDC belum terintegrasi, dan flag `earning_credit_enabled` serta `withdrawal_requests_enabled` masih fail-closed.
+Implementasi dan penerapan schema belum berarti payout aktif. Adapter GDC belum diuji terhadap provider, dan flag `earning_credit_enabled`, `withdrawal_requests_enabled`, serta `gdc_payout_enabled` tetap `false`.
 
 ## Checklist tahap implementasi
 
@@ -117,4 +117,4 @@ Dokumentasi resmi GDC yang dirujuk memuat endpoint B2B SNAP untuk `bank-account-
 
 Hasil transfer hanya berstatus `SUBMITTED` sampai status provider, referensi, dan nominal cocok pada rekonsiliasi. Rekonsiliasi juga mewajibkan reference detail yang sama, tipe transaksi `WITHDRAWAL`, dan currency `IDR`; detail yang hilang atau tidak cocok masuk `NEEDS_REVIEW`. Trigger database melarang status `PAID` sebelum attempt `SUCCEEDED` dan melarang `FAILED`, `CANCELLED`, atau `REJECTED` melepaskan hold saat hasil provider masih belum pasti. Timeout atau hasil tidak pasti tidak di-retry otomatis; status ditahan untuk Finance. Fungsi callback belum dipakai karena uraian callback `Withdraw` pada dokumentasi belum memastikan bahwa itu callback transfer payout keluar. E-wallet tetap tidak didukung.
 
-Source berada di branch fitur dan commit `92b3871447994b243fa86819adea2cb5a3eb7459` telah dipush dengan author `bopan86@gmail.com`. Edge Function `gdc-payout` versi 1 telah dideploy ke proyek Supabase `Sadesa` (`xqdbnlcvboelvkdotilj`) dengan JWT verification aktif. Migration 162 belum diterapkan, tidak ada request GDC yang dijalankan, akun/entitlement provider belum diverifikasi, dan gate database maupun environment tidak diaktifkan atau diubah. Setelah revisi pengamanan, validasi migration lulus untuk 164 SQL deployment files, validasi bootstrap lulus untuk 370 migration dalam 164 bundle, dan `git diff --check` lulus. Contract test belum dapat dijalankan karena Vitest tidak tersedia; instalasi bersih tertahan oleh ketidaksinkronan `package.json` dengan `package-lock.json`, yang tidak diubah. Uji staging, konfirmasi jaminan duplicate/timeout dengan GDC, serta approval Phase 6 tetap wajib.
+Source berada di branch fitur dan commit `92b3871447994b243fa86819adea2cb5a3eb7459` telah dipush dengan author `bopan86@gmail.com`. Edge Function `gdc-payout` versi 1 telah dideploy ke proyek Supabase `Sadesa` (`xqdbnlcvboelvkdotilj`) dengan JWT verification aktif. Migration 160, 161, dan 162 berhasil diterapkan; riwayat Supabase mencatat versi `20261124003627`, `20261124003649`, dan `20261124003720`. Tabel attempt, RPC GDC, dan trigger pengaman telah diverifikasi tersedia. Flag `earning_credit_enabled`, `withdrawal_requests_enabled`, dan `gdc_payout_enabled` terverifikasi tetap `false`; tidak ada request GDC yang dijalankan dan entitlement provider belum diverifikasi. Validasi migration lulus untuk 164 SQL deployment files, validasi bootstrap lulus untuk 370 migration dalam 164 bundle, dan `git diff --check` lulus. Contract test belum dapat dijalankan karena Vitest tidak tersedia; instalasi bersih tertahan oleh ketidaksinkronan `package.json` dengan `package-lock.json`, yang tidak diubah. Uji staging, konfirmasi jaminan duplicate/timeout dengan GDC, serta approval Phase 6 tetap wajib.
