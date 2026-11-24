@@ -70,7 +70,7 @@ jobs:
             sleep 1
           done
 
-      - name: Install pg_cron compatibility fixture
+      - name: Install pg_cron and pg_net compatibility fixtures
         run: |
           set -euo pipefail
           container="$(docker ps --format '{{.ID}}\t{{.Image}}' | awk -F '\t' '$2 == "postgres:15" { print $1; exit }')"
@@ -120,8 +120,29 @@ jobs:
             DELETE FROM cron.job WHERE jobname = p_jobname RETURNING true;
           $fn$;
           EOF
+          cat > /tmp/pg_net.control <<'EOF'
+          comment = 'CI compatibility fixture for pg_net'
+          default_version = '1.0'
+          relocatable = true
+          EOF
+          cat > /tmp/pg_net--1.0.sql <<'EOF'
+          CREATE SCHEMA IF NOT EXISTS net;
+          CREATE OR REPLACE FUNCTION net.http_post(
+            url text,
+            headers jsonb DEFAULT '{}'::jsonb,
+            body jsonb DEFAULT '{}'::jsonb,
+            timeout_milliseconds integer DEFAULT 1000
+          )
+          RETURNS bigint
+          LANGUAGE sql
+          AS $fn$
+            SELECT 1::bigint;
+          $fn$;
+          EOF
           docker cp /tmp/pg_cron.control "$container:/usr/share/postgresql/15/extension/pg_cron.control"
           docker cp /tmp/pg_cron--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_cron--1.0.sql"
+          docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
+          docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"
 
       - name: Bootstrap Supabase-like roles and schemas
         run: |
