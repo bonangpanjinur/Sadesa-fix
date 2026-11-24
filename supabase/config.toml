@@ -53,3 +53,7 @@ verify_jwt = false
 [functions.gdc-tourism-payment]
 # Buyer authentication is required; the function also validates user ownership itself.
 verify_jwt = true
+
+[functions.gdc-payout]
+# Finance/admin JWT is required; handler repeats user/admin checks before any provider call.
+verify_jwt = true

@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 367,
-  "bundle_count": 161,
+  "migration_count": 370,
+  "bundle_count": 164,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1497,6 +1497,30 @@
       ],
       "sha256": "63e62ce1273a44d4bad00e60168bdf3651844390db6c4cefef41c4acac0b4284",
       "bytes": 8917
+    },
+    {
+      "file": "160_20261124070000_repair_payout_earning_commission_basis.sql",
+      "source_files": [
+        "160_20261124070000_repair_payout_earning_commission_basis.sql"
+      ],
+      "sha256": "147a6e432dd473a62b828ec889b83ed49e617a897e324b4df2ffc46105149582",
+      "bytes": 5067
+    },
+    {
+      "file": "161_20261124071000_fix_payout_paid_hold_release.sql",
+      "source_files": [
+        "161_20261124071000_fix_payout_paid_hold_release.sql"
+      ],
+      "sha256": "ea3287e8fe24fc211c0411bff4debbefb5184d56e0a7e12f397dff7f4a42ff87",
+      "bytes": 5488
+    },
+    {
+      "file": "162_20261124080000_gdc_payout_transfer_adapter.sql",
+      "source_files": [
+        "162_20261124080000_gdc_payout_transfer_adapter.sql"
+      ],
+      "sha256": "ae5bf96eac4c1241b3ec74811c5c273c57b16f1e6e6c996eea53f517c3dd5cf9",
+      "bytes": 12115
     }
   ]
 }

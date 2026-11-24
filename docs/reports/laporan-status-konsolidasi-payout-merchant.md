@@ -109,3 +109,12 @@ Implementasi belum berarti payout sudah aktif di production. Migration baru belu
 3. Implementasikan Tahap 3 untuk refund/reversal dan policy release.
 4. Setelah staging stabil, lanjutkan verifikasi destination dan kontrak GDC sebelum membangun automatic payout.
 5. Jangan mengaktifkan safety switch production sebelum seluruh checklist Tahap 3 sampai Tahap 6 memiliki approval.
+
+
+## Addendum 24 November 2026 — Tahap 5 (implementasi source)
+
+Dokumentasi resmi GDC yang dirujuk memuat endpoint B2B SNAP untuk `bank-account-inquiry`, `transfer-bank`, `transaction-history-list`, dan `transaction-history-detail`. Source adapter ditambahkan di `supabase/functions/gdc-payout/index.ts`; migration `162_20261124080000_gdc_payout_transfer_adapter.sql` menambahkan attempt satu-kali per withdrawal, queue status exception, gate database default `false`, dan settlement ledger idempoten.
+
+Hasil transfer hanya berstatus `SUBMITTED` sampai status provider, referensi, dan nominal cocok pada rekonsiliasi. Rekonsiliasi juga mewajibkan reference detail yang sama, tipe transaksi `WITHDRAWAL`, dan currency `IDR`; detail yang hilang atau tidak cocok masuk `NEEDS_REVIEW`. Trigger database melarang status `PAID` sebelum attempt `SUCCEEDED` dan melarang `FAILED`, `CANCELLED`, atau `REJECTED` melepaskan hold saat hasil provider masih belum pasti. Timeout atau hasil tidak pasti tidak di-retry otomatis; status ditahan untuk Finance. Fungsi callback belum dipakai karena uraian callback `Withdraw` pada dokumentasi belum memastikan bahwa itu callback transfer payout keluar. E-wallet tetap tidak didukung.
+
+Perubahan ini hanya ada di branch fitur. Migration dan Edge Function belum diterapkan/deploy, tidak ada request GDC yang dijalankan, akun/entitlement provider belum diverifikasi, dan gate database maupun environment belum diaktifkan. Setelah revisi pengamanan, validasi migration lulus untuk 164 SQL deployment files, validasi bootstrap lulus untuk 370 migration dalam 164 bundle, dan `git diff --check` lulus. Contract test belum dapat dijalankan karena Vitest tidak tersedia; instalasi bersih tertahan oleh ketidaksinkronan `package.json` dengan `package-lock.json`, yang tidak diubah. Uji staging, konfirmasi jaminan duplicate/timeout dengan GDC, serta approval Phase 6 tetap wajib.
