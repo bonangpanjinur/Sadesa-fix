@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 const migration = readFileSync('supabase/bootstrap/176_20261124220000_service_sprint3_privacy_onboarding_admin.sql', 'utf8');
 const registration = readFileSync('src/components/account/ServiceProviderRegistration.tsx', 'utf8');
 const adminPage = readFileSync('src/pages/admin/AdminServicesPage.tsx', 'utf8');
+const reviewPanel = readFileSync('src/components/admin/ProviderRequirementReviewPanel.tsx', 'utf8');
 const exceptionQueue = readFileSync('src/components/admin/ServicePaymentExceptionQueue.tsx', 'utf8');
 const cleanupWorker = readFileSync('supabase/functions/process-service-document-cleanup/index.ts', 'utf8');
 
@@ -46,5 +47,14 @@ describe('Sprint 3 privacy and onboarding contract', () => {
     expect(exceptionQueue).toContain('Lebih dari 24 jam');
     expect(exceptionQueue).toContain('Halaman {page + 1}');
     expect(exceptionQueue).toContain('Refund/reconciliation eksternal harus dilakukan');
+  });
+});
+
+describe('Sprint 3 requirement review invalid-file UI contract', () => {
+  it('marks invalid legacy file metadata and prevents approval', () => {
+    expect(reviewPanel).toContain('accepted_mime_types,max_file_size_mb');
+    expect(reviewPanel).toContain("'INVALID'");
+    expect(reviewPanel).toContain('isInvalidDocument');
+    expect(reviewPanel).toContain('isMissing || isInvalid');
   });
 });

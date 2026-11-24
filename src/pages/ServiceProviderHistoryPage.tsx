@@ -17,6 +17,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatPrice } from '@/lib/utils';
 import { SERVICE_QUEUE_FILTERS } from '@/lib/serviceRequestUi';
+import { normalizeServicePayoutStatus } from '@/lib/servicePayoutStatus';
 import { toast } from 'sonner';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
@@ -194,7 +195,7 @@ function ServiceProviderHistoryContent() {
 
   const payoutsByRequest = useMemo(() => new Map((data?.payouts || []).map((payout) => [payout.request_id, payout])), [data?.payouts]);
   const latestProofByRequest = useMemo(() => { const latest = new Map<string, Proof>(); for (const proof of data?.proofs || []) if (!latest.has(proof.request_id)) latest.set(proof.request_id, proof); return latest; }, [data?.proofs]);
-  const completedPayouts = (data?.payouts || []).filter((payout) => payout.payout_status === 'RECONCILED');
+  const completedPayouts = (data?.payouts || []).filter((payout) => normalizeServicePayoutStatus(payout.payout_status, payout.status) === 'RECONCILED');
   const totalGross = completedPayouts.reduce((sum, payout) => sum + Number(payout.gross_amount || 0), 0);
   const totalFees = completedPayouts.reduce((sum, payout) => sum + Number(payout.platform_fee || 0) + Number(payout.transfer_fee || 0), 0);
   const totalNet = completedPayouts.reduce((sum, payout) => sum + Number(payout.net_amount || 0), 0);
