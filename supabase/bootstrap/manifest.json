@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 377,
-  "bundle_count": 171,
+  "migration_count": 382,
+  "bundle_count": 176,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1475,44 +1475,20 @@
       "bytes": 9894
     },
     {
-      "file": "157_20261123180000_service_unit_quotes_and_invoice.sql",
-      "source_files": [
-        "157_20261123180000_service_unit_quotes_and_invoice.sql"
-      ],
-      "sha256": "391ffdc2612e7bd80cf6900a1c8857c2ed58cf22e2fbc1c2f1573b094dfaf117",
-      "bytes": 6888
-    },
-    {
-      "file": "158_20261123190000_service_provider_archive_offering.sql",
-      "source_files": [
-        "158_20261123190000_service_provider_archive_offering.sql"
-      ],
-      "sha256": "b17b22bb1db4a733297a5d1c968643b496d18d576767286f219c01382393adc1",
-      "bytes": 1332
-    },
-    {
-      "file": "159_20261123193000_service_unit_request_and_quote_expiry.sql",
-      "source_files": [
-        "159_20261123193000_service_unit_request_and_quote_expiry.sql"
-      ],
-      "sha256": "8df38edcc721f476d07d3f4b395b78607e16f78a68f11cf1be80746e5993738f",
-      "bytes": 15524
-    },
-    {
-      "file": "160_20261123200000_service_provider_payout_controls.sql",
-      "source_files": [
-        "160_20261123200000_service_provider_payout_controls.sql"
-      ],
-      "sha256": "75678f2d71267c18ce29c512487ea57ebcb5c0db90dc89927dc0281eb31d3a82",
-      "bytes": 34485
-    },
-    {
       "file": "156_20261123195000_tourism_secure_booking_create.sql",
       "source_files": [
         "156_20261123195000_tourism_secure_booking_create.sql"
       ],
       "sha256": "6847e97746a52b1cb27dd74396cad6bc1d84e88397fd46a4100077ee5f373911",
       "bytes": 5793
+    },
+    {
+      "file": "157_20261123180000_service_unit_quotes_and_invoice.sql",
+      "source_files": [
+        "157_20261123180000_service_unit_quotes_and_invoice.sql"
+      ],
+      "sha256": "391ffdc2612e7bd80cf6900a1c8857c2ed58cf22e2fbc1c2f1573b094dfaf117",
+      "bytes": 6888
     },
     {
       "file": "157_20261123210000_tourism_dated_inventory.sql",
@@ -1523,6 +1499,14 @@
       "bytes": 14767
     },
     {
+      "file": "158_20261123190000_service_provider_archive_offering.sql",
+      "source_files": [
+        "158_20261123190000_service_provider_archive_offering.sql"
+      ],
+      "sha256": "b17b22bb1db4a733297a5d1c968643b496d18d576767286f219c01382393adc1",
+      "bytes": 1332
+    },
+    {
       "file": "158_20261123220000_gdc_tourism_sandbox_payments.sql",
       "source_files": [
         "158_20261123220000_gdc_tourism_sandbox_payments.sql"
@@ -1531,12 +1515,28 @@
       "bytes": 14747
     },
     {
+      "file": "159_20261123193000_service_unit_request_and_quote_expiry.sql",
+      "source_files": [
+        "159_20261123193000_service_unit_request_and_quote_expiry.sql"
+      ],
+      "sha256": "8df38edcc721f476d07d3f4b395b78607e16f78a68f11cf1be80746e5993738f",
+      "bytes": 15524
+    },
+    {
       "file": "159_20261124053000_tourism_group_tickets_checkin.sql",
       "source_files": [
         "159_20261124053000_tourism_group_tickets_checkin.sql"
       ],
       "sha256": "63e62ce1273a44d4bad00e60168bdf3651844390db6c4cefef41c4acac0b4284",
       "bytes": 8917
+    },
+    {
+      "file": "160_20261123200000_service_provider_payout_controls.sql",
+      "source_files": [
+        "160_20261123200000_service_provider_payout_controls.sql"
+      ],
+      "sha256": "75678f2d71267c18ce29c512487ea57ebcb5c0db90dc89927dc0281eb31d3a82",
+      "bytes": 34485
     },
     {
       "file": "160_20261124070000_repair_payout_earning_commission_basis.sql",
@@ -1609,6 +1609,14 @@
       ],
       "sha256": "37e4d6d9b19740f2999c786eaec86ee749b7fc0d49d57501247965db10f9509b",
       "bytes": 464
+    },
+    {
+      "file": "169_20261124104800_service_provider_status_management.sql",
+      "source_files": [
+        "169_20261124104800_service_provider_status_management.sql"
+      ],
+      "sha256": "351bfb271ad357e7f054c55a0ab88fa6292117e631ded721ec2e8aa5195a7a97",
+      "bytes": 2321
     }
   ]
 }

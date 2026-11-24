@@ -37,6 +37,7 @@ import {
   Truck,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -111,6 +112,7 @@ export function AdminSidebar({
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
         { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Wrench className="h-4 w-4" /> },
         { label: 'Approval & Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
       ],
     },

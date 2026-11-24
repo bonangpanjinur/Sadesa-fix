@@ -88,6 +88,7 @@ const AdminChatPage = lazy(() => import("./pages/admin/AdminChatPage"));
 const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 const AdminMerchantDetailPage = lazy(() => import("./pages/admin/AdminMerchantDetailPage"));
 const AdminMerchantsPage = lazy(() => import("./pages/admin/AdminMerchantsPage"));
+const AdminServiceProvidersPage = lazy(() => import("./pages/admin/AdminServiceProvidersPage"));
 const AdminQrisApplicationsPage = lazy(() => import("./pages/admin/AdminQrisApplicationsPage"));
 const AdminVillagesPage = lazy(() => import("./pages/admin/AdminVillagesPage"));
 const AdminVillageDetailPage = lazy(() => import("./pages/admin/AdminVillageDetailPage"));
@@ -816,6 +817,11 @@ const App = () => (
                 <Route path="/admin/merchants" element={
                   <ProtectedRoute allowedRoles={['admin']}>
                     <AdminMerchantsPage />
+                  </ProtectedRoute>
+                } />
+                <Route path="/admin/service-providers" element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <AdminServiceProvidersPage />
                   </ProtectedRoute>
                 } />
                 <Route path="/admin/qris-applications" element={
