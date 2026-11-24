@@ -5,6 +5,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
@@ -35,6 +36,7 @@ type ProviderApplication = {
   phone: string | null;
   min_price: number;
   verification_status: string;
+  is_active: boolean;
   verification_note: string | null;
   verifikator_code: string | null;
   service_skills?: { subcategory_id: string }[];
@@ -45,6 +47,7 @@ type Props = { userId: string; openOnMount?: boolean };
 export function ServiceProviderRegistration({ userId, openOnMount = false }: Props) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(openOnMount);
+  const [confirmReReviewOpen, setConfirmReReviewOpen] = useState(false);
   const [referralError, setReferralError] = useState('');
   const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', min_price: '', referralCode: '', skills: [] as string[] });
   const { data: accountProfile } = useQuery<{ phone: string | null }>({
@@ -60,7 +63,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
     queryKey: ['service-provider-application', userId],
     queryFn: async () => {
       const { data, error } = await db.from('service_profiles')
-        .select('provider_name,headline,bio,village,phone,min_price,verification_status,verification_note,verifikator_code,service_skills(subcategory_id)')
+        .select('provider_name,headline,bio,village,phone,min_price,verification_status,is_active,verification_note,verifikator_code,service_skills(subcategory_id)')
         .eq('provider_id', userId)
         .maybeSingle();
       if (error) throw error;
@@ -104,7 +107,26 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
     setOpen(true);
   }
 
-  async function submit() {
+  function submit() {
+    if (application?.verification_status === 'VERIFIED') {
+      const minPrice = Number(post.min_price || 0);
+      if (post.name.trim().length < 2 || post.headline.trim().length < 3 || post.phone.trim().length < 8 || !post.skills.length || !Number.isFinite(minPrice) || minPrice < 0) {
+        toast.error('Nama, judul, nomor telepon valid, harga minimum, dan minimal satu keahlian wajib diisi.');
+        return;
+      }
+      const referralCode = post.referralCode.trim().toUpperCase();
+      if (referralCode && !/^[A-Z0-9_-]{3,32}$/.test(referralCode)) {
+        setReferralError('Format kode referral tidak valid.');
+        toast.error('Format kode referral tidak valid.');
+        return;
+      }
+      setConfirmReReviewOpen(true);
+      return;
+    }
+    void submitProfile();
+  }
+
+  async function submitProfile() {
     const minPrice = Number(post.min_price || 0);
     if (post.name.trim().length < 2 || post.headline.trim().length < 3 || post.phone.trim().length < 8 || !post.skills.length || !Number.isFinite(minPrice) || minPrice < 0) {
       toast.error('Nama, judul, nomor telepon valid, harga minimum, dan minimal satu keahlian wajib diisi.');
@@ -133,13 +155,16 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
     }
     toast.success(referralCode ? 'Pendaftaran dikirim ke verifikator pemilik kode.' : 'Pendaftaran dikirim dan menunggu verifikasi admin.');
     setOpen(false);
+    setConfirmReReviewOpen(false);
     await refetch();
     queryClient.invalidateQueries({ queryKey: ['service-providers'] });
   }
 
   const status = application?.verification_status;
   const statusCopy = status === 'VERIFIED'
-    ? { label: 'Profil terverifikasi', detail: 'Profil Anda aktif di direktori jasa.', icon: CheckCircle2, className: 'border-emerald-200 bg-emerald-50 text-emerald-900' }
+    ? application?.is_active
+      ? { label: 'Profil terverifikasi · aktif', detail: 'Profil Anda tayang di direktori dan dapat menerima request baru.', icon: CheckCircle2, className: 'border-emerald-200 bg-emerald-50 text-emerald-900' }
+      : { label: 'Profil terverifikasi · nonaktif', detail: 'Profil tidak tayang dan tidak menerima request baru. Hubungi admin untuk informasi status.', icon: XCircle, className: 'border-amber-200 bg-amber-50 text-amber-950' }
     : status === 'REJECTED'
       ? { label: 'Perlu diperbaiki', detail: application?.verification_note || 'Perbarui data lalu kirim kembali untuk diverifikasi.', icon: XCircle, className: 'border-red-200 bg-red-50 text-red-900' }
       : status === 'PENDING'
@@ -164,6 +189,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
       <div className="space-y-4">
         {status === 'PENDING' && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pendaftaran sedang menunggu verifikasi. Anda tetap dapat memperbarui data jika diperlukan.</div>}
         {status === 'REJECTED' && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">Pendaftaran sebelumnya ditolak. Perbaiki data sesuai catatan lalu kirim kembali.</div>}
+        {status === 'VERIFIED' && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><b>Perhatian: perubahan profil memicu verifikasi ulang.</b><p className="mt-1">Setelah dikirim, profil akan sementara tidak tayang dan listing jasa tidak dapat menerima request baru sampai admin menyetujui kembali.</p></div>}
         <Input maxLength={100} placeholder="Nama penyedia / nama usaha" value={post.name} onChange={(e) => setPost({ ...post, name: e.target.value })} />
         <Input maxLength={120} placeholder="Judul layanan, mis. Teknisi elektronik panggilan" value={post.headline} onChange={(e) => setPost({ ...post, headline: e.target.value })} />
         <Input type="tel" maxLength={30} placeholder={accountProfile?.phone ? `Nomor WhatsApp dari profil: ${accountProfile.phone}` : "08xxxxxxxxxx"} value={post.phone} onChange={(e) => setPost({ ...post, phone: e.target.value })} />
@@ -174,7 +200,8 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         <div className="space-y-3"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Pilih satu atau beberapa keahlian. Kelompokkan layanan agar pelanggan mudah menemukan Anda.</p></div>{providerGroups.map((group) => { const Icon = group.icon; const groupCategories = categories.filter((category) => providerGroupFor(category.name).id === group.id); if (!groupCategories.length) return null; return <div key={group.id} className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-start gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Icon className="h-4 w-4" /></span><div><p className="text-sm font-bold text-emerald-950">{group.label}</p><p className="text-[11px] text-emerald-900/70">{group.hint}</p></div></div><div className="grid gap-2 sm:grid-cols-2">{groupCategories.flatMap((category) => category.subcategories.map((sub) => <label key={sub.id} className={`cursor-pointer rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" className="mr-2 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} />{sub.name}</label>))}</div></div>})}</div>
         <div className="space-y-2"><label htmlFor="service-referral-code" className="text-sm font-semibold">Kode referral verifikator (opsional)</label><Input id="service-referral-code" maxLength={32} placeholder="Masukkan kode milik verifikator" value={post.referralCode} onChange={(e) => { setReferralError(''); setPost({ ...post, referralCode: e.target.value.toUpperCase() }); }} /><p className="text-xs text-muted-foreground">Dengan kode, pengajuan masuk ke antrean verifikator tersebut. Tanpa kode, admin yang memverifikasi.</p>{referralError && <p className="text-sm text-destructive">{referralError}</p>}</div>
       </div>
-      <DialogFooter><Button onClick={() => void submit()} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />Kirim pendaftaran untuk verifikasi</Button></DialogFooter>
+      <DialogFooter><Button onClick={submit} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button></DialogFooter>
     </DialogContent></Dialog>
+    <AlertDialog open={confirmReReviewOpen} onOpenChange={setConfirmReReviewOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Kirim profil untuk verifikasi ulang?</AlertDialogTitle><AlertDialogDescription>Profil dan listing Anda tidak akan tampil sementara setelah perubahan dikirim. Listing baru dapat menerima request lagi setelah admin menyetujui profil.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => void submitProfile()}>Ya, kirim untuk ditinjau</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </>;
 }

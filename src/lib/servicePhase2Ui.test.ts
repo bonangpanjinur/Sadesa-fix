@@ -6,6 +6,10 @@ import { buildServiceTimeline, getServiceNextAction, getServiceQueueFilter } fro
 const servicesPage = readFileSync(resolve(process.cwd(), 'src/pages/ServicesPage.tsx'), 'utf8');
 const requesterPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceRequestsPage.tsx'), 'utf8');
 const providerPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderHistoryPage.tsx'), 'utf8');
+const offeringDetailsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceOfferingDetailsPage.tsx'), 'utf8');
+const providerListingsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderListingsPage.tsx'), 'utf8');
+const adminOfferingsPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceOfferingsPage.tsx'), 'utf8');
+const providerRegistration = readFileSync(resolve(process.cwd(), 'src/components/account/ServiceProviderRegistration.tsx'), 'utf8');
 const transitionMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/164_20261124093000_service_marketplace_phase2_transitions.sql'), 'utf8');
 
 describe('service marketplace phase 2 UI contracts', () => {
@@ -27,10 +31,38 @@ describe('service marketplace phase 2 UI contracts', () => {
 });
 
 describe('service marketplace phase 2 integration contracts', () => {
-  it('uses the privacy-safe directory and sends the explicitly selected skill', () => {
+  it('uses the privacy-safe directory and avoids direct profile reads in the public catalog', () => {
     expect(servicesPage).toContain("from('service_provider_directory')");
-    expect(servicesPage).toContain('p_subcategory_id: selectedSkillId');
+    expect(servicesPage).toContain("from('service_offerings')");
+    expect(servicesPage).not.toContain("from('service_profiles')");
+    expect(servicesPage).toContain('PER_COMPLETION');
     expect(servicesPage).toContain('/services/providers/');
+  });
+  it('uses public payment information and validates buyer/provider transition reasons', () => {
+    expect(requesterPage).toContain("rpc('get_public_service_payment_info')");
+    expect(requesterPage).not.toContain("from('app_settings').select('value').eq('key', 'admin_payment_info')");
+    expect(requesterPage).toContain('Alasan pembatalan harus berisi 5–500 karakter');
+    expect(providerPage).toContain('Alasan penolakan harus berisi 5–500 karakter');
+    expect(requesterPage).toContain('Konfirmasi pembatalan');
+    expect(providerPage).toContain('Konfirmasi penolakan');
+  });
+  it('supports completion-based work end-to-end for providers and buyers', () => {
+    expect(providerListingsPage).toContain('PER_COMPLETION');
+    expect(offeringDetailsPage).toContain('request.acceptanceCriteria.trim().length < 10');
+    expect(offeringDetailsPage).toContain('p_acceptance_criteria: listing.pricing_unit === \'PER_COMPLETION\'');
+    expect(offeringDetailsPage).toContain("from('service_provider_directory')");
+  });
+  it('gives admins explicit listing queues and a rejection-note flow', () => {
+    expect(adminOfferingsPage).toContain("p_decision: decision, p_note: note");
+    expect(adminOfferingsPage).toContain('Filter antrean');
+    expect(adminOfferingsPage).toContain('Catatan review');
+  });
+  it('explains admin-controlled provider status and the impact of re-verification', () => {
+    expect(providerPage).toContain("['service-provider-profile-status'");
+    expect(providerPage).toContain('Profil penyedia nonaktif');
+    expect(providerPage).toContain('profileStatus.is_active');
+    expect(providerRegistration).toContain('perubahan profil memicu verifikasi ulang');
+    expect(providerRegistration).toContain('Kirim perubahan untuk ditinjau ulang');
   });
   it('exposes participant transitions and renders operational actions', () => {
     expect(transitionMigration).toContain('service_cancel_request');

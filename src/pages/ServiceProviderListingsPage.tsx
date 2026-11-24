@@ -16,7 +16,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
-const units = { PER_HOUR: 'per jam', PER_DAY: 'per hari', PER_PROJECT: 'per proyek' } as const;
+const units = { PER_HOUR: 'per jam', PER_DAY: 'per hari', PER_PROJECT: 'per proyek', PER_COMPLETION: 'per penyelesaian' } as const;
 type Unit = keyof typeof units;
 type Skill = { subcategory_id: string; service_subcategories?: { id: string; name: string } | null };
 type Offering = { id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; verification_status: string; verification_note: string | null; is_active: boolean; subcategory_id: string; service_area: string | null };
@@ -101,6 +101,7 @@ function ListingsContent() {
           <Input placeholder="Judul listing, contoh: Servis pompa air" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} maxLength={120} />
           <Textarea placeholder="Jelaskan cakupan pekerjaan dan hasil yang diterima pembeli" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} maxLength={4000} />
           <div className="grid grid-cols-2 gap-3"><Select value={form.pricing_unit} onValueChange={(value: Unit) => setForm({ ...form, pricing_unit: value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(units).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select><Input type="number" min="0" step="1000" placeholder="Mulai dari (Rp)" value={form.min_price} onChange={(event) => setForm({ ...form, min_price: event.target.value })} /></div>
+          {form.pricing_unit === 'PER_COMPLETION' && <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-950">Pembeli akan menuliskan kriteria hasil yang dianggap selesai saat mengajukan request. Sepakati kriteria itu sebelum mulai bekerja.</p>}
           <div className="grid grid-cols-2 gap-3"><Input type="number" min="0.5" step="0.5" placeholder="Minimum quantity" value={form.minimum_quantity} onChange={(event) => setForm({ ...form, minimum_quantity: event.target.value })} /><Input type="number" min="1" step="1" placeholder="Estimasi menit (opsional)" value={form.estimated_duration_minutes} onChange={(event) => setForm({ ...form, estimated_duration_minutes: event.target.value })} /></div>
           <Input placeholder="Area layanan (opsional)" value={form.service_area} onChange={(event) => setForm({ ...form, service_area: event.target.value })} maxLength={160} />
           <div className="flex gap-2"><Button onClick={() => void save()} className="rounded-full bg-emerald-700"><Save className="mr-2 h-4 w-4" />Simpan listing</Button>{editing && <Button variant="outline" onClick={reset} className="rounded-full">Batal</Button>}</div>

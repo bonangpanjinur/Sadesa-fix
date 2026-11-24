@@ -16,13 +16,13 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useUserRoles } from '@/hooks/useUserRoles';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
-type Unit = 'PER_HOUR' | 'PER_DAY' | 'PER_PROJECT';
+type Unit = 'PER_HOUR' | 'PER_DAY' | 'PER_PROJECT' | 'PER_COMPLETION';
 type Category = { id: string; name: string; slug: string };
-type Provider = { id: string; provider_id: string; provider_name: string; headline: string; bio: string | null; village: string | null; rating: number | null; review_count: number | null; is_verified: boolean };
-type Listing = { id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; service_area: string | null; subcategory_id: string; service_subcategories: { id: string; name: string; category_id: string; service_categories: Category } | null; service_profiles: Provider };
+type Provider = { id: string; provider_id: string; provider_name: string; headline: string; bio: string | null; village: string | null; rating: number | null; review_count: number | null; is_verified: true };
+type Listing = { id: string; profile_id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; service_area: string | null; subcategory_id: string; service_subcategories: { id: string; name: string; category_id: string; service_categories: Category } | null; service_profiles: Provider };
 type RequestForm = { title: string; description: string; location: string; budget: string; quantity: string; workStartTime: string; workStartDate: string; workEndDate: string; workScope: string; workDeliverables: string; estimatedCompletionDate: string; acceptanceCriteria: string };
 const emptyRequest: RequestForm = { title: '', description: '', location: '', budget: '', quantity: '', workStartTime: '', workStartDate: '', workEndDate: '', workScope: '', workDeliverables: '', estimatedCompletionDate: '', acceptanceCriteria: '' };
-const unitLabel: Record<Unit, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek' };
+const unitLabel: Record<Unit, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'penyelesaian' };
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
 
 export default function ServiceOfferingDetailsPage() {
@@ -39,15 +39,21 @@ export default function ServiceOfferingDetailsPage() {
     enabled: Boolean(listingId),
     queryFn: async () => {
       const { data, error } = await db.from('service_offerings')
-        .select('id,title,description,pricing_unit,min_price,minimum_quantity,estimated_duration_minutes,service_area,subcategory_id,service_subcategories!inner(id,name,category_id,service_categories!inner(id,name,slug)),service_profiles!inner(id,provider_id,provider_name,headline,bio,village,rating,review_count,is_verified)')
+        .select('id,profile_id,title,description,pricing_unit,min_price,minimum_quantity,estimated_duration_minutes,service_area,subcategory_id,service_subcategories!inner(id,name,category_id,service_categories!inner(id,name,slug))')
         .eq('id', listingId!)
         .eq('is_active', true)
         .eq('verification_status', 'VERIFIED')
-        .eq('service_profiles.is_active', true)
-        .eq('service_profiles.verification_status', 'VERIFIED')
         .maybeSingle();
       if (error) throw error;
-      return data as unknown as Listing | null;
+      if (!data) return null;
+      const offering = data as unknown as Omit<Listing, 'service_profiles'>;
+      const { data: provider, error: providerError } = await db.from('service_provider_directory')
+        .select('id,provider_id,provider_name,headline,bio,village,rating,review_count')
+        .eq('id', offering.profile_id)
+        .maybeSingle();
+      if (providerError) throw providerError;
+      if (!provider) return null;
+      return { ...offering, service_profiles: { ...provider, is_verified: true } } as Listing;
     },
   });
 
@@ -64,6 +70,7 @@ export default function ServiceOfferingDetailsPage() {
     if (listing.pricing_unit === 'PER_HOUR' && !request.workStartTime) return toast.error('Pilih waktu mulai untuk jasa per jam.');
     if (listing.pricing_unit === 'PER_DAY' && (!request.workStartDate || !request.workEndDate || request.workEndDate < request.workStartDate)) return toast.error('Pilih tanggal mulai dan selesai yang valid untuk jasa per hari.');
     if (listing.pricing_unit === 'PER_PROJECT' && (request.workScope.trim().length < 10 || request.workDeliverables.trim().length < 10 || !request.estimatedCompletionDate)) return toast.error('Lengkapi scope, deliverable, dan estimasi selesai proyek.');
+    if (listing.pricing_unit === 'PER_COMPLETION' && request.acceptanceCriteria.trim().length < 10) return toast.error('Jelaskan kriteria hasil yang diterima minimal 10 karakter.');
     setSubmitting(true);
     try {
       const { error } = await db.rpc('service_create_request_v4', {
@@ -81,7 +88,7 @@ export default function ServiceOfferingDetailsPage() {
         p_work_scope: listing.pricing_unit === 'PER_PROJECT' ? request.workScope : null,
         p_work_deliverables: listing.pricing_unit === 'PER_PROJECT' ? request.workDeliverables : null,
         p_estimated_completion_date: listing.pricing_unit === 'PER_PROJECT' ? request.estimatedCompletionDate : null,
-        p_acceptance_criteria: null,
+        p_acceptance_criteria: listing.pricing_unit === 'PER_COMPLETION' ? request.acceptanceCriteria.trim() : null,
       });
       if (error) return toast.error(error.message || 'Gagal membuat permintaan jasa. Coba lagi.');
       toast.success('Permintaan terkirim. Harga final akan mengikuti penawaran penyedia dan persetujuan Anda.');
@@ -112,6 +119,7 @@ export default function ServiceOfferingDetailsPage() {
       {listing?.pricing_unit === 'PER_HOUR' && <Input type="time" value={request.workStartTime} onChange={(event) => setRequest({ ...request, workStartTime: event.target.value })} aria-label="Waktu mulai pekerjaan" />}
       {listing?.pricing_unit === 'PER_DAY' && <div className="grid grid-cols-2 gap-3"><Input type="date" value={request.workStartDate} onChange={(event) => setRequest({ ...request, workStartDate: event.target.value })} aria-label="Tanggal mulai" /><Input type="date" value={request.workEndDate} onChange={(event) => setRequest({ ...request, workEndDate: event.target.value })} aria-label="Tanggal selesai" /></div>}
       {listing?.pricing_unit === 'PER_PROJECT' && <><Textarea maxLength={4000} placeholder="Scope proyek (min. 10 karakter)" value={request.workScope} onChange={(event) => setRequest({ ...request, workScope: event.target.value })} /><Textarea maxLength={4000} placeholder="Deliverable yang diharapkan" value={request.workDeliverables} onChange={(event) => setRequest({ ...request, workDeliverables: event.target.value })} /><Input type="date" value={request.estimatedCompletionDate} onChange={(event) => setRequest({ ...request, estimatedCompletionDate: event.target.value })} aria-label="Estimasi selesai proyek" /></>}
+      {listing?.pricing_unit === 'PER_COMPLETION' && <div><Textarea maxLength={4000} placeholder="Kriteria hasil yang dianggap selesai dan dapat diterima (min. 10 karakter)" value={request.acceptanceCriteria} onChange={(event) => setRequest({ ...request, acceptanceCriteria: event.target.value })} /><p className="mt-1 text-xs text-muted-foreground">Tuliskan hasil yang dapat diperiksa bersama sebelum pekerjaan dimulai.</p></div>}
     </div><DialogFooter><Button onClick={() => void submitRequest()} disabled={submitting} className="w-full rounded-full bg-emerald-700"><Wrench className="mr-2 h-4 w-4" />{submitting ? 'Mengirim...' : 'Kirim permintaan'}</Button></DialogFooter></DialogContent></Dialog>
   </div>;
 }
