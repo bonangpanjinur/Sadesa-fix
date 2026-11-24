@@ -1,0 +1,119 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowLeft, MapPin, MessageCircle, ShieldCheck, Star, Timer, Wrench } from 'lucide-react';
+import { toast } from 'sonner';
+import { Header } from '@/components/layout/Header';
+import { BottomNav } from '@/components/layout/BottomNav';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
+import { useUserRoles } from '@/hooks/useUserRoles';
+
+const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
+type Unit = 'PER_HOUR' | 'PER_DAY' | 'PER_PROJECT' | 'PER_COMPLETION';
+type Category = { id: string; name: string; slug: string };
+type Provider = { id: string; provider_id: string; provider_name: string; headline: string; bio: string | null; village: string | null; rating: number | null; review_count: number | null; is_verified: boolean };
+type Listing = { id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; service_area: string | null; subcategory_id: string; service_subcategories: { id: string; name: string; category_id: string; service_categories: Category } | null; service_profiles: Provider };
+type RequestForm = { title: string; description: string; location: string; budget: string; quantity: string; workStartTime: string; workStartDate: string; workEndDate: string; workScope: string; workDeliverables: string; estimatedCompletionDate: string; acceptanceCriteria: string };
+const emptyRequest: RequestForm = { title: '', description: '', location: '', budget: '', quantity: '', workStartTime: '', workStartDate: '', workEndDate: '', workScope: '', workDeliverables: '', estimatedCompletionDate: '', acceptanceCriteria: '' };
+const unitLabel: Record<Unit, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'selesai' };
+const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
+
+export default function ServiceOfferingDetailsPage() {
+  const { listingId } = useParams<{ listingId: string }>();
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const { roles } = useUserRoles();
+  const isBuyer = roles.includes('buyer');
+  const [showRequest, setShowRequest] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [request, setRequest] = useState<RequestForm>(emptyRequest);
+  const { data: listing, isLoading, isError } = useQuery<Listing | null>({
+    queryKey: ['service-offering-detail', listingId],
+    enabled: Boolean(listingId),
+    queryFn: async () => {
+      const { data, error } = await db.from('service_offerings')
+        .select('id,title,description,pricing_unit,min_price,minimum_quantity,estimated_duration_minutes,service_area,subcategory_id,service_subcategories!inner(id,name,category_id,service_categories!inner(id,name,slug)),service_profiles!inner(id,provider_id,provider_name,headline,bio,village,rating,review_count,is_verified)')
+        .eq('id', listingId!)
+        .eq('is_active', true)
+        .eq('verification_status', 'VERIFIED')
+        .eq('service_profiles.is_active', true)
+        .eq('service_profiles.verification_status', 'VERIFIED')
+        .maybeSingle();
+      if (error) throw error;
+      return data as unknown as Listing | null;
+    },
+  });
+
+  async function submitRequest() {
+    if (!user) return navigate('/auth');
+    if (!isBuyer) return toast.error('Gunakan akun pembeli untuk menghubungi penyedia jasa.');
+    if (!listing) return;
+    if (listing.service_subcategories?.service_categories.slug === 'sewa') return toast.error('Penyewaan (belum tersedia).');
+    const budget = request.budget.trim() === '' ? null : Number(request.budget);
+    const quantity = Number(request.quantity);
+    if (request.title.trim().length < 3 || request.description.trim().length < 10 || request.location.trim().length < 3) return toast.error('Isi judul, detail pekerjaan, dan lokasi dengan lengkap.');
+    if (!Number.isFinite(quantity) || quantity < Number(listing.minimum_quantity)) return toast.error(`Jumlah minimal ${listing.minimum_quantity} ${unitLabel[listing.pricing_unit]}.`);
+    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) return toast.error('Anggaran harus berupa angka nol atau lebih.');
+    if (listing.pricing_unit === 'PER_HOUR' && !request.workStartTime) return toast.error('Pilih waktu mulai untuk jasa per jam.');
+    if (listing.pricing_unit === 'PER_DAY' && (!request.workStartDate || !request.workEndDate || request.workEndDate < request.workStartDate)) return toast.error('Pilih tanggal mulai dan selesai yang valid untuk jasa per hari.');
+    if (listing.pricing_unit === 'PER_PROJECT' && (request.workScope.trim().length < 10 || request.workDeliverables.trim().length < 10 || !request.estimatedCompletionDate)) return toast.error('Lengkapi scope, deliverable, dan estimasi selesai proyek.');
+    if (listing.pricing_unit === 'PER_COMPLETION' && request.acceptanceCriteria.trim().length < 10) return toast.error('Isi acceptance criteria minimal 10 karakter.');
+    setSubmitting(true);
+    try {
+      const { error } = await db.rpc('service_create_request_v4', {
+        p_provider_id: listing.service_profiles.provider_id,
+        p_profile_id: listing.service_profiles.id,
+        p_offering_id: listing.id,
+        p_title: request.title,
+        p_description: request.description,
+        p_location: request.location,
+        p_requested_quantity: quantity,
+        p_budget: budget,
+        p_work_start_time: listing.pricing_unit === 'PER_HOUR' ? request.workStartTime : null,
+        p_work_start_date: listing.pricing_unit === 'PER_DAY' ? request.workStartDate : null,
+        p_work_end_date: listing.pricing_unit === 'PER_DAY' ? request.workEndDate : null,
+        p_work_scope: listing.pricing_unit === 'PER_PROJECT' ? request.workScope : null,
+        p_work_deliverables: listing.pricing_unit === 'PER_PROJECT' ? request.workDeliverables : null,
+        p_estimated_completion_date: listing.pricing_unit === 'PER_PROJECT' ? request.estimatedCompletionDate : null,
+        p_acceptance_criteria: listing.pricing_unit === 'PER_COMPLETION' ? request.acceptanceCriteria : null,
+      });
+      if (error) return toast.error(error.message || 'Gagal membuat permintaan jasa. Coba lagi.');
+      toast.success('Permintaan terkirim. Harga final akan mengikuti penawaran penyedia dan persetujuan Anda.');
+      setShowRequest(false);
+      navigate('/services/requests');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  const isRental = listing?.service_subcategories?.service_categories.slug === 'sewa';
+  return <div className="mobile-shell min-h-screen bg-background pb-32">
+    <Header />
+    <main className="mx-auto max-w-4xl px-3 py-5 sm:px-6 sm:py-8">
+      <Button asChild variant="ghost" className="mb-4 rounded-full"><Link to="/services"><ArrowLeft className="mr-2 h-4 w-4" />Kembali ke direktori</Link></Button>
+      {isLoading ? <Card className="rounded-3xl"><CardContent className="p-10 text-center text-sm text-muted-foreground">Memuat detail jasa...</CardContent></Card> : isError ? <Card className="rounded-3xl"><CardContent className="p-10 text-center"><h1 className="font-heading text-xl font-bold">Detail jasa belum dapat dimuat</h1><p className="mt-2 text-sm text-muted-foreground">Periksa koneksi lalu coba lagi.</p></CardContent></Card> : !listing ? <Card className="rounded-3xl"><CardContent className="p-10 text-center"><h1 className="font-heading text-xl font-bold">Listing tidak tersedia</h1><p className="mt-2 text-sm text-muted-foreground">Listing mungkin belum diverifikasi atau sudah tidak ditayangkan.</p><Button asChild className="mt-4 rounded-full"><Link to="/services">Jelajahi jasa lain</Link></Button></CardContent></Card> : <>
+        <Card className="overflow-hidden rounded-3xl border-emerald-100">
+          <div className="bg-[linear-gradient(135deg,#12372a,#1f6a4d_60%,#e2a83b)] px-5 py-7 text-white sm:px-8"><p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">{listing.service_subcategories?.service_categories.name} · {listing.service_subcategories?.name}</p><h1 className="mt-2 font-heading text-2xl font-black sm:text-4xl">{listing.title}</h1><div className="mt-4 flex flex-wrap gap-2"><Badge className="border-white/20 bg-white/15 text-white">{`Tarif per ${unitLabel[listing.pricing_unit]}`}</Badge>{listing.service_profiles.is_verified && <Badge className="border-white/20 bg-white/15 text-white"><ShieldCheck className="mr-1 h-3.5 w-3.5" />Provider terverifikasi</Badge>}</div></div>
+          <CardContent className="grid gap-7 p-5 sm:grid-cols-[1fr_280px] sm:p-8">
+            <section><h2 className="font-heading text-lg font-bold">Deskripsi jasa</h2><p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">{listing.description}</p><div className="mt-6 rounded-2xl bg-emerald-50 p-4"><h3 className="font-semibold text-emerald-950">Profil penyedia</h3><p className="mt-2 text-lg font-bold">{listing.service_profiles.provider_name}</p><p className="text-sm text-muted-foreground">{listing.service_profiles.headline}</p>{listing.service_profiles.bio && <p className="mt-3 text-sm leading-relaxed">{listing.service_profiles.bio}</p>}<div className="mt-3 flex flex-wrap gap-x-4 gap-y-2 text-sm text-muted-foreground"><span className="inline-flex items-center gap-1"><Star className="h-4 w-4 fill-amber-400 text-amber-400" />{Number(listing.service_profiles.rating || 0).toFixed(1)} ({listing.service_profiles.review_count || 0} ulasan)</span><span className="inline-flex items-center gap-1"><MapPin className="h-4 w-4" />{listing.service_area || listing.service_profiles.village || 'Melayani area sekitar desa'}</span>{listing.estimated_duration_minutes && <span className="inline-flex items-center gap-1"><Timer className="h-4 w-4" />Estimasi {listing.estimated_duration_minutes} menit</span>}</div></div></section>
+            <aside><Card className="rounded-2xl bg-muted/30"><CardHeader className="pb-2"><CardTitle className="text-base">Harga mulai</CardTitle></CardHeader><CardContent><p className="font-heading text-2xl font-black text-emerald-800">{money(Number(listing.min_price))}<span className="text-sm font-semibold text-muted-foreground"> / {unitLabel[listing.pricing_unit]}</span></p><p className="mt-2 text-xs text-muted-foreground">Jumlah minimal: {listing.minimum_quantity} {unitLabel[listing.pricing_unit]}</p><p className="mt-3 text-xs leading-relaxed text-muted-foreground">Harga akhir ditetapkan melalui penawaran penyedia berdasarkan detail kebutuhan dan unit kerja.</p>{isRental ? <Button disabled className="mt-5 w-full rounded-full">Penyewaan belum tersedia</Button> : <Button onClick={() => { if (!user) return navigate('/auth'); setRequest({ ...emptyRequest, title: listing.title, quantity: String(listing.minimum_quantity || 1) }); setShowRequest(true); }} className="mt-5 w-full rounded-full bg-emerald-700 hover:bg-emerald-800"><MessageCircle className="mr-2 h-4 w-4" />Ajukan jasa</Button>}</CardContent></Card><p className="mt-3 flex items-start gap-2 rounded-xl border border-emerald-100 p-3 text-xs leading-relaxed text-muted-foreground"><ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />Pembayaran dilakukan melalui admin/platform; jangan membayar langsung ke rekening atau QRIS pribadi provider.</p></aside>
+          </CardContent>
+        </Card>
+      </>}
+    </main>
+    <BottomNav />
+    <Dialog open={showRequest} onOpenChange={setShowRequest}><DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:rounded-3xl"><DialogHeader><DialogTitle>Ajukan kebutuhan kepada {listing?.service_profiles.provider_name}</DialogTitle><DialogDescription>Jumlah awal harus memenuhi minimum listing. Harga final ditetapkan provider dan disetujui sebelum pembayaran.</DialogDescription></DialogHeader><div className="space-y-3"><Input maxLength={120} placeholder="Judul kebutuhan" value={request.title} onChange={(event) => setRequest({ ...request, title: event.target.value })} /><Textarea maxLength={4000} placeholder="Jelaskan pekerjaan/output yang dibutuhkan..." value={request.description} onChange={(event) => setRequest({ ...request, description: event.target.value })} /><Input maxLength={250} placeholder="Lokasi pekerjaan" value={request.location} onChange={(event) => setRequest({ ...request, location: event.target.value })} /><div className="grid grid-cols-2 gap-3"><Input type="number" min={listing?.minimum_quantity || 1} step="0.5" placeholder={`Jumlah ${listing ? unitLabel[listing.pricing_unit] : 'unit'}`} value={request.quantity} onChange={(event) => setRequest({ ...request, quantity: event.target.value })} /><Input type="number" min="0" step="1000" placeholder="Anggaran total (opsional)" value={request.budget} onChange={(event) => setRequest({ ...request, budget: event.target.value })} /></div>
+      {listing?.pricing_unit === 'PER_HOUR' && <Input type="time" value={request.workStartTime} onChange={(event) => setRequest({ ...request, workStartTime: event.target.value })} aria-label="Waktu mulai pekerjaan" />}
+      {listing?.pricing_unit === 'PER_DAY' && <div className="grid grid-cols-2 gap-3"><Input type="date" value={request.workStartDate} onChange={(event) => setRequest({ ...request, workStartDate: event.target.value })} aria-label="Tanggal mulai" /><Input type="date" value={request.workEndDate} onChange={(event) => setRequest({ ...request, workEndDate: event.target.value })} aria-label="Tanggal selesai" /></div>}
+      {listing?.pricing_unit === 'PER_PROJECT' && <><Textarea maxLength={4000} placeholder="Scope proyek (min. 10 karakter)" value={request.workScope} onChange={(event) => setRequest({ ...request, workScope: event.target.value })} /><Textarea maxLength={4000} placeholder="Deliverable yang diharapkan" value={request.workDeliverables} onChange={(event) => setRequest({ ...request, workDeliverables: event.target.value })} /><Input type="date" value={request.estimatedCompletionDate} onChange={(event) => setRequest({ ...request, estimatedCompletionDate: event.target.value })} aria-label="Estimasi selesai proyek" /></>}
+      {listing?.pricing_unit === 'PER_COMPLETION' && <Textarea maxLength={4000} placeholder="Acceptance criteria (min. 10 karakter): bagaimana hasil dinyatakan diterima?" value={request.acceptanceCriteria} onChange={(event) => setRequest({ ...request, acceptanceCriteria: event.target.value })} />}
+    </div><DialogFooter><Button onClick={() => void submitRequest()} disabled={submitting} className="w-full rounded-full bg-emerald-700"><Wrench className="mr-2 h-4 w-4" />{submitting ? 'Mengirim...' : 'Kirim permintaan'}</Button></DialogFooter></DialogContent></Dialog>
+  </div>;
+}

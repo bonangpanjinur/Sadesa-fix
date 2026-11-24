@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -9,59 +9,91 @@ import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Armchair, CarFront, ChevronRight, CircleDollarSign, FileClock, GraduationCap, Hammer, HeartPulse, Leaf, MessageCircle, Search, Send, ShieldCheck, Star, Trees, Truck, Wallet, Wrench } from 'lucide-react';
+import { Armchair, CarFront, CircleDollarSign, GraduationCap, Hammer, HeartPulse, Leaf, Search, ShieldCheck, Star, Trees, Truck, Wrench } from 'lucide-react';
 import { SERVICE_PROVIDER_REGISTRATION_ENABLED } from '@/lib/featureFlags';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 const iconMap: Record<string, typeof Wrench> = { Tv: Leaf, CarFront, Hammer, Trees, Truck, Armchair, HeartPulse, GraduationCap, Wrench };
-const demoCategories = [
-  { id: 'demo-elektronik', name: 'Jasa Elektronik', slug: 'elektronik', icon: 'Wrench', subcategories: [{ id: 'demo-tv', name: 'Perbaikan televisi' }, { id: 'demo-kulkas', name: 'Perbaikan kulkas' }, { id: 'demo-pompa', name: 'Servis pompa air' }] },
-  { id: 'demo-bengkel', name: 'Jasa Bengkel Kendaraan', slug: 'bengkel-kendaraan', icon: 'CarFront', subcategories: [{ id: 'demo-motor', name: 'Servis motor' }, { id: 'demo-mobil', name: 'Servis mobil' }, { id: 'demo-oli', name: 'Ganti oli' }] },
-  { id: 'demo-kebun', name: 'Jasa Kebun', slug: 'kebun', icon: 'Trees', subcategories: [{ id: 'demo-rumput', name: 'Potong rumput' }, { id: 'demo-pohon', name: 'Tebang pohon' }, { id: 'demo-taman', name: 'Pembuatan taman' }] },
-  { id: 'demo-angkut', name: 'Jasa Angkut & Pengiriman', slug: 'angkut-pengiriman', icon: 'Truck', subcategories: [{ id: 'demo-angkut-barang', name: 'Angkut barang' }, { id: 'demo-pindahan', name: 'Pindahan rumah' }, { id: 'demo-titip', name: 'Titip belanja dari pasar' }] },
-  { id: 'demo-pertukangan', name: 'Jasa Pertukangan', slug: 'pertukangan', icon: 'Hammer', subcategories: [{ id: 'demo-kayu', name: 'Tukang kayu' }, { id: 'demo-plafon', name: 'Pemasangan plafon' }, { id: 'demo-cat', name: 'Pengecatan rumah' }] },
-  { id: 'demo-sewa', name: 'Jasa Sewa', slug: 'sewa', icon: 'Armchair', subcategories: [{ id: 'demo-motor-sewa', name: 'Sewa motor' }, { id: 'demo-tenda', name: 'Sewa tenda' }, { id: 'demo-sound', name: 'Sewa sound system' }] },
-  { id: 'demo-perawatan', name: 'Kesehatan & Perawatan', slug: 'kesehatan-perawatan', icon: 'HeartPulse', subcategories: [{ id: 'demo-pijat', name: 'Pijat tradisional' }, { id: 'demo-cukur', name: 'Pangkas rambut' }] },
-  { id: 'demo-pendidikan', name: 'Jasa Pendidikan', slug: 'pendidikan', icon: 'GraduationCap', subcategories: [{ id: 'demo-les', name: 'Les anak sekolah' }, { id: 'demo-ngaji', name: 'Mengaji' }, { id: 'demo-komputer', name: 'Les komputer' }] },
-];
-
-const categoryGroups = [
-  { id: 'home', label: 'Rumah & perbaikan', description: 'Perbaikan rumah, elektronik, kebun, dan pekerjaan teknis.', slugs: ['elektronik', 'pertukangan', 'kebun'] },
-  { id: 'mobility', label: 'Kendaraan & logistik', description: 'Servis kendaraan, angkut barang, dan bantuan pengiriman.', slugs: ['bengkel-kendaraan', 'angkut-pengiriman'] },
-  { id: 'personal', label: 'Personal & edukasi', description: 'Perawatan diri, kesehatan, dan pendampingan belajar.', slugs: ['kesehatan-perawatan', 'pendidikan'] },
-  { id: 'rental', label: 'Sewa perlengkapan', description: 'Penyewaan barang / perlengkapan dapat ditelusuri; pengajuan sewa belum tersedia.', slugs: ['sewa'] },
-] as const;
-
-type Category = typeof demoCategories[number];
-type Provider = { id: string; provider_id: string; provider_name: string; headline: string; bio: string | null; village: string | null; min_price: number; rating: number; review_count: number; is_verified: boolean; service_skills?: { subcategory_id: string; service_subcategories?: { name: string; category_id: string } }[] };
+type Unit = 'PER_HOUR' | 'PER_DAY' | 'PER_PROJECT' | 'PER_COMPLETION';
+type Category = { id: string; name: string; slug: string; icon: string | null };
+type Subcategory = { name: string; category_id: string };
+type Offering = { id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; subcategory_id: string; service_area: string | null; service_subcategories?: Subcategory | null };
+type Provider = { id: string; provider_id: string; provider_name: string; headline: string; bio: string | null; village: string | null; rating: number | null; review_count: number | null; is_verified: boolean; service_offerings: Offering[] };
+type ServiceListing = Offering & Pick<Provider, 'id' | 'provider_id' | 'provider_name' | 'headline' | 'bio' | 'village' | 'rating' | 'review_count' | 'is_verified'>;
+const unitLabel: Record<Unit, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'selesai' };
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
 
 export default function ServicesPage() {
   const { user } = useAuth();
   const { roles } = useUserRoles();
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
   const isAdmin = roles.includes('admin');
-  const isBuyer = roles.includes('buyer');
   const isMerchant = roles.includes('merchant');
   const isCourier = roles.includes('courier');
   const isServiceProvider = roles.includes('service_provider');
   const canRegisterProvider = SERVICE_PROVIDER_REGISTRATION_ENABLED && !isMerchant && !isCourier && !isServiceProvider && !isAdmin;
   const [search, setSearch] = useState('');
   const [selectedCategoryId, setSelectedCategoryId] = useState('all');
-  const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null);
-  const [selectedSkillId, setSelectedSkillId] = useState('');
-  const [showOffer, setShowOffer] = useState(false);
-  const [offer, setOffer] = useState({ title: '', description: '', location: '', price: '' });
+  const [selectedUnit, setSelectedUnit] = useState('all');
+  const [serviceArea, setServiceArea] = useState('');
+  const [maximumPrice, setMaximumPrice] = useState('');
+  const [minimumRating, setMinimumRating] = useState('0');
 
-  const { data: categories = demoCategories } = useQuery<Category[]>({ queryKey: ['service-categories'], queryFn: async () => { const { data, error } = await db.from('service_categories').select('id,name,slug,icon,subcategories:service_subcategories(id,name)').eq('is_active', true).order('sort_order'); return error || !data?.length ? demoCategories : (data as Category[]).map((category) => ({ ...category, subcategories: Array.isArray(category.subcategories) ? category.subcategories : [] })); }, staleTime: 300000 });
-  const { data: providers = [], isLoading } = useQuery<Provider[]>({ queryKey: ['service-providers'], queryFn: async () => { const { data: directory, error } = await db.from('service_provider_directory').select('id,provider_id,provider_name,headline,bio,village,min_price,rating,review_count,is_verified').order('rating', { ascending: false }); if (error || !directory?.length) return []; const profileIds = directory.map((provider) => provider.id); const { data: skills } = await db.from('service_skills').select('profile_id,subcategory_id,service_subcategories(name,category_id)').in('profile_id', profileIds); return directory.map((provider) => ({ ...provider, service_skills: (skills || []).filter((skill) => skill.profile_id === provider.id) })) as Provider[]; }, staleTime: 60000 });
-  const visibleProviders = useMemo(() => providers.filter((provider) => { const haystack = `${provider.provider_name} ${provider.headline} ${provider.bio || ''} ${provider.village || ''}`.toLowerCase(); const categoryMatch = selectedCategoryId === 'all' || provider.service_skills?.some((skill) => skill.service_subcategories?.category_id === selectedCategoryId); return categoryMatch && haystack.includes(search.toLowerCase()); }), [providers, search, selectedCategoryId]);
-  useEffect(() => { const providerId = searchParams.get('provider'); if (!providerId || !providers.length) return; const provider = providers.find((item) => item.id === providerId); if (!provider) return; setSelectedProvider(provider); setSelectedSkillId(provider.service_skills?.[0]?.subcategory_id || ''); setShowOffer(true); setSearchParams({}, { replace: true }); }, [providers, searchParams, setSearchParams]);
+  const { data: categories = [] } = useQuery<Category[]>({
+    queryKey: ['service-categories'],
+    queryFn: async () => {
+      const { data, error } = await db.from('service_categories').select('id,name,slug,icon').eq('is_active', true).order('sort_order');
+      if (error) throw error;
+      return (data || []) as Category[];
+    },
+    staleTime: 300000,
+  });
+  const { data: providers = [], isLoading, isError } = useQuery<Provider[]>({
+    queryKey: ['service-providers'],
+    queryFn: async () => {
+      const { data, error } = await db.from('service_profiles')
+        .select('id,provider_id,provider_name,headline,bio,village,rating,review_count,is_verified,service_offerings!inner(id,title,description,pricing_unit,min_price,minimum_quantity,subcategory_id,service_area,service_subcategories!inner(name,category_id))')
+        .eq('is_active', true)
+        .eq('verification_status', 'VERIFIED')
+        .eq('service_offerings.is_active', true)
+        .eq('service_offerings.verification_status', 'VERIFIED')
+        .order('rating', { ascending: false });
+      if (error) throw error;
+      return (data || []) as unknown as Provider[];
+    },
+    staleTime: 60000,
+  });
+  const listings = useMemo<ServiceListing[]>(() => providers.flatMap((provider) => provider.service_offerings.map((offering) => ({
+    ...offering,
+    id: offering.id,
+    providerProfileId: provider.id,
+    provider_id: provider.provider_id,
+    provider_name: provider.provider_name,
+    headline: provider.headline,
+    bio: provider.bio,
+    village: provider.village,
+    rating: provider.rating,
+    review_count: provider.review_count,
+    is_verified: provider.is_verified,
+  } as ServiceListing & { providerProfileId: string }))), [providers]);
+  const visibleListings = useMemo(() => {
+    const query = search.trim().toLocaleLowerCase('id-ID');
+    const areaQuery = serviceArea.trim().toLocaleLowerCase('id-ID');
+    const maxPrice = maximumPrice === '' ? null : Number(maximumPrice);
+    const ratingFloor = Number(minimumRating);
+    return listings.filter((listing) => {
+      const haystack = `${listing.title} ${listing.description} ${listing.provider_name} ${listing.headline} ${listing.bio || ''} ${listing.village || ''} ${listing.service_area || ''} ${listing.service_subcategories?.name || ''}`.toLocaleLowerCase('id-ID');
+      return (selectedCategoryId === 'all' || listing.service_subcategories?.category_id === selectedCategoryId)
+        && (selectedUnit === 'all' || listing.pricing_unit === selectedUnit)
+        && (!areaQuery || `${listing.service_area || ''} ${listing.village || ''}`.toLocaleLowerCase('id-ID').includes(areaQuery))
+        && (maxPrice === null || (Number.isFinite(maxPrice) && Number(listing.min_price) <= maxPrice))
+        && Number(listing.rating || 0) >= ratingFloor
+        && (!query || haystack.includes(query));
+    });
+  }, [listings, search, serviceArea, maximumPrice, minimumRating, selectedCategoryId, selectedUnit]);
 
   function startProviderFlow() {
     if (!user) return navigate('/auth');
@@ -69,58 +101,58 @@ export default function ServicesPage() {
     if (!canRegisterProvider) return navigate('/account');
     navigate('/account?provider=1');
   }
-  async function createOffer() {
-    if (!user) return navigate('/auth');
-    if (!isBuyer) return toast.error('Gunakan akun pembeli untuk menghubungi penyedia jasa.');
-    if (categories.find((category) => category.id === selectedCategoryId)?.slug === 'sewa') {
-      return toast.error('Penyewaan (belum tersedia).');
-    }
-    if (!selectedProvider || offer.title.trim().length < 3 || offer.description.trim().length < 10 || offer.location.trim().length < 3) return toast.error('Isi judul (min. 3 karakter), detail pekerjaan (min. 10 karakter), dan lokasi.');
-    const budget = offer.price.trim() === '' ? null : Number(offer.price);
-    if (budget !== null && (!Number.isFinite(budget) || budget < 0)) return toast.error('Budget harus berupa angka nol atau lebih.');
-    const { error } = await db.rpc('service_create_request_v2', {
-      p_provider_id: selectedProvider.provider_id,
-      p_profile_id: selectedProvider.id,
-      p_subcategory_id: selectedSkillId || null,
-      p_title: offer.title,
-      p_description: offer.description,
-      p_location: offer.location,
-      p_budget: budget,
-      p_service_type: 'JOB',
-      p_rental_start_at: null,
-      p_rental_end_at: null,
-      p_rental_deposit: 0,
-      p_rental_late_fee_per_day: 0,
-      p_handover_condition: null,
-    });
-    if (error) return toast.error(error.message || 'Gagal membuat permintaan jasa. Coba lagi.');
-    toast.success('Permintaan terkirim. Harga akan ditetapkan setelah penyedia mengirim penawaran dan Anda menyetujuinya.');
-    setShowOffer(false);
-    setOffer({ title: '', description: '', location: '', price: '' });
-    navigate('/services/requests');
-  }
 
-  const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
-  const selectedCategoryName = selectedCategory?.name;
-  const selectedCategoryIsRental = selectedCategory?.slug === 'sewa';
-  const groupedCategories = categoryGroups.map((group) => ({ ...group, categories: categories.filter((category) => group.slugs.includes(category.slug as never)) })).filter((group) => group.categories.length > 0);
-  return <div className="mobile-shell min-h-screen bg-background pb-32"><Header /><main className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-6">
-    <section className="relative overflow-hidden rounded-[1.5rem] bg-[linear-gradient(135deg,#12372a,#1f6a4d_60%,#e2a83b)] p-5 text-white shadow-xl sm:rounded-[2rem] sm:p-9"><div className="relative z-10 max-w-3xl"><p className="text-xs font-bold uppercase tracking-[0.22em] text-amber-200">SaDesa Jasa · marketplace lokal</p><h1 className="mt-2 max-w-2xl font-heading text-2xl font-black leading-tight tracking-tight sm:text-5xl">Keahlian warga, solusi dekat rumah.</h1><p className="mt-3 max-w-2xl text-sm leading-relaxed text-emerald-50 sm:text-base">Cari penyedia jasa tepercaya, kirim kebutuhan, sepakati harga, lalu biarkan admin menjaga pembayaran sampai pekerjaan selesai.</p><div className="mt-5 grid gap-2 sm:flex sm:flex-wrap sm:gap-3">{(canRegisterProvider || isServiceProvider) && <Button onClick={startProviderFlow} className="w-full justify-center rounded-full bg-amber-400 px-5 font-bold text-emerald-950 hover:bg-amber-300 sm:w-auto"><Wrench className="mr-2 h-4 w-4" />{isServiceProvider ? 'Dashboard penyedia' : 'Daftar sebagai penyedia'}</Button>}<Button asChild variant="outline" className="w-full justify-center rounded-full border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white sm:w-auto"><Link to="/services/requests"><FileClock className="mr-2 h-4 w-4" />Request saya</Link></Button>{isServiceProvider && <Button asChild variant="outline" className="w-full justify-center rounded-full border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white sm:w-auto"><Link to="/services/provider-history"><Wallet className="mr-2 h-4 w-4" />Dashboard provider</Link></Button>}</div><div className="mt-5 grid max-w-xl grid-cols-3 gap-2 text-[10px] sm:mt-6 sm:text-xs"><div className="rounded-2xl bg-white/10 p-3"><b className="block text-amber-200">01</b>Cari jasa</div><div className="rounded-2xl bg-white/10 p-3"><b className="block text-amber-200">02</b>Sepakati detail</div><div className="rounded-2xl bg-white/10 p-3"><b className="block text-amber-200">03</b>Bayar aman</div></div></div><div className="pointer-events-none absolute -right-12 -top-20 h-72 w-72 rounded-full border-[28px] border-white/10" /></section>
-    <div className="mt-4 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-3.5 text-sm text-emerald-950 sm:mt-6 sm:p-4"><div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" /><div><b>Alur aman untuk semua pihak</b><p className="mt-1 text-emerald-900/75">Dana dititipkan ke admin, penyedia mulai bekerja setelah pembayaran diverifikasi, dan pencairan dilakukan setelah pekerjaan dikonfirmasi.</p></div></div></div>
-    <div className="mt-5 grid gap-5 sm:mt-6 sm:gap-6 lg:grid-cols-[240px_1fr]"><aside className="min-w-0">
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="font-heading text-lg font-extrabold">Kategori jasa</h2>
-        <Badge variant="secondary">{categories.length}</Badge>
-      </div>
-      <div className="space-y-4">
-        <button onClick={() => setSelectedCategoryId('all')} className={`flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-left text-sm font-bold transition ${selectedCategoryId === 'all' ? 'bg-emerald-700 text-white shadow-md' : 'bg-white hover:bg-emerald-50'}`}><Wrench className="h-4 w-4" />Semua jasa <span className="ml-auto text-xs opacity-70">{categories.length}</span></button>
-        {groupedCategories.map((group) => <div key={group.id} className="space-y-2"><div className="px-1"><p className="text-xs font-bold uppercase tracking-wide text-emerald-800">{group.label}</p><p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">{group.description}</p></div>{group.categories.map((category) => { const Icon = iconMap[category.icon] || Wrench; return <button key={category.id} onClick={() => setSelectedCategoryId(category.id)} className={`flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold transition ${selectedCategoryId === category.id ? 'bg-emerald-700 text-white shadow-md' : 'bg-white hover:bg-emerald-50'}`}><span className={`rounded-xl p-2 ${selectedCategoryId === category.id ? 'bg-white/15 text-white' : 'bg-emerald-100 text-emerald-700'}`}><Icon className="h-4 w-4" /></span><span className="min-w-0 flex-1 truncate">{category.name}</span><ChevronRight className="h-4 w-4 opacity-50" /></button> })}</div>)}
-      </div>
-    </aside>
-    <section><div className="mb-4 flex flex-col justify-between gap-3 sm:mb-5 sm:flex-row sm:items-center"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Direktori penyedia</p><h2 className="font-heading text-2xl font-black">{selectedCategoryName || 'Cari tenaga ahli'}</h2><p className="mt-1 text-sm text-muted-foreground">{visibleProviders.length} penyedia siap membantu</p></div><div className="flex w-full gap-2 sm:w-auto"><div className="relative min-w-0 flex-1 sm:w-64"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari keahlian..." className="rounded-full bg-white pl-9" /></div>{(canRegisterProvider || isServiceProvider) && <Button variant="outline" onClick={startProviderFlow} className="hidden rounded-full sm:flex"><Wrench className="mr-2 h-4 w-4" />{isServiceProvider ? 'Dashboard' : 'Daftar'}</Button>}</div></div>{isLoading ? <div className="rounded-3xl bg-white p-10 text-center text-sm text-muted-foreground">Memuat penyedia jasa...</div> : visibleProviders.length === 0 ? <Card className="rounded-3xl border-dashed"><CardContent className="p-10 text-center"><CircleDollarSign className="mx-auto h-10 w-10 text-emerald-600" /><h3 className="mt-3 font-heading text-lg font-bold">Belum ada penyedia yang cocok</h3><p className="mt-1 text-sm text-muted-foreground">Jadilah yang pertama menawarkan keahlian di kategori ini.</p>{(canRegisterProvider || isServiceProvider) && <Button onClick={startProviderFlow} className="mt-5 rounded-full">{isServiceProvider ? 'Buka dashboard' : 'Tawarkan keahlian'}</Button>}</CardContent></Card> : <div className="grid gap-4 md:grid-cols-2">{visibleProviders.map((provider) => <Card key={provider.id} className="group rounded-3xl border-emerald-100 bg-white transition hover:-translate-y-1 hover:shadow-lg"><CardContent className="p-5"><div className="flex gap-3"><div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-100 text-lg font-black text-emerald-800">{provider.provider_name.slice(0, 1).toUpperCase()}</div><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><Link to={`/services/providers/${provider.id}`} className="truncate font-heading font-extrabold hover:text-emerald-700">{provider.provider_name}</Link>{provider.is_verified && <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-600" />}</div><p className="truncate text-xs text-muted-foreground">{provider.village || 'Melayani area sekitar desa'}</p></div></div><h4 className="mt-4 font-bold">{provider.headline}</h4><p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{provider.bio || 'Siap membantu kebutuhan Anda dengan layanan yang rapi dan transparan.'}</p><div className="mt-4 flex flex-wrap gap-1.5">{provider.service_skills?.slice(0, 4).map((skill) => <Badge key={skill.subcategory_id} variant="secondary" className="rounded-full text-[10px]">{skill.service_subcategories?.name}</Badge>)}</div><div className="mt-5 flex flex-col items-stretch gap-3 border-t border-emerald-50 pt-4 sm:flex-row sm:items-end sm:justify-between"><div><div className="flex items-center gap-1 text-sm font-bold"><Star className="h-4 w-4 fill-amber-400 text-amber-400" />{Number(provider.rating || 0).toFixed(1)} <span className="font-normal text-muted-foreground">({provider.review_count || 0})</span></div><p className="mt-1 text-[11px] text-muted-foreground">Mulai dari <b className="text-foreground">{money(Number(provider.min_price || 0))}</b></p></div><Button disabled={selectedCategoryIsRental} onClick={() => { if (!user) return navigate('/auth'); setSelectedProvider(provider); setSelectedSkillId(provider.service_skills?.[0]?.subcategory_id || ''); setOffer({ title: '', description: '', location: '', price: '' }); setShowOffer(true); }} className="w-full justify-center rounded-full bg-emerald-700 hover:bg-emerald-800 sm:w-auto"><MessageCircle className="mr-2 h-4 w-4" />{selectedCategoryIsRental ? 'Penyewaan (belum tersedia)' : 'Ajukan jasa'}</Button></div></CardContent></Card>)}</div>}</section></div>
-    {isAdmin && <Card className="mt-8 rounded-3xl border-amber-200 bg-amber-50/60"><CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-amber-700" />Panel admin jasa</CardTitle></CardHeader><CardContent><p className="text-sm leading-relaxed text-amber-900">Verifikasi pembayaran, pantau escrow, dan catat referensi transfer payout/refund setelah transfer manual benar-benar dilakukan.</p></CardContent></Card>}
-    </main><BottomNav />
+  return <div className="mobile-shell min-h-screen bg-background pb-32">
+    <Header />
+    <main className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-6">
+      <section className="relative overflow-hidden rounded-[1.5rem] bg-[linear-gradient(135deg,#12372a,#1f6a4d_60%,#e2a83b)] p-5 text-white shadow-xl sm:rounded-[2rem] sm:p-9">
+        <div className="relative z-10 max-w-3xl">
+          <p className="text-xs font-bold uppercase tracking-[0.22em] text-amber-200">SaDesa Jasa · marketplace lokal</p>
+          <h1 className="mt-2 max-w-2xl font-heading text-2xl font-black leading-tight tracking-tight sm:text-5xl">Keahlian warga, solusi dekat rumah.</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-emerald-50 sm:text-base">Cari jasa tepercaya, bandingkan detail dan harga, lalu kirim kebutuhan. Pembayaran dikelola dengan alur aman melalui admin.</p>
+          <div className="mt-5 flex flex-wrap gap-3">
+            {(canRegisterProvider || isServiceProvider) && <Button onClick={startProviderFlow} className="rounded-full bg-amber-400 px-5 font-bold text-emerald-950 hover:bg-amber-300"><Wrench className="mr-2 h-4 w-4" />{isServiceProvider ? 'Dashboard penyedia' : 'Daftar sebagai penyedia'}</Button>}
+            <Button asChild variant="outline" className="rounded-full border-white/30 bg-white/10 text-white hover:bg-white/20 hover:text-white"><Link to="/services/requests">Request saya</Link></Button>
+          </div>
+        </div>
+        <div className="pointer-events-none absolute -right-12 -top-20 h-72 w-72 rounded-full border-[28px] border-white/10" />
+      </section>
 
-    <Dialog open={showOffer} onOpenChange={setShowOffer}><DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:rounded-3xl"><DialogHeader><DialogTitle>Ajukan kebutuhan ke {selectedProvider?.provider_name}</DialogTitle><DialogDescription>Budget awal bersifat opsional dan bukan harga final. Harga baru disepakati setelah penyedia mengirim penawaran dan Anda menyetujuinya.</DialogDescription></DialogHeader><div className="space-y-3">{selectedProvider?.service_skills?.length ? <label className="block text-sm font-semibold">Layanan yang dibutuhkan<select value={selectedSkillId} onChange={(event) => setSelectedSkillId(event.target.value)} className="mt-1 flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm">{selectedProvider.service_skills.map((skill) => <option key={skill.subcategory_id} value={skill.subcategory_id}>{skill.service_subcategories?.name || skill.subcategory_id}</option>)}</select></label> : <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Provider belum memiliki skill aktif yang bisa dipilih.</p>}<Input maxLength={120} placeholder="Judul kebutuhan" value={offer.title} onChange={(e) => setOffer({ ...offer, title: e.target.value })} /><Textarea maxLength={4000} placeholder="Jelaskan pekerjaan yang dibutuhkan..." value={offer.description} onChange={(e) => setOffer({ ...offer, description: e.target.value })} /><Input maxLength={250} placeholder="Lokasi pekerjaan" value={offer.location} onChange={(e) => setOffer({ ...offer, location: e.target.value })} /><Input type="number" min="0" step="1000" placeholder="Anggaran / harga awal (opsional)" value={offer.price} onChange={(e) => setOffer({ ...offer, price: e.target.value })} /></div><DialogFooter><Button onClick={createOffer} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />Kirim permintaan</Button></DialogFooter></DialogContent></Dialog>
+      <div className="mt-5 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4 text-sm text-emerald-950">
+        <div className="flex items-start gap-3"><ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-700" /><div><b>Alur aman untuk semua pihak</b><p className="mt-1 text-emerald-900/75">Dana dititipkan ke admin, penyedia mulai bekerja setelah pembayaran diverifikasi, dan pencairan dilakukan setelah pekerjaan dikonfirmasi.</p></div></div>
+      </div>
+
+      <div className="mt-6 grid gap-5 lg:grid-cols-[240px_1fr]">
+        <aside className="min-w-0">
+          <div className="mb-2 flex items-center justify-between"><h2 className="font-heading text-lg font-extrabold">Kategori jasa</h2><Badge variant="secondary">{categories.length}</Badge></div>
+          <div className="space-y-2">
+            <button onClick={() => setSelectedCategoryId('all')} className={`flex w-full items-center gap-2 rounded-2xl px-3 py-3 text-left text-sm font-bold transition ${selectedCategoryId === 'all' ? 'bg-emerald-700 text-white shadow-md' : 'bg-white hover:bg-emerald-50'}`}><Wrench className="h-4 w-4" />Semua jasa</button>
+            {categories.map((category) => {
+              const Icon = iconMap[category.icon || ''] || Wrench;
+              return <button key={category.id} onClick={() => setSelectedCategoryId(category.id)} className={`flex w-full items-center gap-2 rounded-2xl px-3 py-2.5 text-left text-sm font-semibold transition ${selectedCategoryId === category.id ? 'bg-emerald-700 text-white shadow-md' : 'bg-white hover:bg-emerald-50'}`}><span className={`rounded-xl p-2 ${selectedCategoryId === category.id ? 'bg-white/15 text-white' : 'bg-emerald-100 text-emerald-700'}`}><Icon className="h-4 w-4" /></span><span className="min-w-0 flex-1 truncate">{category.name}</span></button>;
+            })}
+          </div>
+        </aside>
+
+        <section className="min-w-0">
+          <div className="mb-4 flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
+            <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Direktori listing jasa</p><h2 className="font-heading text-2xl font-black">{categories.find((category) => category.id === selectedCategoryId)?.name || 'Cari tenaga ahli'}</h2><p className="mt-1 text-sm text-muted-foreground">{visibleListings.length} listing cocok</p></div>
+            {(canRegisterProvider || isServiceProvider) && <Button variant="outline" onClick={startProviderFlow} className="hidden rounded-full sm:flex"><Wrench className="mr-2 h-4 w-4" />{isServiceProvider ? 'Dashboard' : 'Daftar sebagai penyedia'}</Button>}
+          </div>
+
+          <div className="mb-5 grid gap-2 rounded-2xl border bg-white p-3 sm:grid-cols-2 xl:grid-cols-5">
+            <div className="relative sm:col-span-2 xl:col-span-1"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari jasa atau penyedia" className="rounded-xl pl-9" /></div>
+            <Select value={selectedUnit} onValueChange={setSelectedUnit}><SelectTrigger aria-label="Filter unit tarif" className="rounded-xl"><SelectValue placeholder="Semua unit tarif" /></SelectTrigger><SelectContent><SelectItem value="all">Semua unit tarif</SelectItem><SelectItem value="PER_HOUR">Per jam</SelectItem><SelectItem value="PER_DAY">Per hari</SelectItem><SelectItem value="PER_PROJECT">Per proyek</SelectItem><SelectItem value="PER_COMPLETION">Per selesai</SelectItem></SelectContent></Select>
+            <Input value={serviceArea} onChange={(event) => setServiceArea(event.target.value)} placeholder="Area layanan" aria-label="Filter area layanan" className="rounded-xl" />
+            <Input type="number" min="0" step="1000" value={maximumPrice} onChange={(event) => setMaximumPrice(event.target.value)} placeholder="Harga mulai maks. (Rp)" aria-label="Batas harga listing" className="rounded-xl" />
+            <Select value={minimumRating} onValueChange={setMinimumRating}><SelectTrigger aria-label="Filter rating minimum" className="rounded-xl"><SelectValue placeholder="Semua rating" /></SelectTrigger><SelectContent><SelectItem value="0">Semua rating</SelectItem><SelectItem value="3">Rating 3+</SelectItem><SelectItem value="4">Rating 4+</SelectItem><SelectItem value="4.5">Rating 4,5+</SelectItem></SelectContent></Select>
+          </div>
+
+          {isLoading ? <div className="rounded-3xl bg-white p-10 text-center text-sm text-muted-foreground">Memuat listing jasa...</div> : isError ? <Card className="rounded-3xl border-destructive/30"><CardContent className="p-10 text-center"><h3 className="font-heading text-lg font-bold">Direktori belum dapat dimuat</h3><p className="mt-1 text-sm text-muted-foreground">Periksa koneksi lalu coba kembali.</p></CardContent></Card> : visibleListings.length === 0 ? <Card className="rounded-3xl border-dashed"><CardContent className="p-10 text-center"><CircleDollarSign className="mx-auto h-10 w-10 text-emerald-600" /><h3 className="mt-3 font-heading text-lg font-bold">Belum ada listing yang cocok</h3><p className="mt-1 text-sm text-muted-foreground">Coba ubah kata kunci atau filter, atau kembali ke semua kategori.</p><Button variant="outline" onClick={() => { setSearch(''); setSelectedCategoryId('all'); setSelectedUnit('all'); setServiceArea(''); setMaximumPrice(''); setMinimumRating('0'); }} className="mt-4 rounded-full">Hapus filter</Button>{(canRegisterProvider || isServiceProvider) && <Button onClick={startProviderFlow} className="ml-2 mt-4 rounded-full">{isServiceProvider ? 'Buka dashboard' : 'Tawarkan keahlian'}</Button>}</CardContent></Card> : <div className="grid gap-4 md:grid-cols-2">{visibleListings.map((listing) => <Card key={listing.id} className="group rounded-3xl border-emerald-100 bg-white transition hover:-translate-y-1 hover:shadow-lg"><CardContent className="p-5"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold text-emerald-800">{listing.service_subcategories?.name || 'Jasa'}</p><h3 className="mt-1 font-heading text-lg font-extrabold">{listing.title}</h3><p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{listing.description}</p></div>{listing.is_verified && <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-600" />}</div><div className="mt-4 flex items-center justify-between gap-2 border-t border-emerald-50 pt-4"><div className="min-w-0"><p className="truncate text-sm font-semibold">{listing.provider_name}</p><p className="truncate text-xs text-muted-foreground">{listing.service_area || listing.village || 'Melayani area sekitar desa'}</p></div><div className="shrink-0 text-right"><div className="flex items-center justify-end gap-1 text-sm font-bold"><Star className="h-4 w-4 fill-amber-400 text-amber-400" />{Number(listing.rating || 0).toFixed(1)} <span className="font-normal text-muted-foreground">({listing.review_count || 0})</span></div><p className="mt-1 text-xs text-muted-foreground">Mulai <b className="text-foreground">{money(Number(listing.min_price))}/{unitLabel[listing.pricing_unit]}</b></p></div></div><Button asChild className="mt-4 w-full rounded-full bg-emerald-700 hover:bg-emerald-800"><Link to={`/services/${listing.id}`}>Lihat detail jasa</Link></Button></CardContent></Card>)}</div>}
+        </section>
+      </div>
+      {isAdmin && <Card className="mt-8 rounded-3xl border-amber-200 bg-amber-50/60"><CardHeader><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-amber-700" />Panel admin jasa</CardTitle></CardHeader><CardContent><p className="text-sm leading-relaxed text-amber-900">Verifikasi pembayaran, pantau escrow, dan catat referensi transfer payout/refund setelah transfer manual benar-benar dilakukan.</p></CardContent></Card>}
+    </main>
+    <BottomNav />
   </div>;
 }
