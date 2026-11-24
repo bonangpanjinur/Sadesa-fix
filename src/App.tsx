@@ -147,6 +147,7 @@ const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
 const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
+const ServiceProviderDetailPage = lazy(() => import("./pages/ServiceProviderDetailPage"));
 
 // Courier Pages
 const CourierHistoryPage = lazy(() => import("./pages/courier/CourierHistoryPage"));
@@ -584,6 +585,7 @@ const App = () => (
               <Route path="/protocol-handler" element={<PwaProtocolHandlerPage />} />
               <Route path="/services" element={<ServicesPage />} />
               <Route path="/services/requests" element={<ServiceRequestsPage />} />
+              <Route path="/services/providers/:profileId" element={<ServiceProviderDetailPage />} />
               <Route path="/services/provider-history" element={
                 <ProtectedRoute allowedRoles={['service_provider']}>
                   <ServiceProviderHistoryPage />
