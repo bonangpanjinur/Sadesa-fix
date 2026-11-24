@@ -1,4 +1,15 @@
 -- Per-requirement review state for provider resubmission.
+-- Prerequisite: run 171_20261124173000_dynamic_service_provider_requirements.sql first.
+DO $$
+BEGIN
+  IF to_regclass('public.service_provider_requirements') IS NULL
+     OR to_regclass('public.service_provider_requirement_values') IS NULL
+     OR to_regclass('public.service_provider_requirement_files') IS NULL THEN
+    RAISE EXCEPTION 'Migration prerequisite missing: run 171_20261124173000_dynamic_service_provider_requirements.sql before 172_20261124175000_provider_requirement_reviews.sql';
+  END IF;
+END;
+$$;
+
 CREATE TABLE IF NOT EXISTS public.service_provider_requirement_reviews (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   profile_id uuid NOT NULL REFERENCES public.service_profiles(id) ON DELETE CASCADE,
