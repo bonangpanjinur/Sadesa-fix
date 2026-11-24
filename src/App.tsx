@@ -154,6 +154,7 @@ const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
 const ServiceProviderPayoutPage = lazy(() => import("./pages/ServiceProviderPayoutPage"));
 const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
+const ServiceProviderRegistrationPage = lazy(() => import("./pages/ServiceProviderRegistrationPage"));
 const AdminServiceOfferingsPage = lazy(() => import("./pages/admin/AdminServiceOfferingsPage"));
 const ServiceProviderDetailPage = lazy(() => import("./pages/ServiceProviderDetailPage"));
 
@@ -592,6 +593,7 @@ const App = () => (
               <Route path="/file-handler" element={<PwaFileHandlerPage />} />
               <Route path="/protocol-handler" element={<PwaProtocolHandlerPage />} />
               <Route path="/services" element={<ServicesPage />} />
+              <Route path="/services/provider/register" element={<ServiceProviderRegistrationPage />} />
               <Route path="/services/:listingId" element={<ServiceOfferingDetailsPage />} />
               <Route path="/services/requests" element={<ServiceRequestsPage />} />
               <Route path="/services/provider/payout" element={

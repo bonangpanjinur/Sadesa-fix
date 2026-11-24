@@ -1003,6 +1003,10 @@
     {
       "path": "/qrpay/:token",
       "title": "qrpay · token"
+    },
+    {
+      "path": "/services/provider/register",
+      "title": "Daftar Penyedia Jasa"
     }
   ]
 }

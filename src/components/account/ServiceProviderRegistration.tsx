@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock3, FileUp, Send, Upload, Wrench, XCircle } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -29,9 +30,9 @@ type ProviderApplication = {
   service_skills?: { subcategory_id: string }[];
 };
 
-type Props = { userId: string; openOnMount?: boolean };
+type Props = { userId: string; openOnMount?: boolean; pageMode?: boolean };
 
-export function ServiceProviderRegistration({ userId, openOnMount = false }: Props) {
+export function ServiceProviderRegistration({ userId, openOnMount = false, pageMode = false }: Props) {
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(openOnMount);
   const [confirmReReviewOpen, setConfirmReReviewOpen] = useState(false);
@@ -110,6 +111,12 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
     setReferralError('');
     setOpen(true);
   }
+
+  useEffect(() => {
+    if (pageMode && !applicationLoading) editApplication();
+    // editApplication hanya dipakai sebagai initializer saat mode halaman penuh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageMode, applicationLoading, application]);
 
   function submit() {
     if (categoriesLoading || categoriesError || categories.length === 0) {
@@ -218,7 +225,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   const StatusIcon = statusCopy?.icon;
 
   return <>
-    <Card className="mb-6 overflow-hidden border-emerald-200 bg-gradient-to-br from-emerald-50 via-card to-amber-50/50">
+    {!pageMode && <Card className="mb-6 overflow-hidden border-emerald-200 bg-gradient-to-br from-emerald-50 via-card to-amber-50/50">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base"><Wrench className="h-5 w-5 text-emerald-700" />Penyedia Jasa</CardTitle>
         <CardDescription>Gunakan akun ini untuk menawarkan keahlian Anda di SaDesa.</CardDescription>
@@ -229,8 +236,9 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         {applicationError && <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Status pendaftaran gagal dimuat. Coba lagi untuk memastikan data Anda.</span><Button variant="outline" size="sm" onClick={() => void refetch()}>Coba lagi</Button></div>}
         {!applicationLoading && !applicationError && !statusCopy && <p className="text-sm text-muted-foreground">Belum ada pendaftaran. Lengkapi profil jasa untuk mulai mengajukan verifikasi.</p>}
         <Button onClick={editApplication} disabled={applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700 hover:bg-emerald-800"><Wrench className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kelola profil jasa' : application ? 'Lihat / perbarui pendaftaran' : 'Daftar sebagai penyedia jasa'}</Button>
+        <Link to="/services/provider/register" className="block text-center text-xs font-semibold text-emerald-700 hover:text-emerald-900">Buka di halaman penuh</Link>
       </CardContent>
-    </Card>
+    </Card>}
 
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl sm:max-w-xl"><DialogHeader><DialogTitle>{application ? 'Perbarui pendaftaran penyedia jasa' : 'Daftar sebagai penyedia jasa'}</DialogTitle><DialogDescription>Isi data dasar, pilih kelompok keahlian, lalu kirim untuk diverifikasi sebelum profil tampil di katalog.</DialogDescription></DialogHeader>
       <div className="space-y-4">
