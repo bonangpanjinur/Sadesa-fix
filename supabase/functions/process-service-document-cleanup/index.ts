@@ -20,6 +20,20 @@ function authorized(req: Request) {
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!authorized(req)) return json({ error: "Unauthorized" }, 401);
+  let payload: { mode?: string; retention_days?: number; limit?: number } = {};
+  try {
+    payload = await req.json();
+  } catch {
+    // An empty body keeps the backwards-compatible cleanup-only behavior.
+  }
+  if (payload.mode === "scan") {
+    const { data: scan, error: scanError } = await supabase.rpc("service_scan_provider_document_integrity", {
+      p_retention_days: payload.retention_days ?? 730,
+      p_limit: payload.limit ?? maxBatch,
+    });
+    if (scanError) return json({ error: "Document integrity scan failed" }, 500);
+    return json({ mode: "scan", result: scan?.[0] ?? null });
+  }
   const { data: jobs, error } = await supabase.from("service_provider_document_cleanup_queue")
     .select("object_path,profile_id,retry_count")
     .is("deleted_at", null)
