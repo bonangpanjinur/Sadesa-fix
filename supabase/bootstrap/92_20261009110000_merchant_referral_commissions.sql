@@ -92,6 +92,11 @@ INSERT INTO public.merchant_referral_codes(
 SELECT upper(trim(vc.code)), vc.verifikator_id, 'VERIFIKATOR', vc.id, vc.description,
        vc.is_active, vc.usage_count, vc.max_usage, vc.created_at
 FROM public.verifikator_codes vc
+WHERE EXISTS (
+  SELECT 1
+  FROM auth.users u
+  WHERE u.id = vc.verifikator_id
+)
 ON CONFLICT (legacy_verifikator_code_id) DO UPDATE
 SET code = EXCLUDED.code,
     owner_user_id = EXCLUDED.owner_user_id,

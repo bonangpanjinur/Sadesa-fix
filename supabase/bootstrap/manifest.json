@@ -951,8 +951,8 @@
       "source_files": [
         "92_20261009110000_merchant_referral_commissions.sql"
       ],
-      "sha256": "d76e967e5c5975b99f1c2429f5aca385e027281324494c15cf99397b9d488f8d",
-      "bytes": 96482
+      "sha256": "df2122e14a4287ed51c0dbcaa4ab58d6e9099feba377999c91d7d291487e367d",
+      "bytes": 96563
     },
     {
       "file": "93_20261009120000_referral_in_app_notifications.sql",
