@@ -236,7 +236,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       const file = requirementFiles[requirement.id];
       if (!file) continue;
       const extension = file.name.split('.').pop()?.toLowerCase() || 'bin';
-      const storagePath = `${userId}/${profileId}/${requirement.data_key}-${crypto.randomUUID()}.${extension}`;
+      const storagePath = `${userId}/${profileId}/${requirement.id}/${crypto.randomUUID()}.${extension}`;
       const { error: uploadError } = await supabase.storage.from('service-provider-documents').upload(storagePath, file, { contentType: file.type, upsert: false });
       if (uploadError) { toast.error(`Upload ${requirement.label} gagal: ${uploadError.message}`); return; }
       const { error: fileError } = await db.from('service_provider_requirement_files').upsert({ profile_id: profileId, requirement_id: requirement.id, storage_path: storagePath, original_name: file.name, mime_type: file.type, size_bytes: file.size }, { onConflict: 'profile_id,requirement_id' });
