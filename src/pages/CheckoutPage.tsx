@@ -32,7 +32,7 @@ import { getCartItemKey } from '@/lib/cartItemIdentity';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
 import { getPaymentAppDeepLink, PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
 
-type PaymentMethod = 'QRIS_DYNAMIC';
+type PaymentMethod = 'QRIS_DYNAMIC' | 'MANUAL';
 
 interface MerchantOperatingInfo {
   id: string;
@@ -86,7 +86,7 @@ export default function CheckoutPage() {
   const [orderId, setOrderId] = useState<string | null>(null);
   const [guestToken, setGuestToken] = useState<string | null>(null);
   const [deliveryType, setDeliveryType] = useState<'PICKUP' | 'INTERNAL' | 'EXPEDITION'>('INTERNAL');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('QRIS_DYNAMIC');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('MANUAL');
   const [preferredPaymentApp, setPreferredPaymentApp] = useState<PaymentAppId | null>(null);
   // The first available options are visibly selected by default, so the step
   // indicator and CTA should not pretend the buyer still needs to choose them.
@@ -402,10 +402,11 @@ export default function CheckoutPage() {
           .select('location_lat, location_lng, province, city, district')
           .eq('id', firstMerchantId)
           .maybeSingle(),
-          supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never),
+          supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never)
+            .catch((capabilityError: unknown) => ({ data: false, error: capabilityError })),
         ]);
         if (error) throw error;
-        if (qrisCapabilityError) throw qrisCapabilityError;
+        if (qrisCapabilityError) console.warn('Dynamic QRIS capability is unavailable; manual checkout remains enabled.');
         if (!data) throw new Error('Pengaturan merchant tidak ditemukan');
 
         if (Number.isFinite(Number(data.location_lat)) && Number.isFinite(Number(data.location_lng)) && !cancelled) {
@@ -526,7 +527,9 @@ export default function CheckoutPage() {
     firstMerchantId,
   ) && merchantPaymentSettings !== null;
   const effectivePaymentMethod = paymentMethod;
-  const paymentReady = paymentSettingsReady && dynamicQrisAvailable && Boolean(user) && !hasMultipleMerchants;
+  const paymentReady = paymentSettingsReady && (
+    paymentMethod === 'MANUAL' || (dynamicQrisAvailable && Boolean(user) && !hasMultipleMerchants)
+  );
 
   // Remove items from a specific merchant
   const handleRemoveMerchantItems = (merchantId: string) => {
@@ -604,7 +607,7 @@ export default function CheckoutPage() {
     if (!paymentReady) {
       toast({
         title: 'Instruksi pembayaran belum tersedia',
-        description: 'QRIS Dinamis belum tersedia untuk toko ini. Silakan pilih toko dengan QRIS Dinamis yang sudah aktif.',
+        description: 'QRIS Dinamis hanya tersedia untuk pengguna login dengan checkout satu toko yang sudah mengaktifkan GDC. Pilih pembayaran manual atau aktifkan QRIS Dinamis.',
         variant: 'destructive',
       });
       return;
@@ -742,13 +745,15 @@ export default function CheckoutPage() {
         // merchant's stored coordinates; never trust a client-supplied rate input.
         p_checkout_key: checkoutKeyRef.current,
       };
-      const rpcPayload = user
+      const rpcPayload = user && effectivePaymentMethod === 'QRIS_DYNAMIC'
         ? {
             ...checkoutPayload,
             p_payment_channel: 'QRIS_MPM_GDC',
             p_checkout_key: checkoutKeyRef.current,
           }
-        : {
+        : user
+          ? checkoutPayload
+          : {
             ...checkoutPayload,
             p_guest_checkout_key: guestSessionKeyRef.current ?? getGuestCheckoutSessionKey(),
             p_checkout_key: checkoutKeyRef.current,
@@ -810,14 +815,9 @@ export default function CheckoutPage() {
         navigate(`/payment/${authoritativeOrderId}?provider=gdc-mpm${preferred}`);
         return;
       }
-      setOrderId(authoritativeOrderId);
-      setSuccess(true);
-      toast({
-        title: paymentNeedsRecovery ? 'Pesanan dibuat, pembayaran tertunda' : 'Pesanan berhasil dibuat!',
-        description: paymentNeedsRecovery
-            ? 'Gunakan tombol coba lagi untuk membuat invoice pembayaran.'
-            : 'Pesanan Anda telah masuk ke sistem',
-      });
+      navigate(user
+        ? `/payment/${authoritativeOrderId}`
+        : guestOrderUrl(authoritativeOrderId, typedCheckoutResult.guest_access_token!, 'payment'));
       return;
 
       } catch (error: unknown) {
@@ -1247,6 +1247,13 @@ export default function CheckoutPage() {
             onValueChange={(value) => setPaymentMethod(value as PaymentMethod)}
             className="space-y-2"
           >
+            <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition ${paymentMethod === 'MANUAL' ? 'border-primary bg-primary/5' : 'border-border'}`}>
+              <RadioGroupItem value="MANUAL" id="payment-manual" />
+              <div className="flex-1">
+                <p className="font-bold text-sm">Transfer Bank / QRIS Manual</p>
+                <p className="text-xs text-muted-foreground">Gunakan rekening transfer atau QRIS statis toko, lalu unggah bukti pembayaran untuk diverifikasi manual.</p>
+              </div>
+            </label>
             {user && dynamicQrisAvailable && !hasMultipleMerchants && (
               <label className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition ${paymentMethod === 'QRIS_DYNAMIC' ? 'border-primary bg-primary/5' : 'border-border'}`}>
                 <RadioGroupItem value="QRIS_DYNAMIC" id="qris-dynamic" />
@@ -1291,10 +1298,10 @@ export default function CheckoutPage() {
           {(!user || hasMultipleMerchants || !dynamicQrisAvailable) && (
             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" role="alert">
               {!user
-                ? 'Login diperlukan untuk menggunakan QRIS Dinamis.'
+                ? 'Login diperlukan untuk QRIS Dinamis. Pembayaran manual tetap tersedia.'
                 : hasMultipleMerchants
-                  ? 'QRIS Dinamis hanya tersedia untuk checkout satu toko.'
-                  : 'QRIS Dinamis merchant belum aktif. Checkout belum dapat dilanjutkan.'}
+                  ? 'QRIS Dinamis hanya tersedia untuk checkout satu toko. Pembayaran manual tetap tersedia.'
+                  : 'QRIS Dinamis merchant belum aktif. Anda tetap dapat melanjutkan dengan pembayaran manual.'}
             </div>
           )}
           {paymentMethod === 'QRIS_DYNAMIC' && dynamicQrisAvailable && (
@@ -1401,7 +1408,7 @@ export default function CheckoutPage() {
           <CreditCard className="h-3.5 w-3.5" />
           <span>
             {t('shipping.payVia')}: <span className="font-medium text-foreground">
-              QRIS Dinamis GDC
+              {paymentMethod === 'QRIS_DYNAMIC' ? 'QRIS Dinamis GDC' : 'Transfer Bank / QRIS Manual'}
             </span>
           </span>
         </div>

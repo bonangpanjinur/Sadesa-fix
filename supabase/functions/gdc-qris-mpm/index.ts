@@ -172,10 +172,11 @@ async function processRequest(req: Request): Promise<Response> {
   const deadline = order.confirmation_deadline ? new Date(order.confirmation_deadline).getTime() : null;
   const deadlinePassed = Boolean(deadline && deadline <= Date.now());
   const { data: application, error: applicationError } = await admin.from('qris_applications')
-    .select('gdc_merchant_id, gdc_account_number, gdc_mpm_enabled, qris_merchant_name')
+    .select('merchant_id, gdc_merchant_id, gdc_account_number, gdc_mpm_enabled, qris_merchant_name')
     .eq('merchant_id', order.merchant_id).eq('status', 'ACTIVE').eq('gdc_mpm_enabled', true)
     .order('activated_at', { ascending: false }).limit(1).maybeSingle();
-  if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
+  if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number
+    || application.merchant_id !== order.merchant_id) {
     return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
   }
   const amount = Number(order.total);

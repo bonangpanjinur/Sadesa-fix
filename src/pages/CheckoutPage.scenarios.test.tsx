@@ -13,6 +13,7 @@ const mockCheckout = vi.hoisted(() => ({
   merchantIsOpen: true,
   transferEnabled: true,
   dynamicQrisEnabled: false,
+  qrisCapabilityError: false,
   xenditEnabled: true,
   quote: null as unknown,
   quoteError: null as string | null,
@@ -160,6 +161,7 @@ vi.mock('@/integrations/supabase/client', () => ({
     },
     rpc: (functionName: string, args: unknown) => {
       if (functionName === 'merchant_has_active_gdc_qris') {
+        if (mockCheckout.qrisCapabilityError) return Promise.resolve({ data: null, error: { message: 'RPC unavailable' } });
         return Promise.resolve({ data: mockCheckout.dynamicQrisEnabled, error: null });
       }
       return mockCheckout.rpc(functionName, args);
@@ -229,6 +231,7 @@ beforeEach(() => {
   mockCheckout.stockRows = [{ id: 'product-1', name: 'Produk Demo', stock: 10 }];
   mockCheckout.merchantIsOpen = true;
   mockCheckout.dynamicQrisEnabled = true;
+  mockCheckout.qrisCapabilityError = false;
   mockCheckout.merchantRows = [{
     id: 'merchant-1',
     name: 'Toko Demo',
@@ -368,7 +371,7 @@ describe('CheckoutPage scenario regressions', () => {
     expect(screen.queryByText('Pesanan Berhasil!')).not.toBeInTheDocument();
   });
 
-  it('hides static QRIS and bank transfer instructions when dynamic QRIS is unavailable', async () => {
+  it('keeps the manual transfer/static-QR option when dynamic QRIS is unavailable', async () => {
     mockCheckout.dynamicQrisEnabled = false;
     await preparePickupCheckout();
 
@@ -378,18 +381,37 @@ describe('CheckoutPage scenario regressions', () => {
     expect(screen.queryByText('Bank SaDesa')).not.toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('QRIS Dinamis merchant belum aktif');
     expect(screen.queryByRole('radio', { name: /online/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('radio', { name: /transfer/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Transfer Bank \/ QRIS Manual/i })).toBeInTheDocument();
+    const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+    expect(submitButton?.disabled).toBe(false);
   });
 
-  it('blocks checkout until the merchant has an active QRIS', async () => {
+  it('allows manual checkout when the merchant has no active dynamic QRIS', async () => {
     mockCheckout.dynamicQrisEnabled = false;
     mockCheckout.merchantRows = [{ ...(mockCheckout.merchantRows[0] as Record<string, unknown>), qris_image_url: null, bank_name: null, bank_account_number: null, bank_account_name: null }];
     await preparePickupCheckout();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('QRIS Dinamis merchant belum aktif');
+    expect(screen.getByRole('alert')).toHaveTextContent('Anda tetap dapat melanjutkan dengan pembayaran manual');
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
-    expect(submitButton?.disabled).toBe(true);
-    expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_marketplace_checkout')).toBe(false);
+    expect(submitButton?.disabled).toBe(false);
+
+    submitForm();
+    await waitFor(() => expect(mockCheckout.rpc).toHaveBeenCalledWith('create_marketplace_checkout', expect.objectContaining({
+      p_payment_method: 'TRANSFER',
+    })));
+    expect(mockCheckout.rpc.mock.calls.find(([name]) => name === 'create_marketplace_checkout')?.[1]).not.toHaveProperty('p_payment_channel');
+  });
+
+  it('keeps manual checkout enabled when the optional dynamic QRIS capability RPC fails', async () => {
+    mockCheckout.qrisCapabilityError = true;
+    await preparePickupCheckout();
+
+    const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
+    expect(submitButton?.disabled).toBe(false);
+    submitForm();
+    await waitFor(() => expect(mockCheckout.rpc).toHaveBeenCalledWith('create_marketplace_checkout', expect.objectContaining({
+      p_payment_method: 'TRANSFER',
+    })));
   });
 
   it('allows a merchant with only active GDC MPM to pay by dynamic QR without manual payment instructions', async () => {

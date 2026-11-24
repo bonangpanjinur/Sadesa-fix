@@ -75,9 +75,10 @@ describe('guest checkout security contract', () => {
 
   it('does not expose online payment as a guest checkout option', () => {
     const checkout = read('src/pages/CheckoutPage.tsx');
-    expect(checkout).toContain("type PaymentMethod = 'QRIS_DYNAMIC';");
+    expect(checkout).toContain("type PaymentMethod = 'QRIS_DYNAMIC' | 'MANUAL';");
     expect(checkout).toContain('const effectivePaymentMethod = paymentMethod;');
     expect(checkout).toContain('{user && dynamicQrisAvailable && !hasMultipleMerchants && (');
+    expect(checkout).toContain('paymentMethod === \'MANUAL\' || (dynamicQrisAvailable && Boolean(user) && !hasMultipleMerchants)');
     expect(checkout).not.toContain('value="ONLINE"');
   });
 });

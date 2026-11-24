@@ -133,3 +133,28 @@ Gunakan browser DevTools → Network saat menekan tombol uji, lalu buka `POST ..
 5. **Jangan bayar QR uji.** Hentikan pengujian bila QR ternyata memakai host/credential production.
 
 Simpan bukti hasil (waktu, project ref non-rahasia, HTTP status, response code provider, deployment version) tanpa token, signature, account secret, atau isi private key. Uji checkout transaksi nyata dan settlement tetap membutuhkan rencana staging terpisah.
+
+### 5a. Uji pemisahan mapping dua toko (wajib sebelum sign-off)
+
+Uji ini harus dilakukan pada project Supabase staging dan credential GDC sandbox yang sama. Jangan menjalankannya pada production. Gunakan dua toko sintetis/khusus UAT, dua mapping yang sudah dicocokkan admin dengan dashboard GDC, dan pastikan MID serta account number keduanya berbeda.
+
+1. Catat secara privat `merchant_id` kedua toko dan pastikan masing-masing memiliki tepat satu aplikasi QRIS `ACTIVE` dengan `gdc_mpm_enabled = true`. Jangan menyalin MID/account number ke tiket atau log.
+2. Buat satu order checkout pengguna login untuk toko A dan satu untuk toko B. Pastikan request browser hanya menyertakan `order_id`; jangan kirim nominal, MID, account number, atau reference provider.
+3. Buat QR dinamis untuk setiap order melalui halaman pembayaran. Di dashboard transaksi GDC sandbox, verifikasi transaksi A memakai pasangan MID/account toko A dan transaksi B memakai pasangan toko B. Pastikan nominal masing-masing sama dengan `orders.total`.
+4. Pastikan payment record masing-masing menyimpan `merchant_id` yang sama dengan order, reference provider berbeda, status awal `PENDING`, dan QR content tidak tertukar. Jangan membayar QR kecuali sandbox transaksi/settlement memang sedang diuji sesuai izin GDC.
+5. Ulangi create pada order A dan pastikan QR/reference yang sama dipakai kembali, bukan membuat transaksi baru. Coba sesi buyer yang salah untuk order lawan; function harus menolak akses.
+6. Simpan bukti berupa waktu, project ref non-rahasia, order ID, merchant ID internal, HTTP status, reference yang disamarkan, nominal, status, dan hasil pencocokan MID di dashboard GDC. Jangan simpan QR content, access token, signature, private key, atau nilai secret.
+
+Query pemeriksaan record internal (isi dua order ID staging; jangan jalankan ke production):
+
+```sql
+select o.id as order_id, o.merchant_id as order_merchant_id, o.total as order_total,
+       p.merchant_id as payment_merchant_id, p.amount as payment_amount,
+       p.currency, p.status, p.reference_no
+from public.orders o
+join public.gdc_qris_mpm_payments p on p.order_id = o.id
+where o.id in ('<order-a-uuid>', '<order-b-uuid>')
+order by o.id;
+```
+
+Kriteria lulus: query menghasilkan dua record; pada masing-masing record `order_merchant_id = payment_merchant_id`, `order_total = payment_amount`, dan `currency = 'IDR'`. MID/account yang terlihat di portal GDC harus cocok dengan toko yang diharapkan. Hasil uji source/repository atau unit test tidak menggantikan langkah provider sandbox ini. Tahap ini **belum dijalankan** sampai bukti staging dan pencocokan dashboard tersedia.
