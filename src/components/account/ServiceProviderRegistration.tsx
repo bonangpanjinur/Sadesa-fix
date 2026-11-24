@@ -16,7 +16,7 @@ const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supa
 
 type Category = { id: string; name: string; sort_order: number; subcategories: { id: string; name: string; sort_order: number }[] };
 type Requirement = { id: string; category_id: string | null; data_key: string; label: string; description: string | null; field_type: 'text' | 'textarea' | 'number' | 'select' | 'file'; is_required: boolean; validation_rules?: { options?: string[] }; accepted_mime_types: string[]; max_file_size_mb: number; sort_order: number };
-type RequirementFile = { requirement_id: string; original_name: string; mime_type: string; size_bytes: number; created_at: string };
+type RequirementFile = { requirement_id: string; storage_path: string; original_name: string; mime_type: string; size_bytes: number; created_at: string };
 type RequirementReview = { requirement_id: string; status: 'PENDING' | 'APPROVED' | 'NEEDS_REVISION'; note: string | null };
 type AccountProfile = { phone: string | null; ktp_number: string | null; address: string | null; address_detail: string | null; province_name: string | null; city_name: string | null; district_name: string | null; village_name: string | null };
 type ProviderApplication = {
@@ -28,6 +28,7 @@ type ProviderApplication = {
   phone: string | null;
   min_price: number;
   verification_status: string;
+  onboarding_status?: string;
   is_active: boolean;
   verification_note: string | null;
   verifikator_code: string | null;
@@ -57,7 +58,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     queryKey: ['service-provider-application', userId],
     queryFn: async () => {
       const { data, error } = await db.from('service_profiles')
-        .select('id,provider_name,headline,bio,village,phone,min_price,verification_status,is_active,verification_note,verifikator_code,service_skills(subcategory_id)')
+        .select('id,provider_name,headline,bio,village,phone,min_price,verification_status,onboarding_status,is_active,verification_note,verifikator_code,service_skills(subcategory_id)')
         .eq('provider_id', userId)
         .maybeSingle();
       if (error) throw error;
@@ -70,7 +71,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     queryFn: async () => {
       const [values, files, reviews] = await Promise.all([
         db.from('service_provider_requirement_values').select('requirement_id,text_value,json_value').eq('profile_id', application!.id),
-        db.from('service_provider_requirement_files').select('requirement_id,original_name,mime_type,size_bytes,created_at').eq('profile_id', application!.id),
+        db.from('service_provider_requirement_files').select('requirement_id,storage_path,original_name,mime_type,size_bytes,created_at').eq('profile_id', application!.id),
         db.from('service_provider_requirement_reviews').select('requirement_id,status,note').eq('profile_id', application!.id),
       ]);
       const error = values.error || files.error || reviews.error;
@@ -200,9 +201,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       toast.error('NIK wajib diisi dengan 16 digit angka yang valid.');
       return;
     }
-    const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] && !existingRequirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
     if (requirementsLoading) { toast.error('Persyaratan pendaftaran masih dimuat. Coba lagi.'); return; }
-    if (missingRequirements.length) { toast.error(`Lengkapi persyaratan: ${missingRequirements.map((requirement) => requirement.label).join(', ')}`); return; }
     const referralCode = post.referralCode.trim().toUpperCase();
     if (referralCode && !/^[A-Z0-9_-]{3,32}$/.test(referralCode)) {
       toast.error('Format kode referral tidak valid.');
@@ -227,7 +226,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     }
     const profileId = (publishedProfile as { id?: string } | null)?.id;
     if (!profileId) { toast.error('Profil tersimpan tetapi ID profil tidak diterima. Hubungi admin.'); return; }
-    const valueRows = applicableRequirements.filter((requirement) => requirement.field_type !== 'file').map((requirement) => ({ profile_id: profileId, requirement_id: requirement.id, text_value: requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim() || null, json_value: null }));
+    const valueRows = applicableRequirements.filter((requirement) => requirement.field_type !== 'file').map((requirement) => ({ profile_id: profileId, requirement_id: requirement.id, text_value: requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim() || null, json_value: null })).filter((row) => Boolean(row.text_value?.trim()));
     if (valueRows.length) {
       const { error: valueError } = await db.from('service_provider_requirement_values').upsert(valueRows, { onConflict: 'profile_id,requirement_id' });
       if (valueError) { toast.error(`Data persyaratan gagal disimpan: ${valueError.message}`); return; }
@@ -242,7 +241,9 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       const { error: fileError } = await db.from('service_provider_requirement_files').upsert({ profile_id: profileId, requirement_id: requirement.id, storage_path: storagePath, original_name: file.name, mime_type: file.type, size_bytes: file.size }, { onConflict: 'profile_id,requirement_id' });
       if (fileError) { toast.error(`Metadata ${requirement.label} gagal disimpan: ${fileError.message}`); return; }
     }
-    toast.success(referralCode ? 'Pendaftaran dikirim ke verifikator pemilik kode.' : 'Pendaftaran dikirim dan menunggu verifikasi admin.');
+    const { error: submitError } = await db.rpc('service_submit_provider_onboarding' as never, { p_profile_id: profileId } as never);
+    if (submitError) { toast.error(`Draft tersimpan. Lengkapi persyaratan wajib sebelum mengirim untuk review: ${submitError.message}`); await refetch(); return; }
+    toast.success(referralCode ? 'Pendaftaran lengkap dikirim ke verifikator pemilik kode.' : 'Pendaftaran lengkap dikirim dan menunggu review admin.');
     setOpen(false);
     setConfirmReReviewOpen(false);
     await refetch();
@@ -250,12 +251,15 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
   }
 
   const status = application?.verification_status;
+  const onboardingStatus = application?.onboarding_status || (status === 'PENDING' ? 'PENDING_REVIEW' : status);
   const hasCompleteAccountAddress = Boolean(accountProfile?.province_name && accountProfile.city_name && accountProfile.district_name && accountProfile.village_name);
   const accountAddress = [accountProfile?.address_detail, accountProfile?.village_name, accountProfile?.district_name, accountProfile?.city_name, accountProfile?.province_name].filter(Boolean).join(', ');
   const statusCopy = status === 'VERIFIED'
     ? application?.is_active
       ? { label: 'Profil terverifikasi · aktif', detail: 'Profil Anda tayang di direktori dan dapat menerima request baru.', icon: CheckCircle2, className: 'border-emerald-200 bg-emerald-50 text-emerald-900' }
       : { label: 'Profil terverifikasi · nonaktif', detail: 'Profil tidak tayang dan tidak menerima request baru. Hubungi admin untuk informasi status.', icon: XCircle, className: 'border-amber-200 bg-amber-50 text-amber-950' }
+    : onboardingStatus === 'DRAFT'
+      ? { label: 'Draft · belum dikirim', detail: 'Data dasar tersimpan. Lengkapi persyaratan dan kirim ulang agar masuk antrean review.', icon: Clock3, className: 'border-amber-200 bg-amber-50 text-amber-950' }
     : status === 'REJECTED'
       ? { label: 'Perlu diperbaiki', detail: application?.verification_note || 'Perbarui data lalu kirim kembali untuk diverifikasi.', icon: XCircle, className: 'border-red-200 bg-red-50 text-red-900' }
       : status === 'PENDING'

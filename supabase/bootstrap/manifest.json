@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 388,
-  "bundle_count": 182,
+  "migration_count": 390,
+  "bundle_count": 184,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1665,6 +1665,22 @@
       ],
       "sha256": "cd17e7f5e41f51d9298d8bb3e0d060048b2da0d046607ffc40eaf71105fc11c1",
       "bytes": 20477
+    },
+    {
+      "file": "176_20261124220000_service_sprint3_privacy_onboarding_admin.sql",
+      "source_files": [
+        "176_20261124220000_service_sprint3_privacy_onboarding_admin.sql"
+      ],
+      "sha256": "5ead11b08fadbc8e7e811fbe9171ef52564803bc9b95ff8ed96d956fd2f36fa8",
+      "bytes": 21919
+    },
+    {
+      "file": "177_20261124223000_service_document_integrity_inventory.sql",
+      "source_files": [
+        "177_20261124223000_service_document_integrity_inventory.sql"
+      ],
+      "sha256": "49a508c051cd8709b80253eae29e7f8d646904e90f44fa4028c0f0d704077c0d",
+      "bytes": 5772
     }
   ]
 }
