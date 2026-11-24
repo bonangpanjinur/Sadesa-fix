@@ -10,6 +10,41 @@ Menyediakan satu dashboard operasional admin untuk mendeteksi exception marketpl
 
 Fitur ini menutup bagian code-level dari Sprint 4.4 dan memperkuat acceptance Sprint 4 bahwa tidak ada refund/payment exception tanpa owner dan SLA. Validasi staging, load test, provider sandbox, backup/restore, dan pilot tetap menjadi pekerjaan operasional terpisah.
 
+## Prinsip frontend dan global design system
+
+Frontend adalah bagian wajib dari fitur, bukan lapisan tambahan setelah RPC selesai. Semua halaman baru dan perbaikan halaman existing harus memakai komponen serta token global yang sudah digunakan repository:
+
+- `Card`, `CardHeader`, `CardTitle`, `CardContent` untuk panel dan metric card.
+- `Badge` untuk severity, status, owner, dan SLA.
+- `Button`, `Input`, `Textarea`, `Select`, dan komponen feedback global untuk aksi serta filter.
+- Token warna semantic seperti `primary`, `muted`, `destructive`, `warning`, dan `background`; hindari warna hex baru di halaman fitur.
+- Utility spacing, radius, shadow, typography, focus ring, dan responsive breakpoint yang sudah ada.
+
+### Target visual
+
+Mengikuti referensi visual yang diberikan: layout terasa lapang dan ringan, panel utama memiliki permukaan hijau muda/neutral yang lembut, kartu memiliki radius dan shadow global, heading mudah dipindai, serta status menggunakan badge kecil yang jelas. Kartu tidak boleh terjepit dalam kolom sempit atau melebar tanpa batas.
+
+Untuk katalog/provider card yang ikut disentuh pada sprint ini:
+
+- area navigasi kategori tetap jelas di sisi kiri pada desktop dan berubah menjadi horizontal scroll/select yang usable pada mobile;
+- panel provider memakai `Card` global dengan minimum width yang sehat, grid responsif, dan `min-w-0` pada konten teks;
+- avatar/inisial, nama provider, lokasi, status verified, kategori, dan CTA `Profil` memiliki hierarchy yang konsisten;
+- teks lokasi dan nama panjang menggunakan line clamp/wrap yang disengaja, bukan memaksa card menyempit;
+- jumlah provider, empty state, loading state, dan error state memakai komponen global yang sama;
+- CTA utama dan secondary action mengikuti variant `Button`, bukan styling custom per halaman.
+
+Untuk operations dashboard:
+
+- metric cards disusun dalam grid `1/2/4` kolom sesuai breakpoint, dengan satu hierarchy visual untuk label, angka, trend, dan oldest age;
+- alert card memakai `Badge` severity dan border semantic, bukan warna dekoratif yang tidak bermakna;
+- queue detail memakai `Card` atau row surface global dengan status, owner, SLA, retry, dan link action yang sejajar;
+- dashboard tidak menggunakan tabel padat yang memaksa horizontal scroll pada mobile tanpa fallback card/list;
+- setiap action memiliki hover, focus, disabled, loading, success, dan error state yang terlihat.
+
+### Frontend quality gate
+
+Sebelum fase frontend dinyatakan selesai, halaman harus diperiksa pada desktop lebar, tablet, dan mobile. Wajib lulus pemeriksaan visual terhadap overflow, card width, truncation, contrast, focus keyboard, loading/error/empty state, serta konsistensi dengan global design system. Screenshot referensi digunakan sebagai arah visual, tetapi implementasi tetap mengikuti komponen dan token repository yang sudah ada.
+
 ## Indikator yang dipantau
 
 Dashboard harus menampilkan jumlah, tren, usia tertua, dan daftar kasus untuk:
@@ -141,16 +176,19 @@ Untuk production, integrasikan hasil snapshot dengan scheduler/alert channel yan
 **Pekerjaan:**
 
 - Buat `AdminServiceOperationsPage` atau tab Operations pada halaman admin services.
+- Rancang hierarchy visual terlebih dahulu: page header, summary metric cards, alert strip, queue sections, lalu detail actions.
+- Gunakan card dari global design system untuk setiap metric dan queue surface; jangan membuat div card baru dengan radius/shadow/warna bespoke.
 - Tambahkan filter window 1 jam, 24 jam, 7 hari, dan 31 hari.
 - Tampilkan kartu KPI untuk seluruh indikator Sprint 4.4.
 - Tambahkan severity, oldest age, owner, SLA, dan link ke queue detail.
 - Implementasikan loading, error, empty, stale-data, refresh, dan retry state.
 - Tampilkan `generated_at` dan umur snapshot.
 - Pastikan frontend hanya menampilkan response RPC dan tidak menghitung ulang metrik dari raw records.
+- Pastikan responsive layout tidak menghasilkan card provider/metric yang menyempit, teks terpotong tanpa affordance, atau action yang keluar dari viewport.
 
 **Output:** dashboard read-only yang dapat digunakan untuk daily operations review.
 
-**Exit criteria:** TypeScript, lint, build, component/contract test, dan accessibility smoke check lulus.
+**Exit criteria:** TypeScript, lint, build, component/contract test, accessibility smoke check, dan visual responsive review lulus menggunakan global design system.
 
 ### Fase 3 — Operational actions dan audit trail
 
