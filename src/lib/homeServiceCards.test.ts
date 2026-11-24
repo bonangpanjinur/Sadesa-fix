@@ -12,6 +12,7 @@ describe('homepage service cards', () => {
       { title: 'Ojek', href: '/ride' },
       { title: 'Belanja', href: '/products?type=belanja' },
       { title: 'Wisata', href: '/tourism' },
+      { title: 'Jasa', href: '/services' },
     ]);
   });
 
@@ -35,6 +36,7 @@ describe('homepage service cards', () => {
       ojek: null,
       shopping: null,
       tourism: null,
+      services: null,
     });
   });
 });

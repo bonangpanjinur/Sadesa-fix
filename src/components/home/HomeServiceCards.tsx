@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bike, Mountain, ShoppingBasket, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import { Bike, Mountain, ShoppingBasket, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
@@ -15,6 +15,7 @@ const serviceCardIcons: Record<HomepageServiceCardId, LucideIcon> = {
   ojek: Bike,
   shopping: ShoppingBasket,
   tourism: Mountain,
+  services: Wrench,
 };
 
 function isSvgUrl(url: string) {
@@ -46,7 +47,7 @@ export function HomeServiceCards() {
 
   return (
     <section className="mx-4" aria-label="Menu utama" data-feature-tour="buyer-discover">
-      <div className="grid grid-cols-4 overflow-hidden rounded-[1.8rem] border border-[#e3eee4] bg-white shadow-[0_16px_34px_-24px_rgba(1,87,48,0.4)]">
+      <div className="grid grid-cols-5 overflow-hidden rounded-[1.8rem] border border-[#e3eee4] bg-white shadow-[0_16px_34px_-24px_rgba(1,87,48,0.4)]">
         {HOMEPAGE_SERVICE_CARDS.map((card) => {
           const Icon = serviceCardIcons[card.id];
           const imageUrl = imageOverrides[card.id];
