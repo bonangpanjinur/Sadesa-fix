@@ -139,10 +139,24 @@ jobs:
             SELECT 1::bigint;
           $fn$;
           EOF
+          cat > /tmp/supabase_vault.control <<'EOF'
+          comment = 'CI compatibility fixture for supabase_vault'
+          default_version = '1.0'
+          relocatable = true
+          EOF
+          cat > /tmp/supabase_vault--1.0.sql <<'EOF'
+          CREATE SCHEMA IF NOT EXISTS vault;
+          CREATE TABLE IF NOT EXISTS vault.decrypted_secrets (
+            name text PRIMARY KEY,
+            decrypted_secret text
+          );
+          EOF
           docker cp /tmp/pg_cron.control "$container:/usr/share/postgresql/15/extension/pg_cron.control"
           docker cp /tmp/pg_cron--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_cron--1.0.sql"
           docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
           docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"
+          docker cp /tmp/supabase_vault.control "$container:/usr/share/postgresql/15/extension/supabase_vault.control"
+          docker cp /tmp/supabase_vault--1.0.sql "$container:/usr/share/postgresql/15/extension/supabase_vault--1.0.sql"
 
       - name: Bootstrap Supabase-like roles and schemas
         run: |
