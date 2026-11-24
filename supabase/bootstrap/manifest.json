@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 386,
-  "bundle_count": 180,
+  "migration_count": 387,
+  "bundle_count": 181,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1649,6 +1649,14 @@
       ],
       "sha256": "8e2ed9936904d8461e541547d143a2c8a1345c694bf328658b29ab204281773d",
       "bytes": 5960
+    },
+    {
+      "file": "174_20261124193000_service_qris_mpm_payments.sql",
+      "source_files": [
+        "174_20261124193000_service_qris_mpm_payments.sql"
+      ],
+      "sha256": "c3d38ea78727250c6029e4930d875ae099f410a0dc70cdf07840a15c8e3565cf",
+      "bytes": 9655
     }
   ]
 }

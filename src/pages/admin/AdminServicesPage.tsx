@@ -97,6 +97,8 @@ function ServiceFinanceSettings() {
   const [accountNumber, setAccountNumber] = useState('');
   const [accountName, setAccountName] = useState('');
   const [qrisUrl, setQrisUrl] = useState('');
+  const [gdcMerchantId, setGdcMerchantId] = useState('');
+  const [gdcAccountNumber, setGdcAccountNumber] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -110,6 +112,8 @@ function ServiceFinanceSettings() {
           setAccountNumber(String(value.bank_account_number || ''));
           setAccountName(String(value.bank_account_name || ''));
           setQrisUrl(String(value.qris_image_url || ''));
+          setGdcMerchantId(String(value.gdc_merchant_id || ''));
+          setGdcAccountNumber(String(value.gdc_account_number || ''));
         }
       }
     })();
@@ -119,17 +123,22 @@ function ServiceFinanceSettings() {
     const fee = Number(feePercent);
     if (!Number.isFinite(fee) || fee < 0 || fee > 100) return toast.error('Fee jasa harus di antara 0–100%.');
     if (!bankName.trim() || !accountNumber.trim() || !accountName.trim()) return toast.error('Lengkapi bank, nomor rekening, dan nama pemilik rekening.');
+    if (Boolean(gdcMerchantId.trim()) !== Boolean(gdcAccountNumber.trim())) return toast.error('MID GDC dan Account Number GDC harus diisi bersama.');
+    if (gdcMerchantId.trim().length > 100 || gdcAccountNumber.trim().length > 100) return toast.error('Data MID/account GDC maksimal 100 karakter.');
     setSaving(true);
     const { error } = await supabase.from('app_settings').upsert([
       { key: 'service_platform_fee', value: { percent: fee }, category: 'payment', description: 'Fee platform transaksi jasa' },
-      { key: 'admin_payment_info', value: { bank_name: bankName.trim(), bank_account_number: accountNumber.trim(), bank_account_name: accountName.trim(), qris_image_url: qrisUrl.trim() }, category: 'payment', description: 'Rekening admin untuk pembayaran jasa manual' },
+      { key: 'admin_payment_info', value: { bank_name: bankName.trim(), bank_account_number: accountNumber.trim(), bank_account_name: accountName.trim(), qris_image_url: qrisUrl.trim(), gdc_merchant_id: gdcMerchantId.trim(), gdc_account_number: gdcAccountNumber.trim() }, category: 'payment', description: 'Tujuan pembayaran manual dan GDC QRIS dinamis jasa' },
     ], { onConflict: 'key' });
     setSaving(false);
     if (error) toast.error(error.message || 'Pengaturan jasa gagal disimpan.');
-    else toast.success('Fee dan rekening pembayaran jasa tersimpan.');
+    else {
+      await logAdminAction('UPDATE_SERVICE_PAYMENT_SETTINGS', 'app_settings', 'admin_payment_info', null, { service_qris_configured: Boolean(gdcMerchantId.trim() && gdcAccountNumber.trim()), fee_percent: fee });
+      toast.success('Fee dan tujuan pembayaran jasa tersimpan.');
+    }
   }
 
-  return <Card className="mb-6"><CardHeader><CardTitle>Pengaturan keuangan jasa</CardTitle><p className="text-sm text-muted-foreground">Fee ini dipakai server saat provider mengirim penawaran baru. Rekening ditampilkan kepada buyer saat pembayaran manual.</p></CardHeader><CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-4"><div><label className="text-sm font-medium">Fee platform (%)</label><Input type="number" min="0" max="100" step="0.01" value={feePercent} onChange={(event) => setFeePercent(event.target.value)} /></div><div><label className="text-sm font-medium">Nama bank</label><Input value={bankName} onChange={(event) => setBankName(event.target.value)} placeholder="BCA / BRI / ..." /></div><div><label className="text-sm font-medium">Nomor rekening</label><Input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div><div><label className="text-sm font-medium">Nama pemilik</label><Input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></div></div><div className="flex flex-col gap-3 sm:flex-row sm:items-end"><div className="flex-1"><label className="text-sm font-medium">URL QRIS (opsional)</label><Input value={qrisUrl} onChange={(event) => setQrisUrl(event.target.value)} placeholder="https://..." /></div><Button onClick={() => void save()} disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan pengaturan'}</Button></div></CardContent></Card>;
+  return <Card className="mb-6"><CardHeader><CardTitle>Pengaturan keuangan jasa</CardTitle><p className="text-sm text-muted-foreground">Fee di-snapshot oleh server saat quote dibuat dan dipotong dari payout penyedia. Buyer membayar nilai quote, tanpa tambahan fee. MID/account GDC digunakan server untuk membuat QRIS dinamis atas nama platform.</p></CardHeader><CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-4"><div><label className="text-sm font-medium">Fee platform (%)</label><Input type="number" min="0" max="100" step="0.01" value={feePercent} onChange={(event) => setFeePercent(event.target.value)} /></div><div><label className="text-sm font-medium">Nama bank</label><Input value={bankName} onChange={(event) => setBankName(event.target.value)} placeholder="BCA / BRI / ..." /></div><div><label className="text-sm font-medium">Nomor rekening</label><Input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div><div><label className="text-sm font-medium">Nama pemilik</label><Input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></div></div><div className="grid gap-3 sm:grid-cols-3"><div><label className="text-sm font-medium">MID GDC QRIS jasa</label><Input value={gdcMerchantId} onChange={(event) => setGdcMerchantId(event.target.value)} maxLength={100} placeholder="MID merchant penerima platform" /></div><div><label className="text-sm font-medium">Account Number GDC</label><Input value={gdcAccountNumber} onChange={(event) => setGdcAccountNumber(event.target.value)} maxLength={100} placeholder="Account number terdaftar di GDC" /></div><div><label className="text-sm font-medium">URL QRIS statis (fallback manual)</label><Input value={qrisUrl} onChange={(event) => setQrisUrl(event.target.value)} placeholder="https://..." /></div></div><div className="flex justify-end"><Button onClick={() => void save()} disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan pengaturan'}</Button></div></CardContent></Card>;
 }
 
 export default function AdminServicesPage() {
