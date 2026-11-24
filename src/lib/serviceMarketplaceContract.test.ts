@@ -186,7 +186,8 @@ describe('service marketplace transaction contract', () => {
     expect(hardeningMigration).toContain('idx_service_payment_proofs_active_transfer_reference');
     expect(hardeningMigration).toContain("WHERE key = 'service_platform_fee'");
     expect(hardeningMigration).toContain('Payout was already released with a different transfer reference');
-    expect(adminPage).toContain("['service_platform_fee', 'admin_payment_info']");
+    expect(adminPage).toContain("service_admin_get_finance_settings");
+    expect(adminPage).not.toContain("from('app_settings').select('key,value')");
     expect(adminPage).not.toContain("key: 'platform_fee'");
   });
 });
