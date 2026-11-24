@@ -9,6 +9,7 @@ on:
       - "scripts/test-build-bootstrap-safety.py"
       - "scripts/build-bootstrap-bundles.py"
       - "scripts/validate-bootstrap-bundles.py"
+      - "scripts/tourism-ads-security-smoke.sql"
       - ".github/workflows/migrations-ci.yml"
   pull_request:
     paths:
@@ -18,6 +19,7 @@ on:
       - "scripts/test-build-bootstrap-safety.py"
       - "scripts/build-bootstrap-bundles.py"
       - "scripts/validate-bootstrap-bundles.py"
+      - "scripts/tourism-ads-security-smoke.sql"
       - ".github/workflows/migrations-ci.yml"
   workflow_dispatch:
 
@@ -70,7 +72,7 @@ jobs:
             sleep 1
           done
 
-      - name: Install pg_cron compatibility fixture
+      - name: Install pg_cron and pg_net compatibility fixtures
         run: |
           set -euo pipefail
           container="$(docker ps --format '{{.ID}}\t{{.Image}}' | awk -F '\t' '$2 == "postgres:15" { print $1; exit }')"
@@ -122,6 +124,30 @@ jobs:
           EOF
           docker cp /tmp/pg_cron.control "$container:/usr/share/postgresql/15/extension/pg_cron.control"
           docker cp /tmp/pg_cron--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_cron--1.0.sql"
+
+          # CI validates SQL structure and policy behavior; it must never make
+          # outbound HTTP calls. This minimal extension satisfies the legacy
+          # notification-worker migration's net.http_post reference.
+          cat > /tmp/pg_net.control <<'EOF'
+          comment = 'CI-only pg_net compatibility fixture (does not perform HTTP requests)'
+          default_version = '1.0'
+          schema = 'extensions'
+          relocatable = false
+          EOF
+          cat > /tmp/pg_net--1.0.sql <<'EOF'
+          CREATE SCHEMA IF NOT EXISTS net;
+          CREATE OR REPLACE FUNCTION net.http_post(
+            url text,
+            body jsonb DEFAULT '{}'::jsonb,
+            params jsonb DEFAULT '{}'::jsonb,
+            headers jsonb DEFAULT '{}'::jsonb,
+            timeout_milliseconds integer DEFAULT 5000
+          ) RETURNS bigint
+          LANGUAGE sql
+          AS $fn$ SELECT 1::bigint $fn$;
+          EOF
+          docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
+          docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"
 
       - name: Bootstrap Supabase-like roles and schemas
         run: |
@@ -203,6 +229,9 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$f"
             echo "::endgroup::"
           done
+
+      - name: Security smoke test — tourism ads gate, RLS, and expiry
+        run: psql -v ON_ERROR_STOP=1 -f scripts/tourism-ads-security-smoke.sql
 
       - name: Regression test — buyer and courier ride RLS
         run: psql -v ON_ERROR_STOP=1 -f scripts/ride-rls-smoke.sql

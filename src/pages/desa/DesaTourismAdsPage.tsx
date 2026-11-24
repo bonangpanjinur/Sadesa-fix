@@ -129,23 +129,24 @@ export default function DesaTourismAdsPage() {
 
   return (
     <DesaLayout title="Promosikan Wisata" subtitle="Ajukan slot iklan berbayar untuk destinasi desa">
-      <div className="mb-6 rounded-2xl border border-primary/20 bg-primary/5 p-5">
-        <div className="flex items-start gap-3"><Megaphone className="mt-1 h-5 w-5 text-primary" /><div><h2 className="font-semibold">Jangkau lebih banyak pengunjung</h2><p className="mt-1 text-sm text-muted-foreground">Pilih Banner Wisata atau Sorotan Teratas. Satu slot berdurasi tepat tujuh hari dan baru tayang setelah bukti pembayaran diverifikasi admin.</p></div></div>
-      </div>
+        <Alert className="mb-6"><AlertDescription><strong>Pengajuan iklan belum dibuka.</strong> Penjualan slot baru diaktifkan setelah instruksi pembayaran, verifikasi settlement, kebijakan refund, dan worker kedaluwarsa selesai disiapkan serta diuji. Selama gate tertutup, placement iklan tidak ditayangkan.</AlertDescription></Alert>
+        <div className="mb-6 rounded-2xl border border-primary/20 bg-primary/5 p-5">
+          <div className="flex items-start gap-3"><Megaphone className="mt-1 h-5 w-5 text-primary" /><div><h2 className="font-semibold">Promosikan destinasi desa</h2><p className="mt-1 text-sm text-muted-foreground">Rencana placement mencakup Banner Wisata dan Sorotan Teratas selama tujuh hari. Pengajuan dan pembayaran belum dapat dilakukan.</p></div></div>
+        </div>
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(320px,0.85fr)]">
         <Card>
           <CardHeader><CardTitle>Ajukan kampanye</CardTitle><CardDescription>Slot yang tampak tersedia akan dikunci sementara selama 24 jam setelah pengajuan.</CardDescription></CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2"><Label>Jenis iklan</Label><Select value={productId} onValueChange={(value) => { setProductId(value as 'banner' | 'featured'); setSlotId(''); }}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="banner">Banner Wisata</SelectItem><SelectItem value="featured">Sorotan Teratas</SelectItem></SelectContent></Select></div>
             <div className="space-y-2"><Label>Destinasi</Label><Select value={tourismId} onValueChange={setTourismId}><SelectTrigger><SelectValue placeholder="Pilih destinasi aktif" /></SelectTrigger><SelectContent>{destinations.map((destination) => <SelectItem key={destination.id} value={destination.id}>{destination.name}</SelectItem>)}</SelectContent></Select></div>
-            <div className="space-y-2"><Label>Periode tujuh hari</Label><Select value={slotId} onValueChange={setSlotId} disabled={slotsLoading || availableSlots.length === 0}><SelectTrigger><SelectValue placeholder={slotsLoading ? 'Memuat slot…' : 'Pilih periode tersedia'} /></SelectTrigger><SelectContent>{availableSlots.map((slot) => <SelectItem key={slot.slot_id} value={slot.slot_id}>{formatSlot(slot)} · sisa {slot.available} slot</SelectItem>)}</SelectContent></Select>{!slotsLoading && !availableSlots.length && <p className="text-xs text-muted-foreground">Belum ada slot terjadwal tersedia. Admin platform akan menambahkan kalender slot berikutnya.</p>}</div>
-            {selectedSlot && <Alert><AlertDescription>Biaya untuk periode ini: <strong>{formatPrice(Number(selectedSlot.price_idr))}</strong>. Pembayaran dilakukan melalui transfer sesuai instruksi admin; transaksi belum otomatis diproses.</AlertDescription></Alert>}
+            <div className="space-y-2"><Label>Periode tujuh hari</Label><Select value={slotId} onValueChange={setSlotId} disabled={slotsLoading || availableSlots.length === 0}><SelectTrigger><SelectValue placeholder={slotsLoading ? 'Memuat slot…' : 'Penjualan slot belum dibuka'} /></SelectTrigger><SelectContent>{availableSlots.map((slot) => <SelectItem key={slot.slot_id} value={slot.slot_id}>{formatSlot(slot)} · sisa {slot.available} slot</SelectItem>)}</SelectContent></Select>{!slotsLoading && !availableSlots.length && <p className="text-xs text-muted-foreground">Slot belum dapat dipesan. Fitur akan dibuka setelah pembayaran dan proses refund siap.</p>}</div>
+            {selectedSlot && <Alert><AlertDescription>Biaya untuk periode ini: <strong>{formatPrice(Number(selectedSlot.price_idr))}</strong>. Pembayaran belum tersedia sampai penjualan slot dibuka oleh platform.</AlertDescription></Alert>}
             <div className="space-y-2"><Label>Judul iklan</Label><Input maxLength={120} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Contoh: Jelajahi Air Terjun Lembah Hijau" /></div>
             <div className="space-y-2"><Label>Deskripsi singkat</Label><Textarea maxLength={500} value={description} onChange={(event) => setDescription(event.target.value)} rows={3} placeholder="Ceritakan keunggulan destinasi (maksimal 500 karakter)" /></div>
             <div className="space-y-2"><Label>Gambar iklan</Label><ImageUpload bucket="tourism-images" path={village.id} value={imageUrl} onChange={setImageUrl} aspectRatio="wide" maxSizeMB={8} placeholder="Unggah gambar banner wisata" /></div>
             <div className="space-y-2"><Label>Tautan tujuan (https)</Label><Input type="url" value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} placeholder="https://sadesa.id/tourism/..." /></div>
             <Button className="w-full" onClick={() => createMutation.mutate()} disabled={createMutation.isPending || !selectedSlot || destinations.length === 0}><Megaphone className="mr-2 h-4 w-4" />{createMutation.isPending ? 'Membuat pengajuan…' : 'Ajukan slot iklan'}</Button>
-            <p className="text-xs text-muted-foreground">Harga dan kapasitas ditetapkan platform. Persetujuan hanya dilakukan setelah admin memeriksa bukti pembayaran dan materi.</p>
+            <p className="text-xs text-muted-foreground">Harga dan kapasitas ditetapkan platform. Formulir tidak akan menerima pengajuan selama gate pembayaran masih tertutup.</p>
           </CardContent>
         </Card>
 

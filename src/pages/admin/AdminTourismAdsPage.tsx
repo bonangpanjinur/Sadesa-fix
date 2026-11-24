@@ -96,7 +96,7 @@ export default function AdminTourismAdsPage() {
   return (
     <AdminLayout title="Iklan Wisata Desa" subtitle="Atur slot terbatas tujuh hari dan moderasi kampanye desa">
       <div className="space-y-6">
-        <Alert><AlertDescription>Pembayaran pada fase ini diperiksa admin secara manual dari bukti transfer. Menyetujui kampanye berarti admin menyatakan pembayaran telah diverifikasi. Belum ada gateway pembayaran otomatis.</AlertDescription></Alert>
+        <Alert><AlertDescription><strong>Penjualan masih ditutup.</strong> UI verifikasi bukti transfer belum terhubung ke settlement gateway, instruksi pembayaran produksi, atau proses refund/void. Jangan aktifkan gate penjualan atau menerima pembayaran sampai alur finance dan uji staging end-to-end disetujui.</AlertDescription></Alert>
         <div className="grid gap-4 sm:grid-cols-3">
           <Metric title="Menunggu verifikasi" value={pending} />
           <Metric title="Nilai menunggu verifikasi" value={formatPrice(pendingPaymentValue)} />

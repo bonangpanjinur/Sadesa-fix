@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 368,
-  "bundle_count": 162,
+  "migration_count": 369,
+  "bundle_count": 163,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1505,6 +1505,14 @@
       ],
       "sha256": "072fcc9ad9a8c2a7c0a3ea7fc218213fed9c86a489081d1765a3b1d3baaab8a8",
       "bytes": 21874
+    },
+    {
+      "file": "161_20261124120000_tourism_ads_payment_gate_and_expiry.sql",
+      "source_files": [
+        "20261124120000_tourism_ads_payment_gate_and_expiry.sql"
+      ],
+      "sha256": "322a3cd077e5a16a16fc0b0ad3e04c83212576de73e615ff76d9c183893f4d31",
+      "bytes": 10454
     }
   ]
 }
