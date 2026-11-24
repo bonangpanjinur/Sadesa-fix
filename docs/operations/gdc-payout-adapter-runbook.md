@@ -31,6 +31,6 @@ Selain secret GDC SNAP yang telah dipakai QRIS (`GDC_CLIENT_KEY`, `GDC_CLIENT_SE
 
 ## Deployment dan validasi yang masih wajib
 
-Kode ini belum di-deploy dan tidak pernah memanggil endpoint GDC. Sebelum sandbox test, jalankan migration 160–162 pada staging terisolasi melalui proses database yang disetujui, verifikasi struktur tabel/RPC, lalu uji inquiry, duplicate request, timeout simulasi, status `PENDING/SUCCESS/FAILED`, ketidakcocokan nominal/referensi, dan pemulihan exception. Konfirmasi lagi kepada GDC kontrak idempotensi, perilaku timeout, dan hak akun partner untuk layanan transfer bank.
+Edge Function `gdc-payout` versi 1 telah dideploy ke proyek Supabase `Sadesa` dengan JWT verification aktif. Migration 160–162 belum diterapkan dan tidak ada request ke endpoint GDC yang dijalankan. Payout gates serta secret tidak diaktifkan atau diubah dalam deployment ini. Sebelum sandbox test, jalankan migration 160–162 pada staging terisolasi melalui proses database yang disetujui, verifikasi struktur tabel/RPC, lalu uji inquiry, duplicate request, timeout simulasi, status `PENDING/SUCCESS/FAILED`, ketidakcocokan nominal/referensi, dan pemulihan exception. Konfirmasi lagi kepada GDC kontrak idempotensi, perilaku timeout, dan hak akun partner untuk layanan transfer bank.
 
 Production tetap membutuhkan approval Engineering, Finance, Operations, Security, dan owner, serta otorisasi aktivasi terpisah. Kode ini tidak melakukan rollout atau mengaktifkan earning/withdrawal safety switch.

@@ -4,7 +4,7 @@
 **Branch:** `feat/payout-consolidation`
 **Tanggal laporan:** 24 November 2026
 **Email Git author:** `bopan86@gmail.com`
-**Status deployment:** Belum diterapkan ke production; safety switch payout tetap nonaktif.
+**Status deployment:** Edge Function `gdc-payout` versi 1 aktif di proyek Supabase `Sadesa`; migration belum diterapkan dan safety switch payout tetap nonaktif.
 
 ## Ringkasan
 
@@ -117,4 +117,4 @@ Dokumentasi resmi GDC yang dirujuk memuat endpoint B2B SNAP untuk `bank-account-
 
 Hasil transfer hanya berstatus `SUBMITTED` sampai status provider, referensi, dan nominal cocok pada rekonsiliasi. Rekonsiliasi juga mewajibkan reference detail yang sama, tipe transaksi `WITHDRAWAL`, dan currency `IDR`; detail yang hilang atau tidak cocok masuk `NEEDS_REVIEW`. Trigger database melarang status `PAID` sebelum attempt `SUCCEEDED` dan melarang `FAILED`, `CANCELLED`, atau `REJECTED` melepaskan hold saat hasil provider masih belum pasti. Timeout atau hasil tidak pasti tidak di-retry otomatis; status ditahan untuk Finance. Fungsi callback belum dipakai karena uraian callback `Withdraw` pada dokumentasi belum memastikan bahwa itu callback transfer payout keluar. E-wallet tetap tidak didukung.
 
-Perubahan ini hanya ada di branch fitur. Migration dan Edge Function belum diterapkan/deploy, tidak ada request GDC yang dijalankan, akun/entitlement provider belum diverifikasi, dan gate database maupun environment belum diaktifkan. Setelah revisi pengamanan, validasi migration lulus untuk 164 SQL deployment files, validasi bootstrap lulus untuk 370 migration dalam 164 bundle, dan `git diff --check` lulus. Contract test belum dapat dijalankan karena Vitest tidak tersedia; instalasi bersih tertahan oleh ketidaksinkronan `package.json` dengan `package-lock.json`, yang tidak diubah. Uji staging, konfirmasi jaminan duplicate/timeout dengan GDC, serta approval Phase 6 tetap wajib.
+Source berada di branch fitur dan commit `92b3871447994b243fa86819adea2cb5a3eb7459` telah dipush dengan author `bopan86@gmail.com`. Edge Function `gdc-payout` versi 1 telah dideploy ke proyek Supabase `Sadesa` (`xqdbnlcvboelvkdotilj`) dengan JWT verification aktif. Migration 162 belum diterapkan, tidak ada request GDC yang dijalankan, akun/entitlement provider belum diverifikasi, dan gate database maupun environment tidak diaktifkan atau diubah. Setelah revisi pengamanan, validasi migration lulus untuk 164 SQL deployment files, validasi bootstrap lulus untuk 370 migration dalam 164 bundle, dan `git diff --check` lulus. Contract test belum dapat dijalankan karena Vitest tidak tersedia; instalasi bersih tertahan oleh ketidaksinkronan `package.json` dengan `package-lock.json`, yang tidak diubah. Uji staging, konfirmasi jaminan duplicate/timeout dengan GDC, serta approval Phase 6 tetap wajib.
