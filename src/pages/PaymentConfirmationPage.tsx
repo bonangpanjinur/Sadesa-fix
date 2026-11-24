@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Copy, CheckCircle, QrCode as QrIcon, CreditCard, Clock, AlertTriangle, RefreshCw, Loader2, Download } from 'lucide-react';
+import { ArrowLeft, Copy, CheckCircle, QrCode as QrIcon, Clock, AlertTriangle, RefreshCw, Loader2, Download } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { QRCodeSVG } from 'qrcode.react';
 import { Button } from '@/components/ui/button';
@@ -11,18 +11,9 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatPrice } from '@/lib/utils';
 import { getGuestOrderAccess, guestOrderUrl } from '@/lib/guestCheckout';
 import { toast } from '@/hooks/use-toast';
-import { PaymentProofUpload } from '@/components/checkout/PaymentProofUpload';
 import { PaymentCountdown } from '@/components/checkout/PaymentCountdown';
 import { createOrGetGdcQrisMpm, queryGdcQrisMpmStatus, type GdcQrisMpmPayment } from '@/lib/gdcQrisMpmApi';
-import { getStaticQrisPublicUrl } from '@/lib/staticQris';
 import { getPaymentAppDeepLink, getPaymentAppOption, PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
-
-interface PaymentInfo {
-  qrisImageUrl: string | null;
-  bankName: string | null;
-  bankAccountNumber: string | null;
-  bankAccountName: string | null;
-}
 
 interface OrderInfo {
   id: string;
@@ -33,7 +24,6 @@ interface OrderInfo {
   merchant_id: string;
   created_at: string;
   merchant_name?: string;
-  payment_proof_url?: string | null;
   confirmation_deadline?: string | null;
   payment_destination_snapshot?: Record<string, unknown> | null;
 }
@@ -46,7 +36,6 @@ export default function PaymentConfirmationPage() {
   const guestToken = searchParams.get('guest_token') || getGuestOrderAccess(orderId || '', null)?.token;
   
   const [order, setOrder] = useState<OrderInfo | null>(null);
-  const [paymentInfo, setPaymentInfo] = useState<PaymentInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -97,7 +86,7 @@ export default function PaymentConfirmationPage() {
     try {
       if (!orderId) return;
       let orderData: OrderInfo | null = null;
-      let paymentDestination: Record<string, unknown> = {};
+      let merchantName = 'Merchant';
 
       if (!user && guestToken) {
         const { data, error } = await supabase.rpc('get_guest_order_payment_context' as never, {
@@ -105,37 +94,26 @@ export default function PaymentConfirmationPage() {
           p_guest_access_token: guestToken,
         } as never);
         if (error || !data) throw new Error('Pesanan guest tidak ditemukan atau link sudah kedaluwarsa');
-        const context = data as OrderInfo & { qris_image_url?: string | null; bank_name?: string | null; bank_account_number?: string | null; bank_account_name?: string | null };
+        const context = data as OrderInfo;
         orderData = context;
-        paymentDestination = {
-          merchant_name: context.merchant_name,
-          qris_image_url: context.qris_image_url,
-          bank_name: context.bank_name,
-          bank_account_number: context.bank_account_number,
-          bank_account_name: context.bank_account_name,
-        };
+        merchantName = String(context.merchant_name || 'Merchant');
       } else if (user) {
         const result = await supabase
           .from('orders')
-          .select('id, total, payment_method, payment_status, payment_channel, merchant_id, created_at, payment_proof_url, confirmation_deadline, payment_destination_snapshot' as never)
+          .select('id, total, payment_method, payment_status, payment_channel, merchant_id, created_at, confirmation_deadline, payment_destination_snapshot' as never)
           .eq('id', orderId)
           .eq('buyer_id', user.id)
           .maybeSingle();
         if (result.error || !result.data) throw new Error('Pesanan tidak ditemukan');
         orderData = result.data as unknown as OrderInfo;
-        paymentDestination = orderData.payment_destination_snapshot || {};
+        const snapshot = orderData.payment_destination_snapshot || {};
+        merchantName = String(snapshot.merchant_name || 'Merchant');
       } else {
         throw new Error('Link pembayaran tidak memiliki token guest');
       }
 
       if (!orderData) throw new Error('Pesanan tidak ditemukan');
-      setOrder({ ...orderData, merchant_name: String(paymentDestination.merchant_name || orderData.merchant_name || 'Merchant') });
-      setPaymentInfo({
-        qrisImageUrl: getStaticQrisPublicUrl(typeof paymentDestination.qris_image_url === 'string' ? paymentDestination.qris_image_url : null),
-        bankName: typeof paymentDestination.bank_name === 'string' ? paymentDestination.bank_name : null,
-        bankAccountNumber: typeof paymentDestination.bank_account_number === 'string' ? paymentDestination.bank_account_number : null,
-        bankAccountName: typeof paymentDestination.bank_account_name === 'string' ? paymentDestination.bank_account_name : null,
-      });
+      setOrder({ ...orderData, merchant_name: merchantName });
     } catch (error) {
       console.error('Error loading payment info:', error);
       if (showLoading) setLoadError(error instanceof Error ? error.message : 'Data pembayaran tidak dapat dimuat');
@@ -280,7 +258,7 @@ export default function PaymentConfirmationPage() {
     );
   }
 
-  if (loadError || !order || !paymentInfo) {
+  if (loadError || !order) {
     return (
       <div className="mobile-shell bg-background flex flex-col min-h-screen items-center justify-center p-8">
         <AlertTriangle className="h-10 w-10 text-amber-600" />
@@ -299,8 +277,7 @@ export default function PaymentConfirmationPage() {
   const isPaymentRejected = paymentStatus === 'FAILED' || paymentStatus === 'REJECTED';
   const isPaymentExpired = paymentStatus === 'EXPIRED' || gdcPayment?.status === 'EXPIRED'
     || Boolean(order.confirmation_deadline && Date.parse(order.confirmation_deadline) <= Date.now() && !isPaymentComplete);
-  const hasPaymentInstructions = Boolean(paymentInfo.qrisImageUrl || (paymentInfo.bankName && paymentInfo.bankAccountNumber && paymentInfo.bankAccountName));
-  const statusLabel = isPaymentComplete ? 'Pembayaran Diterima' : isPaymentExpired ? 'Pembayaran Kedaluwarsa' : isPaymentRejected ? 'Bukti Ditolak' : 'Menunggu Pembayaran';
+  const statusLabel = isPaymentComplete ? 'Pembayaran Diterima' : isPaymentExpired ? 'Pembayaran Kedaluwarsa' : isPaymentRejected ? 'Pembayaran Gagal' : 'Menunggu Pembayaran';
 
   return (
     <div className="mobile-shell bg-secondary flex flex-col min-h-screen">
@@ -371,13 +348,13 @@ export default function PaymentConfirmationPage() {
         )}
 
         {/* Notifikasi Menunggu Instruksi Pembayaran Manual */}
-        {!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && !hasPaymentInstructions && (
+        {!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && (
           <Card className="border-amber-200 bg-amber-50/70">
             <CardContent className="flex items-start gap-3 p-4 text-sm text-amber-950" role="status">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
               <div>
-                <p className="font-bold">Menunggu instruksi pembayaran</p>
-                <p className="mt-1">QRIS atau rekening bank merchant belum tersedia untuk pesanan ini. Jangan melakukan pembayaran sebelum instruksi resmi ditampilkan.</p>
+                <p className="font-bold">QRIS Dinamis belum tersedia untuk pesanan ini</p>
+                <p className="mt-1">Jangan melakukan pembayaran di luar instruksi QRIS Dinamis di aplikasi. Hubungi merchant atau dukungan untuk memeriksa pesanan ini.</p>
               </div>
             </CardContent>
           </Card>
@@ -443,7 +420,7 @@ export default function PaymentConfirmationPage() {
                         ))}
                       </div>
                       <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
-                        Jika deep link resmi provider tersedia, tombol akan membuka aplikasinya. Jika belum, QRIS otomatis diunduh agar dapat dipindai secara manual.
+                        Jika aplikasi pilihan tidak dapat dibuka, pindai QRIS Dinamis ini dengan aplikasi pembayaran lain yang mendukung QRIS.
                       </p>
                     </div>}
 
@@ -469,89 +446,6 @@ export default function PaymentConfirmationPage() {
           </motion.div>
         )}
 
-        {/* Section 2: QRIS Manual Toko (Gambar Statis Merchant) */}
-        {!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && paymentInfo.qrisImageUrl && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-2 mb-4">
-                  <QrIcon className="h-5 w-5 text-primary" />
-                  <h3 className="font-bold">QRIS Toko</h3>
-                </div>
-
-                <div className="flex justify-center p-4 bg-white rounded-lg border">
-                  <img
-                    src={paymentInfo.qrisImageUrl}
-                    alt="QRIS Payment"
-                    className="max-w-[280px] w-full h-auto"
-                  />
-                </div>
-                <p className="text-xs text-muted-foreground text-center mt-2">
-                  Scan kode QRIS di atas menggunakan aplikasi e-wallet atau mobile banking Anda
-                </p>
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
-
-        {!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && paymentInfo.bankName && paymentInfo.bankAccountNumber && paymentInfo.bankAccountName && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.25 }}>
-            <Card>
-              <CardContent className="p-4">
-                <div className="flex items-center gap-2 mb-4">
-                  <CreditCard className="h-5 w-5 text-primary" />
-                  <h3 className="font-bold">Transfer Bank</h3>
-                </div>
-                <div className="space-y-1 rounded-lg border bg-secondary/50 p-3 text-sm">
-                  <p><span className="text-muted-foreground">Bank:</span> {paymentInfo.bankName}</p>
-                  <p><span className="text-muted-foreground">Nomor rekening:</span> {paymentInfo.bankAccountNumber}</p>
-                  <p><span className="text-muted-foreground">Atas nama:</span> {paymentInfo.bankAccountName}</p>
-                </div>
-                <p className="mt-2 text-xs text-muted-foreground">Transfer sesuai total pembayaran, kemudian unggah bukti transfer di bawah.</p>
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
-
-        {/* Upload Bukti Pembayaran (Hanya untuk QRIS Manual Toko) */}
-        {!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && hasPaymentInstructions && (
-          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-            <Card>
-              <CardContent className="p-4">
-                <h3 className="font-bold text-sm mb-3">Upload Bukti Pembayaran</h3>
-                {order.payment_status === 'FAILED' && (
-                  <p role="alert" className="mb-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-muted-foreground">
-                    Bukti sebelumnya ditolak. Unggah ulang bukti pembayaran QRIS atau transfer bank yang benar; status akan kembali menunggu verifikasi setelah berhasil diunggah.
-                  </p>
-                )}
-                <PaymentProofUpload
-                  orderId={order.id}
-                  guestAccessToken={!user ? guestToken : undefined}
-                  currentProofUrl={order.payment_proof_url}
-                  isRejected={order.payment_status === 'FAILED'}
-                  onUploaded={() => void loadOrderAndPaymentInfo(false)}
-                />
-              </CardContent>
-            </Card>
-          </motion.div>
-        )}
-
-        {/* Petunjuk Pembayaran (Hanya untuk QRIS Manual Toko) */}
-        {!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && hasPaymentInstructions && <motion.div
-          initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.4 }}
-        >
-          <Card>
-            <CardContent className="p-4">
-              <h3 className="font-bold text-sm mb-3">Petunjuk Pembayaran</h3>
-              <ol className="space-y-2 text-sm text-muted-foreground list-decimal list-inside">
-                <li>Bayar melalui QRIS atau transfer bank sesuai <strong className="text-foreground">total yang tertera</strong></li>
-                <li>Pastikan tujuan pembayaran sesuai dengan nama merchant atau rekening pada instruksi</li>
-                <li><strong className="text-foreground">Upload bukti pembayaran</strong> di atas</li>
-                <li>Pesanan akan diproses setelah pembayaran dikonfirmasi oleh penjual</li>
-              </ol>
-            </CardContent>
-          </Card>
-        </motion.div>}
       </div>
 
       {/* Bottom Actions */}

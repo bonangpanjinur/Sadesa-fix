@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock3, Send, Wrench, XCircle, Home, CarFront, HeartPulse, Package } from 'lucide-react';
+import { CheckCircle2, Clock3, Send, Wrench, XCircle } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -12,14 +12,7 @@ import { toast } from 'sonner';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 
-type Category = { id: string; slug?: string; name: string; subcategories: { id: string; name: string }[] };
-const providerGroups = [
-  { id: 'home', label: 'Rumah & perbaikan', hint: 'Pekerjaan teknis, rumah, elektronik, dan kebun.', icon: Home, keywords: ['elektronik', 'bengkel', 'kebun', 'pertukangan'] },
-  { id: 'personal', label: 'Personal & edukasi', hint: 'Perawatan diri, kesehatan, dan pendampingan belajar.', icon: HeartPulse, keywords: ['pendidikan', 'kesehatan', 'perawatan'] },
-  { id: 'rental', label: 'Sewa perlengkapan', hint: 'Barang atau perlengkapan yang disewakan berdasarkan periode.', icon: Package, keywords: ['sewa'] },
-  { id: 'mobility', label: 'Kendaraan & logistik', hint: 'Angkutan, pengiriman, dan layanan kendaraan.', icon: CarFront, keywords: ['angkut', 'pengiriman', 'kendaraan'] },
-] as const;
-const providerGroupFor = (name: string) => providerGroups.find((group) => group.keywords.some((keyword) => name.toLowerCase().includes(keyword))) || providerGroups[0];
+type Category = { id: string; name: string; sort_order: number; subcategories: { id: string; name: string; sort_order: number }[] };
 type ProviderApplication = {
   provider_name: string;
   headline: string;
@@ -65,9 +58,12 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   const { data: categories = [], isLoading: categoriesLoading, isError: categoriesError, refetch: refetchCategories } = useQuery<Category[]>({
     queryKey: ['service-categories'],
     queryFn: async () => {
-      const { data, error } = await db.from('service_categories').select('id,name,subcategories:service_subcategories(id,name)').eq('is_active', true).eq('subcategories.is_active', true).order('sort_order');
+      const { data, error } = await db.from('service_categories').select('id,name,sort_order,subcategories:service_subcategories!inner(id,name,sort_order,is_active)').eq('is_active', true).eq('subcategories.is_active', true).order('sort_order');
       if (error) throw error;
-      return (data || []) as Category[];
+      return ((data || []) as Category[]).map((category) => ({
+        ...category,
+        subcategories: [...category.subcategories].sort((a, b) => a.sort_order - b.sort_order || a.name.localeCompare(b.name, 'id')),
+      }));
     },
     staleTime: 300000,
   });
@@ -199,7 +195,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         <Textarea maxLength={2000} placeholder="Pengalaman, layanan, dan area yang dilayani" value={post.bio} onChange={(e) => setPost({ ...post, bio: e.target.value })} />
         <Input maxLength={150} placeholder="Desa / area layanan" value={post.village} onChange={(e) => setPost({ ...post, village: e.target.value })} />
         <Input type="number" min="0" step="1000" placeholder="Harga minimum jasa (Rp)" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} />
-        <div className="space-y-3"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Pilih satu atau beberapa keahlian. Kelompokkan layanan agar pelanggan mudah menemukan Anda.</p></div>{categoriesLoading ? <p role="status" className="text-sm text-muted-foreground">Memuat kategori jasa...</p> : categoriesError ? <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Kategori gagal dimuat; pemilihan keahlian dan pengiriman dinonaktifkan.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchCategories()}>Coba lagi</Button></div> : categories.length === 0 ? <div className="rounded-xl border p-3 text-sm text-muted-foreground">Belum ada kategori jasa aktif. Hubungi admin; pendaftaran tidak dapat dikirim tanpa kategori resmi.</div> : providerGroups.map((group) => { const Icon = group.icon; const groupCategories = categories.filter((category) => providerGroupFor(category.name).id === group.id); if (!groupCategories.length) return null; return <div key={group.id} className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-start gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Icon className="h-4 w-4" /></span><div><p className="text-sm font-bold text-emerald-950">{group.label}</p><p className="text-[11px] text-emerald-900/70">{group.hint}</p></div></div><div className="grid gap-2 sm:grid-cols-2">{groupCategories.flatMap((category) => category.subcategories.map((sub) => <label key={sub.id} className={`cursor-pointer rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" disabled={categoriesLoading || categoriesError || categories.length === 0} className="mr-2 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} />{sub.name}</label>))}</div></div>})}</div>
+        <div className="space-y-3"><div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Semua kategori jasa aktif ditampilkan. Pilih satu atau beberapa subkategori keahlian.</p></div><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900">{post.skills.length} dipilih</span></div>{categoriesLoading ? <p role="status" className="text-sm text-muted-foreground">Memuat kategori jasa...</p> : categoriesError ? <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Kategori gagal dimuat; pemilihan keahlian dan pengiriman dinonaktifkan.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchCategories()}>Coba lagi</Button></div> : categories.length === 0 ? <div className="rounded-xl border p-3 text-sm text-muted-foreground">Belum ada kategori jasa aktif. Hubungi admin; pendaftaran tidak dapat dikirim tanpa kategori resmi.</div> : <div className="grid gap-3 sm:grid-cols-2">{categories.map((category) => <section key={category.id} aria-label={category.name} className="min-w-0 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Wrench className="h-4 w-4" /></span><h3 className="truncate text-sm font-bold text-emerald-950">{category.name}</h3></div><span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-800">{category.subcategories.length} keahlian</span></div><div className="grid gap-2">{category.subcategories.map((sub) => <label key={sub.id} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" disabled={categoriesLoading || categoriesError || categories.length === 0} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} /><span>{sub.name}</span></label>)}</div></section>)}</div>}</div>
         <div className="space-y-2"><label htmlFor="service-referral-code" className="text-sm font-semibold">Kode referral verifikator (opsional)</label><Input id="service-referral-code" maxLength={32} placeholder="Masukkan kode milik verifikator" value={post.referralCode} onChange={(e) => { setReferralError(''); setPost({ ...post, referralCode: e.target.value.toUpperCase() }); }} /><p className="text-xs text-muted-foreground">Dengan kode, pengajuan masuk ke antrean verifikator tersebut. Tanpa kode, admin yang memverifikasi.</p>{referralError && <p className="text-sm text-destructive">{referralError}</p>}</div>
       </div>
       <DialogFooter><Button onClick={submit} disabled={categoriesLoading || categoriesError || categories.length === 0 || applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button></DialogFooter>

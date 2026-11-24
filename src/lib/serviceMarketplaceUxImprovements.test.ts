@@ -45,8 +45,22 @@ describe('service marketplace UX improvements', () => {
     expect(providerRegistration).not.toContain('fallbackCategories');
     expect(providerRegistration).toContain('categoriesError');
     expect(providerRegistration).toContain("eq('subcategories.is_active', true)");
+    expect(providerRegistration).toContain('categories.map((category)');
+    expect(providerRegistration).not.toContain('providerGroups.map');
+    expect(providerRegistration).toContain('{post.skills.length} dipilih');
     expect(providerRegistration).toContain('applicationError');
     expect(providerRegistration).toContain('Coba lagi');
+  });
+
+  it('shows the parent category alongside registered skills and public service listings', () => {
+    const providerDetail = read('src/pages/ServiceProviderDetailPage.tsx');
+    const serviceListings = read('src/pages/ServiceProviderListingsPage.tsx');
+    expect(providerDetail).toContain('service_categories(name)');
+    expect(providerDetail).toContain('Keahlian yang ditawarkan');
+    expect(providerDetail).toContain('service_categories?.name');
+    expect(serviceListings).toContain('service_categories(name)');
+    expect(serviceListings).toContain('service_categories?.name');
+    expect(servicesPage).toContain('service_categories!inner(name,slug,is_active)');
   });
 
   it('communicates partial listing saves and gates payout on provider eligibility', () => {

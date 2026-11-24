@@ -18,7 +18,7 @@ import { useAuth } from '@/contexts/AuthContext';
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 const units = { PER_HOUR: 'per jam', PER_DAY: 'per hari', PER_PROJECT: 'per proyek', PER_COMPLETION: 'per penyelesaian' } as const;
 type Unit = keyof typeof units;
-type Skill = { subcategory_id: string; service_subcategories?: { id: string; name: string } | null };
+type Skill = { subcategory_id: string; service_subcategories?: { id: string; name: string; service_categories?: { name: string } | null } | null };
 type Offering = { id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; verification_status: string; verification_note: string | null; is_active: boolean; subcategory_id: string; service_area: string | null };
 type OfferingForm = { subcategory_id: string; title: string; description: string; pricing_unit: Unit; min_price: string; minimum_quantity: string; estimated_duration_minutes: string; service_area: string };
 const money = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
@@ -42,7 +42,7 @@ function ListingsContent() {
     queryKey: ['service-provider-listing-profile', user?.id],
     enabled: Boolean(user),
     queryFn: async () => {
-      const { data, error } = await db.from('service_profiles').select('id,service_skills(subcategory_id,service_subcategories(id,name))').eq('provider_id', user!.id).maybeSingle();
+      const { data, error } = await db.from('service_profiles').select('id,service_skills(subcategory_id,service_subcategories(id,name,service_categories(name)))').eq('provider_id', user!.id).maybeSingle();
       if (error) throw error;
       return data as unknown as { id: string; service_skills: Skill[] } | null;
     },
@@ -106,7 +106,7 @@ function ListingsContent() {
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.15fr]">
       <div className="space-y-4">
         <Card className="rounded-3xl"><CardHeader><CardTitle className="flex items-center gap-2"><Plus className="h-5 w-5 text-emerald-700" />{editing ? 'Edit listing' : 'Tambah listing jasa'}</CardTitle><p className="text-sm text-muted-foreground">Listing baru masuk review admin sebelum tampil di direktori pembeli.</p></CardHeader><CardContent className="space-y-3">
-          <Select value={form.subcategory_id} disabled={!skillsReady} onValueChange={(value) => setForm({ ...form, subcategory_id: value })}><SelectTrigger><SelectValue placeholder="Pilih subkategori keahlian" /></SelectTrigger><SelectContent>{skills.map((skill) => <SelectItem key={skill.subcategory_id} value={skill.subcategory_id}>{skill.service_subcategories?.name || skill.subcategory_id}</SelectItem>)}</SelectContent></Select>
+          <Select value={form.subcategory_id} disabled={!skillsReady} onValueChange={(value) => setForm({ ...form, subcategory_id: value })}><SelectTrigger><SelectValue placeholder="Pilih kategori keahlian" /></SelectTrigger><SelectContent>{skills.map((skill) => <SelectItem key={skill.subcategory_id} value={skill.subcategory_id}>{skill.service_subcategories?.service_categories?.name || 'Jasa'} · {skill.service_subcategories?.name || skill.subcategory_id}</SelectItem>)}</SelectContent></Select>
           <Input placeholder="Judul listing, contoh: Servis pompa air" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} maxLength={120} />
           <Textarea placeholder="Jelaskan cakupan pekerjaan dan hasil yang diterima pembeli" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} maxLength={4000} />
           <div className="grid grid-cols-2 gap-3"><Select value={form.pricing_unit} onValueChange={(value: Unit) => setForm({ ...form, pricing_unit: value })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{Object.entries(units).map(([key, label]) => <SelectItem key={key} value={key}>{label}</SelectItem>)}</SelectContent></Select><Input type="number" min="0" step="1000" placeholder="Mulai dari (Rp)" value={form.min_price} onChange={(event) => setForm({ ...form, min_price: event.target.value })} /></div>

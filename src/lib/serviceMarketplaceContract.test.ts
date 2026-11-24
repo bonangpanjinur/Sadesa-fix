@@ -127,7 +127,8 @@ describe('service marketplace transaction contract', () => {
     expect(offeringDetailsPage).toContain("slug === 'sewa'");
     expect(offeringDetailsPage).toContain('Penyewaan belum tersedia');
     expect(offeringDetailsPage).toContain("rpc('service_create_request_v4'");
-    expect(providerRegistration).toContain('providerGroups');
+    expect(providerRegistration).toContain('categories.map((category)');
+    expect(providerRegistration).not.toContain('providerGroups');
     expect(providerRegistration).toContain('Keahlian yang ditawarkan');
   });
 
