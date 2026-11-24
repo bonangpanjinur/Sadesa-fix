@@ -13,7 +13,6 @@
 - [x] Padatkan spacing awal homepage agar menu layanan terlihat lebih cepat tanpa mengubah alur katalog, ojek, wisata, atau jasa.
 - [x] Tambahkan aksen warna pastel pada ikon per layanan dan highlight interaksi agar panel menu terasa lebih hidup namun tetap ringan, tanpa garis dekoratif di atas menu.
 
-
 ## Jelajah dan halaman wisata
 
 - [x] Hapus Wisata dari navbar bawah dan pertahankan Wisata sebagai menu utama homepage.

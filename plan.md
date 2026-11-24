@@ -26,7 +26,6 @@ Prinsip implementasi:
 - Jarak atas konten dipadatkan agar menu utama muncul lebih cepat setelah header dan alamat pengantaran.
 - Aksen pastel pada ikon dibedakan per layanan—oranye untuk kuliner, hijau untuk ojek, amber untuk belanja, cyan untuk wisata, dan violet untuk jasa—agar pilihan mudah dipindai tanpa menambah garis dekoratif di atas menu.
 
-
 ## Navigasi Jelajah dan katalog wisata
 
 Menu bawah hanya menampilkan **Beranda**, **Jelajah**, **Pesanan**, dan **Akun**; Wisata tidak lagi menjadi item navigasi terpisah karena sudah tersedia sebagai layanan utama di homepage. Hub **Jelajah** pada `/products` menampilkan kartu **Wisata Desa** bersama kategori produk dan mengarah ke route wisata yang sudah ada.
