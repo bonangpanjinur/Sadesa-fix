@@ -23,7 +23,7 @@ Database mengizinkan satu provider attempt per withdrawal. Claim dibuat sebelum 
 
 Respons transfer `2004300` hanya menandai attempt `SUBMITTED`, bukan `PAID`. Settlement baru dicatat setelah status inquiry memberikan `SUCCESS`, referensi provider tersedia, dan nominal cocok persis dengan transfer amount. Proses ini secara atomik melepaskan hold dan mencatat debit withdrawal. `FAILED` dari provider tetap menahan dana untuk resolusi Finance. Status yang tidak dikenal atau tidak cocok masuk `NEEDS_REVIEW`; jangan kirim transfer kedua.
 
-Callback GDC `Withdraw` sengaja belum dipasang: dokumentasinya menyebut notifikasi untuk *withdraw payment collection from customers*, sehingga belum cukup jelas untuk dipakai sebagai callback payout keluar merchant. Rekonsiliasi saat ini menggunakan transaction history. Retry otomatis, e-wallet, dan pengiriman live tidak diaktifkan.
+Callback GDC `Withdraw` sengaja belum dipasang: dokumentasinya menyebut notifikasi untuk *withdraw payment collection from customers*, sehingga belum cukup jelas untuk dipakai sebagai callback payout keluar merchant. Rekonsiliasi saat ini menggunakan transaction history. Retry terbatas (maksimal tiga percobaan dengan jeda eksponensial yang dibatasi) hanya berlaku pada lookup transaction-history; transfer tidak pernah di-retry otomatis. Status provider yang tidak dikenali dipetakan ke nilai ambigu agar RPC mempertahankan `NEEDS_REVIEW`. Unit test memakai fixture sintetis dan mock saja; tidak melakukan request provider. Helper redaksi menghapus field credential/signature/rekening dari evidence terstruktur; adapter saat ini tidak menyimpan payload mentah sebagai evidence. Retry otomatis transfer, e-wallet, dan pengiriman live tidak diaktifkan.
 
 ## Konfigurasi server yang dibutuhkan
 

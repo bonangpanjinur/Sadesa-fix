@@ -215,6 +215,7 @@ const MerchantInsightPage = lazy(() => import("./pages/merchant/MerchantInsightP
 const MerchantIklanPage = lazy(() => import("./pages/merchant/MerchantIklanPage"));
 const MerchantGalleryPage = lazy(() => import("./pages/merchant/MerchantGalleryPage"));
 const MerchantFinancePage = lazy(() => import("./pages/merchant/MerchantFinancePage"));
+const MerchantFinancialStatementPage = lazy(() => import("./pages/merchant/MerchantFinancialStatementPage"));
 const MerchantStockPage = lazy(() => import("./pages/merchant/MerchantStockPage"));
 const MerchantBundlePage = lazy(() => import("./pages/merchant/MerchantBundlePage"));
 const MerchantPreOrderPage = lazy(() => import("./pages/merchant/MerchantPreOrderPage"));
@@ -1262,6 +1263,11 @@ const App = () => (
               <Route path="/merchant/finance" element={
                 <ProtectedRoute>
                   <MerchantFinancePage />
+                </ProtectedRoute>
+              } />
+              <Route path="/merchant/financial-statement" element={
+                <ProtectedRoute allowedRoles={['merchant']}>
+                  <MerchantFinancialStatementPage />
                 </ProtectedRoute>
               } />
               <Route path="/merchant/stock" element={

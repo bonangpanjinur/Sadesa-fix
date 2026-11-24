@@ -34,12 +34,23 @@ describe('payout operations safety migration contract', () => {
     expect(migration).toContain('p_idempotency_key text');
     expect(migration).toContain('payout_withdrawals_request_idempotency_uidx');
     expect(migration).toContain('WHERE requested_by = auth.uid() AND idempotency_key = btrim(p_idempotency_key)');
+    expect(migration).toContain("RAISE EXCEPTION 'Idempotency key sudah digunakan untuk permintaan lain'");
+    expect(migration).toContain('v_existing.principal_amount_rupiah <> p_principal_amount');
+    expect(migration).toContain('v_existing.destination_account <> btrim(p_destination_account)');
+    expect(migration).toContain('RETURN v_existing.id;');
     expect(migration).toContain('FOR UPDATE');
     expect(migration).toContain('PERFORM 1 FROM public.merchants WHERE id = v_owner.owner_id FOR UPDATE');
     expect(migration).toContain('PERFORM 1 FROM public.couriers WHERE id = v_owner.owner_id FOR UPDATE');
     expect(migration).toContain("'payout-withdrawal-hold:' || v_withdrawal_id");
     expect(migration.indexOf('PERFORM 1 FROM public.merchants WHERE id = v_owner.owner_id FOR UPDATE'))
       .toBeLessThan(migration.indexOf('WHERE requested_by = auth.uid() AND idempotency_key = btrim(p_idempotency_key)'));
+  });
+
+  it('snapshots fee policy on the withdrawal rather than recalculating it on retry', () => {
+    expect(migration).toContain('fee_type_snapshot, fee_value_snapshot, fee_charged_to_snapshot');
+    expect(migration).toContain('minimum_amount_snapshot, maximum_amount_snapshot');
+    expect(migration).toContain('v_fee.fee_type, v_fee.fee_value, v_fee.charged_to');
+    expect(migration).toContain('v_fee.minimum_amount, v_fee.maximum_amount');
   });
 
   it('requires transfer evidence before PAID and leaves FAILED funds held', () => {
@@ -49,6 +60,15 @@ describe('payout operations safety migration contract', () => {
     expect(migration).toContain("IF v_next IN ('REJECTED','CANCELLED') THEN");
     expect(migration).toContain("ELSIF v_next = 'PAID' THEN");
     expect(migration).toContain('IF v_next IS NOT NULL AND v_row.status = v_next THEN\n    RETURN v_next;');
+  });
+
+  it('audits actual transitions and gives release/debit ledger entries stable unique keys', () => {
+    expect(migration).toContain('INSERT INTO public.payout_withdrawal_events(');
+    expect(migration).toContain('p_withdrawal_id, v_row.status, v_next');
+    expect(migration).toContain('v_transfer_reference, v_proof_path, auth.uid()');
+    expect(migration).toContain("'payout-withdrawal-release:' || p_withdrawal_id");
+    expect(migration).toContain("'payout-withdrawal-paid:' || p_withdrawal_id");
+    expect(migration).toContain(') ON CONFLICT (idempotency_key) DO NOTHING;');
   });
 
   it('does not expose the legacy non-idempotent withdrawal signature to authenticated users', () => {

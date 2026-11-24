@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
 
 const API = {
   accountInquiry: "/v1.0/emoney/bank-account-inquiry",
@@ -174,7 +175,7 @@ async function findHistoryReference(attempt: Attempt): Promise<string | null> {
   const start = new Date(Date.UTC(created.getUTCFullYear(), created.getUTCMonth(), created.getUTCDate()));
   const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
   for (let pageNumber = 1; pageNumber <= 20; pageNumber += 1) {
-    const listing = await gdcPost(getGdcCredentials(), API.historyList, {
+    const listing = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyList, {
       fromDateTime: start.toISOString(),
       toDateTime: end.toISOString(),
       pageSize: 25,
@@ -185,7 +186,7 @@ async function findHistoryReference(attempt: Attempt): Promise<string | null> {
         type: "WITHDRAWAL",
         status: "",
       },
-    }, crypto.randomUUID()) as GdcPayoutResponse;
+    }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
     if (!( ["2001200", "2001300"].includes(listing.responseCode || "")) || !Array.isArray(listing.detailData)) return null;
     const match = listing.detailData.find((row) => {
       const info = row.additionalInfo as Record<string, unknown> | undefined;
@@ -209,7 +210,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
     referenceNo = await findHistoryReference(attempt);
   }
   if (referenceNo) {
-    detail = await gdcPost(getGdcCredentials(), API.historyDetail, {
+    detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
       originalPartnerReferenceNo: attempt.partner_reference_no,
       originalReferenceNo: referenceNo,
       additionalInfo: {
@@ -217,7 +218,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
         accountType: account.accountType,
         type: "WITHDRAWAL",
       },
-    }, crypto.randomUUID()) as GdcPayoutResponse;
+    }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
     if (detail.responseCode !== "2001300"
         || detail.partnerReferenceNo !== attempt.partner_reference_no
         || detail.referenceNo !== referenceNo
@@ -226,7 +227,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
       detail = null;
     }
   }
-  const providerStatus = detail?.status || (referenceNo ? "UNVERIFIED" : "PENDING");
+  const providerStatus = detail ? mapGdcTransferStatus(detail.status) : (referenceNo ? "UNVERIFIED" : "PENDING");
   const amount = parseWholeRupiah(detail?.amount?.value);
   const resolvedReference = detail?.referenceNo || referenceNo;
   const { data, error } = await admin.rpc("gdc_payout_reconcile_transfer", {

@@ -40,15 +40,35 @@ function amount(value: unknown): number | null {
 }
 const LATE_PAYMENT_WINDOW_HOURS = 24;
 const PAID_AFTER_EXPIRY_FLAG = "PAID_AFTER_EXPIRY_NEEDS_REVIEW";
+const RECONCILIATION_MISMATCH_FLAG = "GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW";
 const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, reference_no, amount, status";
 
 type Outcome = "settled" | "failed" | "flagged" | "pending";
 
 async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Payment): Promise<Outcome> {
-  const queried = await queryGdc(payment);
+  let queried: GdcResponse;
+  try {
+    queried = await queryGdc(payment);
+  } catch (error) {
+    if (error instanceof Error && /reference mismatch/.test(error.message)) {
+      // Marketplace status constraints do not include a review state. Preserve the
+      // existing status and persist a redacted, operator-actionable review marker.
+      const { error: markerError } = await admin.from("gdc_qris_mpm_payments")
+        .update({ error_code: RECONCILIATION_MISMATCH_FLAG, updated_at: new Date().toISOString() })
+        .eq("order_id", payment.order_id).in("status", ["PENDING", "EXPIRED"]);
+      if (markerError) throw markerError;
+    }
+    throw error;
+  }
   if (queried.latestTransactionStatus === "00") {
     const paidAmount = amount(queried.amount);
-    if (queried.amount && (queried.amount as { currency?: unknown }).currency !== "IDR" || paidAmount !== Math.round(Number(payment.amount) * 100)) throw new Error("GDC amount mismatch");
+    if (!queried.amount || (queried.amount as { currency?: unknown }).currency !== "IDR" || paidAmount !== Math.round(Number(payment.amount) * 100)) {
+      const { error: markerError } = await admin.from("gdc_qris_mpm_payments")
+        .update({ error_code: RECONCILIATION_MISMATCH_FLAG, updated_at: new Date().toISOString() })
+        .eq("order_id", payment.order_id).in("status", ["PENDING", "EXPIRED"]);
+      if (markerError) throw markerError;
+      throw new Error("GDC amount mismatch");
+    }
     const { error: settleError } = await admin.rpc("settle_gdc_qris_mpm_payment", {
       p_order_id: payment.order_id,
       p_partner_reference_no: payment.partner_reference_no,
@@ -85,16 +105,34 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
 }
 
 async function reconcileServiceOne(admin: ReturnType<typeof createClient>, payment: ServicePayment): Promise<Outcome> {
-  const queried = await queryGdc({ ...payment, order_id: payment.request_id });
+  let queried: GdcResponse;
+  try {
+    queried = await queryGdc({ ...payment, order_id: payment.request_id });
+  } catch (error) {
+    if (error instanceof Error && /reference mismatch/.test(error.message)) {
+      const { error: markerError } = await admin.from("service_qris_mpm_payments")
+        .update({ error_code: RECONCILIATION_MISMATCH_FLAG, updated_at: new Date().toISOString() })
+        .eq("request_id", payment.request_id).in("status", ["PENDING", "EXPIRED"]);
+      if (markerError) throw markerError;
+    }
+    throw error;
+  }
   if (queried.latestTransactionStatus === "00") {
     const paidAmount = amount(queried.amount);
+    if (!queried.amount || (queried.amount as { currency?: unknown }).currency !== "IDR" || paidAmount !== Math.round(Number(payment.amount) * 100)) {
+      const { error: markerError } = await admin.from("service_qris_mpm_payments")
+        .update({ error_code: RECONCILIATION_MISMATCH_FLAG, updated_at: new Date().toISOString() })
+        .eq("request_id", payment.request_id).in("status", ["PENDING", "EXPIRED"]);
+      if (markerError) throw markerError;
+      throw new Error("GDC service payment amount mismatch");
+    }
     const { error } = await admin.rpc("settle_service_qris_mpm_payment", {
       p_request_id: payment.request_id,
       p_partner_reference_no: payment.partner_reference_no,
       p_reference_no: payment.reference_no,
       p_external_id: payment.external_id,
-      p_currency: (queried.amount as { currency?: string } | null)?.currency || null,
-      p_paid_amount: paidAmount === null ? null : paidAmount / 100,
+      p_currency: "IDR",
+      p_paid_amount: paidAmount! / 100,
       p_paid_at: typeof queried.paidTime === "string" ? queried.paidTime : null,
     });
     if (error) throw error;
