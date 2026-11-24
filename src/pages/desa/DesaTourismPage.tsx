@@ -316,11 +316,12 @@ export default function DesaTourismPage() {
       />
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
             <DialogTitle>{editingTourism ? 'Edit Wisata' : 'Tambah Wisata Baru'}</DialogTitle>
           </DialogHeader>
-          <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto">
+          <div className="grid gap-6 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+          <div className="space-y-4 max-h-[70vh] overflow-y-auto pr-1">
             <div className="space-y-2">
               <Label>Gambar Wisata</Label>
               <ImageUpload
@@ -381,6 +382,38 @@ export default function DesaTourismPage() {
             <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !googleMapsUrlValid}>
               {saveMutation.isPending ? 'Menyimpan...' : 'Simpan'}
             </Button>
+          </div>
+          <aside className="rounded-xl border bg-muted/20 p-3 lg:sticky lg:top-0 lg:self-start">
+            <div className="mb-3">
+              <p className="font-medium">Preview lokasi</p>
+              <p className="text-xs text-muted-foreground">Peta akan tampil otomatis setelah link Google Maps valid.</p>
+            </div>
+            {googleMapsUrlValid ? (
+              <>
+                <div className="overflow-hidden rounded-lg border bg-background">
+                  <iframe
+                    title="Preview lokasi destinasi wisata"
+                    src={googleMapsUrl}
+                    className="h-72 w-full"
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                  />
+                </div>
+                <a
+                  href={googleMapsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="mt-3 inline-flex text-sm font-medium text-primary hover:underline"
+                >
+                  Buka di Google Maps
+                </a>
+              </>
+            ) : (
+              <div className="flex min-h-72 items-center justify-center rounded-lg border border-dashed bg-background p-6 text-center text-sm text-muted-foreground">
+                Masukkan link Google Maps yang valid untuk melihat preview peta.
+              </div>
+            )}
+          </aside>
           </div>
         </DialogContent>
       </Dialog>
