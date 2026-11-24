@@ -117,6 +117,7 @@ const AdminVerifikatorCommissionsPage = lazy(() => import("./pages/admin/AdminVe
 const AdminVerifierCommercePage = lazy(() => import("./pages/admin/AdminVerifierCommercePage"));
 const AdminFinancePage = lazy(() => import("./pages/admin/AdminFinancePage"));
 const AdminServicesPage = lazy(() => import("./pages/admin/AdminServicesPage"));
+const AdminServiceOperationsPage = lazy(() => import("./pages/admin/AdminServiceOperationsPage"));
 const AdminBannersPage = lazy(() => import("./pages/admin/AdminBannersPage"));
 const AdminBroadcastPage = lazy(() => import("./pages/admin/AdminBroadcastPage"));
 const AdminRolesPage = lazy(() => import("./pages/admin/AdminRolesPage"));
@@ -977,6 +978,11 @@ const App = () => (
               <Route path="/admin/services" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminServicesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/operations" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceOperationsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/services/categories" element={

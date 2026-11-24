@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,11 +20,22 @@ export function ServicePaymentExceptionQueue() {
   const [rows, setRows] = useState<CaseRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
-  const [statusFilter, setStatusFilter] = useState('OPEN');
+  const [statusFilter, setStatusFilter] = useState(() => new URLSearchParams(window.location.search).get('status') === 'ALL' ? 'ALL' : 'OPEN');
   const [ageFilter, setAgeFilter] = useState('ALL');
   const [page, setPage] = useState(0);
   const [hasNext, setHasNext] = useState(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const operationKeys = useRef(new Map<string, { fingerprint: string; key: string }>());
+  function getOperationKey(operation: string, caseId: string, fingerprint: string) {
+    const cacheKey = `${operation}:${caseId}`;
+    const existing = operationKeys.current.get(cacheKey);
+    if (existing?.fingerprint === fingerprint) return existing.key;
+    const key = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    operationKeys.current.set(cacheKey, { fingerprint, key });
+    return key;
+  }
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -48,10 +59,13 @@ export function ServicePaymentExceptionQueue() {
     const draft = drafts[row.id];
     if (!draft || draft.note.trim().length < 5) return toast.error('Catatan operasional wajib berisi minimal 5 karakter.');
     if (['REFUNDED', 'RECONCILED'].includes(draft.status) && draft.reference.trim().length < 3) return toast.error('Referensi eksternal wajib diisi untuk menutup kasus.');
+    const payload = { p_case_id: row.id, p_status: draft.status, p_external_reference: draft.reference.trim() || null, p_note: draft.note.trim() };
+    const idempotencyKey = getOperationKey('update', row.id, JSON.stringify(payload));
     setBusy(row.id);
-    const { error } = await db.rpc('service_admin_update_reconciliation_case' as never, { p_case_id: row.id, p_status: draft.status, p_external_reference: draft.reference.trim() || null, p_note: draft.note.trim() } as never);
+    const { error } = await db.rpc('service_admin_update_reconciliation_case' as never, { ...payload, p_idempotency_key: idempotencyKey } as never);
     setBusy(null);
     if (error) return toast.error(error.message || 'Exception pembayaran gagal diperbarui.');
+    operationKeys.current.delete(`update:${row.id}`);
     toast.success('Status exception dan audit operasional tersimpan.');
     await load();
   }
@@ -67,10 +81,12 @@ export function ServicePaymentExceptionQueue() {
   async function retryCase(row: CaseRow) {
     const note = drafts[row.id]?.note?.trim() || '';
     if (note.length < 5) return toast.error('Isi catatan retry minimal 5 karakter.');
+    const idempotencyKey = getOperationKey('retry', row.id, note);
     setBusy(row.id);
-    const { error } = await db.rpc('service_admin_retry_reconciliation_case' as never, { p_case_id: row.id, p_note: note } as never);
+    const { error } = await db.rpc('service_admin_retry_reconciliation_case' as never, { p_case_id: row.id, p_note: note, p_idempotency_key: idempotencyKey } as never);
     setBusy(null);
     if (error) return toast.error(error.message || 'Retry exception gagal.');
+    operationKeys.current.delete(`retry:${row.id}`);
     toast.success('Exception dikembalikan ke antrean refund dan retry tercatat.');
     await load();
   }
