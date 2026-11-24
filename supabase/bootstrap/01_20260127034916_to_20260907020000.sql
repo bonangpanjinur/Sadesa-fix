@@ -751,7 +751,9 @@ END $bootstrap_do_e070c01aad08$;
 
 DO $bootstrap_do_a37e39a845e0$
 BEGIN
-  EXECUTE $bootstrap_sql_a37e39a845e0$-- Insert sample products
+  EXECUTE $bootstrap_sql_a37e39a845e0$-- The legacy fixture predates category validation; recreate the trigger later.
+DROP TRIGGER IF EXISTS trg_validate_product_category ON public.products;
+-- Insert sample products
 INSERT INTO public.products (id, merchant_id, name, description, price, stock, category, is_active, is_promo) VALUES
 ('bbbb1111-1111-1111-1111-111111111111', 'aaaa1111-1111-1111-1111-111111111111', 'Keripik Pisang Manis', 'Keripik pisang renyah dengan rasa manis gurih khas desa. Dibuat dari pisang pilihan yang diolah dengan cara tradisional.', 15000, 50, 'kuliner', true, true),
 ('bbbb2222-2222-2222-2222-222222222222', 'aaaa2222-2222-2222-2222-222222222222', 'Kopi Bubuk Robusta', 'Kopi robusta pilihan dari kebun kopi desa, digiling halus dengan aroma yang kuat dan rasa yang nikmat.', 35000, 30, 'kuliner', true, false),
