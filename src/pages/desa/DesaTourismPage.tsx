@@ -33,6 +33,15 @@ interface TourismRow {
   sosmed_link: string | null;
   location_lat: number | null;
   location_lng: number | null;
+  address: string | null;
+  google_maps_url: string | null;
+}
+
+interface VillageAddress {
+  name: string;
+  subdistrict: string | null;
+  district: string;
+  regency: string;
 }
 
 interface TourismForm {
@@ -42,11 +51,12 @@ interface TourismForm {
   wa_link: string;
   sosmed_link: string;
   facilities: string;
+  google_maps_url: string;
   is_active: boolean;
 }
 
 const defaultForm: TourismForm = {
-  name: '', description: '', image_url: null, wa_link: '', sosmed_link: '', facilities: '', is_active: true,
+  name: '', description: '', image_url: null, wa_link: '', sosmed_link: '', facilities: '', google_maps_url: '', is_active: true,
 };
 
 const defaultFilters: TourismFilterOptions = { status: 'all', facility: null };
@@ -81,6 +91,17 @@ export default function DesaTourismPage() {
     staleTime: 300_000,
   });
 
+  const { data: villageAddress } = useQuery<VillageAddress | null>({
+    queryKey: ['desa-tourism-address', villageId],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('villages').select('name,subdistrict,district,regency').eq('id', villageId!).maybeSingle();
+      if (error) throw error;
+      return data as VillageAddress | null;
+    },
+    enabled: !!villageId,
+    staleTime: 300_000,
+  });
+
   const { data: tourism = [], isLoading: loading } = useQuery<TourismRow[]>({
     queryKey: ['desa-tourism', villageId],
     queryFn: async () => {
@@ -99,6 +120,7 @@ export default function DesaTourismPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!villageId || !form.name) throw new Error('Nama wisata wajib diisi');
+      if (!/^https?:\/\//i.test(form.google_maps_url.trim())) throw new Error('Link Google Maps wajib diisi dengan URL yang valid');
       const tourismData = {
         name: form.name,
         description: form.description || null,
@@ -106,6 +128,7 @@ export default function DesaTourismPage() {
         wa_link: form.wa_link || null,
         sosmed_link: form.sosmed_link || null,
         facilities: form.facilities ? form.facilities.split(',').map(f => f.trim()) : [],
+        google_maps_url: form.google_maps_url.trim(),
         is_active: form.is_active,
         village_id: villageId,
       };
@@ -167,6 +190,7 @@ export default function DesaTourismPage() {
       wa_link: item.wa_link || '',
       sosmed_link: item.sosmed_link || '',
       facilities: item.facilities?.join(', ') || '',
+      google_maps_url: item.google_maps_url || '',
       is_active: item.is_active,
     });
     setDialogOpen(true);
@@ -297,6 +321,16 @@ export default function DesaTourismPage() {
             <div className="space-y-2">
               <Label>Deskripsi</Label>
               <Textarea value={form.description} onChange={e => setForm(prev => ({ ...prev, description: e.target.value }))} placeholder="Deskripsi wisata" rows={3} />
+            </div>
+            <div className="space-y-2 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
+              <Label>Alamat destinasi</Label>
+              <p className="text-sm text-emerald-950">{villageAddress ? [villageAddress.name, villageAddress.subdistrict, villageAddress.district, villageAddress.regency].filter(Boolean).join(', ') : 'Memuat alamat desa...'}</p>
+              <p className="text-xs text-muted-foreground">Alamat otomatis mengikuti profil desa wisata dan tidak perlu diketik ulang.</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="tourism-google-maps">Lokasi Google Maps *</Label>
+              <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => setForm(prev => ({ ...prev, google_maps_url: e.target.value }))} placeholder="Tempel link Google Maps destinasi" />
+              <p className="text-xs text-muted-foreground">Buka Google Maps, pilih titik destinasi, tekan Bagikan, lalu tempel link-nya. Link ini dipakai untuk peta dan tombol navigasi.</p>
             </div>
             <div className="space-y-2">
               <Label>Link WhatsApp</Label>

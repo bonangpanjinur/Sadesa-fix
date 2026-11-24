@@ -100,9 +100,9 @@ export default function TourismDetail() {
   const hasCoordinates = Number.isFinite(tourism.locationLat)
     && Number.isFinite(tourism.locationLng)
     && (tourism.locationLat !== 0 || tourism.locationLng !== 0);
-  const mapsUrl = hasCoordinates
+  const mapsUrl = safeWebUrl(tourism.googleMapsUrl) || (hasCoordinates
     ? `https://www.google.com/maps/search/?api=1&query=${tourism.locationLat},${tourism.locationLng}`
-    : null;
+    : null);
 
   return (
     <div className="mobile-shell bg-card flex flex-col min-h-screen relative">
@@ -196,6 +196,7 @@ export default function TourismDetail() {
 
           <div className="bg-secondary rounded-2xl p-4 mb-6 border border-border">
             <h3 className="font-bold text-foreground mb-3">Kontak dan lokasi</h3>
+            {tourism.address && <p className="mb-3 text-sm text-muted-foreground">{tourism.address}</p>}
             <div className="flex flex-wrap gap-2">
               {phoneHref && (
                 <Button asChild variant="outline" size="sm">

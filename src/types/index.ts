@@ -123,6 +123,8 @@ export interface Tourism {
   image: string;
   locationLat: number;
   locationLng: number;
+  address?: string | null;
+  googleMapsUrl?: string | null;
   waLink: string;
   sosmedLink?: string;
   villageContactPhone?: string;

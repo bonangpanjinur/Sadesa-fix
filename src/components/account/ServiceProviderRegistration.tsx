@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 
 type Category = { id: string; name: string; sort_order: number; subcategories: { id: string; name: string; sort_order: number }[] };
+type AccountProfile = { phone: string | null; address: string | null; address_detail: string | null; province_name: string | null; city_name: string | null; district_name: string | null; village_name: string | null };
 type ProviderApplication = {
   provider_name: string;
   headline: string;
@@ -35,12 +36,12 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   const [confirmReReviewOpen, setConfirmReReviewOpen] = useState(false);
   const [referralError, setReferralError] = useState('');
   const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', min_price: '', referralCode: '', skills: [] as string[] });
-  const { data: accountProfile } = useQuery<{ phone: string | null }>({
+  const { data: accountProfile } = useQuery<AccountProfile>({
     queryKey: ['service-provider-account-profile', userId],
     queryFn: async () => {
-      const { data, error } = await db.from('profiles').select('phone').eq('user_id', userId).maybeSingle();
+      const { data, error } = await db.from('profiles').select('phone,address,address_detail,province_name,city_name,district_name,village_name').eq('user_id', userId).maybeSingle();
       if (error) throw error;
-      return (data as { phone: string | null } | null) || { phone: null };
+      return (data as AccountProfile | null) || { phone: null, address: null, address_detail: null, province_name: null, city_name: null, district_name: null, village_name: null };
     },
     staleTime: 300000,
   });
@@ -100,6 +101,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
       toast.error(categoriesError ? 'Kategori jasa belum dapat dimuat. Coba lagi sebelum memilih keahlian.' : 'Kategori jasa sedang dimuat atau belum tersedia.');
       return;
     }
+    if (!hasCompleteAccountAddress) {
+      toast.error('Lengkapi alamat utama di profil akun terlebih dahulu: provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan.');
+      return;
+    }
     if (application?.verification_status === 'VERIFIED') {
       const minPrice = Number(post.min_price || 0);
       if (post.name.trim().length < 2 || post.headline.trim().length < 3 || post.phone.trim().length < 8 || !post.skills.length || !Number.isFinite(minPrice) || minPrice < 0) {
@@ -121,6 +126,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   async function submitProfile() {
     if (categoriesLoading || categoriesError || categories.length === 0) {
       toast.error(categoriesError ? 'Kategori jasa belum dapat dimuat. Coba lagi sebelum mengirim pendaftaran.' : 'Kategori jasa sedang dimuat atau belum tersedia.');
+      return;
+    }
+    if (!hasCompleteAccountAddress) {
+      toast.error('Lengkapi alamat utama di profil akun terlebih dahulu sebelum mendaftar sebagai penyedia jasa.');
       return;
     }
     const minPrice = Number(post.min_price || 0);
@@ -157,6 +166,8 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   }
 
   const status = application?.verification_status;
+  const hasCompleteAccountAddress = Boolean(accountProfile?.province_name && accountProfile.city_name && accountProfile.district_name && accountProfile.village_name);
+  const accountAddress = [accountProfile?.address_detail, accountProfile?.village_name, accountProfile?.district_name, accountProfile?.city_name, accountProfile?.province_name].filter(Boolean).join(', ');
   const statusCopy = status === 'VERIFIED'
     ? application?.is_active
       ? { label: 'Profil terverifikasi · aktif', detail: 'Profil Anda tayang di direktori dan dapat menerima request baru.', icon: CheckCircle2, className: 'border-emerald-200 bg-emerald-50 text-emerald-900' }
@@ -193,7 +204,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         <Input type="tel" maxLength={30} placeholder={accountProfile?.phone ? `Nomor WhatsApp dari profil: ${accountProfile.phone}` : "08xxxxxxxxxx"} value={post.phone} onChange={(e) => setPost({ ...post, phone: e.target.value })} />
         <p className="-mt-2 text-xs text-muted-foreground">Nomor WhatsApp diambil dari profil akun. Anda tetap dapat mengubahnya jika ingin memakai nomor khusus layanan.</p>
         <Textarea maxLength={2000} placeholder="Pengalaman, layanan, dan area yang dilayani" value={post.bio} onChange={(e) => setPost({ ...post, bio: e.target.value })} />
-        <Input maxLength={150} placeholder="Desa / area layanan" value={post.village} onChange={(e) => setPost({ ...post, village: e.target.value })} />
+        <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3"><p className="text-sm font-bold text-emerald-950">Alamat layanan mengikuti profil akun</p><p className="text-xs leading-relaxed text-emerald-900/75">Alamat lengkap dan titik Google Maps provider diambil dari Profil Akun agar konsisten dan mudah ditemukan berdasarkan jarak.</p><p className="text-sm text-emerald-950">{accountAddress || 'Alamat utama belum lengkap.'}</p>{!hasCompleteAccountAddress && <p className="text-xs font-semibold text-destructive">Lengkapi alamat utama di menu profil sebelum mengirim pendaftaran.</p>}</div>
         <Input type="number" min="0" step="1000" placeholder="Harga minimum jasa (Rp)" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} />
         <div className="space-y-3"><div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Semua kategori jasa aktif ditampilkan. Pilih satu atau beberapa subkategori keahlian.</p></div><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900">{post.skills.length} dipilih</span></div>{categoriesLoading ? <p role="status" className="text-sm text-muted-foreground">Memuat kategori jasa...</p> : categoriesError ? <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Kategori gagal dimuat; pemilihan keahlian dan pengiriman dinonaktifkan.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchCategories()}>Coba lagi</Button></div> : categories.length === 0 ? <div className="rounded-xl border p-3 text-sm text-muted-foreground">Belum ada kategori jasa aktif. Hubungi admin; pendaftaran tidak dapat dikirim tanpa kategori resmi.</div> : <div className="grid gap-3 sm:grid-cols-2">{categories.map((category) => <section key={category.id} aria-label={category.name} className="min-w-0 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Wrench className="h-4 w-4" /></span><h3 className="truncate text-sm font-bold text-emerald-950">{category.name}</h3></div><span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-800">{category.subcategories.length} keahlian</span></div><div className="grid gap-2">{category.subcategories.map((sub) => <label key={sub.id} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" disabled={categoriesLoading || categoriesError || categories.length === 0} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} /><span>{sub.name}</span></label>)}</div></section>)}</div>}</div>
         <div className="space-y-2"><label htmlFor="service-referral-code" className="text-sm font-semibold">Kode referral verifikator (opsional)</label><Input id="service-referral-code" maxLength={32} placeholder="Masukkan kode milik verifikator" value={post.referralCode} onChange={(e) => { setReferralError(''); setPost({ ...post, referralCode: e.target.value.toUpperCase() }); }} /><p className="text-xs text-muted-foreground">Dengan kode, pengajuan masuk ke antrean verifikator tersebut. Tanpa kode, admin yang memverifikasi.</p>{referralError && <p className="text-sm text-destructive">{referralError}</p>}</div>
