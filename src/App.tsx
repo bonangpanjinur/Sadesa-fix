@@ -125,6 +125,7 @@ const AdminBackupPage = lazy(() => import("./pages/admin/AdminBackupPage"));
 const AdminCategoriesPage = lazy(() => import("./pages/admin/AdminCategoriesPage"));
 const AdminServiceCategoriesPage = lazy(() => import("./pages/admin/AdminServiceCategoriesPage"));
 const AdminServiceRequirementsPage = lazy(() => import("./pages/admin/AdminServiceRequirementsPage"));
+const AdminServiceCatalogDashboardPage = lazy(() => import("./pages/admin/AdminServiceCatalogDashboardPage"));
 const AdminVerifikatorWithdrawalsPage = lazy(() => import("./pages/admin/AdminVerifikatorWithdrawalsPage"));
 const AdminPOSPage = lazy(() => import("./pages/admin/AdminPOSPage"));
 const AdminRidesPage = lazy(() => import("./pages/admin/AdminRidesPage"));
@@ -979,6 +980,11 @@ const App = () => (
               <Route path="/admin/services/categories" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminServiceCategoriesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/catalog" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceCatalogDashboardPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/services/requirements" element={
