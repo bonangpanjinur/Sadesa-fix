@@ -78,6 +78,23 @@ const isValidGoogleMapsUrl = (value: string) => {
   }
 };
 
+const extractGoogleMapsCoordinates = (value: string) => {
+  try {
+    const url = new URL(value.trim());
+    const coordinatePattern = /(-?\d+(?:\.\d{1,8})?),\s*(-?\d+(?:\.\d{1,8})?)/;
+    const queryValue = url.searchParams.get('q') || url.searchParams.get('query') || '';
+    const match = queryValue.match(coordinatePattern) || url.pathname.match(/\/@(-?\d+(?:\.\d{1,8})?),(-?\d+(?:\.\d{1,8})?)/);
+    if (!match) return null;
+
+    const latitude = Number(match[1]);
+    const longitude = Number(match[2]);
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
+    return { latitude, longitude };
+  } catch {
+    return null;
+  }
+};
+
 export default function DesaTourismPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -87,6 +104,7 @@ export default function DesaTourismPage() {
   const [filters, setFilters] = useState<TourismFilterOptions>(defaultFilters);
   const googleMapsUrl = form.google_maps_url.trim();
   const googleMapsUrlValid = isValidGoogleMapsUrl(googleMapsUrl);
+  const googleMapsCoordinates = googleMapsUrlValid ? extractGoogleMapsCoordinates(googleMapsUrl) : null;
 
   // Fetch village id
   const { data: villageId } = useQuery<string | null>({
@@ -148,6 +166,8 @@ export default function DesaTourismPage() {
         sosmed_link: form.sosmed_link || null,
         facilities: form.facilities ? form.facilities.split(',').map(f => f.trim()) : [],
         google_maps_url: googleMapsUrl,
+        location_lat: googleMapsCoordinates?.latitude ?? null,
+        location_lng: googleMapsCoordinates?.longitude ?? null,
         is_active: form.is_active,
         village_id: villageId,
       };
@@ -352,6 +372,12 @@ export default function DesaTourismPage() {
               <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => setForm(prev => ({ ...prev, google_maps_url: e.target.value }))} placeholder="Tempel link Google Maps destinasi" aria-invalid={googleMapsUrl.length > 0 && !googleMapsUrlValid} />
               {googleMapsUrl.length > 0 && !googleMapsUrlValid && (
                 <p className="text-xs text-destructive">Format tidak valid. Gunakan link dari maps.google.com, google.com/maps, atau maps.app.goo.gl.</p>
+              )}
+              {googleMapsUrlValid && googleMapsCoordinates && (
+                <p className="text-xs text-emerald-700">Koordinat terdeteksi: {googleMapsCoordinates.latitude.toFixed(6)}, {googleMapsCoordinates.longitude.toFixed(6)}</p>
+              )}
+              {googleMapsUrlValid && !googleMapsCoordinates && (
+                <p className="text-xs text-amber-700">URL valid, tetapi koordinat tidak terlihat di dalam link. Link tetap dapat digunakan untuk navigasi.</p>
               )}
               <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950">
                 <p className="font-medium">Panduan mengisi lokasi:</p>
