@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
-import { Armchair, CarFront, CircleDollarSign, GraduationCap, Hammer, HeartPulse, Leaf, Search, ShieldCheck, Star, Trees, Truck, Wrench } from 'lucide-react';
+import { Armchair, CarFront, CircleDollarSign, GraduationCap, Hammer, HeartPulse, Leaf, MapPin, Search, ShieldCheck, Star, Trees, Truck, Wrench } from 'lucide-react';
 import { SERVICE_PROVIDER_REGISTRATION_ENABLED } from '@/lib/featureFlags';
 import { calculateDistance, useUserLocation } from '@/hooks/useUserLocation';
 
