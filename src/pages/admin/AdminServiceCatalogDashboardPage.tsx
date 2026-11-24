@@ -25,6 +25,10 @@ function slugify(value: string) {
   return value.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 }
 
+function isSubcategory(entity: Category | Subcategory): entity is Subcategory {
+  return 'category_id' in entity;
+}
+
 function Content() {
   const [panel, setPanel] = useState<Panel>('categories');
   const [categories, setCategories] = useState<Category[]>([]);
@@ -59,8 +63,11 @@ function Content() {
 
   function openCategoryForm(entity?: Category | Subcategory, kind: 'category' | 'subcategory' = 'category') {
     setEditingCategory(entity || null);
-    if (entity && 'category_id' in entity) setCategoryForm({ kind: 'subcategory', name: entity.name, slug: entity.slug, category_id: entity.category_id, description: '', icon: 'Wrench', sort_order: String(entity.sort_order), is_active: entity.is_active });
-    else if (entity) setCategoryForm({ kind: 'category', name: entity.name, slug: entity.slug, category_id: '', description: entity.description || '', icon: entity.icon, sort_order: String(entity.sort_order), is_active: entity.is_active });
+    if (entity && isSubcategory(entity)) setCategoryForm({ kind: 'subcategory', name: entity.name, slug: entity.slug, category_id: entity.category_id, description: '', icon: 'Wrench', sort_order: String(entity.sort_order), is_active: entity.is_active });
+    else if (entity) {
+      const category = entity as Category;
+      setCategoryForm({ kind: 'category', name: category.name, slug: category.slug, category_id: '', description: category.description || '', icon: category.icon, sort_order: String(category.sort_order), is_active: category.is_active });
+    }
     else setCategoryForm({ ...emptyCategory, kind, category_id: kind === 'subcategory' ? categories[0]?.id || '' : '', sort_order: String(Math.max(0, ...(kind === 'category' ? categories : subcategories).map((item) => item.sort_order)) + 1) });
     setDialog('category');
   }
@@ -74,13 +81,25 @@ function Content() {
   async function saveCategory() {
     const name = categoryForm.name.trim();
     const slug = slugify(categoryForm.slug || name);
-    const payload = { name, slug, sort_order: Math.max(0, Number(categoryForm.sort_order) || 0), is_active: categoryForm.is_active, ...(categoryForm.kind === 'category' ? { description: categoryForm.description.trim() || null, icon: categoryForm.icon.trim() || 'Wrench' } : { category_id: categoryForm.category_id }) };
+    const commonPayload = { name, slug, sort_order: Math.max(0, Number(categoryForm.sort_order) || 0), is_active: categoryForm.is_active };
     if (!name || !slug || (categoryForm.kind === 'subcategory' && !categoryForm.category_id)) { toast.error('Nama, slug, dan kategori induk wajib diisi.'); return; }
     setSaving(true);
-    const table = categoryForm.kind === 'category' ? 'service_categories' : 'service_subcategories';
-    const result = editingCategory ? await db.from(table).update({ ...payload, ...(categoryForm.kind === 'category' ? { updated_at: new Date().toISOString() } : {}) }).eq('id', editingCategory.id) : await db.from(table).insert(payload);
+    let saveError: { message: string } | null = null;
+    if (categoryForm.kind === 'category') {
+      const payload = { ...commonPayload, description: categoryForm.description.trim() || null, icon: categoryForm.icon.trim() || 'Wrench' };
+      const result = editingCategory
+        ? await db.from('service_categories').update({ ...payload, updated_at: new Date().toISOString() }).eq('id', editingCategory.id)
+        : await db.from('service_categories').insert(payload);
+      saveError = result.error;
+    } else {
+      const payload = { ...commonPayload, category_id: categoryForm.category_id };
+      const result = editingCategory
+        ? await db.from('service_subcategories').update(payload).eq('id', editingCategory.id)
+        : await db.from('service_subcategories').insert(payload);
+      saveError = result.error;
+    }
     setSaving(false);
-    if (result.error) { toast.error(result.error.message); return; }
+    if (saveError) { toast.error(saveError.message); return; }
     toast.success(editingCategory ? 'Perubahan kategori disimpan.' : 'Kategori jasa ditambahkan.');
     setDialog(null);
     await load();

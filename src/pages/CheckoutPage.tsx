@@ -392,7 +392,7 @@ export default function CheckoutPage() {
           .select('location_lat, location_lng, province, city, district')
           .eq('id', firstMerchantId)
           .maybeSingle(),
-          supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never)
+          Promise.resolve(supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never))
             .catch((capabilityError: unknown) => ({ data: false, error: capabilityError })),
         ]);
         if (error) throw error;
