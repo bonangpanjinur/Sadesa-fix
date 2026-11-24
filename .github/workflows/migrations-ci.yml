@@ -150,6 +150,11 @@ jobs:
             name text PRIMARY KEY,
             decrypted_secret text
           );
+          INSERT INTO decrypted_secrets(name, decrypted_secret)
+          VALUES
+            ('SUPABASE_URL', 'https://ci.invalid.example'),
+            ('GDC_RECONCILE_CRON_SECRET', 'ci-test-cron-secret')
+          ON CONFLICT (name) DO NOTHING;
           EOF
           docker cp /tmp/pg_cron.control "$container:/usr/share/postgresql/15/extension/pg_cron.control"
           docker cp /tmp/pg_cron--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_cron--1.0.sql"
