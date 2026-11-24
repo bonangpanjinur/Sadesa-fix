@@ -94,6 +94,8 @@ export default function ServiceOfferingDetailsPage() {
       toast.success('Permintaan terkirim. Harga final akan mengikuti penawaran penyedia dan persetujuan Anda.');
       setShowRequest(false);
       navigate('/services/requests');
+    } catch {
+      toast.error('Permintaan jasa gagal dikirim karena gangguan koneksi. Data formulir tetap tersimpan; periksa koneksi lalu coba lagi.');
     } finally {
       setSubmitting(false);
     }

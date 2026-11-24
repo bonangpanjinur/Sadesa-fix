@@ -114,6 +114,8 @@ export function AdminSidebar({
         { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Wrench className="h-4 w-4" /> },
         { label: 'Approval & Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Kategori Jasa', href: '/admin/services/categories', icon: <Tags className="h-4 w-4" /> },
+        { label: 'Review Listing Jasa', href: '/admin/services/offerings', icon: <FileCheck2 className="h-4 w-4" /> },
       ],
     },
     {

@@ -12,14 +12,6 @@ import { toast } from 'sonner';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 
-const fallbackCategories = [
-  { id: 'elektronik', slug: 'elektronik', name: 'Jasa Elektronik', subcategories: [{ id: 'tv', name: 'Perbaikan televisi' }, { id: 'kulkas', name: 'Perbaikan kulkas' }, { id: 'pompa', name: 'Servis pompa air' }] },
-  { id: 'bengkel', slug: 'bengkel-kendaraan', name: 'Jasa Bengkel Kendaraan', subcategories: [{ id: 'motor', name: 'Servis motor' }, { id: 'mobil', name: 'Servis mobil' }, { id: 'oli', name: 'Ganti oli' }] },
-  { id: 'kebun', slug: 'kebun', name: 'Jasa Kebun', subcategories: [{ id: 'rumput', name: 'Potong rumput' }, { id: 'pohon', name: 'Tebang pohon' }, { id: 'taman', name: 'Pembuatan taman' }] },
-  { id: 'pertukangan', slug: 'pertukangan', name: 'Jasa Pertukangan', subcategories: [{ id: 'kayu', name: 'Tukang kayu' }, { id: 'plafon', name: 'Pemasangan plafon' }, { id: 'cat', name: 'Pengecatan rumah' }] },
-  { id: 'pendidikan', slug: 'pendidikan', name: 'Jasa Pendidikan', subcategories: [{ id: 'les', name: 'Les anak sekolah' }, { id: 'ngaji', name: 'Mengaji' }, { id: 'komputer', name: 'Les komputer' }] },
-];
-
 type Category = { id: string; slug?: string; name: string; subcategories: { id: string; name: string }[] };
 const providerGroups = [
   { id: 'home', label: 'Rumah & perbaikan', hint: 'Pekerjaan teknis, rumah, elektronik, dan kebun.', icon: Home, keywords: ['elektronik', 'bengkel', 'kebun', 'pertukangan'] },
@@ -59,7 +51,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
     },
     staleTime: 300000,
   });
-  const { data: application, refetch } = useQuery<ProviderApplication | null>({
+  const { data: application, isLoading: applicationLoading, isError: applicationError, refetch } = useQuery<ProviderApplication | null>({
     queryKey: ['service-provider-application', userId],
     queryFn: async () => {
       const { data, error } = await db.from('service_profiles')
@@ -70,12 +62,12 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
       return data as ProviderApplication | null;
     },
   });
-  const { data: categories = fallbackCategories } = useQuery<Category[]>({
+  const { data: categories = [], isLoading: categoriesLoading, isError: categoriesError, refetch: refetchCategories } = useQuery<Category[]>({
     queryKey: ['service-categories'],
     queryFn: async () => {
-      const { data, error } = await db.from('service_categories').select('id,name,subcategories:service_subcategories(id,name)').eq('is_active', true).order('sort_order');
-      if (error || !data?.length) return fallbackCategories;
-      return data as Category[];
+      const { data, error } = await db.from('service_categories').select('id,name,subcategories:service_subcategories(id,name)').eq('is_active', true).eq('subcategories.is_active', true).order('sort_order');
+      if (error) throw error;
+      return (data || []) as Category[];
     },
     staleTime: 300000,
   });
@@ -108,6 +100,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   }
 
   function submit() {
+    if (categoriesLoading || categoriesError || categories.length === 0) {
+      toast.error(categoriesError ? 'Kategori jasa belum dapat dimuat. Coba lagi sebelum memilih keahlian.' : 'Kategori jasa sedang dimuat atau belum tersedia.');
+      return;
+    }
     if (application?.verification_status === 'VERIFIED') {
       const minPrice = Number(post.min_price || 0);
       if (post.name.trim().length < 2 || post.headline.trim().length < 3 || post.phone.trim().length < 8 || !post.skills.length || !Number.isFinite(minPrice) || minPrice < 0) {
@@ -127,6 +123,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   }
 
   async function submitProfile() {
+    if (categoriesLoading || categoriesError || categories.length === 0) {
+      toast.error(categoriesError ? 'Kategori jasa belum dapat dimuat. Coba lagi sebelum mengirim pendaftaran.' : 'Kategori jasa sedang dimuat atau belum tersedia.');
+      return;
+    }
     const minPrice = Number(post.min_price || 0);
     if (post.name.trim().length < 2 || post.headline.trim().length < 3 || post.phone.trim().length < 8 || !post.skills.length || !Number.isFinite(minPrice) || minPrice < 0) {
       toast.error('Nama, judul, nomor telepon valid, harga minimum, dan minimal satu keahlian wajib diisi.');
@@ -180,8 +180,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
       </CardHeader>
       <CardContent className="space-y-3">
         {statusCopy && <div className={`flex items-start gap-2 rounded-xl border p-3 text-sm ${statusCopy.className}`}><StatusIcon className="mt-0.5 h-4 w-4 shrink-0" /><div><p className="font-semibold">{statusCopy.label}</p><p className="mt-0.5 text-xs opacity-80">{statusCopy.detail}</p></div></div>}
-        {!statusCopy && <p className="text-sm text-muted-foreground">Belum ada pendaftaran. Lengkapi profil jasa untuk mulai mengajukan verifikasi.</p>}
-        <Button onClick={editApplication} className="w-full rounded-full bg-emerald-700 hover:bg-emerald-800"><Wrench className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kelola profil jasa' : application ? 'Lihat / perbarui pendaftaran' : 'Daftar sebagai penyedia jasa'}</Button>
+        {applicationLoading && <p role="status" className="text-sm text-muted-foreground">Memuat status pendaftaran...</p>}
+        {applicationError && <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Status pendaftaran gagal dimuat. Coba lagi untuk memastikan data Anda.</span><Button variant="outline" size="sm" onClick={() => void refetch()}>Coba lagi</Button></div>}
+        {!applicationLoading && !applicationError && !statusCopy && <p className="text-sm text-muted-foreground">Belum ada pendaftaran. Lengkapi profil jasa untuk mulai mengajukan verifikasi.</p>}
+        <Button onClick={editApplication} disabled={applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700 hover:bg-emerald-800"><Wrench className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kelola profil jasa' : application ? 'Lihat / perbarui pendaftaran' : 'Daftar sebagai penyedia jasa'}</Button>
       </CardContent>
     </Card>
 
@@ -197,11 +199,11 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         <Textarea maxLength={2000} placeholder="Pengalaman, layanan, dan area yang dilayani" value={post.bio} onChange={(e) => setPost({ ...post, bio: e.target.value })} />
         <Input maxLength={150} placeholder="Desa / area layanan" value={post.village} onChange={(e) => setPost({ ...post, village: e.target.value })} />
         <Input type="number" min="0" step="1000" placeholder="Harga minimum jasa (Rp)" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} />
-        <div className="space-y-3"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Pilih satu atau beberapa keahlian. Kelompokkan layanan agar pelanggan mudah menemukan Anda.</p></div>{providerGroups.map((group) => { const Icon = group.icon; const groupCategories = categories.filter((category) => providerGroupFor(category.name).id === group.id); if (!groupCategories.length) return null; return <div key={group.id} className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-start gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Icon className="h-4 w-4" /></span><div><p className="text-sm font-bold text-emerald-950">{group.label}</p><p className="text-[11px] text-emerald-900/70">{group.hint}</p></div></div><div className="grid gap-2 sm:grid-cols-2">{groupCategories.flatMap((category) => category.subcategories.map((sub) => <label key={sub.id} className={`cursor-pointer rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" className="mr-2 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} />{sub.name}</label>))}</div></div>})}</div>
+        <div className="space-y-3"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Pilih satu atau beberapa keahlian. Kelompokkan layanan agar pelanggan mudah menemukan Anda.</p></div>{categoriesLoading ? <p role="status" className="text-sm text-muted-foreground">Memuat kategori jasa...</p> : categoriesError ? <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Kategori gagal dimuat; pemilihan keahlian dan pengiriman dinonaktifkan.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchCategories()}>Coba lagi</Button></div> : categories.length === 0 ? <div className="rounded-xl border p-3 text-sm text-muted-foreground">Belum ada kategori jasa aktif. Hubungi admin; pendaftaran tidak dapat dikirim tanpa kategori resmi.</div> : providerGroups.map((group) => { const Icon = group.icon; const groupCategories = categories.filter((category) => providerGroupFor(category.name).id === group.id); if (!groupCategories.length) return null; return <div key={group.id} className="rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-start gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Icon className="h-4 w-4" /></span><div><p className="text-sm font-bold text-emerald-950">{group.label}</p><p className="text-[11px] text-emerald-900/70">{group.hint}</p></div></div><div className="grid gap-2 sm:grid-cols-2">{groupCategories.flatMap((category) => category.subcategories.map((sub) => <label key={sub.id} className={`cursor-pointer rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" disabled={categoriesLoading || categoriesError || categories.length === 0} className="mr-2 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} />{sub.name}</label>))}</div></div>})}</div>
         <div className="space-y-2"><label htmlFor="service-referral-code" className="text-sm font-semibold">Kode referral verifikator (opsional)</label><Input id="service-referral-code" maxLength={32} placeholder="Masukkan kode milik verifikator" value={post.referralCode} onChange={(e) => { setReferralError(''); setPost({ ...post, referralCode: e.target.value.toUpperCase() }); }} /><p className="text-xs text-muted-foreground">Dengan kode, pengajuan masuk ke antrean verifikator tersebut. Tanpa kode, admin yang memverifikasi.</p>{referralError && <p className="text-sm text-destructive">{referralError}</p>}</div>
       </div>
-      <DialogFooter><Button onClick={submit} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button></DialogFooter>
+      <DialogFooter><Button onClick={submit} disabled={categoriesLoading || categoriesError || categories.length === 0 || applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button></DialogFooter>
     </DialogContent></Dialog>
-    <AlertDialog open={confirmReReviewOpen} onOpenChange={setConfirmReReviewOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Kirim profil untuk verifikasi ulang?</AlertDialogTitle><AlertDialogDescription>Profil dan listing Anda tidak akan tampil sementara setelah perubahan dikirim. Listing baru dapat menerima request lagi setelah admin menyetujui profil.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction onClick={() => void submitProfile()}>Ya, kirim untuk ditinjau</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog open={confirmReReviewOpen} onOpenChange={setConfirmReReviewOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Kirim profil untuk verifikasi ulang?</AlertDialogTitle><AlertDialogDescription>Profil dan listing Anda tidak akan tampil sementara setelah perubahan dikirim. Listing baru dapat menerima request lagi setelah admin menyetujui profil.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction disabled={categoriesLoading || categoriesError || categories.length === 0} onClick={() => void submitProfile()}>Ya, kirim untuk ditinjau</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </>;
 }
