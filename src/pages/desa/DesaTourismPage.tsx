@@ -330,7 +330,15 @@ export default function DesaTourismPage() {
             <div className="space-y-2">
               <Label htmlFor="tourism-google-maps">Lokasi Google Maps *</Label>
               <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => setForm(prev => ({ ...prev, google_maps_url: e.target.value }))} placeholder="Tempel link Google Maps destinasi" />
-              <p className="text-xs text-muted-foreground">Buka Google Maps, pilih titik destinasi, tekan Bagikan, lalu tempel link-nya. Link ini dipakai untuk peta dan tombol navigasi.</p>
+              <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950">
+                <p className="font-medium">Panduan mengisi lokasi:</p>
+                <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+                  <li>Buka Google Maps dan cari titik tepat destinasi wisata.</li>
+                  <li>Pilih <strong>Bagikan</strong>, lalu pilih <strong>Salin link</strong>.</li>
+                  <li>Tempel link tersebut di kolom ini, kemudian simpan destinasi.</li>
+                </ol>
+                <p className="mt-2 text-sky-800">Gunakan titik lokasi destinasi, bukan hanya kantor desa. Link ini dipakai untuk peta dan tombol navigasi pengunjung.</p>
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Link WhatsApp</Label>
