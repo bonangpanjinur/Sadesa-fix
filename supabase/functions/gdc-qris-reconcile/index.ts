@@ -4,7 +4,7 @@ import { gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap
 
 const QUERY_PATH = "/v1.0/qr/qr-mpm-query";
 type Payment = {
-  order_id: string; partner_reference_no: string; external_id: string;
+  id: string; order_id: string; partner_reference_no: string; external_id: string;
   reference_no: string | null; amount: number; status: string;
 };
 type ServicePayment = {
@@ -40,7 +40,7 @@ function amount(value: unknown): number | null {
 }
 const LATE_PAYMENT_WINDOW_HOURS = 24;
 const PAID_AFTER_EXPIRY_FLAG = "PAID_AFTER_EXPIRY_NEEDS_REVIEW";
-const SELECT_COLUMNS = "order_id, partner_reference_no, external_id, reference_no, amount, status";
+const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, reference_no, amount, status";
 
 type Outcome = "settled" | "failed" | "flagged" | "pending";
 
@@ -58,7 +58,17 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
       p_paid_amount: Number(payment.amount),
       p_paid_at: typeof queried.paidTime === "string" ? queried.paidTime : null,
     });
-    if (!settleError) return "settled";
+    if (!settleError) {
+      const { data: event, error: eventError } = await admin.from("financial_transaction_events")
+        .select("id").eq("source_table", "gdc_qris_mpm_payments").eq("source_id", payment.id)
+        .eq("event_status", "SETTLED").limit(1).maybeSingle();
+      if (eventError) throw eventError;
+      if (event?.id) {
+        const { error: creditError } = await admin.rpc("post_qris_merchant_credit", { p_event_id: event.id });
+        if (creditError) throw creditError;
+      }
+      return "settled";
+    }
     // 22023 = order no longer eligible (cancelled/expired/refunded) while the provider reports money received.
     if (payment.status === "EXPIRED" && settleError.code === "22023") {
       await admin.from("gdc_qris_mpm_payments").update({ error_code: PAID_AFTER_EXPIRY_FLAG, provider_response_code: "00", updated_at: new Date().toISOString() }).eq("order_id", payment.order_id).eq("status", "EXPIRED");

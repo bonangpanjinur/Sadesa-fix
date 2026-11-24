@@ -33,7 +33,8 @@
     "audit:rls": "python3 scripts/audit-rls-static.py",
     "check:production-env": "bash scripts/check-production-env.sh",
     "load:test:staging": "bash scripts/load-test-staging.sh",
-    "validate:change-safety": "bash scripts/validate-change-safety.sh"
+    "validate:change-safety": "bash scripts/validate-change-safety.sh",
+    "deploy:production:service-operations": "bash scripts/deploy-supabase-production.sh"
   },
   "dependencies": {
     "@googlemaps/js-api-loader": "^2.1.1",
