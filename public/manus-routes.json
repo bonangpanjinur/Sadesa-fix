@@ -465,6 +465,10 @@
       "title": "admin · services"
     },
     {
+      "path": "/admin/services/operations",
+      "title": "Operasional Jasa"
+    },
+    {
       "path": "/admin/services/catalog",
       "title": "admin · services · catalog"
     },

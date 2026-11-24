@@ -29,3 +29,11 @@
 - [x] Tambahkan filter radius penyedia jasa menggunakan titik koordinat desa publik sebagai pendekatan aman; provider tanpa kecocokan koordinat tetap dapat dicari lewat filter area teks.
 - [x] Jadikan alamat provider bersumber dari alamat lengkap Profil Akun yang sudah ada, termasuk titik dan link Google Maps bila tersedia; form provider tidak menggandakan input alamat.
 - [x] Turunkan alamat destinasi dari desa wisata terkait dan wajibkan link Google Maps per destinasi untuk koordinat, peta, dan tombol navigasi.
+
+## Sprint 4 — Fase 2: dashboard operasi admin read-only
+- [x] Buat halaman dashboard operasi yang hanya dapat diakses admin; frontend membaca snapshot melalui RPC `service_admin_get_operations_snapshot` dan tidak menghitung metrik ulang dari raw records.
+- [x] Sediakan filter window 1 jam, 24 jam, 7 hari, dan 31 hari; query key harus memuat window yang dipilih.
+- [x] Tampilkan KPI payment review, refund SLA, webhook failure, webhook duplicate, requirement approval, document inventory/growth, payout, reconciliation backlog, dan security denied; tampilkan severity, oldest age, owner-role, SLA, tren atau rincian agregat yang disediakan RPC, serta bedakan `count: null`/`NOT_INSTRUMENTED`/`CURRENT_COUNTS_ONLY` dari hitungan nol.
+- [x] Tampilkan daftar alert dari snapshot dengan severity, usia, owner-role, SLA, serta tautan hanya ke antrean admin yang memang sudah ada; dashboard tidak menambahkan acknowledge, assign, retry, refund, transfer provider, atau aksi mutasi lainnya.
+- [x] Tampilkan `generated_at` dan umur snapshot, berikan refresh manual, serta state loading, error dengan retry, empty alert state, dan stale-data state.
+- [x] Gunakan komponen dan token global; susun metric card dalam grid 1/2/4 kolom, jaga responsivitas tanpa overflow, dan tinjau aksesibilitas/visual pada desktop, tablet, serta mobile.
