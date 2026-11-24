@@ -98,6 +98,134 @@ Untuk production, integrasikan hasil snapshot dengan scheduler/alert channel yan
 7. Jalankan TypeScript, lint, build, migration validation, contract tests, dan `git diff --check`.
 8. Setelah code review, lakukan runtime validation di production secara bertahap; jangan mengklaim alert aktif sebelum scheduler/channel benar-benar dikonfigurasi.
 
+## Rencana perbaikan per fase
+
+### Fase 0 — Baseline, scope, dan safety gate
+
+**Tujuan:** memastikan pekerjaan dimulai dari baseline production yang diketahui dan tidak membuka fitur berisiko secara tidak sengaja.
+
+**Pekerjaan:**
+
+- Pastikan branch berasal dari `origin/main` dan seluruh migration hingga `178` tercatat di manifest.
+- Inventarisasi sumber data untuk setiap metrik: payment, reconciliation, webhook, requirement review, document cleanup, payout, dan audit/RLS.
+- Tetapkan owner bisnis untuk refund, payout, document cleanup, dan security event.
+- Tetapkan SLA awal yang eksplisit, termasuk refund default 24 jam dan escalation path.
+- Pastikan rental tetap diblokir dan tidak ada auto-refund atau auto-transfer baru.
+- Bekukan definisi severity: `INFO`, `WARNING`, dan `CRITICAL`.
+
+**Output:** metric dictionary, owner/SLA matrix, daftar data sensitif, serta checklist safety gate.
+
+**Exit criteria:** setiap indikator memiliki sumber data, owner, SLA, severity, dan redaction rule.
+
+### Fase 1 — Trusted-boundary snapshot dan contract test
+
+**Tujuan:** menyediakan satu sumber data dashboard melalui RPC admin-only, bukan query raw dari browser.
+
+**Pekerjaan:**
+
+- Tambahkan migration RPC `service_admin_get_operations_snapshot`.
+- Batasi role ke authenticated admin dan validasi maksimum window 31 hari.
+- Kembalikan agregat count, oldest timestamp, overdue count, trend, severity, dan `generated_at`.
+- Redaksi payment destination, payout snapshot, document path, signed URL, dan payload webhook.
+- Tambahkan query index seperlunya berdasarkan status, `created_at`, `sla_due_at`, dan `updated_at`.
+- Tambahkan contract test authorization, window limit, redaction, empty dataset, dan deterministic severity.
+
+**Output:** migration snapshot, tipe response, metric dictionary yang teruji, dan contract suite.
+
+**Exit criteria:** RPC lulus static/security contract test dan tidak mengubah lifecycle finansial.
+
+### Fase 2 — Dashboard admin read-only
+
+**Tujuan:** memberi admin visibilitas terpusat tanpa menambahkan aksi eksternal otomatis.
+
+**Pekerjaan:**
+
+- Buat `AdminServiceOperationsPage` atau tab Operations pada halaman admin services.
+- Tambahkan filter window 1 jam, 24 jam, 7 hari, dan 31 hari.
+- Tampilkan kartu KPI untuk seluruh indikator Sprint 4.4.
+- Tambahkan severity, oldest age, owner, SLA, dan link ke queue detail.
+- Implementasikan loading, error, empty, stale-data, refresh, dan retry state.
+- Tampilkan `generated_at` dan umur snapshot.
+- Pastikan frontend hanya menampilkan response RPC dan tidak menghitung ulang metrik dari raw records.
+
+**Output:** dashboard read-only yang dapat digunakan untuk daily operations review.
+
+**Exit criteria:** TypeScript, lint, build, component/contract test, dan accessibility smoke check lulus.
+
+### Fase 3 — Operational actions dan audit trail
+
+**Tujuan:** menghubungkan alert dengan tindakan operasional yang sudah diizinkan, tanpa melakukan pembayaran eksternal secara otomatis.
+
+**Pekerjaan:**
+
+- Tambahkan acknowledge alert tanpa menghapus case dari queue.
+- Gunakan owner/SLA/retry yang sudah tersedia pada reconciliation queue.
+- Tambahkan deep link ke payment exception, document integrity inventory, payout control, dan provider review.
+- Pastikan claim, retry, status update, dan resolution mencatat actor serta timestamp.
+- Tambahkan deduplication key untuk alert berbasis case dan time window.
+- Sediakan error state bila RPC action gagal; jangan menampilkan aksi berhasil secara optimistis.
+
+**Output:** alur dashboard-to-queue yang auditable dan dapat diulang dengan aman.
+
+**Exit criteria:** setiap aksi memiliki audit trail, authorization check, idempotency behavior, dan test negative-path.
+
+### Fase 4 — Runtime validation production
+
+**Tujuan:** membuktikan snapshot dan dashboard membaca data nyata tanpa mengganggu transaksi production.
+
+**Pekerjaan:**
+
+- Terapkan migration melalui prosedur deployment production yang digunakan repository.
+- Jalankan smoke test RPC sebagai admin dan authenticated non-admin.
+- Verifikasi redaction pada response dan tidak adanya akses lintas tenant/provider.
+- Cocokkan sample count dashboard dengan query read-only yang diaudit.
+- Buat synthetic atau test-safe case untuk overdue SLA dan retry jika mekanisme production mengizinkan.
+- Pantau error RPC, latency, query cost, dan refresh rate.
+
+**Output:** runtime evidence, query performance record, dan daftar incident/rollback signal.
+
+**Exit criteria:** tidak ada P1 security/financial integrity issue, RPC stabil, dan metrik tidak menunjukkan drift yang tidak dijelaskan.
+
+### Fase 5 — Alert channel dan on-call readiness
+
+**Tujuan:** mengubah dashboard pasif menjadi monitoring operasional yang memiliki jalur eskalasi.
+
+**Pekerjaan:**
+
+- Hubungkan snapshot/scheduler ke channel alert yang disetujui.
+- Konfigurasi secret hanya melalui secret manager, bukan source code atau frontend.
+- Atur deduplication, cooldown, escalation, dan quiet hours bila diperlukan.
+- Uji alert untuk refund overdue, payout failed, webhook failure spike, orphan growth, dan security denied spike.
+- Dokumentasikan runbook: siapa menerima alert, tindakan pertama, batas eskalasi, dan bukti penyelesaian.
+- Simulasikan alert tanpa mengirim refund atau transfer nyata.
+
+**Output:** alert policy production, runbook, channel ownership, dan evidence delivery.
+
+**Exit criteria:** setiap alert CRITICAL memiliki owner, channel, SLA, acknowledgement path, dan escalation fallback.
+
+### Fase 6 — E2E, load, backup/restore, dan pilot terbatas
+
+**Tujuan:** memenuhi gate Sprint 4 yang tidak dapat dibuktikan hanya dengan code-level test.
+
+**Pekerjaan:**
+
+- Jalankan E2E admin/provider/buyer untuk registration, requirement review, payment review, refund case, payout, dan dispute.
+- Jalankan load test webhook duplicate/late/mismatch, reconciliation retry, payment queue backlog, admin pagination, dan document cleanup queue.
+- Validasi backup/restore untuk service request, payment, proof, reconciliation case, requirement metadata, payout snapshot, audit log, serta object storage.
+- Pastikan tidak ada exception tanpa owner dan SLA.
+- Jalankan pilot dengan provider/kategori terbatas, admin on-call, monitoring aktif, dan daily review.
+- Catat unresolved P1 dan hentikan perluasan pilot bila financial integrity atau security gate gagal.
+
+**Output:** E2E report, load report, restore evidence, pilot decision, dan go/no-go record.
+
+**Exit criteria:** seluruh acceptance Sprint 4 terpenuhi atau blocker terdokumentasi dan marketplace tidak dibuka lebih luas.
+
+### Urutan gate antar fase
+
+Fase 0 harus selesai sebelum Fase 1. Fase 1 harus lulus sebelum Fase 2. Fase 3 dapat dikerjakan paralel dengan hardening UI, tetapi harus lulus sebelum Fase 4. Fase 4 menjadi prasyarat Fase 5. Fase 5 dan seluruh validasi Sprint 2 runtime menjadi prasyarat Fase 6.
+
+Kegagalan pada security, authorization, webhook idempotency, refund ownership/SLA, atau financial integrity menghentikan promosi fase. Build dan contract test yang lulus tidak boleh dipakai sebagai pengganti runtime, load, backup/restore, atau pilot acceptance.
+
 ## Acceptance criteria code-level
 
 - Admin dapat melihat seluruh KPI operasi jasa pada satu dashboard.
