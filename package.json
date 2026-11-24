@@ -20,6 +20,7 @@
     "audit:security": "pnpm audit --audit-level high",
     "test:security-api": "bash scripts/security-api-smoke.sh",
     "validate:migrations": "bash scripts/validate-migrations.sh",
+    "audit:service-marketplace-readiness": "python3 scripts/audit-service-marketplace-readiness.py",
     "build:db-bootstrap": "python3 scripts/build-bootstrap-bundles.py --bundles 8",
     "validate:db-bootstrap": "python3 scripts/validate-bootstrap-bundles.py",
     "validate:bootstrap:staging": "bash scripts/validate-bootstrap-staging.sh",
