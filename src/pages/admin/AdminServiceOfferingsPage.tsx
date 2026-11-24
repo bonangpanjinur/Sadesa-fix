@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
-const unitLabel: Record<string, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'selesai' };
+const unitLabel: Record<string, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek' };
 function Content() {
   const qc = useQueryClient();
   const { data = [], isLoading } = useQuery({ queryKey: ['admin-service-offerings'], queryFn: async () => { const { data, error } = await db.from('service_offerings').select('id,title,description,min_price,pricing_unit,verification_status,is_active,created_at,service_profiles(provider_name)').order('created_at', { ascending: false }); if (error) throw error; return data as unknown as Array<{ id: string; title: string; description: string; min_price: number; pricing_unit: string; verification_status: string; is_active: boolean; service_profiles?: { provider_name: string } | null }>; } });

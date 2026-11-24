@@ -126,7 +126,7 @@ export function AdminSidebar({
         { label: 'Komisi Verifikator', href: '/admin/verifikator-commissions', icon: <Percent className="h-4 w-4" />, badge: pendingVerifikatorWithdrawals },
         { label: 'Komisi Referral Merchant', href: '/admin/referral-commissions', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Laporan Keuangan', href: '/admin/finance', icon: <DollarSign className="h-4 w-4" /> },
-        { label: 'Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Approval & Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Program Cashback', href: '/admin/cashback', icon: <Gift className="h-4 w-4" /> },
       ],
     },

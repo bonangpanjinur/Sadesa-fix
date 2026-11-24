@@ -1577,6 +1577,14 @@
       ],
       "sha256": "e7ae99bd00124601946795358cba06f39cc442b3e43fece32d8fde3e6810b9c5",
       "bytes": 2440
+    },
+    {
+      "file": "165_20261124100000_service_pricing_units_cleanup.sql",
+      "source_files": [
+        "165_20261124100000_service_pricing_units_cleanup.sql"
+      ],
+      "sha256": "a89c23618cc9fc16c4bd43e6d15761e2b68792c100b6cbe7f8888662923e8126",
+      "bytes": 4939
     }
   ]
 }

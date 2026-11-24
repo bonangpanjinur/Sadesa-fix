@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState, type LucideIcon } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { Wallet, ArrowUpRight, Clock, CheckCircle, XCircle, Building2, AlertCircle, RefreshCw } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';

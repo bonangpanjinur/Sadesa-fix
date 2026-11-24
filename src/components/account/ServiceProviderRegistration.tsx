@@ -47,6 +47,15 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   const [open, setOpen] = useState(openOnMount);
   const [referralError, setReferralError] = useState('');
   const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', min_price: '', referralCode: '', skills: [] as string[] });
+  const { data: accountProfile } = useQuery<{ phone: string | null }>({
+    queryKey: ['service-provider-account-profile', userId],
+    queryFn: async () => {
+      const { data, error } = await db.from('profiles').select('phone').eq('user_id', userId).maybeSingle();
+      if (error) throw error;
+      return (data as { phone: string | null } | null) || { phone: null };
+    },
+    staleTime: 300000,
+  });
   const { data: application, refetch } = useQuery<ProviderApplication | null>({
     queryKey: ['service-provider-application', userId],
     queryFn: async () => {
@@ -70,6 +79,11 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
   useEffect(() => {
     if (openOnMount) setOpen(true);
   }, [openOnMount]);
+  useEffect(() => {
+    if (accountProfile?.phone && !post.phone && !application?.phone) {
+      setPost((current) => ({ ...current, phone: accountProfile.phone || current.phone }));
+    }
+  }, [accountProfile?.phone, application?.phone, post.phone]);
 
   function editApplication() {
     if (application) {
@@ -78,11 +92,13 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         headline: application.headline,
         bio: application.bio || '',
         village: application.village || '',
-        phone: application.phone || '',
+        phone: application.phone || accountProfile?.phone || '',
         min_price: String(application.min_price || ''),
         referralCode: application.verifikator_code || '',
         skills: application.service_skills?.map((skill) => skill.subcategory_id) || [],
       });
+    } else {
+      setPost((current) => ({ ...current, phone: accountProfile?.phone || current.phone }));
     }
     setReferralError('');
     setOpen(true);
@@ -150,7 +166,8 @@ export function ServiceProviderRegistration({ userId, openOnMount = false }: Pro
         {status === 'REJECTED' && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">Pendaftaran sebelumnya ditolak. Perbaiki data sesuai catatan lalu kirim kembali.</div>}
         <Input maxLength={100} placeholder="Nama penyedia / nama usaha" value={post.name} onChange={(e) => setPost({ ...post, name: e.target.value })} />
         <Input maxLength={120} placeholder="Judul layanan, mis. Teknisi elektronik panggilan" value={post.headline} onChange={(e) => setPost({ ...post, headline: e.target.value })} />
-        <Input type="tel" maxLength={30} placeholder="Nomor telepon aktif" value={post.phone} onChange={(e) => setPost({ ...post, phone: e.target.value })} />
+        <Input type="tel" maxLength={30} placeholder={accountProfile?.phone ? `Nomor WhatsApp dari profil: ${accountProfile.phone}` : "08xxxxxxxxxx"} value={post.phone} onChange={(e) => setPost({ ...post, phone: e.target.value })} />
+        <p className="-mt-2 text-xs text-muted-foreground">Nomor WhatsApp diambil dari profil akun. Anda tetap dapat mengubahnya jika ingin memakai nomor khusus layanan.</p>
         <Textarea maxLength={2000} placeholder="Pengalaman, layanan, dan area yang dilayani" value={post.bio} onChange={(e) => setPost({ ...post, bio: e.target.value })} />
         <Input maxLength={150} placeholder="Desa / area layanan" value={post.village} onChange={(e) => setPost({ ...post, village: e.target.value })} />
         <Input type="number" min="0" step="1000" placeholder="Harga minimum jasa (Rp)" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} />

@@ -16,7 +16,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
-const units = { PER_HOUR: 'per jam', PER_DAY: 'per hari', PER_PROJECT: 'per proyek', PER_COMPLETION: 'per selesai' } as const;
+const units = { PER_HOUR: 'per jam', PER_DAY: 'per hari', PER_PROJECT: 'per proyek' } as const;
 type Unit = keyof typeof units;
 type Skill = { subcategory_id: string; service_subcategories?: { id: string; name: string } | null };
 type Offering = { id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; verification_status: string; verification_note: string | null; is_active: boolean; subcategory_id: string; service_area: string | null };
@@ -37,7 +37,7 @@ function ListingsContent() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<string | null>(null);
   const [archiving, setArchiving] = useState<string | null>(null);
-  const [form, setForm] = useState<OfferingForm>({ subcategory_id: '', title: '', description: '', pricing_unit: 'PER_COMPLETION', min_price: '', minimum_quantity: '1', estimated_duration_minutes: '', service_area: '' });
+  const [form, setForm] = useState<OfferingForm>({ subcategory_id: '', title: '', description: '', pricing_unit: 'PER_PROJECT', min_price: '', minimum_quantity: '1', estimated_duration_minutes: '', service_area: '' });
   const { data: profile } = useQuery({
     queryKey: ['service-provider-listing-profile', user?.id],
     enabled: Boolean(user),
@@ -59,7 +59,7 @@ function ListingsContent() {
   const skills = useMemo(() => profile?.service_skills || [], [profile]);
   const reset = () => {
     setEditing(null);
-    setForm({ subcategory_id: skills[0]?.subcategory_id || '', title: '', description: '', pricing_unit: 'PER_COMPLETION', min_price: '', minimum_quantity: '1', estimated_duration_minutes: '', service_area: '' });
+    setForm({ subcategory_id: skills[0]?.subcategory_id || '', title: '', description: '', pricing_unit: 'PER_PROJECT', min_price: '', minimum_quantity: '1', estimated_duration_minutes: '', service_area: '' });
   };
   const edit = (item: Offering) => {
     setEditing(item.id);

@@ -86,7 +86,7 @@ export default function AdminWithdrawalsPage() {
       if (filter !== 'all') query = query.eq('status', filter);
       const { data, error } = await query;
       if (error) throw error;
-      setWithdrawals((data ?? []).map((row) => ({ ...row, merchant: row.merchant as PayoutWithdrawal['merchant'] })) as PayoutWithdrawal[]);
+      setWithdrawals((data ?? []).map((row) => ({ ...row, merchant: row.merchant as unknown as PayoutWithdrawal['merchant'] })) as PayoutWithdrawal[]);
     } catch (error) {
       console.error('Error fetching payout withdrawals:', error);
       setErrorMessage('Gagal memuat antrean payout. Periksa koneksi dan permission database, lalu coba lagi.');
