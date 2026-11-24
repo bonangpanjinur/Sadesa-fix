@@ -1585,6 +1585,14 @@
       ],
       "sha256": "a89c23618cc9fc16c4bd43e6d15761e2b68792c100b6cbe7f8888662923e8126",
       "bytes": 4939
+    },
+    {
+      "file": "166_20261124102000_service_payout_methods_rpc_repair.sql",
+      "source_files": [
+        "166_20261124102000_service_payout_methods_rpc_repair.sql"
+      ],
+      "sha256": "442e575f12dff6a1e68b3f4d5eb79360a260302bade0e7656363360520435fb9",
+      "bytes": 1477
     }
   ]
 }
