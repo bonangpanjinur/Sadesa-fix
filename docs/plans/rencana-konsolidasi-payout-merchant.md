@@ -1,6 +1,6 @@
 # Rencana Konsolidasi Payout Merchant, Saldo, Riwayat, dan Withdraw
 
-**Status:** Tahap 1 sedang diimplementasikan pada branch `feat/payout-consolidation`
+**Status:** Tahap 1 dan Tahap 2 diimplementasikan pada branch `feat/payout-consolidation`
 **Tujuan:** menjadikan payout earning sebagai satu sumber kebenaran, tanpa mencampurnya dengan commission wallet atau saldo legacy merchant.
 
 ## Prinsip yang tidak boleh dilanggar
@@ -28,6 +28,10 @@
 - Buat admin queue berbasis `payout_withdrawals` dan `process_payout_withdrawal`.
 - Ubah menu `/merchant/wallet` agar membedakan `Payout Earnings` dari `Commission Wallet`.
 - Tampilkan held, available, pending withdrawal, paid out, fee, dan masked destination.
+
+**Implementasi:** `WithdrawalManager` sekarang menggunakan `get_my_payout_summary`, `payout_withdrawals`, dan `create_payout_withdrawal` dengan idempotency key. Queue admin menggunakan `payout_withdrawals` dan `process_payout_withdrawal` dengan transisi `APPROVE`, `PROCESS`, `PAID`, dan `REJECT`. Tujuan payout ditampilkan secara masked. QuickStats dan badge queue admin tidak lagi membaca saldo merchant atau `withdrawal_requests` legacy. Route `/merchant/wallet` tetap menjadi Commission Wallet, sedangkan `/merchant/withdrawal` diberi label Payout Earnings.
+
+Migration `161_20261124071000_fix_payout_paid_hold_release.sql` juga memperbaiki settlement `PAID`: hold negatif yang dibuat saat request dilepas terlebih dahulu, lalu debit withdrawal final dicatat, sehingga payout tidak mengurangi saldo dua kali.
 
 ### Tahap 3 — Held/release/refund
 
