@@ -17,9 +17,20 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { fetchTourismById } from '@/lib/api';
-import { safeGoBack } from '@/lib/utils';
+import { formatPrice, safeGoBack } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
 import type { Tourism } from '@/types';
+
+interface TourismPackageOffer {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  duration_days: number;
+  min_persons: number;
+  max_persons: number;
+  includes: string[] | null;
+}
 
 function safeWebUrl(value?: string | null): string | null {
   const input = value?.trim();
@@ -45,26 +56,20 @@ export default function TourismDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [tourism, setTourism] = useState<Tourism | null>(null);
-  const [villageId, setVillageId] = useState<string | null>(null);
+  const [packages, setPackages] = useState<TourismPackageOffer[]>([]);
+  const [packagesLoading, setPackagesLoading] = useState(false);
+  const [packagesError, setPackagesError] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     async function loadData() {
       if (!id) return;
+      setLoading(true);
+      setTourism(null);
+      setPackages([]);
       try {
         const data = await fetchTourismById(id);
         setTourism(data);
-        
-        // Get village_id from tourism table
-        const { data: tourismData } = await supabase
-          .from('tourism')
-          .select('village_id')
-          .eq('id', id)
-          .maybeSingle();
-        
-        if (tourismData) {
-          setVillageId(tourismData.village_id);
-        }
       } catch (error) {
         console.error('Error loading tourism:', error);
       } finally {
@@ -73,6 +78,31 @@ export default function TourismDetail() {
     }
     loadData();
   }, [id]);
+
+  useEffect(() => {
+    if (!tourism?.villageId) return;
+    let cancelled = false;
+    const loadPackages = async () => {
+      setPackagesLoading(true);
+      setPackagesError(false);
+      const { data, error } = await supabase
+        .from('tourism_packages')
+        .select('id, name, description, price, duration_days, min_persons, max_persons, includes')
+        .eq('village_id', tourism.villageId)
+        .eq('is_active', true)
+        .order('created_at', { ascending: false });
+      if (cancelled) return;
+      if (error) {
+        setPackagesError(true);
+        setPackages([]);
+      } else {
+        setPackages((data || []) as TourismPackageOffer[]);
+      }
+      setPackagesLoading(false);
+    };
+    void loadPackages();
+    return () => { cancelled = true; };
+  }, [tourism?.villageId]);
 
   if (loading) {
     return (
@@ -144,7 +174,7 @@ export default function TourismDetail() {
               <h2 className="text-2xl font-bold text-foreground leading-tight">
                 {tourism.name}
               </h2>
-              {villageId ? (
+              {tourism.villageId ? (
                 <Link 
                   to={`/village/${tourism.villageName.toLowerCase().replace(/\s+/g, '-')}`}
                   className="flex items-center gap-1.5 mt-2 group"
@@ -184,10 +214,56 @@ export default function TourismDetail() {
             </div>
             <div className="flex-1 bg-secondary rounded-2xl p-3 text-center border border-border">
               <Star className="h-4 w-4 text-gold mx-auto mb-1" />
-              <div className="font-bold text-sm text-foreground">Tanya pengelola</div>
-              <div className="text-[10px] text-muted-foreground">Harga dan tiket</div>
+              <div className="font-bold text-sm text-foreground">
+                {packagesLoading ? 'Memuat harga…' : packages.length > 0 ? formatPrice(Math.min(...packages.map((offer) => Number(offer.price)))) : 'Belum tersedia'}
+              </div>
+              <div className="text-[10px] text-muted-foreground">Harga paket / orang</div>
             </div>
           </div>
+
+          <section id="paket-wisata" className="mb-7 scroll-mt-4">
+            <h3 className="font-bold text-foreground mb-1">Paket wisata tersedia</h3>
+            <p className="text-xs text-muted-foreground mb-3">
+              Paket berikut dikelola tingkat desa dan belum ditautkan khusus ke destinasi ini. Harga adalah tarif paket per orang; aktivitas yang tercantum sebagai isi paket mengikuti tarif tersebut, sedangkan tarif aktivitas terpisah belum tersedia. Tarif pemandu opsional ditampilkan di langkah booking.
+            </p>
+            {packagesLoading ? (
+              <div className="h-24 rounded-xl bg-muted animate-pulse" />
+            ) : packagesError ? (
+              <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Harga paket belum dapat dimuat. Silakan coba lagi nanti atau hubungi pengelola desa.</p>
+            ) : packages.length === 0 ? (
+              <p className="rounded-xl border border-border p-4 text-sm text-muted-foreground">Belum ada paket aktif yang dapat diajukan untuk booking. Hubungi pengelola untuk informasi tiket destinasi.</p>
+            ) : (
+              <div className="space-y-3">
+                {packages.map((offer) => (
+                  <div key={offer.id} className="rounded-2xl border border-border bg-card p-4 shadow-sm">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h4 className="font-semibold text-foreground">{offer.name}</h4>
+                        {offer.description && <p className="mt-1 text-sm text-muted-foreground">{offer.description}</p>}
+                      </div>
+                      <div className="shrink-0 text-right">
+                        <p className="font-bold text-primary">{formatPrice(Number(offer.price))}</p>
+                        <p className="text-[10px] text-muted-foreground">per orang</p>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                      <span>{offer.duration_days} hari</span>
+                      <span>{offer.min_persons}–{offer.max_persons} peserta</span>
+                    </div>
+                    {offer.includes && offer.includes.length > 0 && (
+                      <div className="mt-3">
+                        <p className="text-xs font-medium text-foreground">Termasuk</p>
+                        <p className="mt-1 text-xs text-muted-foreground">{offer.includes.join(' · ')}</p>
+                      </div>
+                    )}
+                    <Button asChild className="mt-4 w-full font-semibold">
+                      <Link to={`/tourism/booking/${offer.id}`}>Ajukan booking paket</Link>
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
 
           <h3 className="font-bold text-foreground mb-2">Tentang Wisata</h3>
           <p className="text-sm text-muted-foreground leading-relaxed mb-6">
@@ -238,7 +314,7 @@ export default function TourismDetail() {
               </p>
             )}
             <p className="mt-3 text-xs text-muted-foreground">
-              Wisata ini ditampilkan sebagai informasi. Pemesanan dan pembayaran belum dibuka.
+              Pengajuan booking paket menunggu konfirmasi pengelola desa dan belum berarti pembayaran selesai. Tiket masuk destinasi tidak tersedia sebagai paket terpisah jika belum dicantumkan di atas.
             </p>
           </div>
 
@@ -263,7 +339,11 @@ export default function TourismDetail() {
 
       {/* Sticky CTA */}
       <div className="absolute bottom-0 w-full bg-card border-t border-border p-4 px-6 shadow-lg flex gap-3 z-20">
-        {whatsappUrl ? (
+        {packages.length > 0 ? (
+          <Button className="flex-1 bg-primary text-primary-foreground shadow-brand font-bold" onClick={() => document.getElementById('paket-wisata')?.scrollIntoView({ behavior: 'smooth' })}>
+            Lihat harga & paket
+          </Button>
+        ) : whatsappUrl ? (
           <Button asChild className="flex-1 bg-primary text-primary-foreground shadow-brand font-bold">
             <a href={whatsappUrl} target="_blank" rel="noopener noreferrer">
               <MessageCircle className="h-5 w-5 mr-2" />Hubungi lewat WhatsApp

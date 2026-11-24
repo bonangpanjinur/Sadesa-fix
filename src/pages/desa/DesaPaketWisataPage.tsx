@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Package, Plus, Edit, Trash2, Users, Clock, Star, Eye, EyeOff, DollarSign, TicketCheck } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
 import { Button } from '@/components/ui/button';
@@ -83,14 +84,39 @@ const BOOKING_STATUS: Record<string, { label: string; color: string }> = {
 export default function DesaPaketWisataPage() {
   const { user, isAdmin } = useAuth();
   const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<TourismPackage | null>(null);
   const [form, setForm] = useState(defaultForm);
-  const [activeTab, setActiveTab] = useState('packages');
+  const [activeTab, setActiveTab] = useState(() => {
+    const requestedTab = searchParams.get('tab');
+    return requestedTab === 'bookings' || requestedTab === 'checkin' ? requestedTab : 'packages';
+  });
   const [bookingChange, setBookingChange] = useState<{ booking: TourismBooking; status: string; packageName: string } | null>(null);
   const [bookingStatusUpdating, setBookingStatusUpdating] = useState(false);
   const bookingTabRef = useRef<HTMLButtonElement>(null);
   const bookingActionRef = useRef<HTMLButtonElement>(null);
+  const focusedBookingId = searchParams.get('bookingId');
+
+  useEffect(() => {
+    const requestedTab = searchParams.get('tab');
+    setActiveTab(requestedTab === 'bookings' || requestedTab === 'checkin' ? requestedTab : 'packages');
+  }, [searchParams]);
+
+  useEffect(() => {
+    if (activeTab !== 'bookings' || !focusedBookingId) return;
+    const bookingElement = document.getElementById(`tourism-booking-${focusedBookingId}`);
+    bookingElement?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [activeTab, bookings, focusedBookingId]);
+
+  const handleTabChange = (nextTab: string) => {
+    setActiveTab(nextTab);
+    const nextSearchParams = new URLSearchParams(searchParams);
+    if (nextTab === 'packages') nextSearchParams.delete('tab');
+    else nextSearchParams.set('tab', nextTab);
+    nextSearchParams.delete('bookingId');
+    setSearchParams(nextSearchParams, { replace: true });
+  };
 
   const { data: villageId } = useQuery<string | null>({
     queryKey: ['desa-village-id', user?.id],
@@ -240,7 +266,7 @@ export default function DesaPaketWisataPage() {
       }
     >
       <div className="max-w-5xl">
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <Tabs value={activeTab} onValueChange={handleTabChange}>
           <TabsList className="mb-6">
             <TabsTrigger value="packages" className="gap-2">
               <Package className="h-4 w-4" /> Paket Wisata ({packages.length})
@@ -339,7 +365,11 @@ export default function DesaPaketWisataPage() {
                   const statusConf = BOOKING_STATUS[holdExpired ? 'EXPIRED' : booking.status] || BOOKING_STATUS.PENDING;
                   const pkg = packages.find(p => p.id === booking.package_id);
                   return (
-                    <Card key={booking.id}>
+                    <Card
+                      key={booking.id}
+                      id={`tourism-booking-${booking.id}`}
+                      className={focusedBookingId === booking.id ? 'ring-2 ring-primary ring-offset-2' : undefined}
+                    >
                       <CardContent className="p-4 flex items-center gap-4">
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 mb-1">
