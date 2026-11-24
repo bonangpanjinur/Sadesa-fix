@@ -65,7 +65,16 @@ describe('GDC payout adapter contract', () => {
   });
 
   it('keeps payout RPCs service-role only and bounds provider requests', () => {
-    expect(migration.match(/auth\.role\(\) IS DISTINCT FROM 'service_role'/g)).toHaveLength(4);
+    const payoutRpcs = [
+      'gdc_payout_claim_transfer',
+      'gdc_payout_record_transfer_result',
+      'gdc_payout_reconcile_transfer',
+    ];
+    for (const rpc of payoutRpcs) {
+      const functionSql = migration.split(`CREATE OR REPLACE FUNCTION public.${rpc}`)[1]?.split('\n$$;')[0] ?? '';
+      expect(functionSql).toContain("auth.role() IS DISTINCT FROM 'service_role'");
+    }
+    expect(migration.match(/auth\.role\(\) IS DISTINCT FROM 'service_role'/g)).toHaveLength(payoutRpcs.length);
     expect(migration).toContain('REVOKE ALL ON FUNCTION public.gdc_payout_claim_transfer(uuid) FROM PUBLIC, anon, authenticated');
     expect(shared).toContain('AbortController');
     expect(adapter).toContain('12_000');
