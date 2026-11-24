@@ -15,8 +15,11 @@ const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supa
 
 type Category = { id: string; name: string; sort_order: number; subcategories: { id: string; name: string; sort_order: number }[] };
 type Requirement = { id: string; category_id: string | null; data_key: string; label: string; description: string | null; field_type: 'text' | 'textarea' | 'number' | 'select' | 'file'; is_required: boolean; accepted_mime_types: string[]; max_file_size_mb: number; sort_order: number };
+type RequirementFile = { requirement_id: string; original_name: string; mime_type: string; size_bytes: number; created_at: string };
+type RequirementReview = { requirement_id: string; status: 'PENDING' | 'APPROVED' | 'NEEDS_REVISION'; note: string | null };
 type AccountProfile = { phone: string | null; address: string | null; address_detail: string | null; province_name: string | null; city_name: string | null; district_name: string | null; village_name: string | null };
 type ProviderApplication = {
+  id: string;
   provider_name: string;
   headline: string;
   bio: string | null;
@@ -39,6 +42,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
   const [referralError, setReferralError] = useState('');
   const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', min_price: '', referralCode: '', skills: [] as string[], requirements: {} as Record<string, string> });
   const [requirementFiles, setRequirementFiles] = useState<Record<string, File | null>>({});
+  const [existingRequirementFiles, setExistingRequirementFiles] = useState<Record<string, RequirementFile>>({});
   const { data: accountProfile } = useQuery<AccountProfile>({
     queryKey: ['service-provider-account-profile', userId],
     queryFn: async () => {
@@ -52,11 +56,25 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     queryKey: ['service-provider-application', userId],
     queryFn: async () => {
       const { data, error } = await db.from('service_profiles')
-        .select('provider_name,headline,bio,village,phone,min_price,verification_status,is_active,verification_note,verifikator_code,service_skills(subcategory_id)')
+        .select('id,provider_name,headline,bio,village,phone,min_price,verification_status,is_active,verification_note,verifikator_code,service_skills(subcategory_id)')
         .eq('provider_id', userId)
         .maybeSingle();
       if (error) throw error;
       return data as ProviderApplication | null;
+    },
+  });
+  const { data: requirementData } = useQuery({
+    queryKey: ['service-provider-requirement-submission', application?.id],
+    enabled: Boolean(application?.id),
+    queryFn: async () => {
+      const [values, files, reviews] = await Promise.all([
+        db.from('service_provider_requirement_values').select('requirement_id,text_value,json_value').eq('profile_id', application!.id),
+        db.from('service_provider_requirement_files').select('requirement_id,original_name,mime_type,size_bytes,created_at').eq('profile_id', application!.id),
+        db.from('service_provider_requirement_reviews').select('requirement_id,status,note').eq('profile_id', application!.id),
+      ]);
+      const error = values.error || files.error || reviews.error;
+      if (error) throw error;
+      return { values: values.data || [], files: (files.data || []) as RequirementFile[], reviews: (reviews.data || []) as RequirementReview[] };
     },
   });
   const { data: categories = [], isLoading: categoriesLoading, isError: categoriesError, refetch: refetchCategories } = useQuery<Category[]>({
@@ -82,6 +100,8 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
   });
   const selectedCategoryIds = useMemo(() => new Set(categories.filter((category) => category.subcategories.some((subcategory) => post.skills.includes(subcategory.id))).map((category) => category.id)), [categories, post.skills]);
   const applicableRequirements = useMemo(() => requirements.filter((requirement) => !requirement.category_id || selectedCategoryIds.has(requirement.category_id)), [requirements, selectedCategoryIds]);
+  const savedRequirementValues = useMemo(() => new Map((requirementData?.values || []).map((value) => [value.requirement_id, String(value.text_value || value.json_value || '')])), [requirementData?.values]);
+  const savedRequirementReviews = useMemo(() => new Map((requirementData?.reviews || []).map((review) => [review.requirement_id, review])), [requirementData?.reviews]);
   useEffect(() => {
     if (openOnMount) setOpen(true);
   }, [openOnMount]);
@@ -102,9 +122,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         min_price: String(application.min_price || ''),
         referralCode: application.verifikator_code || '',
         skills: application.service_skills?.map((skill) => skill.subcategory_id) || [],
-        requirements: {},
+        requirements: Object.fromEntries(savedRequirementValues),
       });
       setRequirementFiles({});
+      setExistingRequirementFiles(Object.fromEntries((requirementData?.files || []).map((file) => [file.requirement_id, file])));
     } else {
       setPost((current) => ({ ...current, phone: accountProfile?.phone || current.phone }));
     }
@@ -117,6 +138,13 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     // editApplication hanya dipakai sebagai initializer saat mode halaman penuh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageMode, applicationLoading, application]);
+
+  useEffect(() => {
+    if (application && requirementData) {
+      setPost((current) => ({ ...current, requirements: Object.fromEntries(savedRequirementValues) }));
+      setExistingRequirementFiles(Object.fromEntries((requirementData.files || []).map((file) => [file.requirement_id, file])));
+    }
+  }, [application, requirementData, savedRequirementValues]);
 
   function submit() {
     if (categoriesLoading || categoriesError || categories.length === 0) {
@@ -139,7 +167,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         toast.error('Format kode referral tidak valid.');
         return;
       }
-      const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
+      const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] && !existingRequirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
       if (requirementsLoading) { toast.error('Persyaratan pendaftaran masih dimuat. Coba lagi.'); return; }
       if (missingRequirements.length) { toast.error(`Lengkapi persyaratan: ${missingRequirements.map((requirement) => requirement.label).join(', ')}`); return; }
       setConfirmReReviewOpen(true);
@@ -162,7 +190,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       toast.error('Nama, judul, nomor telepon valid, harga minimum, dan minimal satu keahlian wajib diisi.');
       return;
     }
-    const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
+    const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] && !existingRequirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
     if (requirementsLoading) { toast.error('Persyaratan pendaftaran masih dimuat. Coba lagi.'); return; }
     if (missingRequirements.length) { toast.error(`Lengkapi persyaratan: ${missingRequirements.map((requirement) => requirement.label).join(', ')}`); return; }
     const referralCode = post.referralCode.trim().toUpperCase();
@@ -253,7 +281,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3"><p className="text-sm font-bold text-emerald-950">Alamat layanan mengikuti profil akun</p><p className="text-xs leading-relaxed text-emerald-900/75">Alamat lengkap dan titik Google Maps provider diambil dari Profil Akun agar konsisten dan mudah ditemukan berdasarkan jarak.</p><p className="text-sm text-emerald-950">{accountAddress || 'Alamat utama belum lengkap.'}</p>{!hasCompleteAccountAddress && <p className="text-xs font-semibold text-destructive">Lengkapi alamat utama di menu profil sebelum mengirim pendaftaran.</p>}</div>
         <Input type="number" min="0" step="1000" placeholder="Harga minimum jasa (Rp)" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} />
         <div className="space-y-3"><div className="flex flex-wrap items-end justify-between gap-2"><div><p className="text-sm font-bold">Keahlian yang ditawarkan</p><p className="mt-1 text-xs text-muted-foreground">Semua kategori jasa aktif ditampilkan. Pilih satu atau beberapa subkategori keahlian.</p></div><span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-900">{post.skills.length} dipilih</span></div>{categoriesLoading ? <p role="status" className="text-sm text-muted-foreground">Memuat kategori jasa...</p> : categoriesError ? <div className="flex items-center justify-between gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900"><span>Kategori gagal dimuat; pemilihan keahlian dan pengiriman dinonaktifkan.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchCategories()}>Coba lagi</Button></div> : categories.length === 0 ? <div className="rounded-xl border p-3 text-sm text-muted-foreground">Belum ada kategori jasa aktif. Hubungi admin; pendaftaran tidak dapat dikirim tanpa kategori resmi.</div> : <div className="grid gap-3 sm:grid-cols-2">{categories.map((category) => <section key={category.id} aria-label={category.name} className="min-w-0 rounded-2xl border border-emerald-100 bg-emerald-50/50 p-3"><div className="mb-2 flex items-center justify-between gap-2"><div className="flex min-w-0 items-center gap-2"><span className="rounded-xl bg-white p-2 text-emerald-700"><Wrench className="h-4 w-4" /></span><h3 className="truncate text-sm font-bold text-emerald-950">{category.name}</h3></div><span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-emerald-800">{category.subcategories.length} keahlian</span></div><div className="grid gap-2">{category.subcategories.map((sub) => <label key={sub.id} className={`flex min-h-11 cursor-pointer items-start gap-2 rounded-xl border bg-white p-3 text-sm transition ${post.skills.includes(sub.id) ? 'border-emerald-500 bg-emerald-100 font-bold' : 'border-border hover:border-emerald-300'}`}><input type="checkbox" disabled={categoriesLoading || categoriesError || categories.length === 0} className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-700" checked={post.skills.includes(sub.id)} onChange={(e) => setPost({ ...post, skills: e.target.checked ? [...post.skills, sub.id] : post.skills.filter((id) => id !== sub.id) })} /><span>{sub.name}</span></label>)}</div></section>)}</div>}</div>
-        {applicableRequirements.length > 0 && <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4"><div><p className="flex items-center gap-2 text-sm font-bold text-blue-950"><FileUp className="h-4 w-4" />Persyaratan verifikasi</p><p className="mt-1 text-xs text-blue-900/75">Field ini diatur admin berdasarkan jasa yang Anda pilih. Dokumen disimpan privat dan hanya dapat dilihat provider serta admin.</p></div>{requirementsLoading ? <p className="text-sm text-muted-foreground">Memuat persyaratan…</p> : applicableRequirements.map((requirement) => <div key={requirement.id} className="space-y-2 rounded-xl border border-blue-100 bg-white p-3"><label className="text-sm font-semibold" htmlFor={`service-requirement-${requirement.id}`}>{requirement.label}{requirement.is_required && <span className="ml-1 text-destructive">*</span>}</label>{requirement.description && <p className="text-xs text-muted-foreground">{requirement.description}</p>}{requirement.field_type === 'file' ? <div className="flex items-center gap-3"><Input id={`service-requirement-${requirement.id}`} type="file" accept={requirement.accepted_mime_types.join(',')} onChange={(event) => { const file = event.target.files?.[0] || null; if (file && file.size > requirement.max_file_size_mb * 1024 * 1024) { toast.error(`${requirement.label} maksimal ${requirement.max_file_size_mb} MB.`); event.currentTarget.value = ''; return; } setRequirementFiles((current) => ({ ...current, [requirement.id]: file })); }} /><Upload className="h-4 w-4 shrink-0 text-blue-700" /></div> : requirement.data_key === 'profile_phone' ? <Input id={`service-requirement-${requirement.id}`} type="tel" value={post.phone} onChange={(event) => setPost((current) => ({ ...current, phone: event.target.value }))} /> : requirement.field_type === 'textarea' ? <Textarea id={`service-requirement-${requirement.id}`} value={post.requirements[requirement.id] || ''} onChange={(event) => setPost((current) => ({ ...current, requirements: { ...current.requirements, [requirement.id]: event.target.value } }))} /> : <Input id={`service-requirement-${requirement.id}`} type={requirement.field_type === 'number' ? 'number' : 'text'} value={post.requirements[requirement.id] || ''} onChange={(event) => setPost((current) => ({ ...current, requirements: { ...current.requirements, [requirement.id]: event.target.value } }))} />}</div>)}</div>}
+        {applicableRequirements.length > 0 && <div className="space-y-3 rounded-2xl border border-blue-200 bg-blue-50/60 p-4"><div><p className="flex items-center gap-2 text-sm font-bold text-blue-950"><FileUp className="h-4 w-4" />Persyaratan verifikasi</p><p className="mt-1 text-xs text-blue-900/75">Field ini diatur admin berdasarkan jasa yang Anda pilih. Dokumen disimpan privat dan hanya dapat dilihat provider serta admin.</p></div>{requirementsLoading ? <p className="text-sm text-muted-foreground">Memuat persyaratan…</p> : applicableRequirements.map((requirement) => <div key={requirement.id} className="space-y-2 rounded-xl border border-blue-100 bg-white p-3"><div className="flex flex-wrap items-center gap-2"><label className="text-sm font-semibold" htmlFor={`service-requirement-${requirement.id}`}>{requirement.label}{requirement.is_required && <span className="ml-1 text-destructive">*</span>}</label>{savedRequirementReviews.get(requirement.id)?.status === 'NEEDS_REVISION' && <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-800">Perlu diperbaiki</span>}{savedRequirementReviews.get(requirement.id)?.status === 'APPROVED' && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">Disetujui</span>}</div>{savedRequirementReviews.get(requirement.id)?.note && <p className="rounded-lg bg-red-50 p-2 text-xs text-red-900"><b>Catatan admin:</b> {savedRequirementReviews.get(requirement.id)?.note}</p>}{requirement.description && <p className="text-xs text-muted-foreground">{requirement.description}</p>}{requirement.field_type === 'file' ? <div className="space-y-2"><div className="flex items-center gap-3"><Input id={`service-requirement-${requirement.id}`} type="file" accept={requirement.accepted_mime_types.join(',')} onChange={(event) => { const file = event.target.files?.[0] || null; if (file && file.size > requirement.max_file_size_mb * 1024 * 1024) { toast.error(`${requirement.label} maksimal ${requirement.max_file_size_mb} MB.`); event.currentTarget.value = ''; return; } setRequirementFiles((current) => ({ ...current, [requirement.id]: file })); setExistingRequirementFiles((current) => { const next = { ...current }; delete next[requirement.id]; return next; }); }} /><Upload className="h-4 w-4 shrink-0 text-blue-700" /></div>{existingRequirementFiles[requirement.id] && <p className="text-xs text-muted-foreground">Dokumen tersimpan: {existingRequirementFiles[requirement.id].original_name} · pilih file baru hanya jika ingin mengganti.</p>}</div> : requirement.data_key === 'profile_phone' ? <Input id={`service-requirement-${requirement.id}`} type="tel" value={post.phone} onChange={(event) => setPost((current) => ({ ...current, phone: event.target.value }))} /> : requirement.field_type === 'textarea' ? <Textarea id={`service-requirement-${requirement.id}`} value={post.requirements[requirement.id] || ''} onChange={(event) => setPost((current) => ({ ...current, requirements: { ...current.requirements, [requirement.id]: event.target.value } }))} /> : <Input id={`service-requirement-${requirement.id}`} type={requirement.field_type === 'number' ? 'number' : 'text'} value={post.requirements[requirement.id] || ''} onChange={(event) => setPost((current) => ({ ...current, requirements: { ...current.requirements, [requirement.id]: event.target.value } }))} />}</div>)}</div>}
         <div className="space-y-2"><label htmlFor="service-referral-code" className="text-sm font-semibold">Kode referral verifikator (opsional)</label><Input id="service-referral-code" maxLength={32} placeholder="Masukkan kode milik verifikator" value={post.referralCode} onChange={(e) => { setReferralError(''); setPost({ ...post, referralCode: e.target.value.toUpperCase() }); }} /><p className="text-xs text-muted-foreground">Dengan kode, pengajuan masuk ke antrean verifikator tersebut. Tanpa kode, admin yang memverifikasi.</p>{referralError && <p className="text-sm text-destructive">{referralError}</p>}</div>
       </div>
       <DialogFooter><Button onClick={submit} disabled={categoriesLoading || categoriesError || categories.length === 0 || applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button></DialogFooter>
