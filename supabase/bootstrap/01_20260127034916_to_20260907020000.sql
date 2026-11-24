@@ -5118,7 +5118,9 @@ END $bootstrap_do_a3a1e884c3d1$;
 
 DO $bootstrap_do_feb22500d4b0$
 BEGIN
-  EXECUTE $bootstrap_sql_feb22500d4b0$-- Create a secure view for public merchant listing (limited columns)
+  EXECUTE $bootstrap_sql_feb22500d4b0$-- Recreate because CREATE OR REPLACE cannot change view columns.
+DROP VIEW IF EXISTS public.public_merchants;
+-- Create a secure view for public merchant listing (limited columns)
 CREATE OR REPLACE VIEW public.public_merchants AS
 SELECT
   id,
