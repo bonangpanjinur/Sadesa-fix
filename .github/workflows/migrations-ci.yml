@@ -145,8 +145,7 @@ jobs:
           relocatable = true
           EOF
           cat > /tmp/supabase_vault--1.0.sql <<'EOF'
-          CREATE SCHEMA IF NOT EXISTS vault;
-          CREATE TABLE IF NOT EXISTS vault.decrypted_secrets (
+          CREATE TABLE IF NOT EXISTS @extschema@.decrypted_secrets (
             name text PRIMARY KEY,
             decrypted_secret text
           );
