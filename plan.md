@@ -24,3 +24,4 @@ Prinsip implementasi:
 - Ukuran ikon dan padding dikurangi secara terukur pada viewport sempit agar lima pilihan tidak saling bertabrakan, sementara target sentuh tetap cukup besar.
 - Kontrak route dan sumber ikon remote tetap sama; kegagalan gambar remote selalu kembali ke ikon Lucide.
 - Jarak atas konten dipadatkan agar menu utama muncul lebih cepat setelah header dan alamat pengantaran.
+- Aksen pastel dibedakan per layanan—oranye untuk kuliner, hijau untuk ojek, amber untuk belanja, cyan untuk wisata, dan violet untuk jasa—agar pilihan lebih mudah dipindai dan terasa lebih hidup.
