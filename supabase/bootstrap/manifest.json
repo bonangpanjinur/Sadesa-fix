@@ -1593,6 +1593,14 @@
       ],
       "sha256": "442e575f12dff6a1e68b3f4d5eb79360a260302bade0e7656363360520435fb9",
       "bytes": 1477
+    },
+    {
+      "file": "167_20261124102500_service_payout_tables_repair.sql",
+      "source_files": [
+        "167_20261124102500_service_payout_tables_repair.sql"
+      ],
+      "sha256": "139447fe118bbf34aef3bfe2e9db1ff1ed18aca6eeff1ceb80ab1971f496aa65",
+      "bytes": 3114
     }
   ]
 }
