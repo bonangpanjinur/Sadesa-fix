@@ -61,6 +61,23 @@ const defaultForm: TourismForm = {
 
 const defaultFilters: TourismFilterOptions = { status: 'all', facility: null };
 
+const isValidGoogleMapsUrl = (value: string) => {
+  try {
+    const url = new URL(value.trim());
+    if (!['http:', 'https:'].includes(url.protocol)) return false;
+
+    const host = url.hostname.toLowerCase();
+    const isGoogleDomain = host === 'google.com'
+      || /^google\.[a-z.]+$/.test(host)
+      || host.endsWith('.google.com');
+
+    return host === 'maps.app.goo.gl'
+      || (isGoogleDomain && (host.startsWith('maps.') || url.pathname.toLowerCase().startsWith('/maps')));
+  } catch {
+    return false;
+  }
+};
+
 export default function DesaTourismPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -68,6 +85,8 @@ export default function DesaTourismPage() {
   const [editingTourism, setEditingTourism] = useState<TourismRow | null>(null);
   const [form, setForm] = useState<TourismForm>(defaultForm);
   const [filters, setFilters] = useState<TourismFilterOptions>(defaultFilters);
+  const googleMapsUrl = form.google_maps_url.trim();
+  const googleMapsUrlValid = isValidGoogleMapsUrl(googleMapsUrl);
 
   // Fetch village id
   const { data: villageId } = useQuery<string | null>({
@@ -120,7 +139,7 @@ export default function DesaTourismPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!villageId || !form.name) throw new Error('Nama wisata wajib diisi');
-      if (!/^https?:\/\//i.test(form.google_maps_url.trim())) throw new Error('Link Google Maps wajib diisi dengan URL yang valid');
+      if (!googleMapsUrlValid) throw new Error('Link Google Maps wajib menggunakan URL Google Maps yang valid');
       const tourismData = {
         name: form.name,
         description: form.description || null,
@@ -128,7 +147,7 @@ export default function DesaTourismPage() {
         wa_link: form.wa_link || null,
         sosmed_link: form.sosmed_link || null,
         facilities: form.facilities ? form.facilities.split(',').map(f => f.trim()) : [],
-        google_maps_url: form.google_maps_url.trim(),
+        google_maps_url: googleMapsUrl,
         is_active: form.is_active,
         village_id: villageId,
       };
@@ -329,7 +348,10 @@ export default function DesaTourismPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="tourism-google-maps">Lokasi Google Maps *</Label>
-              <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => setForm(prev => ({ ...prev, google_maps_url: e.target.value }))} placeholder="Tempel link Google Maps destinasi" />
+              <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => setForm(prev => ({ ...prev, google_maps_url: e.target.value }))} placeholder="Tempel link Google Maps destinasi" aria-invalid={googleMapsUrl.length > 0 && !googleMapsUrlValid} />
+              {googleMapsUrl.length > 0 && !googleMapsUrlValid && (
+                <p className="text-xs text-destructive">Format tidak valid. Gunakan link dari maps.google.com, google.com/maps, atau maps.app.goo.gl.</p>
+              )}
               <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950">
                 <p className="font-medium">Panduan mengisi lokasi:</p>
                 <ol className="mt-1 list-decimal space-y-0.5 pl-4">
@@ -356,7 +378,7 @@ export default function DesaTourismPage() {
               <Switch id="is_active" checked={form.is_active} onCheckedChange={c => setForm(prev => ({ ...prev, is_active: c }))} />
               <Label htmlFor="is_active">Aktif</Label>
             </div>
-            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending}>
+            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !googleMapsUrlValid}>
               {saveMutation.isPending ? 'Menyimpan...' : 'Simpan'}
             </Button>
           </div>
