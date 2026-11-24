@@ -24,3 +24,6 @@
 - [x] Masukkan akses Wisata Desa ke hub Jelajah `/products` tanpa mengubah route `/tourism` dan detail wisata.
 - [x] Gunakan `TourismCardCompact` sebagai kartu global pada daftar wisata.
 - [x] Tambahkan tab tampilan Destinasi/Peta pada halaman wisata dengan marker wisata dan dukungan pusat desa terpilih.
+- [x] Tambahkan filter radius 1/3/5/10 km untuk katalog UMKM/produk lokal dengan lokasi pengguna dan sorting terdekat.
+- [x] Tambahkan filter radius 1/3/5/10 km untuk Wisata Desa dengan guard GPS, empty state, dan tombol reset filter.
+- [x] Tambahkan filter radius penyedia jasa menggunakan titik koordinat desa publik sebagai pendekatan aman; provider tanpa kecocokan koordinat tetap dapat dicari lewat filter area teks.

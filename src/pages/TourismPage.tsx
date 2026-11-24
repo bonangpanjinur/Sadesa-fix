@@ -8,7 +8,7 @@ import { TourismCardCompact } from '@/components/explore/TourismCardCompact';
 import { TourismMap } from '@/components/village/TourismMap';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchTourism, fetchVillages } from '@/lib/api';
-import { useUserLocation, sortByDistance } from '@/hooks/useUserLocation';
+import { calculateDistance, useUserLocation, sortByDistance } from '@/hooks/useUserLocation';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -23,6 +23,7 @@ import type { Tourism, Village } from '@/types';
 
 type SortMode = 'nearest' | 'popular' | 'newest';
 type ViewMode = 'list' | 'map';
+type Radius = 'all' | '1' | '3' | '5' | '10';
 
 export default function TourismPage() {
   const { location: userLocation } = useUserLocation();
@@ -31,6 +32,8 @@ export default function TourismPage() {
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>(userLocation ? 'nearest' : 'popular');
   const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [radius, setRadius] = useState<Radius>('all');
+  const hasGpsLocation = Boolean(userLocation && userLocation.source !== 'default');
 
   const { data: tourismSpots = [], isLoading: tourismLoading } = useQuery<Tourism[]>({
     queryKey: ['tourism-spots'],
@@ -77,6 +80,11 @@ export default function TourismPage() {
     if (selectedFacilities.length > 0) {
       result = result.filter((tourism) => selectedFacilities.every((facility) => tourism.facilities?.includes(facility)));
     }
+    if (radius !== 'all') {
+      result = hasGpsLocation && userLocation
+        ? result.filter((tourism) => calculateDistance(userLocation.lat, userLocation.lng, tourism.locationLat, tourism.locationLng) <= Number(radius))
+        : [];
+    }
 
     if (sortMode === 'nearest' && userLocation) {
       result = sortByDistance(result, userLocation.lat, userLocation.lng);
@@ -85,7 +93,7 @@ export default function TourismPage() {
     }
 
     return result;
-  }, [tourismSpots, search, selectedVillage, selectedFacilities, sortMode, userLocation]);
+  }, [tourismSpots, search, selectedVillage, selectedFacilities, sortMode, userLocation, radius, hasGpsLocation]);
 
   const selectedVillageData = villages.find((village) => village.id === selectedVillage);
   const villageCenter = selectedVillageData?.locationLat && selectedVillageData.locationLng
@@ -96,12 +104,13 @@ export default function TourismPage() {
       image: selectedVillageData.image,
     }
     : null;
-  const hasActiveFilters = Boolean(search || selectedVillage !== 'all' || selectedFacilities.length > 0);
+  const hasActiveFilters = Boolean(search || selectedVillage !== 'all' || selectedFacilities.length > 0 || radius !== 'all');
 
   const clearFilters = () => {
     setSearch('');
     setSelectedVillage('all');
     setSelectedFacilities([]);
+    setRadius('all');
   };
 
   return (
@@ -157,7 +166,11 @@ export default function TourismPage() {
             </button>
           </div>
 
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Select value={radius} onValueChange={(value) => setRadius(value as Radius)} disabled={!hasGpsLocation}>
+              <SelectTrigger className="h-9 min-w-[145px] flex-1 rounded-xl text-xs"><MapPin className="mr-1.5 h-3.5 w-3.5" /><SelectValue placeholder="Jarak dari saya" /></SelectTrigger>
+              <SelectContent><SelectItem value="all">Semua jarak</SelectItem><SelectItem value="1">Dalam 1 km</SelectItem><SelectItem value="3">Dalam 3 km</SelectItem><SelectItem value="5">Dalam 5 km</SelectItem><SelectItem value="10">Dalam 10 km</SelectItem></SelectContent>
+            </Select>
             <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
               <SelectTrigger className="h-9 flex-1 rounded-xl text-xs">
                 <ArrowUpDown className="mr-1.5 h-3.5 w-3.5" />
@@ -182,6 +195,7 @@ export default function TourismPage() {
             </Select>
           </div>
 
+          <div className="flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><span>{radius === 'all' ? 'Pilih radius untuk menampilkan wisata terdekat.' : `Menampilkan wisata dalam ${radius} km.`}</span>{!hasGpsLocation && <span className="font-semibold text-amber-700">Aktifkan GPS untuk filter jarak</span>}</div>
           {allFacilities.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               <SlidersHorizontal className="mt-1 h-3.5 w-3.5 text-muted-foreground" />
