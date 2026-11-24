@@ -27,31 +27,26 @@ const serviceCardDescriptions: Record<HomepageServiceCardId, string> = {
   services: 'Bantuan terpercaya',
 };
 
-const serviceCardStyles: Record<HomepageServiceCardId, { tile: string; icon: string; accent: string }> = {
+const serviceCardStyles: Record<HomepageServiceCardId, { tile: string; icon: string }> = {
   food: {
     tile: 'hover:bg-orange-50/70 active:bg-orange-100/70',
     icon: 'bg-orange-50 text-orange-700 ring-orange-100',
-    accent: 'bg-orange-400',
   },
   ojek: {
     tile: 'hover:bg-emerald-50/70 active:bg-emerald-100/70',
     icon: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
-    accent: 'bg-emerald-400',
   },
   shopping: {
     tile: 'hover:bg-amber-50/70 active:bg-amber-100/70',
     icon: 'bg-amber-50 text-amber-700 ring-amber-100',
-    accent: 'bg-amber-400',
   },
   tourism: {
     tile: 'hover:bg-cyan-50/70 active:bg-cyan-100/70',
     icon: 'bg-cyan-50 text-cyan-700 ring-cyan-100',
-    accent: 'bg-cyan-400',
   },
   services: {
     tile: 'hover:bg-violet-50/70 active:bg-violet-100/70',
     icon: 'bg-violet-50 text-violet-700 ring-violet-100',
-    accent: 'bg-violet-400',
   },
 };
 
@@ -104,7 +99,6 @@ export function HomeServiceCards() {
                 cardStyle.tile,
               )}
             >
-              <span className={cn('pointer-events-none absolute left-1/2 top-0 h-1 w-8 -translate-x-1/2 rounded-b-full opacity-80 transition-all duration-200 group-hover:w-12 group-focus-visible:w-12', cardStyle.accent)} aria-hidden="true" />
               <span aria-hidden="true" className={cn('relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full ring-1 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.04] group-active:scale-95 sm:h-[4.4rem] sm:w-[4.4rem]', cardStyle.icon)}>
                 <Icon className="h-6 w-6 stroke-[1.8] sm:h-8 sm:w-8" />
                 {imageUrl && (

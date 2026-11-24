@@ -11,4 +11,4 @@
 - [x] Pertahankan lima menu utama dengan tujuan yang jelas: **Makanan & Minuman**, **Ojek**, **Belanja**, **Wisata**, dan **Jasa**.
 - [x] Perbaiki panel menu utama dengan ukuran ikon/padding responsif, label dua baris yang tidak bertabrakan, deskripsi konteks pada layar lebar, serta state hover/focus/active yang accessible.
 - [x] Padatkan spacing awal homepage agar menu layanan terlihat lebih cepat tanpa mengubah alur katalog, ojek, wisata, atau jasa.
-- [x] Tambahkan aksen warna pastel per layanan dan highlight interaksi agar panel menu terasa lebih hidup namun tetap ringan.
+- [x] Tambahkan aksen warna pastel pada ikon per layanan dan highlight interaksi agar panel menu terasa lebih hidup namun tetap ringan, tanpa garis dekoratif di atas menu.
