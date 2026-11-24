@@ -34,6 +34,14 @@
 - [x] Buat halaman dashboard operasi yang hanya dapat diakses admin; frontend membaca snapshot melalui RPC `service_admin_get_operations_snapshot` dan tidak menghitung metrik ulang dari raw records.
 - [x] Sediakan filter window 1 jam, 24 jam, 7 hari, dan 31 hari; query key harus memuat window yang dipilih.
 - [x] Tampilkan KPI payment review, refund SLA, webhook failure, webhook duplicate, requirement approval, document inventory/growth, payout, reconciliation backlog, dan security denied; tampilkan severity, oldest age, owner-role, SLA, tren atau rincian agregat yang disediakan RPC, serta bedakan `count: null`/`NOT_INSTRUMENTED`/`CURRENT_COUNTS_ONLY` dari hitungan nol.
-- [x] Tampilkan daftar alert dari snapshot dengan severity, usia, owner-role, SLA, serta tautan hanya ke antrean admin yang memang sudah ada; dashboard tidak menambahkan acknowledge, assign, retry, refund, transfer provider, atau aksi mutasi lainnya.
+- [x] Pada lingkup Fase 2, tampilkan daftar alert snapshot dengan severity, usia, owner-role, SLA, dan tautan ke antrean yang tersedia; acknowledge serta aksi operasional ditambahkan terpisah pada Fase 3.
 - [x] Tampilkan `generated_at` dan umur snapshot, berikan refresh manual, serta state loading, error dengan retry, empty alert state, dan stale-data state.
 - [x] Gunakan komponen dan token global; susun metric card dalam grid 1/2/4 kolom, jaga responsivitas tanpa overflow, dan tinjau aksesibilitas/visual pada desktop, tablet, serta mobile.
+
+## Sprint 4 — Fase 3: tindakan operasional dan audit trail
+- [x] Acknowledge alert admin-only per alert dan bucket waktu; deduplikasi RPC, tampilkan actor/time, dan jangan menghapus atau menutup alert/case.
+- [x] Pastikan claim, retry, perubahan status, dan resolution tercatat atomik dalam audit; retry/status membawa idempotency key yang stabil saat pengulangan jaringan.
+- [x] Tambahkan tab inventory dokumen yang admin-only, paginated, redacted, dan non-destruktif.
+- [x] Tautkan alert hanya ke tab yang benar-benar tersedia; exception backlog membuka antrean `status=ALL`.
+- [x] Tambahkan contract/component test untuk authorization, audit/idempotency, redaction, success/error path, dan deep link.
+- [x] Luluskan test terarah, TypeScript, lint, build, validator migration/bootstrap, dan `git diff --check`; tinjau responsivitas UI.

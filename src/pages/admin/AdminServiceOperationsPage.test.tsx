@@ -76,7 +76,7 @@ describe('AdminServiceOperationsPage', () => {
     expect(screen.getByText('Snapshot terbaru tersedia')).toBeInTheDocument();
   });
 
-  it('keeps range controls keyboard-focusable and does not link to unavailable queues', async () => {
+  it('keeps range controls keyboard-focusable and links to existing operational queues', async () => {
     rpcMock.mockResolvedValue({ data: makeSnapshot(), error: null });
     renderPage();
 
@@ -84,9 +84,8 @@ describe('AdminServiceOperationsPage', () => {
     const range = await screen.findByRole('combobox', { name: 'Window snapshot operasi' });
     range.focus();
     expect(range).toHaveFocus();
-    expect(screen.getByText('Antrean inventory/cleanup dokumen khusus belum tersedia pada UI.')).toBeInTheDocument();
-    expect(screen.getByText('Antrean reconciliation khusus belum tersedia pada UI.')).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'Buka antrean reconciliation' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Buka inventory dokumen' })).toHaveAttribute('href', '/admin/services?tab=documents');
+    expect(screen.getByRole('link', { name: 'Buka semua payment exception' })).toHaveAttribute('href', '/admin/services?tab=exceptions&status=ALL');
   });
 
   it('shows a loading state while the RPC is unresolved', async () => {
@@ -138,5 +137,45 @@ describe('AdminServiceOperationsPage', () => {
       'service_admin_get_operations_snapshot',
       expect.objectContaining({ p_from: expect.any(String), p_to: expect.any(String) }),
     );
+  });
+
+  it('records an acknowledgement only after RPC success and keeps the alert and queue link visible', async () => {
+    const snapshot = makeSnapshot();
+    snapshot.alerts = [{ key: 'reconciliation_backlog', severity: 'WARNING', count: 2, owner_role: 'Operations', sla_hours: 24 }];
+    let acknowledged = false;
+    rpcMock.mockImplementation(async (name: string) => {
+      if (name === 'service_admin_get_operations_snapshot') return { data: snapshot, error: null };
+      if (name === 'service_admin_get_operations_alert_acknowledgements') return { data: acknowledged ? [{ alert_key: 'reconciliation_backlog', acknowledged_at: new Date().toISOString(), acknowledged_by: 'admin-id' }] : [], error: null };
+      if (name === 'service_admin_ack_operations_alert') { acknowledged = true; return { data: [{ alert_key: 'reconciliation_backlog' }], error: null }; }
+      return { data: null, error: null };
+    });
+    renderPage();
+
+    const acknowledge = await screen.findByRole('button', { name: 'Tandai diketahui' });
+    await waitFor(() => expect(acknowledge).toBeEnabled());
+    fireEvent.click(acknowledge);
+    expect(await screen.findByRole('button', { name: 'Sudah diketahui' })).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'Buka antrean' })).toHaveAttribute('href', '/admin/services?tab=exceptions&status=ALL');
+    expect(screen.getByText(/Alert dan kasus tetap aktif/)).toBeInTheDocument();
+    expect(rpcMock).toHaveBeenCalledWith('service_admin_ack_operations_alert', expect.objectContaining({ p_alert_key: 'reconciliation_backlog', p_bucket_start: expect.any(String) }));
+  });
+
+  it('leaves acknowledge enabled and does not claim success when the RPC fails', async () => {
+    const snapshot = makeSnapshot();
+    snapshot.alerts = [{ key: 'reconciliation_backlog', severity: 'WARNING', count: 2, owner_role: 'Operations' }];
+    rpcMock.mockImplementation(async (name: string) => {
+      if (name === 'service_admin_get_operations_snapshot') return { data: snapshot, error: null };
+      if (name === 'service_admin_get_operations_alert_acknowledgements') return { data: [], error: null };
+      if (name === 'service_admin_ack_operations_alert') return { data: null, error: new Error('denied') };
+      return { data: null, error: null };
+    });
+    renderPage();
+
+    const acknowledge = await screen.findByRole('button', { name: 'Tandai diketahui' });
+    await waitFor(() => expect(acknowledge).toBeEnabled());
+    fireEvent.click(acknowledge);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Tandai diketahui' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Sudah diketahui' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Buka antrean' })).toHaveAttribute('href', '/admin/services?tab=exceptions&status=ALL');
   });
 });

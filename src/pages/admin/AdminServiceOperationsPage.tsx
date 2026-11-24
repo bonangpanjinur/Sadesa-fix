@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
+import { toast } from 'sonner';
 import {
   formatServiceOperationsAge,
   getServiceOperationsAlertOldestAt,
@@ -42,9 +43,9 @@ const METRICS: MetricDefinition[] = [
   { key: 'webhook_failures', title: 'Webhook failure', description: 'Kegagalan callback pada window terpilih.' },
   { key: 'webhook_duplicates', title: 'Webhook duplicate', description: 'Callback duplikat pada window terpilih.' },
   { key: 'approval_failures', title: 'Requirement approval', description: 'Review requirement provider yang perlu diperbaiki atau tertunda.', queueHref: '/admin/services?tab=providers', queueLabel: 'Buka review provider' },
-  { key: 'orphan_growth', title: 'Integritas dokumen', description: 'Count pertumbuhan historis belum tersedia; rincian di bawah adalah count saat ini.', queueUnavailable: 'Antrean inventory/cleanup dokumen khusus belum tersedia pada UI.' },
+  { key: 'orphan_growth', title: 'Integritas dokumen', description: 'Count pertumbuhan historis belum tersedia; rincian di bawah adalah count saat ini.', queueHref: '/admin/services?tab=documents', queueLabel: 'Buka inventory dokumen' },
   { key: 'payout_failed', title: 'Payout', description: 'Payout gagal, processing, dan belum direkonsiliasi.', queueHref: '/admin/services?tab=payouts', queueLabel: 'Buka antrean payout' },
-  { key: 'reconciliation_backlog', title: 'Reconciliation backlog', description: 'Kasus aktif, SLA overdue, dan assignment owner.', queueUnavailable: 'Antrean reconciliation khusus belum tersedia pada UI.' },
+  { key: 'reconciliation_backlog', title: 'Reconciliation backlog', description: 'Kasus aktif, SLA overdue, dan assignment owner.', queueHref: '/admin/services?tab=exceptions&status=ALL', queueLabel: 'Buka semua payment exception' },
   { key: 'security_denied_spike', title: 'Security denied signal', description: 'Agregat event denied hanya tersedia bila telemetry disimpan.' },
 ];
 
@@ -154,7 +155,15 @@ function MetricCard({ definition, metric, now }: { definition: MetricDefinition;
   );
 }
 
-function AlertCard({ snapshot, alert, now }: { snapshot: ServiceOperationsSnapshot; alert: ServiceOperationsSnapshot['alerts'][number]; now: number }) {
+function AlertCard({ snapshot, alert, now, acknowledgedAt, busy, disabled, onAcknowledge }: {
+  snapshot: ServiceOperationsSnapshot;
+  alert: ServiceOperationsSnapshot['alerts'][number];
+  now: number;
+  acknowledgedAt?: string;
+  busy: boolean;
+  disabled: boolean;
+  onAcknowledge: (key: string) => void;
+}) {
   const oldestAt = getServiceOperationsAlertOldestAt(snapshot, alert.key);
   const definition = METRICS.find((item) => item.key === ({
     paid_review: 'paid_review',
@@ -180,11 +189,17 @@ function AlertCard({ snapshot, alert, now }: { snapshot: ServiceOperationsSnapsh
             {oldestAt ? <span><span className="font-medium text-foreground">Tertua:</span> {formatServiceOperationsAge(oldestAt, now)}</span> : <span><span className="font-medium text-foreground">Usia:</span> tidak tersedia dari snapshot</span>}
           </div>
         </div>
-        {definition?.queueHref && definition.queueLabel ? (
-          <Link to={definition.queueHref} className="inline-flex min-h-9 shrink-0 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-            Buka antrean <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-          </Link>
-        ) : <span className="max-w-full text-xs text-muted-foreground">Antrean detail khusus belum tersedia.</span>}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Button type="button" size="sm" variant={acknowledgedAt ? 'secondary' : 'outline'} disabled={disabled || busy || Boolean(acknowledgedAt)} onClick={() => onAcknowledge(alert.key)}>
+            {acknowledgedAt ? 'Sudah diketahui' : busy ? 'Mencatat...' : 'Tandai diketahui'}
+          </Button>
+          {definition?.queueHref && definition.queueLabel ? (
+            <Link to={definition.queueHref} className="inline-flex min-h-9 items-center gap-1 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+              Buka antrean <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          ) : <span className="max-w-full text-xs text-muted-foreground">Antrean detail khusus belum tersedia.</span>}
+        </div>
+        {acknowledgedAt && <p className="text-xs text-muted-foreground">Diakui admin pada {formatTimestamp(acknowledgedAt)}. Alert dan kasus tetap aktif sampai antrean sumber selesai.</p>}
       </CardContent>
     </Card>
   );
@@ -193,6 +208,7 @@ function AlertCard({ snapshot, alert, now }: { snapshot: ServiceOperationsSnapsh
 export function AdminServiceOperationsContent() {
   const [windowKey, setWindowKey] = useState<ServiceOperationsWindow>('24h');
   const [now, setNow] = useState(() => Date.now());
+  const [acknowledgingKey, setAcknowledgingKey] = useState<string | null>(null);
   const { data, error, isPending, isError, isFetching, refetch } = useQuery<ServiceOperationsSnapshot>({
     queryKey: serviceOperationsSnapshotQueryKey(windowKey),
     queryFn: async () => {
@@ -210,6 +226,26 @@ export function AdminServiceOperationsContent() {
     refetchOnWindowFocus: false,
   });
 
+  const alertBucketStart = data && Number.isFinite(Date.parse(data.generated_at))
+    ? new Date(Math.floor(Date.parse(data.generated_at) / 3_600_000) * 3_600_000).toISOString()
+    : null;
+  const acknowledgementsQuery = useQuery<Array<{ alert_key: string; bucket_start: string; acknowledged_by: string; acknowledged_at: string }>>({
+    queryKey: ['service-operations-alert-acknowledgements', alertBucketStart],
+    queryFn: async () => {
+      if (!alertBucketStart) return [];
+      const { data: rows, error: rpcError } = await supabase.rpc(
+        'service_admin_get_operations_alert_acknowledgements' as never,
+        { p_bucket_start: alertBucketStart } as never,
+      );
+      if (rpcError) throw rpcError;
+      return Array.isArray(rows) ? rows as unknown as Array<{ alert_key: string; bucket_start: string; acknowledged_by: string; acknowledged_at: string }> : [];
+    },
+    enabled: Boolean(alertBucketStart && data?.alerts.length),
+    staleTime: 15_000,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
@@ -218,6 +254,20 @@ export function AdminServiceOperationsContent() {
   const refresh = () => { void refetch(); };
   const stale = data ? isServiceOperationsSnapshotStale(data, now) : false;
   const sortedAlerts = data ? sortServiceOperationsAlerts(data) : [];
+  const acknowledgements = new Map((acknowledgementsQuery.data || []).map((item) => [item.alert_key, item.acknowledged_at]));
+
+  async function acknowledgeAlert(alertKey: string) {
+    if (!alertBucketStart) return toast.error('Bucket waktu alert tidak valid; refresh snapshot terlebih dahulu.');
+    setAcknowledgingKey(alertKey);
+    const { error: rpcError } = await supabase.rpc('service_admin_ack_operations_alert' as never, {
+      p_alert_key: alertKey,
+      p_bucket_start: alertBucketStart,
+    } as never);
+    setAcknowledgingKey(null);
+    if (rpcError) return toast.error('Acknowledge gagal disimpan. Alert tetap aktif; coba lagi setelah koneksi pulih.');
+    toast.success('Acknowledge tercatat. Alert tetap aktif sampai antrean sumber selesai.');
+    await acknowledgementsQuery.refetch();
+  }
 
   return (
     <AdminLayout title="Operasional Jasa" subtitle="Snapshot agregat admin · read-only">
@@ -269,10 +319,11 @@ export function AdminServiceOperationsContent() {
         </section>
 
         <section aria-labelledby="operations-alerts-heading" className="space-y-3">
-          <div><h3 id="operations-alerts-heading" className="text-base font-semibold">Alert dari snapshot</h3><p className="text-sm text-muted-foreground">Urutan prioritas: severity, umur tertua bila timestamp tersedia, lalu owner-role. Usia yang tidak dikirim snapshot ditandai tidak tersedia. Dashboard ini tidak mengubah status alert atau antrean.</p></div>
+          <div><h3 id="operations-alerts-heading" className="text-base font-semibold">Alert dari snapshot</h3><p className="text-sm text-muted-foreground">Urutan prioritas: severity, umur tertua bila timestamp tersedia, lalu owner-role. Acknowledge dicatat per jenis alert dan jam UTC; alert tidak dihapus dan kasus tetap berada di antrean.</p></div>
+          {acknowledgementsQuery.isError && <AdminStatePanel type="error" title="Status acknowledge gagal dimuat" description="Aksi ditahan agar status lama tidak tertimpa. Coba muat ulang status acknowledge." actionLabel="Coba lagi" onAction={() => void acknowledgementsQuery.refetch()} />}
           {sortedAlerts.length === 0
             ? <AdminStatePanel type="empty" title="Tidak ada alert aktif pada snapshot ini" description="Kartu indikator tetap menunjukkan coverage dan count untuk window yang dipilih." className="min-h-[160px]" />
-            : <div className="grid min-w-0 gap-3">{sortedAlerts.map((alert, index) => <AlertCard key={`${alert.key}-${index}`} snapshot={data} alert={alert} now={now} />)}</div>}
+            : <div className="grid min-w-0 gap-3">{sortedAlerts.map((alert, index) => <AlertCard key={`${alert.key}-${index}`} snapshot={data} alert={alert} now={now} acknowledgedAt={acknowledgements.get(alert.key)} busy={acknowledgingKey === alert.key} disabled={acknowledgementsQuery.isPending || acknowledgementsQuery.isError} onAcknowledge={(key) => void acknowledgeAlert(key)} />)}</div>}
         </section>
 
         <Card className="border-border bg-muted/20">
@@ -281,7 +332,7 @@ export function AdminServiceOperationsContent() {
             <div className="min-w-0 space-y-1">
               <p className="font-semibold">Batas tindakan dan owner</p>
               <p className="break-words text-sm text-muted-foreground">Snapshot menyetel `auto_refund` dan `provider_transfer` ke false. Owner-role adalah peran tanggung jawab, bukan penugasan ke admin tertentu. Link antrean membuka panel operasional terpisah; refund dan transfer tetap dilakukan di provider atau kanal yang berwenang.</p>
-              <p className="break-words text-xs text-muted-foreground">Inventory dokumen khusus dan event ledger webhook/security belum memiliki antrean detail pada UI saat ini; availability pada tiap kartu menjelaskan keterbatasan telemetry.</p>
+              <p className="break-words text-xs text-muted-foreground">Inventory dokumen memiliki tab redacted tersendiri. Event ledger webhook/security tetap belum memiliki antrean detail pada UI; availability pada kartu menjelaskan batas telemetry.</p>
             </div>
           </CardContent>
         </Card>
