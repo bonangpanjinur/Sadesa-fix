@@ -6,6 +6,7 @@ const registration = readFileSync('src/components/account/ServiceProviderRegistr
 const adminPage = readFileSync('src/pages/admin/AdminServicesPage.tsx', 'utf8');
 const reviewPanel = readFileSync('src/components/admin/ProviderRequirementReviewPanel.tsx', 'utf8');
 const exceptionQueue = readFileSync('src/components/admin/ServicePaymentExceptionQueue.tsx', 'utf8');
+const exceptionOperations = readFileSync('supabase/bootstrap/178_20261124230000_service_exception_queue_operations.sql', 'utf8');
 const cleanupWorker = readFileSync('supabase/functions/process-service-document-cleanup/index.ts', 'utf8');
 
 describe('Sprint 3 privacy and onboarding contract', () => {
@@ -56,5 +57,17 @@ describe('Sprint 3 requirement review invalid-file UI contract', () => {
     expect(reviewPanel).toContain("'INVALID'");
     expect(reviewPanel).toContain('isInvalidDocument');
     expect(reviewPanel).toContain('isMissing || isInvalid');
+  });
+});
+
+describe('Next service sprint exception operations contract', () => {
+  it('adds auditable owner, SLA, and safe retry operations', () => {
+    expect(exceptionOperations).toContain('assigned_admin_id');
+    expect(exceptionOperations).toContain('sla_due_at');
+    expect(exceptionOperations).toContain('service_admin_claim_reconciliation_case');
+    expect(exceptionOperations).toContain('service_admin_retry_reconciliation_case');
+    expect(exceptionOperations).toContain("retry_count = retry_count + 1");
+    expect(exceptionQueue).toContain('Ambil exception');
+    expect(exceptionQueue).toContain('Retry refund');
   });
 });
