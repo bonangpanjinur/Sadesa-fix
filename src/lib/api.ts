@@ -705,11 +705,12 @@ export async function fetchTourism(): Promise<Tourism[]> {
     const village = Array.isArray(t.villages) ? t.villages[0] : t.villages;
     return {
       id: t.id,
+      createdAt: t.created_at,
       villageId: t.village_id,
       villageName: village?.name || '',
       name: t.name,
       description: t.description || '',
-      image: villageImages[t.village_id] || t.image_url || villageBojong,
+      image: t.image_url || villageImages[t.village_id] || villageBojong,
       locationLat: Number(t.location_lat) || 0,
       locationLng: Number(t.location_lng) || 0,
       address: t.address || '',
@@ -751,11 +752,12 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
   const village = Array.isArray(data.villages) ? data.villages[0] : data.villages;
   return {
     id: data.id,
+    createdAt: data.created_at,
     villageId: data.village_id,
     villageName: village?.name || '',
     name: data.name,
     description: data.description || '',
-    image: villageImages[data.village_id] || data.image_url || villageBojong,
+    image: data.image_url || villageImages[data.village_id] || villageBojong,
     locationLat: Number(data.location_lat) || 0,
     locationLng: Number(data.location_lng) || 0,
     address: data.address || '',

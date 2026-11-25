@@ -16,6 +16,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { ImageUpload } from '@/components/ui/ImageUpload';
 import { TourismFilters, TourismFilterOptions } from '@/components/desa/TourismFilters';
+import { TourismLocationPickerMap } from '@/components/maps/TourismLocationPickerMap';
+import { getGoogleMapsCoordinates, isValidGoogleMapsUrl } from '@/lib/googleMapsLocation';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -42,6 +44,8 @@ interface VillageAddress {
   subdistrict: string | null;
   district: string;
   regency: string;
+  location_lat: number | null;
+  location_lng: number | null;
 }
 
 interface TourismForm {
@@ -52,48 +56,16 @@ interface TourismForm {
   sosmed_link: string;
   facilities: string;
   google_maps_url: string;
+  location_lat: number | null;
+  location_lng: number | null;
   is_active: boolean;
 }
 
 const defaultForm: TourismForm = {
-  name: '', description: '', image_url: null, wa_link: '', sosmed_link: '', facilities: '', google_maps_url: '', is_active: true,
+  name: '', description: '', image_url: null, wa_link: '', sosmed_link: '', facilities: '', google_maps_url: '', location_lat: null, location_lng: null, is_active: true,
 };
 
 const defaultFilters: TourismFilterOptions = { status: 'all', facility: null };
-
-const isValidGoogleMapsUrl = (value: string) => {
-  try {
-    const url = new URL(value.trim());
-    if (!['http:', 'https:'].includes(url.protocol)) return false;
-
-    const host = url.hostname.toLowerCase();
-    const isGoogleDomain = host === 'google.com'
-      || /^google\.[a-z.]+$/.test(host)
-      || host.endsWith('.google.com');
-
-    return host === 'maps.app.goo.gl'
-      || (isGoogleDomain && (host.startsWith('maps.') || url.pathname.toLowerCase().startsWith('/maps')));
-  } catch {
-    return false;
-  }
-};
-
-const extractGoogleMapsCoordinates = (value: string) => {
-  try {
-    const url = new URL(value.trim());
-    const coordinatePattern = /(-?\d+(?:\.\d{1,8})?),\s*(-?\d+(?:\.\d{1,8})?)/;
-    const queryValue = url.searchParams.get('q') || url.searchParams.get('query') || '';
-    const match = queryValue.match(coordinatePattern) || url.pathname.match(/\/@(-?\d+(?:\.\d{1,8})?),(-?\d+(?:\.\d{1,8})?)/);
-    if (!match) return null;
-
-    const latitude = Number(match[1]);
-    const longitude = Number(match[2]);
-    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null;
-    return { latitude, longitude };
-  } catch {
-    return null;
-  }
-};
 
 export default function DesaTourismPage() {
   const { user } = useAuth();
@@ -104,7 +76,35 @@ export default function DesaTourismPage() {
   const [filters, setFilters] = useState<TourismFilterOptions>(defaultFilters);
   const googleMapsUrl = form.google_maps_url.trim();
   const googleMapsUrlValid = isValidGoogleMapsUrl(googleMapsUrl);
-  const googleMapsCoordinates = googleMapsUrlValid ? extractGoogleMapsCoordinates(googleMapsUrl) : null;
+  const googleMapsCoordinates = googleMapsUrlValid ? getGoogleMapsCoordinates(googleMapsUrl) : null;
+  const selectedLocation = form.location_lat != null
+    && form.location_lng != null
+    && Number.isFinite(form.location_lat)
+    && Number.isFinite(form.location_lng)
+    && form.location_lat >= -90
+    && form.location_lat <= 90
+    && form.location_lng >= -180
+    && form.location_lng <= 180
+    && (form.location_lat !== 0 || form.location_lng !== 0)
+    ? { latitude: form.location_lat, longitude: form.location_lng }
+    : null;
+  const invalidLocationInput = (form.location_lat != null || form.location_lng != null) && !selectedLocation;
+
+  const handleGoogleMapsUrlChange = (value: string) => {
+    const coordinates = isValidGoogleMapsUrl(value) ? getGoogleMapsCoordinates(value) : null;
+    setForm((previous) => ({
+      ...previous,
+      google_maps_url: value,
+      location_lat: coordinates?.latitude ?? null,
+      location_lng: coordinates?.longitude ?? null,
+    }));
+  };
+
+  const handleCoordinateInput = (field: 'location_lat' | 'location_lng', value: string) => {
+    const coordinate = value.trim() === '' ? null : Number(value);
+    if (coordinate != null && !Number.isFinite(coordinate)) return;
+    setForm((previous) => ({ ...previous, [field]: coordinate }));
+  };
 
   // Fetch village id
   const { data: villageId } = useQuery<string | null>({
@@ -131,13 +131,17 @@ export default function DesaTourismPage() {
   const { data: villageAddress } = useQuery<VillageAddress | null>({
     queryKey: ['desa-tourism-address', villageId],
     queryFn: async () => {
-      const { data, error } = await supabase.from('villages').select('name,subdistrict,district,regency').eq('id', villageId!).maybeSingle();
+      const { data, error } = await supabase.from('villages').select('name,subdistrict,district,regency,location_lat,location_lng').eq('id', villageId!).maybeSingle();
       if (error) throw error;
       return data as VillageAddress | null;
     },
     enabled: !!villageId,
     staleTime: 300_000,
   });
+
+  const villageMapCenter = villageAddress?.location_lat != null && villageAddress.location_lng != null
+    ? { latitude: Number(villageAddress.location_lat), longitude: Number(villageAddress.location_lng) }
+    : undefined;
 
   const { data: tourism = [], isLoading: loading } = useQuery<TourismRow[]>({
     queryKey: ['desa-tourism', villageId],
@@ -158,6 +162,7 @@ export default function DesaTourismPage() {
     mutationFn: async () => {
       if (!villageId || !form.name) throw new Error('Nama wisata wajib diisi');
       if (!googleMapsUrlValid) throw new Error('Link Google Maps wajib menggunakan URL Google Maps yang valid');
+      if (!selectedLocation) throw new Error('Titik koordinat wajib tersedia. Tempel link Google Maps lengkap atau pilih titik pada peta.');
       const tourismData = {
         name: form.name,
         description: form.description || null,
@@ -166,8 +171,8 @@ export default function DesaTourismPage() {
         sosmed_link: form.sosmed_link || null,
         facilities: form.facilities ? form.facilities.split(',').map(f => f.trim()) : [],
         google_maps_url: googleMapsUrl,
-        location_lat: googleMapsCoordinates?.latitude ?? null,
-        location_lng: googleMapsCoordinates?.longitude ?? null,
+        location_lat: selectedLocation.latitude,
+        location_lng: selectedLocation.longitude,
         is_active: form.is_active,
         village_id: villageId,
       };
@@ -185,7 +190,7 @@ export default function DesaTourismPage() {
       setDialogOpen(false);
       queryClient.invalidateQueries({ queryKey: ['desa-tourism', villageId] });
     },
-    onError: () => toast.error('Gagal menyimpan wisata'),
+    onError: (error: Error) => toast.error(error.message || 'Gagal menyimpan wisata'),
   });
 
   const toggleActiveMutation = useMutation({
@@ -230,6 +235,8 @@ export default function DesaTourismPage() {
       sosmed_link: item.sosmed_link || '',
       facilities: item.facilities?.join(', ') || '',
       google_maps_url: item.google_maps_url || '',
+      location_lat: item.location_lat,
+      location_lng: item.location_lng,
       is_active: item.is_active,
     });
     setDialogOpen(true);
@@ -369,7 +376,7 @@ export default function DesaTourismPage() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="tourism-google-maps">Lokasi Google Maps *</Label>
-              <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => setForm(prev => ({ ...prev, google_maps_url: e.target.value }))} placeholder="Tempel link Google Maps destinasi" aria-invalid={googleMapsUrl.length > 0 && !googleMapsUrlValid} />
+              <Input id="tourism-google-maps" value={form.google_maps_url} onChange={e => handleGoogleMapsUrlChange(e.target.value)} placeholder="Tempel link Google Maps destinasi" aria-invalid={googleMapsUrl.length > 0 && !googleMapsUrlValid} />
               {googleMapsUrl.length > 0 && !googleMapsUrlValid && (
                 <p className="text-xs text-destructive">Format tidak valid. Gunakan link dari maps.google.com, google.com/maps, atau maps.app.goo.gl.</p>
               )}
@@ -377,16 +384,16 @@ export default function DesaTourismPage() {
                 <p className="text-xs text-emerald-700">Koordinat terdeteksi: {googleMapsCoordinates.latitude.toFixed(6)}, {googleMapsCoordinates.longitude.toFixed(6)}</p>
               )}
               {googleMapsUrlValid && !googleMapsCoordinates && (
-                <p className="text-xs text-amber-700">URL valid, tetapi koordinat tidak terlihat di dalam link. Link tetap dapat digunakan untuk navigasi.</p>
+                <p className="text-xs text-amber-700">Link pendek tidak memuat koordinat yang bisa dibaca. Pilih titik tepat pada peta di samping; link ini tetap disimpan untuk navigasi.</p>
               )}
               <div className="rounded-lg border border-sky-200 bg-sky-50/70 p-3 text-xs text-sky-950">
                 <p className="font-medium">Panduan mengisi lokasi:</p>
                 <ol className="mt-1 list-decimal space-y-0.5 pl-4">
                   <li>Buka Google Maps dan cari titik tepat destinasi wisata.</li>
                   <li>Pilih <strong>Bagikan</strong>, lalu pilih <strong>Salin link</strong>.</li>
-                  <li>Tempel link tersebut di kolom ini, kemudian simpan destinasi.</li>
+                  <li>Tempel link di kolom ini. Link lengkap akan mengisi titik otomatis; untuk link pendek, klik titik tujuan pada peta.</li>
                 </ol>
-                <p className="mt-2 text-sky-800">Gunakan titik lokasi destinasi, bukan hanya kantor desa. Link ini dipakai untuk peta dan tombol navigasi pengunjung.</p>
+                <p className="mt-2 text-sky-800">Gunakan titik lokasi destinasi, bukan hanya kantor desa. Koordinat yang tersimpan dipakai untuk marker wisata dan tombol navigasi pengunjung.</p>
               </div>
             </div>
             <div className="space-y-2">
@@ -405,26 +412,67 @@ export default function DesaTourismPage() {
               <Switch id="is_active" checked={form.is_active} onCheckedChange={c => setForm(prev => ({ ...prev, is_active: c }))} />
               <Label htmlFor="is_active">Aktif</Label>
             </div>
-            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !googleMapsUrlValid}>
+            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !googleMapsUrlValid || !selectedLocation}>
               {saveMutation.isPending ? 'Menyimpan...' : 'Simpan'}
             </Button>
           </div>
           <aside className="rounded-xl border bg-muted/20 p-3 lg:sticky lg:top-0 lg:self-start">
             <div className="mb-3">
-              <p className="font-medium">Preview lokasi</p>
-              <p className="text-xs text-muted-foreground">Peta akan tampil otomatis setelah link Google Maps valid.</p>
+              <p className="font-medium">Titik destinasi</p>
+              <p className="text-xs text-muted-foreground">Titik dari koordinat Google Maps atau pin yang dipilih ditampilkan di sini.</p>
             </div>
-            {googleMapsUrlValid ? (
+            <TourismLocationPickerMap
+              center={villageMapCenter}
+              location={selectedLocation}
+              onLocationSelect={(coordinates) => setForm(prev => ({ ...prev, location_lat: coordinates.latitude, location_lng: coordinates.longitude }))}
+            />
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="tourism-location-lat" className="text-xs">Latitude</Label>
+                <Input
+                  id="tourism-location-lat"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  value={form.location_lat ?? ''}
+                  onChange={(event) => handleCoordinateInput('location_lat', event.target.value)}
+                  aria-invalid={invalidLocationInput}
+                  aria-describedby="tourism-location-coordinate-help"
+                  placeholder="-7.123456"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="tourism-location-lng" className="text-xs">Longitude</Label>
+                <Input
+                  id="tourism-location-lng"
+                  type="number"
+                  inputMode="decimal"
+                  step="any"
+                  value={form.location_lng ?? ''}
+                  onChange={(event) => handleCoordinateInput('location_lng', event.target.value)}
+                  aria-invalid={invalidLocationInput}
+                  aria-describedby="tourism-location-coordinate-help"
+                  placeholder="108.123456"
+                />
+              </div>
+            </div>
+            <p id="tourism-location-coordinate-help" className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              Klik peta atau isi koordinat dari Google Maps. Latitude −90–90 dan longitude −180–180.
+            </p>
+            {invalidLocationInput && (
+              <p className="mt-1 text-xs text-destructive">Koordinat di luar rentang yang valid atau belum lengkap.</p>
+            )}
+            {selectedLocation ? (
+              <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-xs font-medium text-emerald-800">
+                Pin tersimpan: {selectedLocation.latitude.toFixed(6)}, {selectedLocation.longitude.toFixed(6)}
+              </p>
+            ) : (
+              <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+                {googleMapsUrlValid ? 'Klik lokasi destinasi pada peta untuk memasang pin sebelum menyimpan.' : 'Masukkan link Google Maps, lalu pastikan pin lokasi terlihat pada peta.'}
+              </p>
+            )}
+            {googleMapsUrlValid && (
               <>
-                <div className="overflow-hidden rounded-lg border bg-background">
-                  <iframe
-                    title="Preview lokasi destinasi wisata"
-                    src={googleMapsUrl}
-                    className="h-72 w-full"
-                    loading="lazy"
-                    referrerPolicy="no-referrer-when-downgrade"
-                  />
-                </div>
                 <a
                   href={googleMapsUrl}
                   target="_blank"
@@ -434,10 +482,6 @@ export default function DesaTourismPage() {
                   Buka di Google Maps
                 </a>
               </>
-            ) : (
-              <div className="flex min-h-72 items-center justify-center rounded-lg border border-dashed bg-background p-6 text-center text-sm text-muted-foreground">
-                Masukkan link Google Maps yang valid untuk melihat preview peta.
-              </div>
             )}
           </aside>
           </div>

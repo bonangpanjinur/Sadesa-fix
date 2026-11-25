@@ -57,3 +57,11 @@
 - [x] Status `PAID_TO_ADMIN`, `APPROVED_TO_START`, dan progres berikutnya dibedakan pada aksi dan timeline: pembayaran yang ditahan admin bukan pekerjaan selesai atau payout cair.
 - [x] Form buyer, onboarding/listing provider, quote, payout, unggah bukti, chat, sengketa, dan pembatalan diberi label yang terlihat atau nama aksesibel; ringkasan aktivitas request dapat dibuka/tutup untuk mengurangi kepadatan tanpa menyembunyikan aksi transaksi.
 - [x] Tambahkan tes regresi untuk reset seluruh filter katalog, retry/polling QRIS, status dan timeline pembayaran jasa, serta label onboarding dan ringkasan request.
+
+
+## Audit katalog wisata dan input lokasi desa — 26 November 2026
+
+- [x] Halaman `/tourism` menampilkan peta dan destinasi yang berfungsi; marker mengarah ke detail, dan state tanpa koordinat menjelaskan titik yang belum tersedia.
+- [x] Kartu destinasi memiliki hierarki visual yang rapi, responsif, dan hanya menampilkan data fasilitas/kunjungan yang benar; jangan menampilkan rating statis yang tidak bersumber dari ulasan.
+- [x] Filter pencarian, desa, radius, urutan, dan fasilitas tertata responsif serta aksesibel; pilihan **Terbaru** mengurutkan menggunakan waktu pembuatan data.
+- [x] Admin desa dapat menempel tautan Google Maps lengkap untuk mengisi koordinat, melihat pin destinasi pada peta, dan memilih titik manual bila short link tidak membawa koordinat; titik valid wajib tersimpan bersama tautannya.

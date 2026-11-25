@@ -30,4 +30,6 @@ Prinsip implementasi:
 
 Menu bawah hanya menampilkan **Beranda**, **Jelajah**, **Pesanan**, dan **Akun**; Wisata tidak lagi menjadi item navigasi terpisah karena sudah tersedia sebagai layanan utama di homepage. Hub **Jelajah** pada `/products` menampilkan kartu **Wisata Desa** bersama kategori produk dan mengarah ke route wisata yang sudah ada.
 
-Halaman `/tourism` mempertahankan pencarian, filter desa, filter fasilitas, sorting, loading, dan empty state. Kartu daftar menggunakan `TourismCardCompact` sebagai kartu global eksplorasi. Tampilan memiliki tab aksesibel **Destinasi** dan **Peta**; mode Peta memakai `TourismMap` untuk marker wisata dan, bila desa dipilih serta memiliki koordinat, marker pusat desa.
+Halaman `/tourism` mempertahankan pencarian, filter desa, filter fasilitas, radius GPS, sorting, loading, dan empty state dengan tata letak filter responsif. Sorting **Terbaru** memakai timestamp `created_at`; kartu `TourismCardCompact` menampilkan fasilitas/lokasi dan tidak mengarang rating. Tampilan memiliki tab aksesibel **Destinasi** dan **Peta**; mode Peta memakai `TourismMap` berbasis OpenStreetMap, marker lokal yang membuka detail, serta marker pusat desa bila tersedia.
+
+Form admin desa menyimpan tautan Google Maps dan koordinat destinasi. URL Google Maps lengkap mengekstrak koordinat ke database lalu langsung memperbarui marker preview; short link yang tidak membawa koordinat meminta admin memasang pin pada peta sebelum penyimpanan, tanpa memperluas pilot Google Maps checkout ke permukaan peta lain.
