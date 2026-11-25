@@ -9,6 +9,8 @@ const merchantLayout = readFileSync(resolve(process.cwd(), 'src/components/merch
 const alarmActivationDialog = readFileSync(resolve(process.cwd(), 'src/components/notifications/AlarmActivationDialog.tsx'), 'utf8');
 const merchantPushMigration = readFileSync(resolve(process.cwd(), 'archive/supabase/migrations/20261005124500_merchant_order_push_notification.sql'), 'utf8');
 const merchantPushBundle = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/75_20261005124500_merchant_order_push_notification.sql'), 'utf8');
+const paidOrderAlarmMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/182_20261125080000_merchant_alerts_after_payment_success.sql'), 'utf8');
+const paymentReceivedMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/149_20261121123000_gdc_qris_mpm_settlement_lifecycle.sql'), 'utf8');
 const merchantSettingsPage = readFileSync(resolve(process.cwd(), 'src/pages/merchant/MerchantSettingsPage.tsx'), 'utf8');
 const notificationWorker = readFileSync(resolve(process.cwd(), 'supabase/functions/process-notification-queue/index.ts'), 'utf8');
 const merchantAlarmHook = readFileSync(resolve(process.cwd(), 'src/hooks/useMerchantOrderAlarm.ts'), 'utf8');
@@ -71,22 +73,26 @@ describe('courier background alarm contract', () => {
     expect(alarmActivationDialog).toContain('Daftarkan push background');
   });
 
-  it('automatically plays the merchant alarm for a newly pending realtime order', () => {
-    expect(merchantAlarmHook).toContain("event: 'INSERT', schema: 'public', table: 'orders'");
+  it('automatically plays the merchant alarm only when an order payment is confirmed PAID', () => {
+    expect(merchantAlarmHook).toContain("event: 'UPDATE', schema: 'public', table: 'orders'");
     expect(merchantAlarmHook).toContain("void playOrderNotificationSound('merchant')");
-    expect(merchantAlarmHook).toContain('new Notification');
-    expect(merchantAlarmHook).toContain("const PENDING_STATUSES = ['NEW', 'PENDING_CONFIRMATION', 'PENDING_PAYMENT']");
+    expect(merchantAlarmHook).toContain(".eq('payment_status', 'PAID')");
+    expect(merchantAlarmHook).toContain('isMerchantOrderPaymentSuccessful(order)');
+    expect(merchantAlarmHook).not.toContain("event: 'INSERT', schema: 'public', table: 'orders'");
+    expect(merchantAlarmHook).not.toContain('PENDING_STATUSES');
+    expect(merchantAlarmHook).toContain("toast.success('Pembayaran berhasil — pesanan siap diproses'");
   });
 
-  it('reconciles unseen pending orders after realtime reconnects or the page resumes', () => {
-    expect(merchantAlarmHook).toContain('seedPendingOrders(true)');
+  it('reconciles unseen paid orders after realtime reconnects or the page resumes', () => {
+    expect(merchantAlarmHook).toContain('seedPaidOrders(true)');
+    expect(merchantAlarmHook).toContain('reconcilePaidOrders(true)');
     expect(merchantAlarmHook).toContain("window.addEventListener('online', reconcileWhenResumed)");
     expect(merchantAlarmHook).toContain("document.addEventListener('visibilitychange', handleVisibilityChange)");
   });
 
-  it('polls only the signed-in merchant inbox if Realtime silently misses a new order', () => {
+  it('polls only the signed-in merchant paid-order inbox if Realtime misses a payment update', () => {
     expect(merchantAlarmHook).toContain("setInterval(() =>");
-    expect(merchantAlarmHook).toContain('reconcilePendingOrders(true)');
+    expect(merchantAlarmHook).toContain('reconcilePaidOrders(true)');
     expect(merchantAlarmHook).toContain(".eq('merchant_id', merchantId)");
     expect(merchantAlarmHook).toContain('window.clearInterval(refreshTimer)');
   });
@@ -112,12 +118,15 @@ describe('courier background alarm contract', () => {
     expect(orderAlarmSettingsControl).toContain('Saat aplikasi ditutup, suara mengikuti notifikasi sistem perangkat.');
   });
 
-  it('queues merchant order push delivery on the server', () => {
+  it('retires unpaid order-created alerts while retaining the verified payment-success push', () => {
     expect(merchantPushMigration).toContain("'new_merchant_order'");
-    expect(merchantPushMigration).toContain("'push'");
-    expect(merchantPushMigration).toContain('notification_delivery_jobs');
-    expect(merchantPushMigration).toContain("'/merchant/orders?orderId=' || NEW.id::TEXT");
-    expect(merchantPushMigration).toContain('CREATE TRIGGER order_notification_trigger');
+    expect(paidOrderAlarmMigration).toContain('CREATE OR REPLACE FUNCTION public.notify_order_change()');
+    expect(paidOrderAlarmMigration).toContain('CREATE TRIGGER order_notification_trigger');
+    expect(paidOrderAlarmMigration).not.toContain("'new_merchant_order'");
+    expect(paidOrderAlarmMigration).not.toContain('notification_delivery_jobs');
+    expect(paidOrderAlarmMigration).toContain("IF TG_OP = 'UPDATE' AND OLD.status IS DISTINCT FROM NEW.status THEN");
+    expect(paymentReceivedMigration).toContain("IF NOT (NEW.payment_status = 'PAID' AND OLD.payment_status IS DISTINCT FROM 'PAID') THEN");
+    expect(paymentReceivedMigration).toContain("'payment_received_merchant'");
     expect(merchantPushBundle).toContain('EXECUTE FUNCTION public.notify_order_change();\n$bootstrap_sql_merchant_order_push$;');
     expect(merchantPushBundle).not.toContain('$$$bootstrap_sql_merchant_order_push$;');
   });
