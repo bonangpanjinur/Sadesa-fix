@@ -63,6 +63,8 @@ describe('TourismDetail', () => {
         select: vi.fn(() => query),
         eq: vi.fn(() => query),
         maybeSingle: mocks.maybeSingle,
+        then: vi.fn((onFulfilled: (value: { data: never[]; error: null }) => unknown) =>
+          Promise.resolve(onFulfilled({ data: [], error: null }))),
       };
       return query;
     });

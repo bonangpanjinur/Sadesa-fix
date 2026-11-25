@@ -24,6 +24,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { TourismCard } from '@/components/TourismCard';
 import { TourismMap } from '@/components/village/TourismMap';
 import { VerifiedBadge } from '@/components/merchant/VerifiedBadge';
+import { VillageGuides } from '@/components/village/VillageGuides';
 import type { Tourism } from '@/types';
 import { getJakartaParts, getMerchantOperatingStatus, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
 
@@ -71,6 +72,7 @@ export default function VillageDetailPage() {
   const [stats, setStats] = useState({ totalTourism: 0, totalMerchants: 0, totalViews: 0 });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'tourism' | 'merchants'>('tourism');
+  const [merchantCategory, setMerchantCategory] = useState('');
 
   useEffect(() => {
     async function loadData() {
@@ -211,6 +213,11 @@ export default function VillageDetailPage() {
     }
     loadData();
   }, [id]);
+
+  const merchantCategories = Array.from(new Set(merchants.map((merchant) => merchant.business_category).filter((category): category is string => Boolean(category))));
+  const visibleMerchants = merchantCategory
+    ? merchants.filter((merchant) => merchant.business_category === merchantCategory)
+    : merchants;
 
   if (loading) {
     return (
@@ -362,6 +369,11 @@ export default function VillageDetailPage() {
           )}
 
           {/* Village Location & Tourism Map */}
+          <div className="mb-4">
+            <VillageGuides villageId={village.id} />
+          </div>
+
+          {/* Village Location & Tourism Map */}
           <div className="bg-card rounded-2xl p-4 shadow-sm border border-border mb-4">
             <h3 className="font-semibold text-foreground mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
@@ -411,7 +423,7 @@ export default function VillageDetailPage() {
               className="flex-1"
             >
               <Store className="h-4 w-4 mr-2" />
-              Toko ({merchants.length})
+              BUMDes & Produk Desa ({merchants.length})
             </Button>
           </div>
 
@@ -432,8 +444,18 @@ export default function VillageDetailPage() {
 
           {activeTab === 'merchants' && (
             <div className="space-y-3 pb-6">
-              {merchants.length > 0 ? (
-                merchants.map(merchant => (
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
+                <h2 className="font-semibold text-foreground">Belanja Produk Lokal Desa</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Temukan kerajinan, oleh-oleh, makanan khas, hasil bumi, dan produk lainnya dari toko serta pelaku usaha desa. Buka toko untuk melihat katalog produknya.</p>
+              </div>
+              {merchantCategories.length > 0 && (
+                <div className="flex flex-wrap gap-2" aria-label="Filter kategori usaha">
+                  <Button size="sm" variant={!merchantCategory ? 'default' : 'outline'} onClick={() => setMerchantCategory('')}>Semua</Button>
+                  {merchantCategories.map((category) => <Button key={category} size="sm" variant={merchantCategory === category ? 'default' : 'outline'} onClick={() => setMerchantCategory(category)}>{category}</Button>)}
+                </div>
+              )}
+              {visibleMerchants.length > 0 ? (
+                visibleMerchants.map(merchant => (
                   <Link key={merchant.id} to={`/merchant/${merchant.slug || merchant.id}`}>
                     <Card className="overflow-hidden hover:shadow-md transition-shadow">
                       <CardContent className="p-3">
