@@ -1721,6 +1721,14 @@
       ],
       "sha256": "ddeb24a6b3e2beac3a449a1893556a2d55c5fdafc0e4080befceea568e8bcae3",
       "bytes": 1542
+    },
+    {
+      "file": "183_20261125123000_village_category.sql",
+      "source_files": [
+        "183_20261125123000_village_category.sql"
+      ],
+      "sha256": "e3d3dd2e6d56a5c60cf62863351adb6d8be28ae5572f7f0f7f471a3c7c38ffbb",
+      "bytes": 509
     }
   ]
 }

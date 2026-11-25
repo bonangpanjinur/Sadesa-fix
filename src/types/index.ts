@@ -3,6 +3,7 @@
 export interface Village {
   id: string;
   name: string;
+  category?: string | null;
   province?: string;
   district: string;
   regency: string;

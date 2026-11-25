@@ -3407,6 +3407,7 @@ export type Database = {
           contact_name: string | null
           contact_phone: string | null
           created_at: string
+          village_category: string | null
           description: string | null
           district: string
           id: string
@@ -3431,6 +3432,7 @@ export type Database = {
           contact_name?: string | null
           contact_phone?: string | null
           created_at?: string
+          village_category?: string | null
           description?: string | null
           district: string
           id?: string
@@ -3455,6 +3457,7 @@ export type Database = {
           contact_name?: string | null
           contact_phone?: string | null
           created_at?: string
+          village_category?: string | null
           description?: string | null
           district?: string
           id?: string
