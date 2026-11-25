@@ -41,4 +41,14 @@ describe('Service dynamic QRIS contract', () => {
     expect(dialog).toContain('(statusRef.current && terminal(statusRef.current))');
     expect(dialog).toContain('statusRef.current && terminal(statusRef.current)');
   });
+
+  it('restarts QR creation and single polling lifecycle after initialization retry', () => {
+    expect(dialog).toContain('const [retryNonce, setRetryNonce] = useState(0)');
+    expect(dialog).toContain('}, [open, requestId, retryNonce]);');
+    expect(dialog).toContain('setRetryNonce((value) => value + 1)');
+    expect(dialog).toContain('createOrGetServiceQrisMpm(requestId)');
+    expect(dialog).toContain('window.setInterval');
+    expect(dialog).toContain('queryServiceQrisMpmStatus(requestId)');
+    expect(dialog).toContain('window.clearInterval(timer)');
+  });
 });

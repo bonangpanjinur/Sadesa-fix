@@ -23,6 +23,18 @@ describe('service marketplace phase 2 UI contracts', () => {
     expect(getServiceNextAction({ status: 'WAITING_PAYMENT' }, 'requester')).toContain('unggah bukti');
     expect(getServiceNextAction({ status: 'APPROVED_TO_START' }, 'provider')).toContain('Mulai pekerjaan');
   });
+  it('distinguishes money held by admin from completed work or released provider payout', () => {
+    const requesterAction = getServiceNextAction({ status: 'PAID_TO_ADMIN' }, 'requester');
+    const providerAction = getServiceNextAction({ status: 'PAID_TO_ADMIN' }, 'provider');
+    const paymentStep = buildServiceTimeline({ status: 'PAID_TO_ADMIN' }).find((item) => item.key === 'WAITING_PAYMENT');
+    expect(requesterAction).toContain('belum berarti pekerjaan selesai');
+    expect(requesterAction).toContain('payout penyedia sudah cair');
+    expect(providerAction).toContain('ditahan admin');
+    expect(paymentStep?.label).toBe('Dana diterima admin');
+    expect(paymentStep?.description).toContain('belum berarti pekerjaan selesai');
+    expect(paymentStep?.tone).toBe('current');
+    expect(buildServiceTimeline({ status: 'APPROVED_TO_START' }).find((item) => item.key === 'APPROVED_TO_START')?.tone).toBe('current');
+  });
   it('builds a timeline with a current state and pending future states', () => {
     const timeline = buildServiceTimeline({ status: 'IN_PROGRESS' });
     expect(timeline.find((item) => item.key === 'IN_PROGRESS')?.tone).toBe('current');

@@ -45,3 +45,15 @@
 - [x] Tautkan alert hanya ke tab yang benar-benar tersedia; exception backlog membuka antrean `status=ALL`.
 - [x] Tambahkan contract/component test untuk authorization, audit/idempotency, redaction, success/error path, dan deep link.
 - [x] Luluskan test terarah, TypeScript, lint, build, validator migration/bootstrap, dan `git diff --check`; tinjau responsivitas UI.
+
+
+## UI/UX penyedia jasa — hasil implementasi audit
+
+- [x] Reset katalog membersihkan kata kunci, kategori, satuan, area, batas harga, rating, radius, dan konteks filter provider; kontrol reset tersedia di area filter, dengan label pencarian yang aksesibel.
+- [x] Copy kartu beranda tidak lagi menjanjikan penyewaan yang belum dapat dipesan; listing sewa tetap menjelaskan bahwa alurnya belum tersedia.
+- [x] Profil provider mengarahkan ke katalog jasa umum, sehingga profil tanpa listing aktif tidak membawa pembeli ke hasil kosong yang terkunci.
+- [x] Detail jasa menampilkan satuan dan tarif minimum, jumlah minimum, batas bahwa tarif bukan harga final, estimasi minimum yang transparan, serta label dan validasi field request termasuk field yang tampil menurut satuan.
+- [x] Dialog QRIS mengulang pembuatan/memperoleh QR dan menginisialisasi ulang polling setelah retry, dengan cleanup timer pada pergantian request atau penutupan dialog.
+- [x] Status `PAID_TO_ADMIN`, `APPROVED_TO_START`, dan progres berikutnya dibedakan pada aksi dan timeline: pembayaran yang ditahan admin bukan pekerjaan selesai atau payout cair.
+- [x] Form buyer, onboarding/listing provider, quote, payout, unggah bukti, chat, sengketa, dan pembatalan diberi label yang terlihat atau nama aksesibel; ringkasan aktivitas request dapat dibuka/tutup untuk mengurangi kepadatan tanpa menyembunyikan aksi transaksi.
+- [x] Tambahkan tes regresi untuk reset seluruh filter katalog, retry/polling QRIS, status dan timeline pembayaran jasa, serta label onboarding dan ringkasan request.

@@ -19,6 +19,7 @@ export function ServiceQrisPaymentDialog({ requestId, open, onOpenChange, onPaid
   const [payment, setPayment] = useState<ServiceQrisMpmPayment | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
   const onPaidRef = useRef(onPaid);
   const notifiedRef = useRef(false);
   const statusRef = useRef<ServiceQrisMpmPayment['status'] | null>(null);
@@ -56,12 +57,12 @@ export function ServiceQrisPaymentDialog({ requestId, open, onOpenChange, onPaid
         .finally(() => { checking = false; });
     }, 5000);
     return () => { cancelled = true; window.clearInterval(timer); };
-  }, [open, requestId]);
+  }, [open, requestId, retryNonce]);
 
   const status = payment?.status;
   const statusCopy = status === 'PAID'
     ? 'Pembayaran terverifikasi. Request jasa siap diproses.'
-    : status === 'PAID_REVIEW'
+      : status === 'PAID_REVIEW'
       ? 'Dana terdeteksi, tetapi request perlu pemeriksaan admin. Jangan membayar ulang.'
       : status === 'FAILED'
         ? 'Pembayaran gagal. Tutup dialog lalu coba buat QR baru atau gunakan transfer manual.'
@@ -90,7 +91,7 @@ export function ServiceQrisPaymentDialog({ requestId, open, onOpenChange, onPaid
         {payment.reference_no && <p className="break-all text-center text-xs text-muted-foreground">Referensi GDC: {payment.reference_no}</p>}
         {payment.status === 'PENDING' && <p className="text-center text-xs text-muted-foreground">Status diperiksa otomatis setiap beberapa detik. Jangan membayar dua kali.</p>}
       </div>}
-      {!payment && error && <Button variant="outline" onClick={() => { setError(null); setLoading(true); if (requestId) void createOrGetServiceQrisMpm(requestId).then(setPayment).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : 'QRIS jasa belum dapat dibuat.')).finally(() => setLoading(false)); }} className="gap-2"><RefreshCw className="h-4 w-4" />Coba lagi</Button>}
+      {!payment && error && <Button variant="outline" onClick={() => { setError(null); setLoading(true); setRetryNonce((value) => value + 1); }} className="gap-2"><RefreshCw className="h-4 w-4" />Coba lagi</Button>}
     </DialogContent>
   </Dialog>;
 }

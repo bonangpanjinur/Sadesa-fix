@@ -19,7 +19,7 @@ export type ServiceTimelineEvent = {
 export const SERVICE_STATUS_LABELS: Record<string, string> = {
   NEGOTIATING: 'Negosiasi',
   WAITING_PAYMENT: 'Menunggu pembayaran',
-  PAID_TO_ADMIN: 'Dana diterima admin',
+  PAID_TO_ADMIN: 'Dana dibayar ke admin',
   APPROVED_TO_START: 'Siap dimulai',
   IN_PROGRESS: 'Sedang dikerjakan',
   WAITING_CONFIRMATION: 'Menunggu konfirmasi',
@@ -58,9 +58,10 @@ export function getServiceNextAction(request: ServiceRequestUiState, actor: 'req
     return 'Tunggu respons pihak lain dalam negosiasi.';
   }
   if (request.status === 'WAITING_PAYMENT') return actor === 'requester' ? 'Bayar dan unggah bukti transfer.' : 'Tunggu pembayaran requester diverifikasi admin.';
-  if (request.status === 'PAID_TO_ADMIN' || request.status === 'APPROVED_TO_START') return actor === 'provider' ? 'Mulai pekerjaan setelah pembayaran diverifikasi.' : 'Tunggu penyedia memulai pekerjaan.';
+  if (request.status === 'PAID_TO_ADMIN') return actor === 'provider' ? 'Dana sudah dibayar dan ditahan admin; mulai pekerjaan sesuai kesepakatan.' : 'Pembayaran sudah diterima admin dan ditahan selama pekerjaan berlangsung; ini belum berarti pekerjaan selesai atau payout penyedia sudah cair.';
+  if (request.status === 'APPROVED_TO_START') return actor === 'provider' ? 'Mulai pekerjaan sesuai kesepakatan; pembayaran sudah diverifikasi dan dana masih ditahan admin.' : 'Pembayaran sudah diverifikasi. Tunggu penyedia memulai pekerjaan; dana masih ditahan admin.';
   if (request.status === 'IN_PROGRESS') return actor === 'provider' ? 'Selesaikan pekerjaan dan konfirmasi.' : 'Pantau pekerjaan dan komunikasikan kebutuhan.';
-  if (request.status === 'WAITING_CONFIRMATION') return actor === 'requester' && !request.requester_completed ? 'Konfirmasi pekerjaan selesai atau buka sengketa.' : 'Tunggu konfirmasi requester dan payout admin.';
+  if (request.status === 'WAITING_CONFIRMATION') return actor === 'requester' && !request.requester_completed ? 'Periksa hasil pekerjaan, lalu konfirmasi selesai atau buka sengketa. Payout belum dinyatakan cair.' : 'Konfirmasi penyedia sudah tersimpan; tunggu requester memeriksa hasil dan konfirmasi. Payout belum dinyatakan cair.';
   if (request.status === 'DISPUTED') return 'Tunggu peninjauan admin; gunakan chat untuk bukti tambahan.';
   if (request.status === 'COMPLETED') return 'Transaksi selesai.';
   if (request.status === 'CANCELLED') return request.cancellation_reason ? `Dibatalkan: ${request.cancellation_reason}` : 'Transaksi dibatalkan.';
@@ -71,18 +72,26 @@ export function getServiceNextAction(request: ServiceRequestUiState, actor: 'req
 export function buildServiceTimeline(request: ServiceRequestUiState): ServiceTimelineEvent[] {
   const steps = [
     { key: 'NEGOTIATING', label: 'Request dibuat', description: 'Detail kebutuhan dan harga sedang disepakati.' },
-    { key: 'WAITING_PAYMENT', label: 'Pembayaran', description: 'Requester membayar dan admin memverifikasi dana.' },
+    { key: 'WAITING_PAYMENT', label: 'Pembayaran & dana ditahan', description: 'Requester membayar; setelah diverifikasi, dana diterima dan ditahan admin. Ini bukan tanda pekerjaan selesai atau payout cair.' },
+    { key: 'APPROVED_TO_START', label: 'Siap dimulai', description: 'Pembayaran diverifikasi; dana tetap ditahan admin saat penyedia mulai bekerja.' },
     { key: 'IN_PROGRESS', label: 'Pekerjaan', description: 'Penyedia mengerjakan layanan yang disepakati.' },
     { key: 'WAITING_CONFIRMATION', label: 'Konfirmasi', description: 'Kedua pihak mengonfirmasi hasil pekerjaan.' },
-    { key: 'COMPLETED', label: 'Selesai', description: 'Payout dan penyelesaian transaksi diproses.' },
+    { key: 'COMPLETED', label: 'Selesai', description: 'Pekerjaan dan transaksi telah dikonfirmasi selesai.' },
   ];
   if (request.status === 'CANCELLED' || request.status === 'REFUNDED' || request.status === 'DISPUTED') {
     return [{ key: request.status, label: SERVICE_STATUS_LABELS[request.status] || request.status, description: getServiceNextAction(request, 'requester'), tone: request.status === 'DISPUTED' ? 'danger' : 'current' }];
   }
   const order = ['NEGOTIATING', 'WAITING_PAYMENT', 'PAID_TO_ADMIN', 'APPROVED_TO_START', 'IN_PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED'];
   const currentIndex = order.indexOf(request.status);
-  return steps.map((step, index) => ({
+  return steps.map((step) => ({
     ...step,
-    tone: currentIndex >= order.indexOf(step.key) ? (request.status === step.key ? 'current' : 'complete') : 'pending',
+    ...(step.key === 'WAITING_PAYMENT' && ['PAID_TO_ADMIN', 'APPROVED_TO_START', 'IN_PROGRESS', 'WAITING_CONFIRMATION', 'COMPLETED'].includes(request.status)
+      ? { label: 'Dana diterima admin', description: 'Pembayaran terverifikasi dan dana ditahan admin selama pekerjaan berlangsung; belum berarti pekerjaan selesai atau payout provider cair.' }
+      : {}),
+    tone: request.status === 'PAID_TO_ADMIN' && step.key === 'WAITING_PAYMENT'
+      ? 'current'
+      : currentIndex >= order.indexOf(step.key)
+        ? (request.status === step.key ? 'current' : 'complete')
+        : 'pending',
   }));
 }

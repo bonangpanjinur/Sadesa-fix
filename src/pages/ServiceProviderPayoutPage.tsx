@@ -120,6 +120,8 @@ function ServiceProviderPayoutContent() {
         <p className="mt-2 text-sm text-muted-foreground">Payout manual hanya dapat dimulai setelah admin memverifikasi rekening atau referensi QRIS. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
       </div>
 
+      <div role="note" className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"><p className="font-semibold">Status di halaman ini adalah status verifikasi metode.</p><p className="mt-1 text-blue-900/80">Metode terverifikasi tidak berarti transfer tertentu sudah tersedia atau selesai. Status setiap payout mengikuti riwayat transaksi dan proses admin.</p></div>
+
       <Card className="mb-6 rounded-3xl">
         <CardHeader><CardTitle>{form.id ? 'Perbarui metode payout' : 'Ajukan metode payout'}</CardTitle></CardHeader>
         <CardContent>
@@ -132,13 +134,13 @@ function ServiceProviderPayoutContent() {
                 </select>
               </label>
               <label className="space-y-1 text-sm font-medium">Nama bank / penyedia
-                <Input required minLength={2} maxLength={80} value={form.providerName} onChange={(event) => setForm((current) => ({ ...current, providerName: event.target.value }))} placeholder="Contoh: BRI, BCA, atau nama penyedia" />
+                <Input required minLength={2} maxLength={80} aria-label="Nama bank atau penyedia pembayaran" value={form.providerName} onChange={(event) => setForm((current) => ({ ...current, providerName: event.target.value }))} placeholder="Contoh: BRI, BCA, atau nama penyedia" />
               </label>
               <label className="space-y-1 text-sm font-medium">Nama pemilik
-                <Input required minLength={2} maxLength={120} value={form.accountHolderName} onChange={(event) => setForm((current) => ({ ...current, accountHolderName: event.target.value }))} autoComplete="name" />
+                <Input required minLength={2} maxLength={120} aria-label="Nama pemilik rekening atau akun" value={form.accountHolderName} onChange={(event) => setForm((current) => ({ ...current, accountHolderName: event.target.value }))} autoComplete="name" />
               </label>
               <label className="space-y-1 text-sm font-medium">Nomor rekening / referensi QRIS
-                <Input required minLength={4} maxLength={100} value={form.accountReference} onChange={(event) => setForm((current) => ({ ...current, accountReference: event.target.value }))} autoComplete="off" inputMode="text" placeholder={form.id ? 'Masukkan ulang nilai lengkap untuk mengganti' : 'Nomor hanya dikirim saat disimpan'} />
+                <Input required minLength={4} maxLength={100} aria-label="Nomor rekening atau referensi QRIS" value={form.accountReference} onChange={(event) => setForm((current) => ({ ...current, accountReference: event.target.value }))} autoComplete="off" inputMode="text" placeholder={form.id ? 'Masukkan ulang nilai lengkap untuk mengganti' : 'Nomor hanya dikirim saat disimpan'} />
               </label>
             </div>
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">

@@ -50,6 +50,9 @@ describe('service marketplace UX improvements', () => {
     expect(providerRegistration).toContain('{post.skills.length} dipilih');
     expect(providerRegistration).toContain('applicationError');
     expect(providerRegistration).toContain('Coba lagi');
+    expect(providerRegistration).toContain('Nama penyedia / nama usaha<Input aria-label=');
+    expect(providerRegistration).toContain('Nomor WhatsApp<Input aria-label=');
+    expect(providerRegistration).toContain('Harga minimum jasa (Rp)<Input aria-label=');
   });
 
   it('shows the parent category alongside registered skills and public service listings', () => {
@@ -61,6 +64,31 @@ describe('service marketplace UX improvements', () => {
     expect(serviceListings).toContain('service_categories(name)');
     expect(serviceListings).toContain('service_categories?.name');
     expect(servicesPage).toContain('service_categories!inner(name,slug,is_active)');
+  });
+
+  it('resets every catalog filter including radius and provider query context', () => {
+    const resetStart = servicesPage.indexOf('function resetFilters() {');
+    const resetEnd = servicesPage.indexOf('\n  }', resetStart);
+    const resetFilters = resetStart >= 0 && resetEnd > resetStart
+      ? servicesPage.slice(resetStart, resetEnd)
+      : '';
+    expect(resetFilters).toContain("setSearch('')");
+    expect(resetFilters).toContain("setSelectedCategoryId('all')");
+    expect(resetFilters).toContain("setSelectedUnit('all')");
+    expect(resetFilters).toContain("setServiceArea('')");
+    expect(resetFilters).toContain("setMaximumPrice('')");
+    expect(resetFilters).toContain("setMinimumRating('0')");
+    expect(resetFilters).toContain("setServiceRadius('all')");
+    expect(resetFilters).toContain('clearProviderFilter()');
+    expect(servicesPage).toContain('Reset semua filter');
+  });
+
+  it('keeps request activity compact while letting buyers expand transaction details', () => {
+    const requesterPage = read('src/pages/ServiceRequestsPage.tsx');
+    expect(requesterPage).toContain('<details className="rounded-2xl border border-emerald-100 p-4">');
+    expect(requesterPage).toContain('Rincian pekerjaan, harga, dan progres');
+    expect(requesterPage).toContain('Total pembayaran buyer');
+    expect(requesterPage).toContain('Batalkan request jasa?');
   });
 
   it('communicates partial listing saves and gates payout on provider eligibility', () => {

@@ -24,7 +24,7 @@ const serviceCardDescriptions: Record<HomepageServiceCardId, string> = {
   ojek: 'Antar & jemput',
   shopping: 'Produk unggulan warga',
   tourism: 'Jelajahi desa',
-  services: 'Jasa dan sewa terdekat',
+  services: 'Temukan jasa warga',
 };
 
 const serviceCardStyles: Record<HomepageServiceCardId, { tile: string; icon: string }> = {
