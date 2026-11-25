@@ -6,6 +6,7 @@ import { Loader2, MapPin, ExternalLink, Home } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
 import type { Tourism } from '@/types';
+import { getTourismPath } from '@/lib/tourismRoutes';
 
 // Fix for default marker icons in Leaflet with Vite
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
@@ -176,7 +177,7 @@ export function TourismMap({ tourismSpots, villageCenter, height = '300px' }: To
                     👁 {spot.viewCount.toLocaleString('id-ID')} views
                   </p>
                 )}
-                <Link to={`/tourism/${spot.id}`}>
+                <Link to={getTourismPath(spot)}>
                   <Button size="sm" variant="outline" className="w-full text-xs">
                     <ExternalLink className="h-3 w-3 mr-1.5" />
                     Lihat Detail

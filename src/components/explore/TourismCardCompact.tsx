@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { MapPin, Eye, Star } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { Tourism } from '@/types';
+import { getTourismPath } from '@/lib/tourismRoutes';
 
 interface TourismCardCompactProps {
   tourism: Tourism;
@@ -16,7 +17,7 @@ export function TourismCardCompact({ tourism, index = 0 }: TourismCardCompactPro
       transition={{ duration: 0.3, delay: index * 0.08 }}
     >
       <Link
-        to={`/tourism/${tourism.id}`}
+        to={getTourismPath(tourism)}
         className="flex gap-3 bg-card rounded-xl p-3 border border-border shadow-sm hover:shadow-md transition-shadow group"
       >
         <div className="w-24 h-20 rounded-lg overflow-hidden flex-shrink-0">

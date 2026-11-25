@@ -20,6 +20,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { getTourismPath } from '@/lib/tourismRoutes';
 
 // Halaman yang memiliki SEO konfigurasi / Pages with SEO configuration
 const PREDEFINED_PAGES = [
@@ -297,7 +298,7 @@ export default function AdminSEOPage() {
       const [products, merchants, tourism] = await Promise.all([
         supabase.from('products').select('id,updated_at').eq('is_active', true),
         supabase.from('merchants').select('id,updated_at').eq('registration_status', 'APPROVED'),
-        supabase.from('tourism').select('id,updated_at').eq('is_active', true),
+        supabase.from('tourism').select('id,name,updated_at').eq('is_active', true),
       ]);
       const failed = [products, merchants, tourism].find((result) => result.error);
       if (failed?.error) throw failed.error;
@@ -307,7 +308,7 @@ export default function AdminSEOPage() {
         ...PREDEFINED_PAGES.map((page) => ({ path: page.path, updatedAt: new Date().toISOString() })),
         ...(products.data || []).map((row) => ({ path: `/product/${row.id}`, updatedAt: row.updated_at })),
         ...(merchants.data || []).map((row) => ({ path: `/merchant/${row.id}`, updatedAt: row.updated_at })),
-        ...(tourism.data || []).map((row) => ({ path: `/tourism/${row.id}`, updatedAt: row.updated_at })),
+        ...(tourism.data || []).map((row) => ({ path: getTourismPath(row), updatedAt: row.updated_at })),
       ];
       const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map(({ path, updatedAt }) => `\n  <url><loc>${origin}${path}</loc><lastmod>${updatedAt ? new Date(updatedAt).toISOString() : new Date().toISOString()}</lastmod></url>`).join('')}\n</urlset>`;
       const blob = new Blob([xml], { type: 'application/xml' });
