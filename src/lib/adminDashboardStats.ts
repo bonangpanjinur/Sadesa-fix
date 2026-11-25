@@ -45,3 +45,8 @@ export function isCompletedToday(order: DashboardOrderTimestamps, now = new Date
   const { start, end } = getLocalDayBounds(now);
   return completedAt >= start && completedAt < end;
 }
+
+/** Preserve query failures as unavailable data instead of presenting them as a real zero. */
+export function exactCountOrNull(count: number | null, error: unknown): number | null {
+  return error ? null : count ?? 0;
+}

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { getLocalDayBounds, isCompletedToday } from '@/lib/adminDashboardStats';
+import { getLocalDayBounds, isCompletedToday, exactCountOrNull } from '@/lib/adminDashboardStats';
 
 export interface RealtimeStats {
   // Orders
@@ -22,10 +22,17 @@ export interface RealtimeStats {
   availableCouriers: number;
   pendingCouriers: number;
   
-  totalVillages: number;
-  activeVillages: number;
-  pendingVillages: number;
-  
+  totalVillages: number | null;
+  activeVillages: number | null;
+  pendingVillages: number | null;
+
+  totalServiceProviders: number | null;
+  activeServiceProviders: number | null;
+  pendingServiceProviders: number | null;
+
+  totalTourism: number | null;
+  activeTourism: number | null;
+
   totalProducts: number;
   activeProducts: number;
   
@@ -57,6 +64,11 @@ export function useRealtimeStats() {
     totalVillages: 0,
     activeVillages: 0,
     pendingVillages: 0,
+    totalServiceProviders: null,
+    activeServiceProviders: null,
+    pendingServiceProviders: null,
+    totalTourism: null,
+    activeTourism: null,
     totalProducts: 0,
     activeProducts: 0,
     lastUpdated: new Date(),
@@ -76,7 +88,14 @@ export function useRealtimeStats() {
         todayOrdersRes,
         merchantsRes,
         couriersRes,
-        villagesRes,
+        villagesTotalRes,
+        villagesActiveRes,
+        villagesPendingRes,
+        serviceProvidersTotalRes,
+        serviceProvidersActiveRes,
+        serviceProvidersPendingRes,
+        tourismTotalRes,
+        tourismActiveRes,
         productsRes,
       ] = await Promise.all([
         // All orders with status counts
@@ -87,17 +106,31 @@ export function useRealtimeStats() {
         supabase.from('merchants').select('id, status, registration_status'),
         // Couriers
         supabase.from('couriers').select('id, status, registration_status, is_available'),
-        // Villages
-        supabase.from('villages').select('id, is_active, registration_status'),
+        // Exact counts avoid the default PostgREST row cap hiding valid records.
+        supabase.from('villages').select('id', { count: 'exact', head: true }),
+        supabase.from('villages').select('id', { count: 'exact', head: true }).eq('is_active', true),
+        supabase.from('villages').select('id', { count: 'exact', head: true }).eq('registration_status', 'PENDING'),
+        // Service providers are separate from merchant/UMKM accounts.
+        supabase.from('service_profiles' as never).select('id' as never, { count: 'exact', head: true } as never),
+        supabase.from('service_profiles' as never).select('id' as never, { count: 'exact', head: true } as never).eq('verification_status', 'VERIFIED').eq('is_verified', true).eq('is_active', true),
+        supabase.from('service_profiles' as never).select('id' as never, { count: 'exact', head: true } as never).eq('verification_status', 'PENDING'),
+        // Tourism destinations are separate from the villages that host them.
+        supabase.from('tourism').select('id', { count: 'exact', head: true }),
+        supabase.from('tourism').select('id', { count: 'exact', head: true }).eq('is_active', true),
         // Products
         supabase.from('products').select('id, is_active'),
       ]);
+
+      [
+        ['desa', villagesTotalRes.error || villagesActiveRes.error || villagesPendingRes.error],
+        ['penyedia jasa', serviceProvidersTotalRes.error || serviceProvidersActiveRes.error || serviceProvidersPendingRes.error],
+        ['wisata', tourismTotalRes.error || tourismActiveRes.error],
+      ].forEach(([label, error]) => { if (error) console.warn(`Gagal memuat jumlah ${label}:`, error); });
 
       const orders = ordersRes.data || [];
       const todayOrders = todayOrdersRes.data || [];
       const merchants = merchantsRes.data || [];
       const couriers = couriersRes.data || [];
-      const villages = villagesRes.data || [];
       const products = productsRes.data || [];
 
       setStats({
@@ -120,10 +153,19 @@ export function useRealtimeStats() {
         pendingCouriers: couriers.filter(c => c.registration_status === 'PENDING').length,
         
         // Villages
-        totalVillages: villages.length,
-        activeVillages: villages.filter(v => v.is_active).length,
-        pendingVillages: villages.filter(v => v.registration_status === 'PENDING').length,
-        
+        totalVillages: exactCountOrNull(villagesTotalRes.count, villagesTotalRes.error),
+        activeVillages: exactCountOrNull(villagesActiveRes.count, villagesActiveRes.error),
+        pendingVillages: exactCountOrNull(villagesPendingRes.count, villagesPendingRes.error),
+
+        // Service providers
+        totalServiceProviders: exactCountOrNull(serviceProvidersTotalRes.count, serviceProvidersTotalRes.error),
+        activeServiceProviders: exactCountOrNull(serviceProvidersActiveRes.count, serviceProvidersActiveRes.error),
+        pendingServiceProviders: exactCountOrNull(serviceProvidersPendingRes.count, serviceProvidersPendingRes.error),
+
+        // Tourism destinations
+        totalTourism: exactCountOrNull(tourismTotalRes.count, tourismTotalRes.error),
+        activeTourism: exactCountOrNull(tourismActiveRes.count, tourismActiveRes.error),
+
         // Products
         totalProducts: products.length,
         activeProducts: products.filter(p => p.is_active).length,
@@ -247,6 +289,24 @@ export function useRealtimeStats() {
       )
       .subscribe();
     channels.push(productsChannel);
+
+    // Service provider profiles affect provider and verification KPI cards.
+    const serviceProvidersChannel = supabase
+      .channel('realtime-service-profiles')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'service_profiles' }, (payload) => {
+        fetchStats();
+      })
+      .subscribe();
+    channels.push(serviceProvidersChannel);
+
+    // Tourism listing changes affect destination counts independently of villages.
+    const tourismChannel = supabase
+      .channel('realtime-tourism')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'tourism' }, (payload) => {
+        fetchStats();
+      })
+      .subscribe();
+    channels.push(tourismChannel);
 
     // Cleanup
     return () => {
