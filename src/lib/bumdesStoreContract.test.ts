@@ -21,6 +21,8 @@ describe('BUMDes database security contract', () => {
     expect(migration).toContain('INSERT INTO public.bumdes_entities');
     expect(migration).toContain('SET is_bumdes = true');
     expect(migration).toContain('CREATE TRIGGER guard_merchant_bumdes_marker');
+    expect(migration).toContain('BEFORE INSERT OR UPDATE OF is_bumdes, village_id');
+    expect(migration).toContain("TG_OP = 'INSERT'");
   });
 
   it('keeps legal names out of anonymous access and restricts table writes', () => {

@@ -60,6 +60,13 @@ interface ReferralInfo {
   isLoading: boolean;
 }
 
+interface ManagedVillage {
+  id: string;
+  name: string;
+  district: string | null;
+  regency: string | null;
+}
+
 interface DraftData {
   referralCode: string;
   name: string;
@@ -118,6 +125,11 @@ export default function RegisterMerchantPage() {
   const [matchedVillage, setMatchedVillage] = useState<Village | null>(null);
   const [villageLoading, setVillageLoading] = useState(false);
   const [merchantLocation, setMerchantLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [isBumdes, setIsBumdes] = useState(false);
+  const [bumdesLegalName, setBumdesLegalName] = useState('');
+  const [bumdesVillageId, setBumdesVillageId] = useState('');
+  const [managedVillages, setManagedVillages] = useState<ManagedVillage[]>([]);
+  const [managedVillagesLoading, setManagedVillagesLoading] = useState(false);
   
   const [halalStatus, setHalalStatus] = useState<'NONE' | 'PENDING_VERIFICATION' | 'REQUESTED'>('NONE');
   const [halalCertUrl, setHalalCertUrl] = useState<string | undefined>(undefined);
@@ -369,6 +381,36 @@ export default function RegisterMerchantPage() {
     return () => { active = false; };
   }, [setValue, user]);
 
+  useEffect(() => {
+    if (!user) {
+      setManagedVillages([]);
+      return;
+    }
+    let active = true;
+    setManagedVillagesLoading(true);
+    void supabase
+      .from('user_villages')
+      .select('village_id, villages(id, name, district, regency)')
+      .eq('user_id', user.id)
+      .eq('role', 'admin_desa')
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          console.warn('Unable to load managed villages:', error);
+          setManagedVillages([]);
+          return;
+        }
+        const villages = (data ?? [])
+          .map((row) => row.villages as unknown as ManagedVillage | null)
+          .filter((village): village is ManagedVillage => Boolean(village?.id));
+        setManagedVillages(villages);
+      })
+      .then(() => {
+        if (active) setManagedVillagesLoading(false);
+      });
+    return () => { active = false; };
+  }, [user]);
+
   // Check if selected subdistrict matches any village in our DB
   useEffect(() => {
     const checkVillageMatch = async () => {
@@ -454,6 +496,15 @@ export default function RegisterMerchantPage() {
       return;
     }
 
+    if (isBumdes && !bumdesLegalName.trim()) {
+      toast.error('Nama legal BUMDes wajib diisi.');
+      return;
+    }
+    if (isBumdes && !bumdesVillageId) {
+      toast.error('Pilih desa yang dikelola untuk toko BUMDes.');
+      return;
+    }
+
     if (selectedCategories.some((category) => category.slug === 'kuliner') && halalStatus === 'NONE' && !ktpUrl) {
       toast.error('Foto KTP wajib diunggah untuk kategori kuliner yang belum memiliki sertifikat halal');
       return;
@@ -487,10 +538,12 @@ export default function RegisterMerchantPage() {
         return;
       }
 
-      const { data: merchantId, error } = await supabase.rpc('register_merchant_atomic', {
+      const rpcName = isBumdes ? 'register_bumdes_store_atomic' : 'register_merchant_atomic';
+      const { data: merchantId, error } = await supabase.rpc(rpcName as never, {
         p_user_id: user.id,
+        ...(isBumdes ? { p_legal_name: bumdesLegalName.trim() } : {}),
         p_name: data.name.trim(),
-        p_village_id: matchedVillage?.id || null,
+        p_village_id: isBumdes ? bumdesVillageId : (matchedVillage?.id || null),
         p_address: data.addressDetail.trim(),
         p_province: provinceName,
         p_city: cityName,
@@ -621,6 +674,34 @@ export default function RegisterMerchantPage() {
             <div className="flex items-center gap-2 mb-2">
               <Store className="w-5 h-5 text-primary" />
               <h3 className="font-semibold">Informasi Usaha</h3>
+            </div>
+
+            <div className="space-y-4 rounded-xl border border-primary/20 bg-primary/5 p-4">
+              <label className="flex cursor-pointer items-start gap-3">
+                <Checkbox checked={isBumdes} onCheckedChange={(checked) => setIsBumdes(Boolean(checked))} />
+                <span>
+                  <span className="block font-semibold">Daftarkan sebagai toko BUMDes</span>
+                  <span className="block text-xs text-muted-foreground">Khusus pengelola yang memiliki assignment Admin Desa pada desa terkait.</span>
+                </span>
+              </label>
+              {isBumdes && (
+                <div className="space-y-4 border-t border-primary/15 pt-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="bumdesLegalName">Nama legal badan usaha BUMDes</Label>
+                    <Input id="bumdesLegalName" value={bumdesLegalName} onChange={(event) => setBumdesLegalName(event.target.value)} placeholder="Contoh: BUMDes Sejahtera Makmur" minLength={3} maxLength={200} required />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="bumdesVillage">Desa yang dikelola</Label>
+                    <Select value={bumdesVillageId} onValueChange={setBumdesVillageId} disabled={managedVillagesLoading || managedVillages.length === 0}>
+                      <SelectTrigger id="bumdesVillage"><SelectValue placeholder={managedVillagesLoading ? 'Memuat desa...' : 'Pilih desa'} /></SelectTrigger>
+                      <SelectContent>
+                        {managedVillages.map((village) => <SelectItem key={village.id} value={village.id}>{village.name}{village.district ? ` · ${village.district}` : ''}{village.regency ? `, ${village.regency}` : ''}</SelectItem>)}
+                      </SelectContent>
+                    </Select>
+                    {!managedVillagesLoading && managedVillages.length === 0 && <p className="text-xs text-destructive">Akun ini belum memiliki desa dengan assignment Admin Desa.</p>}
+                  </div>
+                </div>
+              )}
             </div>
             
               <div className="space-y-2">

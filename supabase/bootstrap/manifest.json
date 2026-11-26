@@ -1743,8 +1743,8 @@
       "source_files": [
         "185_20261126070000_bumdes_store_onboarding.sql"
       ],
-      "sha256": "d372d6e26fb4b0602c00410b94a507dfcee7d5c1359183affd08add7fe82f915",
-      "bytes": 7562
+      "sha256": "47a03a17fc23da6f6d3b262cee93e5a7c6dca26cfd1289b2cb99594165f03aab",
+      "bytes": 7807
     },
     {
       "file": "186_20261126080000_bumdes_admin_operations.sql",

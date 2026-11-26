@@ -41,6 +41,7 @@ export default function DesaBumdesPage() {
         .from('merchants')
         .select('id, name, status, registration_status, business_category, is_bumdes')
         .eq('village_id', village.id)
+        .eq('is_bumdes', true)
         .order('name');
       if (merchantsError) throw merchantsError;
 
