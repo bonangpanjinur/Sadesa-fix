@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react';
-import { Mountain, Plus, Edit, MoreHorizontal, ImageIcon, Eye } from 'lucide-react';
+import { Mountain, Plus, Edit, MoreHorizontal, ImageIcon, Eye, LocateFixed, Loader2 } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
@@ -74,6 +74,7 @@ export default function DesaTourismPage() {
   const [editingTourism, setEditingTourism] = useState<TourismRow | null>(null);
   const [form, setForm] = useState<TourismForm>(defaultForm);
   const [filters, setFilters] = useState<TourismFilterOptions>(defaultFilters);
+  const [gettingGps, setGettingGps] = useState(false);
   const googleMapsUrl = form.google_maps_url.trim();
   const googleMapsUrlValid = isValidGoogleMapsUrl(googleMapsUrl);
   const googleMapsCoordinates = googleMapsUrlValid ? getGoogleMapsCoordinates(googleMapsUrl) : null;
@@ -104,6 +105,36 @@ export default function DesaTourismPage() {
     const coordinate = value.trim() === '' ? null : Number(value);
     if (coordinate != null && !Number.isFinite(coordinate)) return;
     setForm((previous) => ({ ...previous, [field]: coordinate }));
+  };
+
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      toast.error('Perangkat atau browser ini tidak mendukung pengambilan lokasi GPS.');
+      return;
+    }
+
+    setGettingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        setForm((previous) => ({ ...previous, location_lat: latitude, location_lng: longitude }));
+        setGettingGps(false);
+        toast.success('Lokasi GPS berhasil digunakan sebagai titik destinasi.');
+      },
+      (error) => {
+        setGettingGps(false);
+        if (error.code === error.PERMISSION_DENIED) {
+          toast.error('Izin lokasi ditolak. Aktifkan izin lokasi di browser, lalu coba lagi.');
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          toast.error('Lokasi GPS tidak tersedia. Pastikan layanan lokasi perangkat aktif.');
+        } else if (error.code === error.TIMEOUT) {
+          toast.error('Pengambilan lokasi GPS terlalu lama. Coba lagi di tempat dengan sinyal lebih baik.');
+        } else {
+          toast.error('Lokasi GPS gagal diperoleh. Silakan coba lagi.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
   };
 
   // Fetch village id
@@ -161,7 +192,7 @@ export default function DesaTourismPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!villageId || !form.name) throw new Error('Nama wisata wajib diisi');
-      if (!googleMapsUrlValid) throw new Error('Link Google Maps wajib menggunakan URL Google Maps yang valid');
+      if (googleMapsUrl && !googleMapsUrlValid) throw new Error('Link Google Maps harus menggunakan URL Google Maps yang valid');
       if (!selectedLocation) throw new Error('Titik koordinat wajib tersedia. Tempel link Google Maps lengkap atau pilih titik pada peta.');
       const tourismData = {
         name: form.name,
@@ -170,7 +201,7 @@ export default function DesaTourismPage() {
         wa_link: form.wa_link || null,
         sosmed_link: form.sosmed_link || null,
         facilities: form.facilities ? form.facilities.split(',').map(f => f.trim()) : [],
-        google_maps_url: googleMapsUrl,
+        google_maps_url: googleMapsUrl || null,
         location_lat: selectedLocation.latitude,
         location_lng: selectedLocation.longitude,
         is_active: form.is_active,
@@ -412,14 +443,20 @@ export default function DesaTourismPage() {
               <Switch id="is_active" checked={form.is_active} onCheckedChange={c => setForm(prev => ({ ...prev, is_active: c }))} />
               <Label htmlFor="is_active">Aktif</Label>
             </div>
-            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !googleMapsUrlValid || !selectedLocation}>
+            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || (Boolean(googleMapsUrl) && !googleMapsUrlValid) || !selectedLocation}>
               {saveMutation.isPending ? 'Menyimpan...' : 'Simpan'}
             </Button>
           </div>
           <aside className="rounded-xl border bg-muted/20 p-3 lg:sticky lg:top-0 lg:self-start">
-            <div className="mb-3">
-              <p className="font-medium">Titik destinasi</p>
-              <p className="text-xs text-muted-foreground">Titik dari koordinat Google Maps atau pin yang dipilih ditampilkan di sini.</p>
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <p className="font-medium">Titik destinasi</p>
+                <p className="text-xs text-muted-foreground">Pilih titik di peta, gunakan GPS perangkat, atau isi koordinat manual.</p>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={handleUseGps} disabled={gettingGps} className="shrink-0">
+                {gettingGps ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LocateFixed className="mr-1.5 h-4 w-4" />}
+                {gettingGps ? 'Mengambil...' : 'Gunakan GPS saya'}
+              </Button>
             </div>
             <TourismLocationPickerMap
               center={villageMapCenter}
@@ -457,7 +494,7 @@ export default function DesaTourismPage() {
               </div>
             </div>
             <p id="tourism-location-coordinate-help" className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Klik peta atau isi koordinat dari Google Maps. Latitude −90–90 dan longitude −180–180.
+              Klik peta, gunakan GPS, atau isi koordinat dari Google Maps. URL Google Maps bersifat opsional jika koordinat sudah tersedia.
             </p>
             {invalidLocationInput && (
               <p className="mt-1 text-xs text-destructive">Koordinat di luar rentang yang valid atau belum lengkap.</p>
@@ -468,7 +505,7 @@ export default function DesaTourismPage() {
               </p>
             ) : (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                {googleMapsUrlValid ? 'Klik lokasi destinasi pada peta untuk memasang pin sebelum menyimpan.' : 'Masukkan link Google Maps, lalu pastikan pin lokasi terlihat pada peta.'}
+                {googleMapsUrl && !googleMapsUrlValid ? 'Periksa URL Google Maps, atau kosongkan URL jika menggunakan koordinat GPS.' : 'Gunakan GPS atau klik lokasi destinasi pada peta untuk memasang pin sebelum menyimpan.'}
               </p>
             )}
             {googleMapsUrlValid && (
