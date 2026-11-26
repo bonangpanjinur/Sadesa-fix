@@ -523,7 +523,7 @@ export default function CourierDashboardPage() {
           <p className="text-muted-foreground mb-4">
             Pendaftaran kurir Anda sedang dalam proses review oleh admin. Kami akan memberitahu Anda setelah disetujui.
           </p>
-          <Button variant="outline" onClick={() => navigate('/')}>
+          <Button variant="outline" onClick={() => navigate('/', { replace: true, state: { skipRoleRedirect: true } })}>
             Kembali ke Beranda
           </Button>
         </div>
@@ -544,7 +544,7 @@ export default function CourierDashboardPage() {
             {courierStatus.rejection_reason || 'Maaf, pendaftaran kurir Anda tidak disetujui. Silakan coba mendaftar kembali.'}
           </p>
           <div className="flex gap-2 justify-center">
-            <Button variant="outline" onClick={() => navigate('/')}>
+            <Button variant="outline" onClick={() => navigate('/', { replace: true, state: { skipRoleRedirect: true } })}>
               Beranda
             </Button>
             <Button onClick={() => navigate('/register/courier')}>

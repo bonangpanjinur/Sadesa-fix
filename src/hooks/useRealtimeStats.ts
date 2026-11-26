@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { getLocalDayBounds, isCompletedToday, exactCountOrNull } from '@/lib/adminDashboardStats';
+import { isCourierOnline } from '@/lib/courierPresence';
 
 export interface RealtimeStats {
   // Orders
@@ -105,7 +106,7 @@ export function useRealtimeStats() {
         // Merchants
         supabase.from('merchants').select('id, status, registration_status'),
         // Couriers
-        supabase.from('couriers').select('id, status, registration_status, is_available'),
+        supabase.from('couriers').select('id, status, registration_status, is_available, last_location_update'),
         // Exact counts avoid the default PostgREST row cap hiding valid records.
         supabase.from('villages').select('id', { count: 'exact', head: true }),
         supabase.from('villages').select('id', { count: 'exact', head: true }).eq('is_active', true),
@@ -149,7 +150,7 @@ export function useRealtimeStats() {
         
         // Couriers
         totalCouriers: couriers.length,
-        availableCouriers: couriers.filter(c => c.is_available && c.status === 'ACTIVE').length,
+        availableCouriers: couriers.filter(c => c.status === 'ACTIVE' && isCourierOnline(c.is_available, c.last_location_update)).length,
         pendingCouriers: couriers.filter(c => c.registration_status === 'PENDING').length,
         
         // Villages
@@ -187,6 +188,7 @@ export function useRealtimeStats() {
 
   useEffect(() => {
     fetchStats();
+    const presenceRefresh = window.setInterval(() => void fetchStats(), 30_000);
 
     // Set up realtime subscriptions
     const channels: RealtimeChannel[] = [];
@@ -310,6 +312,7 @@ export function useRealtimeStats() {
 
     // Cleanup
     return () => {
+      window.clearInterval(presenceRefresh);
       channels.forEach(channel => supabase.removeChannel(channel));
       setIsConnected(false);
     };
