@@ -23,6 +23,7 @@ import { getTourismCanonicalUrl, getTourismIdFromRouteParam, getTourismPath } fr
 import { supabase } from '@/integrations/supabase/client';
 import type { Tourism } from '@/types';
 import { VillageGuides } from '@/components/village/VillageGuides';
+import { VillageBumdesStores } from '@/components/village/VillageBumdesStores';
 
 function safeWebUrl(value?: string | null): string | null {
   const input = value?.trim();
@@ -439,6 +440,7 @@ export default function TourismDetail() {
             </section>
 
             <VillageGuides villageId={villageId} compact />
+            <VillageBumdesStores villageId={villageId} compact />
           </div>
 
           <aside className="md:sticky md:top-6 md:self-start">
