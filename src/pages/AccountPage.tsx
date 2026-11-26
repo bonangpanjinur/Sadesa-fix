@@ -438,9 +438,9 @@ export default function AccountPage() {
                   <div className="mb-3">
                     <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">Peluang di Sadesa</p>
                     <h3 className="mt-1 font-heading text-base font-extrabold text-foreground">Mau ikut tumbuh bersama desa?</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih satu peran usaha untuk mulai membuka usaha, menawarkan keahlian, atau mendapatkan penghasilan sebagai kurir.</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih peran pedagang atau kurir untuk mulai berkarya dan mendapatkan penghasilan bersama desa.</p>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     <button
                       type="button"
                       onClick={() => navigate('/register/merchant')}
@@ -463,19 +463,6 @@ export default function AccountPage() {
                         <span className="mt-0.5 block text-[10px] text-white/80">Antar pesanan & dapatkan penghasilan</span>
                       </span>
                     </button>
-                    {SERVICE_PROVIDER_REGISTRATION_ENABLED && (
-                      <button
-                        type="button"
-                        onClick={() => navigate('/account?provider=1')}
-                        className="group flex min-h-[112px] flex-col justify-between rounded-xl bg-teal-700 p-3 text-left text-white transition hover:-translate-y-0.5 hover:bg-teal-800 active:scale-[0.98]"
-                      >
-                        <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20"><Wrench className="h-5 w-5" /></span>
-                        <span>
-                          <span className="block text-sm font-bold">Penyedia Jasa</span>
-                          <span className="mt-0.5 block text-[10px] text-white/80">Tawarkan keahlian lokal</span>
-                        </span>
-                      </button>
-                    )}
                   </div>
                 </section>
               )}
