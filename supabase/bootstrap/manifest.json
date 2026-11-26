@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 399,
-  "bundle_count": 193,
+  "migration_count": 400,
+  "bundle_count": 194,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1753,6 +1753,14 @@
       ],
       "sha256": "58aedaac19689de9779da68dbd2967934214ea57dd1b46288e4eec66d0f2b907",
       "bytes": 12829
+    },
+    {
+      "file": "187_20261126123900_tourism_coordinate_precedence.sql",
+      "source_files": [
+        "187_20261126123900_tourism_coordinate_precedence.sql"
+      ],
+      "sha256": "dc9911bd73d84b59ced1b3d3dfd7c267fd5d81d5a03e41f84dc50f2b52f415e8",
+      "bytes": 1846
     }
   ]
 }
