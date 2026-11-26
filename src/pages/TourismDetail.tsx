@@ -24,6 +24,7 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Tourism } from '@/types';
 import { VillageGuides } from '@/components/village/VillageGuides';
 import { VillageBumdesStores } from '@/components/village/VillageBumdesStores';
+import { TourismLocationPreview } from '@/components/village/TourismLocationPreview';
 
 function safeWebUrl(value?: string | null): string | null {
   const input = value?.trim();
@@ -279,6 +280,10 @@ export default function TourismDetail() {
   const socialUrl = safeWebUrl(tourism.sosmedLink) || safeWebUrl(villageSocialLink);
   const hasCoordinates = Number.isFinite(tourism.locationLat)
     && Number.isFinite(tourism.locationLng)
+    && tourism.locationLat >= -90
+    && tourism.locationLat <= 90
+    && tourism.locationLng >= -180
+    && tourism.locationLng <= 180
     && (tourism.locationLat !== 0 || tourism.locationLng !== 0);
   const mapsUrl = safeWebUrl(tourism.googleMapsUrl) || (hasCoordinates
     ? `https://www.google.com/maps/search/?api=1&query=${tourism.locationLat},${tourism.locationLng}`
@@ -425,6 +430,17 @@ export default function TourismDetail() {
                   </p>
                 </div>
               </div>
+              {hasCoordinates ? (
+                <TourismLocationPreview
+                  latitude={tourism.locationLat}
+                  longitude={tourism.locationLng}
+                  name={tourism.name}
+                />
+              ) : (
+                <p className="mt-4 rounded-xl bg-white/70 px-3 py-2 text-xs leading-5 text-[#5f6f64]">
+                  Pratinjau peta akan muncul setelah titik koordinat destinasi tersedia.
+                </p>
+              )}
               {mapsUrl ? (
                 <Button asChild variant="outline" className="mt-4 h-11 w-full justify-between rounded-xl border-[#d5e2d0] bg-white px-4 font-bold text-[#0b7549] hover:bg-white/75 sm:w-auto">
                   <a href={mapsUrl} target="_blank" rel="noopener noreferrer">

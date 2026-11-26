@@ -93,6 +93,8 @@ describe('TourismDetail', () => {
     expect(screen.getByText(/Cerita destinasi belum ditambahkan/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Raksasari/i })).toHaveAttribute('href', '/village/raksasari');
     expect(screen.getByRole('link', { name: /Buka Google Maps/i })).toHaveAttribute('href', 'https://maps.app.goo.gl/example');
+    expect(screen.queryByTitle('Peta lokasi Situ Cilangla')).not.toBeInTheDocument();
+    expect(screen.getByText(/Pratinjau peta akan muncul setelah titik koordinat destinasi tersedia/)).toBeInTheDocument();
     expect(screen.getByText('Parkir')).toBeInTheDocument();
     expect(screen.getByText('Mushola')).toBeInTheDocument();
     expect(screen.getByText(/Pemesanan dan pembayaran belum tersedia di SaDesa/)).toBeInTheDocument();
@@ -105,6 +107,25 @@ describe('TourismDetail', () => {
       expect(document.querySelector('meta[property="og:url"]')).toHaveAttribute('content', 'https://www.sadesa.id/tourism/situ-cilangla-44756f09-b9d5-4e94-84f1-ef1a252ec26f');
       expect(document.querySelector('link[rel="canonical"]')).toHaveAttribute('href', 'https://www.sadesa.id/tourism/situ-cilangla-44756f09-b9d5-4e94-84f1-ef1a252ec26f');
     });
+  });
+
+  it('shows an OpenStreetMap preview for a destination with valid coordinates', async () => {
+    mocks.fetchTourismById.mockResolvedValue({
+      ...sampleTourism,
+      locationLat: -7.33518409,
+      locationLng: 108.22156814,
+      googleMapsUrl: null,
+    });
+
+    renderTourismDetail();
+
+    const map = await screen.findByTitle('Peta lokasi Situ Cilangla');
+    expect(map).toHaveAttribute('src', expect.stringContaining('www.openstreetmap.org/export/embed.html'));
+    expect(map).toHaveAttribute('src', expect.stringContaining('marker=-7.33518409%2C108.22156814'));
+    expect(screen.getByRole('link', { name: /Buka Google Maps/i })).toHaveAttribute(
+      'href',
+      'https://www.google.com/maps/search/?api=1&query=-7.33518409,108.22156814',
+    );
   });
 
   it('keeps an already canonical slug URL while looking up its trailing UUID', async () => {
