@@ -72,6 +72,7 @@ interface MerchantData {
   halal_certificate_url?: string | null;
   slug?: string | null;
   cover_image_url?: string | null;
+  is_bumdes?: boolean | null;
 }
 
 interface ReviewData {
@@ -132,7 +133,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
             id, name, address, google_maps_url, location_lat, location_lng,
             phone, image_url, cover_image_url, is_open, open_time, close_time,
             rating_avg, rating_count, badge, business_category, business_description,
-            province, city, district, subdistrict, user_id,
+            province, city, district, subdistrict, user_id, is_bumdes,
             halal_status, halal_certificate_url, slug,
             villages(name)
           `)
@@ -428,6 +429,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start gap-2 flex-wrap">
                     <h1 className="text-xl leading-tight font-bold tracking-tight text-foreground truncate">{merchant.name}</h1>
+                    {merchant.is_bumdes && <Badge className="border-none bg-primary/10 text-[10px] font-semibold text-primary">BUMDes</Badge>}
                     {merchant.badge === 'VERIFIED' && <VerifiedBadge type="verified" size="sm" />}
                     {merchant.badge === 'POPULAR' && <VerifiedBadge type="popular" size="sm" />}
                     {merchant.badge === 'NEW' && <VerifiedBadge type="new" size="sm" />}

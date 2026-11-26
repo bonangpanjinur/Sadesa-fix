@@ -33,3 +33,32 @@ Menu bawah hanya menampilkan **Beranda**, **Jelajah**, **Pesanan**, dan **Akun**
 Halaman `/tourism` mempertahankan pencarian, filter desa, filter fasilitas, radius GPS, sorting, loading, dan empty state dengan tata letak filter responsif. Sorting **Terbaru** memakai timestamp `created_at`; kartu `TourismCardCompact` menampilkan fasilitas/lokasi dan tidak mengarang rating. Tampilan memiliki tab aksesibel **Destinasi** dan **Peta**; mode Peta memakai `TourismMap` berbasis OpenStreetMap, marker lokal yang membuka detail, serta marker pusat desa bila tersedia.
 
 Form admin desa menyimpan tautan Google Maps dan koordinat destinasi. URL Google Maps lengkap mengekstrak koordinat ke database lalu langsung memperbarui marker preview; short link yang tidak membawa koordinat meminta admin memasang pin pada peta sebelum penyimpanan, tanpa memperluas pilot Google Maps checkout ke permukaan peta lain.
+
+
+# Implementasi toko BUMDes — MVP
+
+## Hasil yang dituju
+Menyediakan pengajuan toko BUMDes yang terhubung ke satu desa dan satu record Merchant SaDesa, direktori publik toko BUMDes yang sudah lolos persetujuan merchant, serta penanda/cerita BUMDes pada storefront yang sudah ada. Produk, keranjang, checkout `/checkout`, order, halaman pembayaran `/payment/:orderId`, aplikasi QRIS, dan Edge Function GDC tetap menggunakan kontrak marketplace yang ada.
+
+## Keputusan akses dan data
+- Tambah penanda publik `merchants.is_bumdes` (default `false`) dan tabel privat `bumdes_entities` untuk nama legal badan usaha, merchant, desa, serta pembuat pengajuan. Nama legal tidak boleh tersedia pada query anonim/direktori publik.
+- Pengajuan BUMDes dilakukan melalui RPC transaksional yang memanggil `register_merchant_atomic`, memverifikasi `user_villages.role = admin_desa` pada `p_village_id`, menyimpan entitas, lalu menandai merchant sebagai BUMDes. Persetujuan merchant yang ada menjadi gate publikasi; pengguna yang tidak berwenang tidak dapat menandai merchant biasa sebagai BUMDes.
+- MVP mempertahankan `merchants.user_id` sebagai satu pengelola utama yang juga merupakan admin desa pengaju. Akses bersama bagi pengelola tambahan tidak dibuka sampai seluruh guard, RLS, RPC, QRIS, dan operasi toko mendukung membership secara konsisten.
+- Kategori produk tetap bersumber dari `categories` yang dikelola admin; tambah seed idempoten untuk kategori “Oleh-oleh Desa” bila belum tersedia. Gunakan kategori yang sudah ada untuk kerajinan, makanan tradisional, dan hasil tani.
+
+## UI dan alur
+- Pada pendaftaran merchant yang ada, sediakan pilihan “Toko BUMDes”; minta nama legal dan desa yang memang dikelola akun admin desa. Kirim pengajuan dengan fungsi database khusus, bukan direct insert/update dari browser.
+- Tambah halaman publik `/bumdes` yang hanya menampilkan merchant BUMDes berstatus aktif dan disetujui, menyediakan pencarian sederhana, dan membuka canonical storefront `/s/:slug`.
+- Tampilkan badge BUMDes pada direktori toko dan storefront merchant; tampilkan cerita publik dari `merchants.business_description`. Tambah pintasan direktori dari halaman `/shops` dan daftar toko pada profil desa.
+- Tidak menambah checkout atau payment gateway baru. Order tetap satu merchant per checkout. QRIS Dinamis hanya tersedia setelah admin mengaktifkan aplikasi dan mapping GDC untuk merchant BUMDes melalui alur merchant QRIS yang sama.
+
+## Struktur proyek utama
+- `src/pages/RegisterMerchantPage.tsx`: pilihan jenis toko dan pemanggilan RPC BUMDes.
+- `src/pages/BumdesDirectoryPage.tsx`: direktori publik dan tautan ke storefront canonical.
+- `src/pages/MerchantProfilePage.tsx`, `src/pages/ShopsPage.tsx`, `src/pages/VillageDetailPage.tsx`: badge dan jalur discovery yang memakai sumber data merchant.
+- `src/App.tsx` dan `public/manus-routes.json`: deklarasi route publik.
+- `supabase/bootstrap/185_..._bumdes_store_onboarding.sql` dan `supabase/bootstrap/manifest.json`: tabel, RLS, RPC, proteksi flag, serta seed kategori; migration dibuat untuk deployment terpisah dan tidak dijalankan terhadap database produksi.
+- `src/lib/bumdesStoreContract.test.ts`: kontrak route, application, permission dan keamanan data.
+
+## Arah visual
+Gunakan sistem desain SaDesa yang sudah ada, bukan membuat brand atau alur transaksi terpisah: nuansa pasar desa lewat aksen hijau/alam, label asal desa, dan cerita usaha yang ringkas; komponen, spacing, warna token, mobile shell, header, dan bottom navigation tetap konsisten dengan katalog toko saat ini.

@@ -37,6 +37,10 @@
       "title": "Belanja"
     },
     {
+      "path": "/bumdes",
+      "title": "Toko BUMDes"
+    },
+    {
       "path": "/search",
       "title": "search"
     },

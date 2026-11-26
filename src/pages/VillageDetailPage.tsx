@@ -61,6 +61,7 @@ interface MerchantData {
   is_verified?: boolean;
   badge?: string | null;
   slug?: string | null;
+  is_bumdes?: boolean | null;
 }
 
 export default function VillageDetailPage() {
@@ -130,7 +131,7 @@ export default function VillageDetailPage() {
         // Fetch merchants with product counts - optimized query
         const { data: merchantsData } = await supabase
           .from('merchants')
-          .select('id, name, image_url, business_category, rating_avg, rating_count, is_open, open_time, close_time, is_verified, badge, slug')
+          .select('id, name, image_url, business_category, rating_avg, rating_count, is_open, open_time, close_time, is_verified, badge, slug, is_bumdes')
           .eq('village_id', actualId)
           .eq('status', 'ACTIVE')
           .eq('registration_status', 'APPROVED');
@@ -456,7 +457,7 @@ export default function VillageDetailPage() {
               )}
               {visibleMerchants.length > 0 ? (
                 visibleMerchants.map(merchant => (
-                  <Link key={merchant.id} to={`/merchant/${merchant.slug || merchant.id}`}>
+                  <Link key={merchant.id} to={`/s/${encodeURIComponent(merchant.slug || merchant.id)}`}>
                     <Card className="overflow-hidden hover:shadow-md transition-shadow">
                       <CardContent className="p-3">
                         <div className="flex gap-3">
@@ -471,6 +472,7 @@ export default function VillageDetailPage() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-1.5">
                                 <h3 className="font-semibold text-foreground truncate">{merchant.name}</h3>
+                                {merchant.is_bumdes && <Badge className="border-none bg-primary/10 text-[10px] text-primary">BUMDes</Badge>}
                                 {merchant.is_verified && (
                                   <VerifiedBadge type="verified" size="sm" showLabel={false} />
                                 )}

@@ -82,7 +82,7 @@ interface DraftData {
 export default function RegisterMerchantPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { user, refetchRoles } = useAuth();
+  const { user, roles, refetchRoles } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
@@ -118,11 +118,55 @@ export default function RegisterMerchantPage() {
   const [matchedVillage, setMatchedVillage] = useState<Village | null>(null);
   const [villageLoading, setVillageLoading] = useState(false);
   const [merchantLocation, setMerchantLocation] = useState<{ lat: number; lng: number } | null>(null);
+  const [merchantType, setMerchantType] = useState<'regular' | 'bumdes'>('regular');
+  const [bumdesLegalName, setBumdesLegalName] = useState('');
+  const [bumdesVillageId, setBumdesVillageId] = useState('');
+  const [bumdesVillages, setBumdesVillages] = useState<Array<{ id: string; name: string }>>([]);
+  const [bumdesVillagesLoading, setBumdesVillagesLoading] = useState(false);
   
   const [halalStatus, setHalalStatus] = useState<'NONE' | 'PENDING_VERIFICATION' | 'REQUESTED'>('NONE');
   const [halalCertUrl, setHalalCertUrl] = useState<string | undefined>(undefined);
   const [ktpUrl, setKtpUrl] = useState<string | undefined>(undefined);
-  
+  const isVillageAdmin = roles.includes('admin_desa');
+
+  useEffect(() => {
+    let active = true;
+    const loadAuthorizedVillages = async () => {
+      setBumdesVillages([]);
+      setBumdesVillageId('');
+      if (!user || !isVillageAdmin) return;
+      setBumdesVillagesLoading(true);
+      try {
+        const { data: assignments, error: assignmentError } = await supabase
+          .from('user_villages')
+          .select('village_id, role')
+          .eq('user_id', user.id)
+          .in('role', ['admin_desa', 'admin']);
+        if (assignmentError) throw assignmentError;
+        const allowedIds = [...new Set((assignments || [])
+          .filter((assignment) => assignment.role === 'admin_desa' || (assignment.role === 'admin' && isVillageAdmin))
+          .map((assignment) => assignment.village_id))];
+        if (allowedIds.length === 0) return;
+        const { data: villages, error: villageError } = await supabase
+          .from('villages')
+          .select('id, name')
+          .in('id', allowedIds)
+          .eq('is_active', true)
+          .eq('registration_status', 'APPROVED')
+          .order('name');
+        if (villageError) throw villageError;
+        if (active) setBumdesVillages(villages || []);
+      } catch (error) {
+        console.warn('Unable to load villages authorized for BUMDes registration:', error);
+        if (active) setBumdesVillages([]);
+      } finally {
+        if (active) setBumdesVillagesLoading(false);
+      }
+    };
+    void loadAuthorizedVillages();
+    return () => { active = false; };
+  }, [user?.id, isVillageAdmin]);
+
   const [referralInfo, setReferralInfo] = useState<ReferralInfo>({
     isValid: false,
     tradeGroup: '',
@@ -454,6 +498,21 @@ export default function RegisterMerchantPage() {
       return;
     }
 
+    if (merchantType === 'bumdes') {
+      if (!isVillageAdmin) {
+        toast.error('Pendaftaran BUMDes hanya dapat dilakukan oleh admin desa yang berwenang.');
+        return;
+      }
+      if (bumdesLegalName.trim().length < 3 || bumdesLegalName.trim().length > 200) {
+        toast.error('Nama legal BUMDes harus berisi 3 sampai 200 karakter.');
+        return;
+      }
+      if (!bumdesVillages.some((village) => village.id === bumdesVillageId)) {
+        toast.error('Pilih desa aktif yang memang Anda kelola.');
+        return;
+      }
+    }
+
     if (selectedCategories.some((category) => category.slug === 'kuliner') && halalStatus === 'NONE' && !ktpUrl) {
       toast.error('Foto KTP wajib diunggah untuk kategori kuliner yang belum memiliki sertifikat halal');
       return;
@@ -487,10 +546,10 @@ export default function RegisterMerchantPage() {
         return;
       }
 
-      const { data: merchantId, error } = await supabase.rpc('register_merchant_atomic', {
+      const registrationArgs = {
         p_user_id: user.id,
         p_name: data.name.trim(),
-        p_village_id: matchedVillage?.id || null,
+        p_village_id: merchantType === 'bumdes' ? bumdesVillageId : matchedVillage?.id || null,
         p_address: data.addressDetail.trim(),
         p_province: provinceName,
         p_city: cityName,
@@ -513,7 +572,13 @@ export default function RegisterMerchantPage() {
           close_time: weeklySchedule[day].closeTime,
           is_closed: weeklySchedule[day].isClosed,
         })),
-      });
+      };
+      const { data: merchantId, error } = merchantType === 'bumdes'
+        ? await supabase.rpc('register_bumdes_store_atomic' as never, {
+            ...registrationArgs,
+            p_legal_name: bumdesLegalName.trim(),
+          } as never)
+        : await supabase.rpc('register_merchant_atomic', registrationArgs);
 
       if (error || !merchantId) throw error || new Error('Pendaftaran merchant tidak menghasilkan ID');
 
@@ -525,7 +590,9 @@ export default function RegisterMerchantPage() {
       // Clear draft on success
       localStorage.removeItem(DRAFT_KEY);
       setHasDraft(false);
-      toast.success('Pendaftaran merchant berhasil. Selamat datang di dashboard merchant!');
+      toast.success(merchantType === 'bumdes'
+        ? 'Pendaftaran toko BUMDes berhasil dikirim dan menunggu proses persetujuan merchant.'
+        : 'Pendaftaran merchant berhasil. Selamat datang di dashboard merchant!');
       navigate('/merchant', { replace: true });
     } catch (error) {
       const databaseError = error && typeof error === 'object'
@@ -572,6 +639,64 @@ export default function RegisterMerchantPage() {
         </div>
 
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+          <div className="space-y-2 rounded-xl border bg-card p-4">
+            <Label htmlFor="merchantType">Jenis toko</Label>
+            <Select value={merchantType} onValueChange={(value) => setMerchantType(value as 'regular' | 'bumdes')}>
+              <SelectTrigger id="merchantType" aria-label="Jenis toko">
+                <SelectValue placeholder="Pilih jenis toko" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="regular">Merchant / UMKM</SelectItem>
+                <SelectItem value="bumdes" disabled={!isVillageAdmin || bumdesVillagesLoading || bumdesVillages.length === 0}>
+                  Toko BUMDes
+                </SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              Toko BUMDes memakai katalog, pesanan, checkout, dan pembayaran merchant SaDesa yang sama.
+            </p>
+          </div>
+
+          {merchantType === 'bumdes' && (
+            <section className="space-y-4 rounded-xl border border-primary/20 bg-primary/5 p-4" aria-labelledby="bumdes-registration-heading">
+              <div>
+                <h3 id="bumdes-registration-heading" className="font-semibold text-primary">Identitas BUMDes</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Data nama legal disimpan privat untuk pemeriksaan yang berwenang; etalase publik hanya menampilkan nama toko dan desa.
+                </p>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bumdesLegalName">Nama legal badan usaha</Label>
+                <Input
+                  id="bumdesLegalName"
+                  value={bumdesLegalName}
+                  onChange={(event) => setBumdesLegalName(event.target.value)}
+                  placeholder="Contoh: BUM Desa Sejahtera"
+                  minLength={3}
+                  maxLength={200}
+                  required
+                />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bumdesVillage">Desa yang dikelola</Label>
+                <Select value={bumdesVillageId} onValueChange={setBumdesVillageId} disabled={bumdesVillagesLoading || bumdesVillages.length === 0}>
+                  <SelectTrigger id="bumdesVillage" aria-label="Pilih desa untuk toko BUMDes">
+                    <SelectValue placeholder={bumdesVillagesLoading ? 'Memuat desa...' : 'Pilih desa aktif'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {bumdesVillages.map((village) => (
+                      <SelectItem key={village.id} value={village.id}>{village.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {!isVillageAdmin && <p className="text-xs text-destructive">Hanya akun admin desa yang dapat mendaftarkan toko BUMDes.</p>}
+                {isVillageAdmin && !bumdesVillagesLoading && bumdesVillages.length === 0 && (
+                  <p className="text-xs text-muted-foreground">Tidak ada desa aktif yang ditugaskan kepada akun ini.</p>
+                )}
+              </div>
+            </section>
+          )}
+
           {/* Referral Section */}
           <div className="space-y-4 bg-card border rounded-xl p-4">
             <div className="flex items-center gap-2 mb-2">
