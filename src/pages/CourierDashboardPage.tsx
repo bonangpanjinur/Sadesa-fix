@@ -59,6 +59,7 @@ interface CourierData {
   vehicle_type: string;
   current_lat: number | null;
   current_lng: number | null;
+  last_location_update: string | null;
   available_balance: number | null;
   registration_status: string;
   rejection_reason: string | null;
@@ -111,6 +112,7 @@ export default function CourierDashboardPage() {
   const [releasingOrder, setReleasingOrder] = useState<string | null>(null);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [realtimeOnline, setRealtimeOnline] = useState(false);
+  const [presenceTick, setPresenceTick] = useState(() => Date.now());
   const [batchingPanelVisible, setBatchingPanelVisible] = useState(false);
   const batchingPanelRef = useRef<HTMLDivElement>(null);
 
@@ -121,17 +123,27 @@ export default function CourierDashboardPage() {
       if (!user) return null;
       const { data, error } = await supabase
         .from('couriers')
-        .select('id, name, phone, is_available, vehicle_type, current_lat, current_lng, registration_status, rejection_reason, available_balance, rating_avg, rating_count')
+        .select('id, name, phone, is_available, vehicle_type, current_lat, current_lng, last_location_update, registration_status, rejection_reason, available_balance, rating_avg, rating_count')
         .eq('user_id', user.id)
         .maybeSingle();
       if (error) throw error;
       return data as CourierData | null;
     },
     enabled: !!user && !authLoading,
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
   });
 
   const courier = courierQueryData?.registration_status === 'APPROVED' ? courierQueryData : null;
+  const hasFreshLocation = Boolean(
+    courier?.last_location_update
+      && new Date(courier.last_location_update).getTime() >= presenceTick - 90_000,
+  );
+  const isOnline = Boolean(courier?.is_available && hasFreshLocation);
+  useEffect(() => {
+    const timer = window.setInterval(() => setPresenceTick(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const {
     data: deliveryCommissionPolicy,
     isLoading: commissionPolicyLoading,
@@ -593,20 +605,23 @@ export default function CourierDashboardPage() {
           </div>
 
           {/* Online/Offline Toggle */}
-          <div className={`flex items-center justify-between rounded-xl border p-4 ${courier.is_available ? 'border-status-online/20 bg-status-online/5' : 'border-border bg-secondary'}`}>
+          <div className={`flex items-center justify-between rounded-xl border p-4 ${isOnline ? 'border-status-online/20 bg-status-online/5' : 'border-border bg-secondary'}`}>
             <div className="flex items-center gap-3">
-              <div className={`h-3 w-3 rounded-full ${courier.is_available ? 'bg-status-online animate-pulse' : 'bg-muted-foreground'}`} />
+              <div className={`h-3 w-3 rounded-full ${isOnline ? 'bg-status-online animate-pulse' : 'bg-muted-foreground'}`} />
               <div>
                 <Label className="font-medium">
-                  {courier.is_available ? 'Online' : 'Offline'}
+                  {isOnline ? 'Online' : courier.is_available ? 'Offline — GPS tidak segar' : 'Offline'}
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  {courier.is_available ? 'Siap menerima pesanan' : 'Tidak menerima pesanan'}
+                  {isOnline
+                    ? 'Siap menerima pesanan · lokasi aktif'
+                    : courier.is_available ? 'Tidak menerima order baru sampai lokasi aktif kembali'
+                    : 'Tidak menerima pesanan'}
                 </p>
               </div>
             </div>
             <Switch
-              checked={courier.is_available}
+              checked={isOnline}
               onCheckedChange={handleAvailabilityChange}
               disabled={updatingStatus}
               className="data-[state=checked]:bg-status-online"
@@ -683,8 +698,9 @@ export default function CourierDashboardPage() {
             }}
             onLocationUpdate={(lat, lng) => {
               queryClient.setQueryData<CourierData | null>(['courier-profile', user?.id], (old) =>
-                old ? { ...old, current_lat: lat, current_lng: lng } : old
+                old ? { ...old, current_lat: lat, current_lng: lng, last_location_update: new Date().toISOString() } : old
               );
+              setPresenceTick(Date.now());
             }}
           />
         </motion.div>
