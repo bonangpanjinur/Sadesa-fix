@@ -105,6 +105,7 @@ export default function VillageDetailPage() {
   const [stats, setStats] = useState({ totalTourism: 0, totalMerchants: 0, totalProducts: 0, totalPackages: 0, totalViews: 0 });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'tourism' | 'products' | 'merchants'>('tourism');
+  const [productChannel, setProductChannel] = useState<'all' | 'bumdes' | 'umkm'>('all');
   const [merchantCategory, setMerchantCategory] = useState('');
 
   useEffect(() => {
@@ -294,6 +295,11 @@ export default function VillageDetailPage() {
   const visibleMerchants = merchantCategory
     ? merchants.filter((merchant) => !merchant.is_bumdes && merchant.business_category === merchantCategory)
     : merchants.filter((merchant) => !merchant.is_bumdes);
+  const visibleProducts = productChannel === 'all'
+    ? products
+    : products.filter((product) => product.is_bumdes === (productChannel === 'bumdes'));
+  const bumdesProductCount = products.filter((product) => product.is_bumdes).length;
+  const umkmProductCount = products.filter((product) => !product.is_bumdes).length;
 
   if (loading) {
     return (
@@ -599,9 +605,20 @@ export default function VillageDetailPage() {
                 <h2 className="font-semibold text-foreground">Produk desa</h2>
                 <p className="mt-1 text-sm text-muted-foreground">Temukan produk unggulan BUMDes dan UMKM lokal. Kanal BUMDes ditampilkan sebagai etalase kolektif, sementara produk warga tetap punya ruangnya sendiri.</p>
               </div>
-              {products.length > 0 ? (
+              <div className="flex flex-wrap gap-2" aria-label="Filter kanal produk desa">
+                <Button size="sm" variant={productChannel === 'all' ? 'default' : 'outline'} onClick={() => setProductChannel('all')}>
+                  Semua ({products.length})
+                </Button>
+                <Button size="sm" variant={productChannel === 'bumdes' ? 'default' : 'outline'} onClick={() => setProductChannel('bumdes')}>
+                  <Store className="mr-1.5 h-4 w-4" /> BUMDes ({bumdesProductCount})
+                </Button>
+                <Button size="sm" variant={productChannel === 'umkm' ? 'default' : 'outline'} onClick={() => setProductChannel('umkm')}>
+                  <ShoppingBag className="mr-1.5 h-4 w-4" /> UMKM & Pedagang ({umkmProductCount})
+                </Button>
+              </div>
+              {visibleProducts.length > 0 ? (
                 <div className="grid gap-3 sm:grid-cols-2">
-                  {products.map((product) => (
+                  {visibleProducts.map((product) => (
                     <Link key={product.id} to={`/product/${product.id}`} className="group">
                       <Card className="h-full overflow-hidden transition-shadow hover:shadow-md">
                         <CardContent className="flex gap-3 p-3">
@@ -625,7 +642,9 @@ export default function VillageDetailPage() {
                   ))}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">Belum ada produk publik dari desa ini.</div>
+                <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">
+                  {productChannel === 'bumdes' ? 'Belum ada produk BUMDes yang tampil.' : productChannel === 'umkm' ? 'Belum ada produk UMKM atau pedagang lokal yang tampil.' : 'Belum ada produk publik dari desa ini.'}
+                </div>
               )}
             </div>
           )}
