@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowUpRight, Eye, MapPin, Mountain } from 'lucide-react';
-import { motion } from 'framer-motion';
 import type { Tourism } from '@/types';
 import { getTourismPath } from '@/lib/tourismRoutes';
 
@@ -10,17 +9,12 @@ interface TourismCardCompactProps {
   index?: number;
 }
 
-export function TourismCardCompact({ tourism, index = 0 }: TourismCardCompactProps) {
+export function TourismCardCompact({ tourism }: TourismCardCompactProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const facilities = tourism.facilities?.filter(Boolean) ?? [];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 12 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.25, delay: Math.min(index, 5) * 0.045 }}
-      className="h-full"
-    >
+    <div className="h-full">
       <Link
         to={getTourismPath(tourism)}
         aria-label={`Lihat detail ${tourism.name}`}
@@ -88,6 +82,6 @@ export function TourismCardCompact({ tourism, index = 0 }: TourismCardCompactPro
           </div>
         </div>
       </Link>
-    </motion.div>
+    </div>
   );
 }
