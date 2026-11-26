@@ -8,7 +8,7 @@ import {
   Clock,
   CheckCircle,
   Loader2,
-  Users
+  Wrench
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatPrice } from '@/lib/utils';
@@ -95,7 +95,7 @@ export function LiveStatsGrid({ stats, loading, className, periodLabel = 'Hari I
       </div>
 
       {/* Entity Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
         <StatItem
           label="Merchant"
           value={stats.totalMerchants}
@@ -111,11 +111,25 @@ export function LiveStatsGrid({ stats, loading, className, periodLabel = 'Hari I
           iconBg="bg-success/10"
         />
         <StatItem
-          label="Desa Wisata"
-          value={stats.totalVillages}
-          subValue={`${stats.activeVillages} aktif • ${stats.pendingVillages} pending`}
+          label="Penyedia Jasa"
+          value={stats.totalServiceProviders ?? '—'}
+          subValue={stats.totalServiceProviders === null ? 'Data belum dapat dimuat' : `${stats.activeServiceProviders ?? '—'} aktif & terverifikasi · ${stats.pendingServiceProviders ?? '—'} menunggu review`}
+          icon={<Wrench className="h-5 w-5 text-info" />}
+          iconBg="bg-info/10"
+        />
+        <StatItem
+          label="Desa"
+          value={stats.totalVillages ?? '—'}
+          subValue={`${stats.activeVillages ?? '—'} aktif · ${stats.pendingVillages ?? '—'} pending`}
           icon={<MapPin className="h-5 w-5 text-primary" />}
           iconBg="bg-primary/10"
+        />
+        <StatItem
+          label="Destinasi Wisata"
+          value={stats.totalTourism ?? '—'}
+          subValue={stats.totalTourism === null ? 'Data belum dapat dimuat' : `${stats.activeTourism ?? '—'} aktif`}
+          icon={<MapPin className="h-5 w-5 text-emerald-600" />}
+          iconBg="bg-emerald-500/10"
         />
         <StatItem
           label="Produk"

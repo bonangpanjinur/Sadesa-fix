@@ -3,6 +3,7 @@
 export interface Village {
   id: string;
   name: string;
+  category?: string | null;
   province?: string;
   district: string;
   regency: string;
@@ -116,6 +117,7 @@ export interface CartTopping {
 
 export interface Tourism {
   id: string;
+  createdAt?: string;
   villageId: string;
   villageName: string;
   name: string;
@@ -123,6 +125,8 @@ export interface Tourism {
   image: string;
   locationLat: number;
   locationLng: number;
+  address?: string | null;
+  googleMapsUrl?: string | null;
   waLink: string;
   sosmedLink?: string;
   villageContactPhone?: string;

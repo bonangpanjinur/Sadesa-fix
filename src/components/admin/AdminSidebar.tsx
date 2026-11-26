@@ -11,6 +11,7 @@ import {
   Database,
   DollarSign,
   FileCheck2,
+  FileCog,
   FileText,
   Gift,
   HeadphonesIcon,
@@ -37,6 +38,7 @@ import {
   Truck,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -111,6 +113,13 @@ export function AdminSidebar({
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
         { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Wrench className="h-4 w-4" /> },
+        { label: 'Approval & Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Operasional Jasa', href: '/admin/services/operations', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Dashboard Katalog Jasa', href: '/admin/services/catalog', icon: <LayoutDashboard className="h-4 w-4" /> },
+        { label: 'Kategori Jasa', href: '/admin/services/categories', icon: <Tags className="h-4 w-4" /> },
+        { label: 'Persyaratan Provider', href: '/admin/services/requirements', icon: <FileCog className="h-4 w-4" /> },
+        { label: 'Review Listing Jasa', href: '/admin/services/offerings', icon: <FileCheck2 className="h-4 w-4" /> },
       ],
     },
     {
@@ -126,7 +135,6 @@ export function AdminSidebar({
         { label: 'Komisi Verifikator', href: '/admin/verifikator-commissions', icon: <Percent className="h-4 w-4" />, badge: pendingVerifikatorWithdrawals },
         { label: 'Komisi Referral Merchant', href: '/admin/referral-commissions', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Laporan Keuangan', href: '/admin/finance', icon: <DollarSign className="h-4 w-4" /> },
-        { label: 'Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Program Cashback', href: '/admin/cashback', icon: <Gift className="h-4 w-4" /> },
       ],
     },

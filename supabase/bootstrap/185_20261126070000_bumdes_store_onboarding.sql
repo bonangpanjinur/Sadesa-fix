@@ -48,13 +48,6 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
 BEGIN
-  IF TG_OP = 'INSERT' THEN
-    IF NEW.is_bumdes IS TRUE AND NOT public.is_admin() THEN
-      RAISE EXCEPTION 'Penanda toko BUMDes hanya dapat dibuat melalui proses resmi' USING ERRCODE = '42501';
-    END IF;
-    RETURN NEW;
-  END IF;
-
   IF OLD.is_bumdes IS TRUE
      AND NEW.village_id IS DISTINCT FROM OLD.village_id
      AND NOT public.is_admin() THEN
@@ -87,7 +80,7 @@ $$;
 
 DROP TRIGGER IF EXISTS guard_merchant_bumdes_marker ON public.merchants;
 CREATE TRIGGER guard_merchant_bumdes_marker
-  BEFORE INSERT OR UPDATE OF is_bumdes, village_id ON public.merchants
+  BEFORE UPDATE OF is_bumdes, village_id ON public.merchants
   FOR EACH ROW
   EXECUTE FUNCTION public.guard_merchant_bumdes_marker();
 

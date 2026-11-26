@@ -377,7 +377,7 @@ export default function MerchantDashboardPage() {
     { label: 'Produk', description: 'Kelola katalog toko', icon: Package, path: '/merchant/products', iconTone: 'bg-info/10 text-info' },
     { label: 'Stok', description: 'Pantau persediaan', icon: Layers, path: '/merchant/stock', iconTone: 'bg-success/10 text-success' },
     {
-      label: 'Saldo',
+      label: 'Commission Wallet',
       description: walletOverviewLoading ? 'Memuat saldo…' : walletOverviewError ? 'Lihat detail saldo' : `${formatPrice(walletBalance)} tersedia`,
       icon: Wallet,
       path: '/merchant/wallet',

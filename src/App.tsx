@@ -1375,7 +1375,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
 
-              {/* Admin Desa routes - BUMDes reuses the merchant data model in the desa workspace */}
+              {/* Admin Desa routes - only tourism, no merchants */}
               <Route path="/desa" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaDashboardPage />

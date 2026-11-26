@@ -4,6 +4,7 @@ import { MapPin, Eye, ChevronLeft, ChevronRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { cn } from '@/lib/utils';
 import type { Tourism } from '@/types';
+import { getTourismPath } from '@/lib/tourismRoutes';
 import { Button } from '@/components/ui/button';
 
 interface TourismCarouselProps {
@@ -79,7 +80,7 @@ export function TourismCarousel({
           }}
           className="absolute inset-0"
         >
-          <Link to={`/tourism/${currentSpot.id}`} className="block h-full">
+          <Link to={getTourismPath(currentSpot)} className="block h-full">
             <img
               src={currentSpot.image}
               alt={currentSpot.name}

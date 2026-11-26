@@ -44,10 +44,13 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(pricingMigration).toContain("'total', v_total");
   });
 
-  it('shows a waiting-for-instructions state instead of telling buyers to pay without merchant details', () => {
-    expect(paymentPage).toContain('Menunggu instruksi pembayaran');
-    expect(paymentPage).toContain('!isPaymentComplete && !isPaymentExpired && !hasPaymentInstructions');
-    expect(paymentPage).toContain('!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && hasPaymentInstructions && <motion.div');
+  it('fails closed when dynamic QRIS is unavailable instead of restoring manual payment fallbacks', () => {
+    expect(paymentPage).toContain('QRIS Dinamis belum tersedia untuk pesanan ini');
+    expect(paymentPage).toContain('Jangan melakukan pembayaran di luar instruksi QRIS Dinamis di aplikasi');
+    expect(paymentPage).toContain('!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
+    expect(paymentPage).not.toContain('QRIS Toko');
+    expect(paymentPage).not.toContain('Transfer Bank</h3>');
+    expect(paymentPage).not.toContain('PaymentProofUpload');
   });
 
   it('clears purchased cart lines before redirecting to a successful online invoice', () => {

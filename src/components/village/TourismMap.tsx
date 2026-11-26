@@ -6,6 +6,7 @@ import { Loader2, MapPin, ExternalLink, Home } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Link } from 'react-router-dom';
 import type { Tourism } from '@/types';
+import { getTourismPath } from '@/lib/tourismRoutes';
 
 // Fix for default marker icons in Leaflet with Vite
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
@@ -20,25 +21,31 @@ L.Icon.Default.mergeOptions({
   shadowUrl: markerShadow,
 });
 
-// Blue icon for tourism spots
-const tourismIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-blue.png',
-  shadowUrl: markerShadow,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  popupAnchor: [1, -34],
-  shadowSize: [41, 41],
+const tourismIcon = new L.DivIcon({
+  className: 'tourism-map-marker',
+  html: '<span style="display:block;width:26px;height:26px;border:3px solid white;border-radius:50% 50% 50% 2px;transform:rotate(-45deg);background:#16734b;box-shadow:0 2px 8px rgba(15,50,30,.35)"></span>',
+  iconSize: [26, 26],
+  iconAnchor: [13, 25],
+  popupAnchor: [0, -25],
 });
 
-// Red icon for village center
-const villageIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
-  shadowUrl: markerShadow,
-  iconSize: [25, 41],
-  iconAnchor: [12, 41],
-  popupAnchor: [1, -34],
-  shadowSize: [41, 41],
+const villageIcon = new L.DivIcon({
+  className: 'tourism-map-marker',
+  html: '<span style="display:block;width:26px;height:26px;border:3px solid white;border-radius:50% 50% 50% 2px;transform:rotate(-45deg);background:#df7842;box-shadow:0 2px 8px rgba(15,50,30,.35)"></span>',
+  iconSize: [26, 26],
+  iconAnchor: [13, 25],
+  popupAnchor: [0, -25],
 });
+
+function hasCoordinates(latitude: number, longitude: number) {
+  return Number.isFinite(latitude)
+    && Number.isFinite(longitude)
+    && latitude >= -90
+    && latitude <= 90
+    && longitude >= -180
+    && longitude <= 180
+    && (latitude !== 0 || longitude !== 0);
+}
 
 export interface VillageCenter {
   name: string;
@@ -59,12 +66,12 @@ function MapBoundsUpdater({ spots, villageCenter }: { spots: Tourism[]; villageC
   useEffect(() => {
     const allPoints: [number, number][] = [];
 
-    if (villageCenter && villageCenter.lat !== 0 && villageCenter.lng !== 0) {
+    if (villageCenter && hasCoordinates(villageCenter.lat, villageCenter.lng)) {
       allPoints.push([villageCenter.lat, villageCenter.lng]);
     }
 
     spots.forEach((s) => {
-      if (s.locationLat && s.locationLng && s.locationLat !== 0 && s.locationLng !== 0) {
+      if (hasCoordinates(s.locationLat, s.locationLng)) {
         allPoints.push([s.locationLat, s.locationLng]);
       }
     });
@@ -85,11 +92,9 @@ function MapBoundsUpdater({ spots, villageCenter }: { spots: Tourism[]; villageC
 export function TourismMap({ tourismSpots, villageCenter, height = '300px' }: TourismMapProps) {
   const [loading, setLoading] = useState(true);
 
-  const validSpots = tourismSpots.filter(
-    (s) => s.locationLat && s.locationLng && s.locationLat !== 0 && s.locationLng !== 0
-  );
+  const validSpots = tourismSpots.filter((s) => hasCoordinates(s.locationLat, s.locationLng));
 
-  const hasVillageCenter = villageCenter && villageCenter.lat !== 0 && villageCenter.lng !== 0;
+  const hasVillageCenter = villageCenter && hasCoordinates(villageCenter.lat, villageCenter.lng);
   const hasAnyPoint = validSpots.length > 0 || hasVillageCenter;
 
   // Default center (Indonesia)
@@ -112,7 +117,12 @@ export function TourismMap({ tourismSpots, villageCenter, height = '300px' }: To
       >
         <div className="text-center">
           <MapPin className="h-8 w-8 mx-auto mb-2 opacity-50" />
-          <p className="text-sm">Belum ada lokasi wisata</p>
+          <p className="text-sm">Belum ada titik lokasi wisata</p>
+          {tourismSpots.length > 0 && (
+            <p className="mt-1 max-w-[260px] text-xs text-muted-foreground">
+              {tourismSpots.length} destinasi belum memiliki koordinat. Admin desa dapat menambahkan lokasi Google Maps.
+            </p>
+          )}
         </div>
       </div>
     );
@@ -176,7 +186,7 @@ export function TourismMap({ tourismSpots, villageCenter, height = '300px' }: To
                     👁 {spot.viewCount.toLocaleString('id-ID')} views
                   </p>
                 )}
-                <Link to={`/tourism/${spot.id}`}>
+                <Link to={getTourismPath(spot)}>
                   <Button size="sm" variant="outline" className="w-full text-xs">
                     <ExternalLink className="h-3 w-3 mr-1.5" />
                     Lihat Detail
@@ -192,14 +202,19 @@ export function TourismMap({ tourismSpots, villageCenter, height = '300px' }: To
       <div className="absolute bottom-3 left-3 z-[1000] bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full text-xs font-medium shadow-md border border-border flex items-center gap-3">
         {hasVillageCenter && (
           <span className="flex items-center gap-1">
-            <span className="w-2.5 h-2.5 rounded-full bg-red-500 inline-block" />
+            <span className="w-2.5 h-2.5 rounded-full bg-[#df7842] inline-block" />
             Desa
           </span>
         )}
         <span className="flex items-center gap-1">
-          <span className="w-2.5 h-2.5 rounded-full bg-blue-500 inline-block" />
+          <span className="w-2.5 h-2.5 rounded-full bg-[#16734b] inline-block" />
           {validSpots.length} Wisata
         </span>
+        {tourismSpots.length > validSpots.length && (
+          <span className="hidden border-l border-border pl-3 text-muted-foreground sm:inline">
+            {tourismSpots.length - validSpots.length} tanpa titik
+          </span>
+        )}
       </div>
     </div>
   );

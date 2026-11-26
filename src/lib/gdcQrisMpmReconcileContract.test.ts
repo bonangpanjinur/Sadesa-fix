@@ -66,4 +66,28 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     // A late payment must never be settled outside the canonical RPC.
     expect(worker).not.toMatch(/orders["']\)\.update\(\{[^}]*payment_status/);
   });
+
+  it('marks provider identity and amount mismatches for review without forcing settlement', () => {
+    expect(worker).toContain('GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW');
+    expect(worker).toContain('.in("status", ["PENDING", "EXPIRED"])');
+    expect(worker).toContain('GDC amount mismatch');
+    expect(worker).toContain('GDC service payment amount mismatch');
+    expect(worker).toContain('p_currency: "IDR"');
+    expect(worker).toContain('if (!settleError)');
+    expect(worker).not.toContain('status: "NEEDS_REVIEW"');
+  });
+
+  it('keeps out-of-order terminal records immutable and bridge writes server-side only', () => {
+    expect(worker).toContain('.eq("status", "PENDING")');
+    expect(worker).toContain('.eq("status", "EXPIRED")');
+    expect(worker).toContain('admin.rpc("post_qris_merchant_credit"');
+    expect(worker).toContain('Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")');
+    expect(worker).toContain('Deno.env.get("CRON_SECRET")');
+  });
+
+  it('persists only a fixed redacted review code, never raw provider response evidence', () => {
+    expect(worker).toContain('error_code: RECONCILIATION_MISMATCH_FLAG');
+    expect(worker).not.toMatch(/\.update\(\{[^}]*queried/);
+    expect(worker).not.toMatch(/console\.(log|error)\([^\n]*queried/);
+  });
 });

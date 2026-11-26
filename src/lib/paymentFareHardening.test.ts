@@ -75,10 +75,11 @@ describe('payment and fare audit hardening contracts', () => {
     expect(ridePage).toContain('Tarif final: ${formatPrice(savedFare)}');
   });
 
-  it('refreshes payment state and treats expired orders as terminal in the UI', () => {
+  it('refreshes payment state, treats expired orders as terminal and keeps manual proof paths disabled', () => {
     expect(paymentPage).toContain('loadOrderAndPaymentInfo(false)');
     expect(paymentPage).toContain("paymentStatus === 'EXPIRED'");
-    expect(paymentPage).toContain('!isPaymentExpired && hasPaymentInstructions');
-    expect(paymentPage).toContain('onUploaded={() => void loadOrderAndPaymentInfo(false)}');
+    expect(paymentPage).toContain('!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
+    expect(paymentPage).not.toContain('PaymentProofUpload');
+    expect(paymentPage).not.toContain('QRIS Toko');
   });
 });

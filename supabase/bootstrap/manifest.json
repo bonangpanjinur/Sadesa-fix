@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 404,
-  "bundle_count": 198,
+  "migration_count": 402,
+  "bundle_count": 196,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1743,16 +1743,8 @@
       "source_files": [
         "185_20261126070000_bumdes_store_onboarding.sql"
       ],
-      "sha256": "47a03a17fc23da6f6d3b262cee93e5a7c6dca26cfd1289b2cb99594165f03aab",
-      "bytes": 7807
-    },
-    {
-      "file": "186_20261126080000_bumdes_admin_operations.sql",
-      "source_files": [
-        "186_20261126080000_bumdes_admin_operations.sql"
-      ],
-      "sha256": "0ebd22f6d2ebc14828f85e08f5cea69df2848adf9740a3d720d6c989c96f8134",
-      "bytes": 4095
+      "sha256": "d372d6e26fb4b0602c00410b94a507dfcee7d5c1359183affd08add7fe82f915",
+      "bytes": 7562
     },
     {
       "file": "186_20261126110000_bumdes_village_operations.sql",
@@ -1769,14 +1761,6 @@
       ],
       "sha256": "dc9911bd73d84b59ced1b3d3dfd7c267fd5d81d5a03e41f84dc50f2b52f415e8",
       "bytes": 1846
-    },
-    {
-      "file": "187_20261126190000_bumdes_parent_and_store_flow.sql",
-      "source_files": [
-        "187_20261126190000_bumdes_parent_and_store_flow.sql"
-      ],
-      "sha256": "8ae5ab35672766118d97f88d65d6a2b3ae35cec12fb204a84b5605b0d4c8c611",
-      "bytes": 8595
     },
     {
       "file": "188_20261126161500_bumdes_financial_read_only_reporting.sql",

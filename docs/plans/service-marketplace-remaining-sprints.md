@@ -13,19 +13,10 @@
 | Sprint 2 | Integration test database, RLS, state machine, webhook, payout | **Implementasi/security scaffold dan test tersedia; acceptance runtime/staging belum terbukti** |
 | Sprint 3 | Privacy dokumen, onboarding consistency, admin queue, payout status | **Implementasi code-level sebagian besar tersedia; lifecycle inventory dan validasi role/runtime masih terbuka** |
 | Sprint 4 | Production readiness, staging validation, E2E, load test, pilot | **Fase 0–3 tersedia pada level kode; tooling Fase 4 ada, tetapi runtime BLOCKED / NOT RUN; Fase 5–6 belum dibuktikan** |
-| Sprint 5 | Rental dan jadwal (dipetakan ke Fase 5 pada rencana penyedia jasa) | **Kickoff: regression contract ditambahkan; rental tetap ditutup; kalender dan booking hold belum diimplementasikan** |
 
 > Status di atas membedakan implementasi lokal dari bukti runtime. Migration dan contract test tidak membuktikan bahwa migration sudah terpasang, RLS/role bekerja di Supabase, worker terjadwal, atau telemetry/alert terkirim. Sprint 4 acceptance tetap terbuka sampai staging, E2E/load, backup/restore, alert/on-call, dan pilot memiliki evidence yang disetujui. Telemetry yang belum tersedia harus tetap `NULL`/`NOT_INSTRUMENTED`, bukan dilaporkan sebagai nol.
 
-Perubahan Sprint 4 telah dipush ke `main`, termasuk migration `189_20261126180000_service_paid_review_reconciliation_cases.sql` agar settlement QRIS `PAID_REVIEW` tercatat di antrean rekonsiliasi, serta penguatan verifier deployment. Perubahan tersebut belum diterapkan ke staging/production; skrip production masih terbatas pada migration `180`, sehingga migration `189` memerlukan jalur deployment/rehearsal tersendiri yang disetujui. Perubahan ini juga tidak menutup blocker owner/SLA maupun acceptance runtime.
-
-## Sprint 5 — Rental dan jadwal (kickoff 26 November 2026)
-
-Sprint ini memetakan pekerjaan ke **Fase 5 — rental dan jadwal** pada `rencana-implementasi-penyedia-jasa-2026-11-23.md`. Ini berbeda dari Fase 5 pada dokumen observability Sprint 4, yang membahas alert channel dan kesiapan on-call. Rental tetap **tertutup** selama seluruh kontrol lifecycle belum tersedia; kickoff ini tidak menambahkan jalur booking atau mutasi uang.
-
-Irisan pertama menambahkan regression contract terhadap RPC efektif dari migration `163_20261124090000_service_marketplace_phase1_hardening.sql` dan entry point buyer, supaya perubahan yang akan datang tidak membuka rental secara tidak sengaja. Sebelum calendar/hold API dibangun, produk/operasi perlu memfinalkan: model inventori (satu offering satu unit atau quantity), zona waktu dan granularitas slot, lama booking hold, aturan deposit dan channel settlement, rumus/batas late fee, serta cancellation/no-show dan release/refund policy. Tanpa keputusan tersebut, konflik jadwal dan exposure finansial tidak dapat didefinisikan dengan aman.
-
-**Status:** regression contract lokal ditambahkan; implementasi availability calendar, conflict check, booking hold, deposit, handover/return, late fee, dan cancellation/no-show masih belum dimulai. Tidak ada migration yang diterapkan ke database atau rental yang diaktifkan.
+Perubahan code-level pada working tree per 26 November menambahkan migration `189_20261126180000_service_paid_review_reconciliation_cases.sql` agar settlement QRIS yang masuk `PAID_REVIEW` juga tercatat di antrean rekonsiliasi, serta memperketat assertion verifier deployment dan menghapus opsi bypass validator. Perubahan ini belum diterapkan ke staging/production; skrip production saat ini tetap terbatas pada migration `180`, sehingga migration `189` memerlukan jalur deployment/rehearsal tersendiri yang disetujui. Perubahan ini juga tidak menutup blocker owner/SLA maupun acceptance runtime.
 
 ---
 
