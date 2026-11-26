@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import { MapPin, Eye } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { Tourism } from '@/types';
-import { getTourismPath } from '@/lib/tourismRoutes';
 
 interface TourismCardProps {
   tourism: Tourism;
@@ -17,7 +16,7 @@ export function TourismCard({ tourism, index = 0 }: TourismCardProps) {
       transition={{ duration: 0.3, delay: index * 0.05 }}
     >
       <Link
-        to={getTourismPath(tourism)}
+        to={`/tourism/${tourism.id}`}
         className="block rounded-2xl overflow-hidden relative shadow-md cursor-pointer group"
       >
         <div className="h-48 overflow-hidden">

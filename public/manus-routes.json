@@ -469,18 +469,6 @@
       "title": "admin · services"
     },
     {
-      "path": "/admin/services/operations",
-      "title": "Operasional Jasa"
-    },
-    {
-      "path": "/admin/services/catalog",
-      "title": "admin · services · catalog"
-    },
-    {
-      "path": "/admin/services/requirements",
-      "title": "admin · services · requirements"
-    },
-    {
       "path": "/admin/banners",
       "title": "admin · banners"
     },
@@ -1011,10 +999,6 @@
     {
       "path": "/qrpay/:token",
       "title": "qrpay · token"
-    },
-    {
-      "path": "/services/provider/register",
-      "title": "Daftar Penyedia Jasa"
     }
   ]
 }

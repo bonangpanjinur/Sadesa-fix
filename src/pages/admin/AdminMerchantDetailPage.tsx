@@ -74,7 +74,6 @@ interface MerchantDetail {
   villages: { name: string } | null;
   location_lat: number | null;
   location_lng: number | null;
-  is_bumdes?: boolean | null;
 }
 
 interface ProductSummary {
@@ -126,7 +125,6 @@ export default function AdminMerchantDetailPage() {
   const [addProductDialogOpen, setAddProductDialogOpen] = useState(false);
   const [editProduct, setEditProduct] = useState<AdminProductInput | null>(null);
   const [ownerProfile, setOwnerProfile] = useState<UserProfile | null>(null);
-  const [bumdesLegalName, setBumdesLegalName] = useState<string | null>(null);
   const [subscriptions, setSubscriptions] = useState<SubscriptionInfo[]>([]);
   const [stats, setStats] = useState({
     totalProducts: 0,
@@ -148,21 +146,6 @@ export default function AdminMerchantDetailPage() {
       if (merchantError) throw merchantError;
       if (!merchantData) { navigate('/admin/merchants'); return; }
       setMerchant(merchantData as MerchantDetail);
-      if (merchantData.is_bumdes === true) {
-        const { data: entity, error: entityError } = await supabase
-          .from('bumdes_entities')
-          .select('legal_name')
-          .eq('merchant_id', id)
-          .maybeSingle();
-        if (entityError) {
-          console.warn('Unable to load private BUMDes legal identity for admin review:', entityError);
-          setBumdesLegalName(null);
-        } else {
-          setBumdesLegalName(entity?.legal_name || null);
-        }
-      } else {
-        setBumdesLegalName(null);
-      }
       const { data: categoryData } = await supabase
         .from('categories')
         .select('id, name, slug, parent_id, icon, description, sort_order')
@@ -554,14 +537,6 @@ export default function AdminMerchantDetailPage() {
                 <CardTitle className="text-base">Informasi Bisnis</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
-                {merchant.is_bumdes && (
-                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-primary/5 p-3">
-                    <p className="text-sm text-muted-foreground">Identitas</p>
-                    <p className="col-span-2 text-sm font-semibold text-primary">
-                      BUMDes{bumdesLegalName ? ` · ${bumdesLegalName}` : ''}
-                    </p>
-                  </div>
-                )}
                 <div className="grid grid-cols-3 gap-1">
                   <p className="text-sm text-muted-foreground">Kategori</p>
                   <p className="text-sm font-medium col-span-2">{merchant.business_category || '-'}</p>

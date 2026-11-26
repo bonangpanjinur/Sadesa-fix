@@ -47,10 +47,9 @@ export default function TermsPage() {
               <h2 className="text-base font-semibold text-foreground mt-6 mb-2">3. Pemesanan & Pembayaran</h2>
               <ul className="list-disc pl-5 space-y-1">
                 <li>Harga yang ditampilkan sudah termasuk harga produk, belum termasuk ongkir</li>
-                <li>Checkout produk marketplace mensyaratkan pembeli masuk ke akun dan menggunakan QRIS Dinamis GDC pada merchant yang telah mengaktifkannya; satu pesanan checkout hanya dapat berasal dari satu merchant</li>
-                <li>Transfer manual, QRIS statis, COD, atau pembayaran di luar instruksi aplikasi bukan metode pembayaran checkout marketplace</li>
-                <li>Jika QRIS Dinamis GDC tidak aktif atau tidak dapat diverifikasi, pesanan tidak dapat dibuat. Jangan membayar melalui rekening atau kode QR yang tidak ditampilkan sebagai instruksi pembayaran dinamis pada aplikasi</li>
+                <li>Pembayaran dapat dilakukan via transfer bank, QRIS, atau COD (area tertentu)</li>
                 <li>Pesanan yang sudah dikonfirmasi merchant tidak dapat dibatalkan</li>
+                <li>COD memiliki batas maksimal sesuai kebijakan masing-masing merchant</li>
               </ul>
             </section>
 

@@ -17,8 +17,8 @@ describe('merchant wallet dashboard contract', () => {
     expect(dashboard).toContain("queryKey: ['merchant-wallet-dashboard', merchant?.id]");
     expect(dashboard).toContain('data-testid="merchant-wallet-balance"');
     expect(dashboard).toContain("navigate('/merchant/wallet')");
-    expect(sidebar).toContain("label: 'Commission Wallet', href: '/merchant/wallet'");
-    expect(walletPage).toContain("ownerType === 'MERCHANT' ? 'Commission Wallet' : 'Commission Wallet Ojek'");
+    expect(sidebar).toContain("label: 'Saldo', href: '/merchant/wallet'");
+    expect(walletPage).toContain("ownerType === 'MERCHANT' ? 'Saldo' : 'Saldo Komisi Ojek'");
     expect(dashboard).not.toContain('<QuotaAlertBanner />');
     expect(dashboard).not.toContain('<QuotaStatusCard />');
   });
@@ -29,7 +29,7 @@ describe('merchant wallet dashboard contract', () => {
     expect(dashboard).toContain('Saat tarif komisi aktif, wallet harus memiliki saldo positif');
     expect(dashboard).toContain('Tarif komisi belum aktif; saldo tetap dapat dipantau');
     expect(dashboard).toContain('Saldo belum dapat dimuat');
-    expect(featureTour).toContain("title: 'Commission Wallet'");
+    expect(featureTour).toContain("title: 'Saldo'");
   });
 
   it('keeps quick actions and the POS card readable in the compact sidebar', () => {

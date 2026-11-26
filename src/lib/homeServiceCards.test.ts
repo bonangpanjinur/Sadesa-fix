@@ -6,13 +6,12 @@ import {
 } from './homeServiceCards';
 
 describe('homepage service cards', () => {
-  it('keeps the primary categories and direct village tourism route', () => {
+  it('keeps the primary categories, including the direct Wisata route', () => {
     expect(HOMEPAGE_SERVICE_CARDS.map(({ title, href }) => ({ title, href }))).toEqual([
       { title: 'Makanan & Minuman', href: '/products?type=kuliner' },
-      { title: 'Transportasi', href: '/ride' },
-      { title: 'UMKM Lokal', href: '/products?type=belanja' },
-      { title: 'Wisata Desa', href: '/tourism' },
-      { title: 'Jasa & Sewa', href: '/services' },
+      { title: 'Ojek', href: '/ride' },
+      { title: 'Belanja', href: '/products?type=belanja' },
+      { title: 'Wisata', href: '/tourism' },
     ]);
   });
 
@@ -36,7 +35,6 @@ describe('homepage service cards', () => {
       ojek: null,
       shopping: null,
       tourism: null,
-      services: null,
     });
   });
 });

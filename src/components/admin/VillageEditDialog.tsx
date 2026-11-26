@@ -30,7 +30,6 @@ interface VillageEditDialogProps {
   villageId: string;
   initialData: {
     name: string;
-    village_category?: string | null;
     province?: string;
     regency: string;
     district: string;
@@ -78,7 +77,6 @@ export function VillageEditDialog({
 
   const [formData, setFormData] = useState({
     name: '',
-    village_category: '',
     province_code: '',
     province_name: '',
     regency_code: '',
@@ -153,7 +151,6 @@ export function VillageEditDialog({
 
     setFormData({
       name: initialData.name || '',
-      village_category: initialData.village_category || '',
       province_code: '',
       province_name: initialData.province || '',
       regency_code: '',
@@ -353,7 +350,6 @@ export function VillageEditDialog({
         .from('villages')
         .update({
           name: formData.name.trim(),
-          village_category: formData.village_category.trim() || null,
           province: formData.province_name || null,
           regency: formData.regency_name || null,
           district: formData.district_name || null,
@@ -426,15 +422,6 @@ export function VillageEditDialog({
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Nama desa wisata"
-                />
-              </div>
-              <div>
-                <Label>Kategori Desa</Label>
-                <Input
-                  value={formData.village_category}
-                  onChange={(e) => setFormData({ ...formData, village_category: e.target.value })}
-                  placeholder="Contoh: Alam, Budaya, Pertanian"
-                  maxLength={80}
                 />
               </div>
               <div>

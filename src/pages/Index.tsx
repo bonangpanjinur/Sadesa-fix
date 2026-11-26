@@ -773,7 +773,7 @@ const Index = () => {
       <main className="flex-1 overflow-y-auto">
         <>
           <h1 className="sr-only">Belanja kuliner dan layanan lokal di SaDesa</h1>
-          <div className="mt-4 space-y-5 pb-6 sm:mt-5 sm:space-y-6">
+          <div className="mt-6 space-y-6 pb-6">
           <HomeServiceCards />
           <MealTimeReminder />
           {activeOrder && (

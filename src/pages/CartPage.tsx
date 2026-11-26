@@ -20,6 +20,7 @@ import { formatPrice } from '@/lib/utils';
 import { useTranslation, useFormatters } from '@/lib/i18n';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { useGuestCheckoutEnabled } from '@/hooks/useGuestCheckoutEnabled';
 import { getMerchantOperatingStatus, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
 import { getCartStockDemand } from '@/lib/productAvailability';
 import { getMerchantSelectionPlan } from '@/lib/cartSelection';
@@ -37,6 +38,7 @@ export default function CartPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { items, selectedItems, selectedItemIds, toggleItemSelection, updateQuantity, syncProductStock, removeFromCart, clearCart } = useCart();
+  const { enabled: guestCheckoutEnabled, loading: guestCheckoutFlagLoading } = useGuestCheckoutEnabled(Boolean(user));
   const { t } = useTranslation();
   const { formatCurrency } = useFormatters();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -149,7 +151,7 @@ export default function CartPage() {
       });
       return;
     }
-    if (!user) {
+    if (!user && !guestCheckoutEnabled) {
       navigate('/auth');
       return;
     }
@@ -360,12 +362,16 @@ export default function CartPage() {
           onClick={handleCheckout}
           className="w-full shadow-brand font-bold"
           size="lg"
-          disabled={Object.keys(stockWarnings).length > 0}
+          disabled={guestCheckoutFlagLoading || Object.keys(stockWarnings).length > 0}
         >
           {Object.keys(stockWarnings).length > 0
             ? 'Periksa Stok Produk'
+            : guestCheckoutFlagLoading
+            ? 'Memeriksa Checkout...'
             : user
             ? 'Lanjut ke Checkout'
+            : guestCheckoutEnabled
+            ? 'Checkout tanpa Login'
             : 'Masuk untuk Checkout'}
         </Button>
       </div>

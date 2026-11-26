@@ -106,17 +106,14 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the persisted total but never exposes static QR, bank details or proof upload for a legacy order', async () => {
+  it('renders the persisted database total as the amount to pay', async () => {
     render(<PaymentConfirmationPage />);
 
     await waitFor(() => expect(screen.getByText('Total Pembayaran')).toBeInTheDocument());
     expect(screen.getByText((content) => content.replace(/[\s\u00a0]/g, '') === formatPrice(125_000).replace(/[\s\u00a0]/g, ''))).toBeInTheDocument();
-    expect(screen.getByText('QRIS Dinamis belum tersedia untuk pesanan ini')).toBeInTheDocument();
-    expect(screen.queryByAltText('QRIS Payment')).not.toBeInTheDocument();
-    expect(screen.queryByText('123456789')).not.toBeInTheDocument();
-    expect(screen.queryByText('Bank Test')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Transfer Bank' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Upload Bukti Pembayaran' })).not.toBeInTheDocument();
+    expect(screen.getByAltText('QRIS Payment')).toHaveAttribute('src', 'https://example.com/merchant-qris.png');
+    expect(screen.getByText('123456789')).toBeInTheDocument();
+    expect(screen.getByText('Bank Test')).toBeInTheDocument();
   });
 
   it('stops automatic QRIS retries after a failure and permits a manual retry', async () => {

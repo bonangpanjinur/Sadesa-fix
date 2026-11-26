@@ -37,7 +37,7 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
       setPendingCouriers(stats.pendingCouriers);
 
       const [merchantWithdrawals, verifikatorWithdrawals, ordersCount, refundsCount] = await Promise.all([
-        supabase.from('payout_withdrawals').select('id', { count: 'exact', head: true }).in('status', ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED']),
+        supabase.from('withdrawal_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
         supabase.from('verifikator_withdrawals').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
         supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'NEW'),
         supabase.from('refund_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),

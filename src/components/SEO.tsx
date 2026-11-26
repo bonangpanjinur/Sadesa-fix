@@ -89,7 +89,6 @@ function updatePageView(path: string) {
 
 export const SEO = () => {
   const location = useLocation();
-  const isTourismDetailRoute = /^\/tourism\/[^/]+\/?$/.test(location.pathname);
 
   useEffect(() => {
     void trackVisitorRoute(location.pathname, document.title);
@@ -155,13 +154,6 @@ export const SEO = () => {
           } catch {
             console.warn('Invalid global SEO schema JSON was ignored.');
           }
-        }
-
-        // Tourism detail metadata is generated from the loaded public record by
-        // TourismDetail. Do not replace it with the site's generic defaults.
-        if (isTourismDetailRoute) {
-          updatePageView(location.pathname);
-          return;
         }
 
         const globalMeta = {
@@ -237,7 +229,7 @@ export const SEO = () => {
     return () => {
       cancelled = true;
     };
-  }, [isTourismDetailRoute, location.pathname]);
+  }, [location.pathname]);
 
   return null;
 };

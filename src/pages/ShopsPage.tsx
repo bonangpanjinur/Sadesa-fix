@@ -42,7 +42,6 @@ interface ShopData {
   locationLng: number | null;
   slug: string | null;
   businessCategory: string | null;
-  isBumdes: boolean;
 }
 
 export default function ShopsPage() {
@@ -63,7 +62,7 @@ export default function ShopsPage() {
         .from('merchants')
         .select(`
           id, name, address, phone, rating_avg, rating_count, is_open, open_time, close_time, badge, image_url,
-          village_id, location_lat, location_lng, slug, business_category, is_bumdes,
+          village_id, location_lat, location_lng, slug, business_category,
           villages(name, location_lat, location_lng),
           products(id, category)
         `)
@@ -116,7 +115,6 @@ export default function ShopsPage() {
           productCount: prods.length, categories: cats,
           locationLat, locationLng, slug: m.slug || null,
           businessCategory: m.business_category || null,
-          isBumdes: m.is_bumdes === true,
         };
       });
     },
@@ -248,16 +246,6 @@ export default function ShopsPage() {
         )}
       </div>
 
-      <div className="px-5 pt-3">
-        <Link to="/bumdes" className="flex items-center justify-between rounded-2xl border border-primary/20 bg-primary/5 p-4 transition-colors hover:bg-primary/10">
-          <div>
-            <p className="font-semibold text-foreground">Jelajahi Toko BUMDes</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">Produk khas, kerajinan, dan hasil bumi langsung dari desa</p>
-          </div>
-          <ChevronRightIcon className="h-5 w-5 shrink-0 text-primary" />
-        </Link>
-      </div>
-
       {/* Results Count with Location Indicator */}
       <div className="px-5 py-4 text-sm text-muted-foreground flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -361,11 +349,6 @@ export default function ShopsPage() {
                             {shop.badge && (
                               <Badge variant="secondary" className="h-5 px-1.5 text-[10px] bg-primary/10 text-primary border-none">
                                 {shop.badge}
-                              </Badge>
-                            )}
-                            {shop.isBumdes && (
-                              <Badge variant="secondary" className="h-5 px-1.5 text-[10px] bg-emerald-700/10 text-emerald-800 border-none">
-                                BUMDes
                               </Badge>
                             )}
                             <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full ${shop.isOpen ? 'bg-green-500/10 text-green-600' : 'bg-destructive/10 text-destructive'}`}>

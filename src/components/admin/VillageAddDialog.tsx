@@ -54,7 +54,6 @@ export function VillageAddDialog({
   
   const [formData, setFormData] = useState({
     name: '',
-    village_category: '',
     province_code: '',
     province_name: '',
     regency_code: '',
@@ -90,7 +89,7 @@ export function VillageAddDialog({
 
   const resetForm = () => {
     setFormData({
-      name: '', village_category: '', province_code: '', province_name: '',
+      name: '', province_code: '', province_name: '',
       regency_code: '', regency_name: '', district_code: '', district_name: '',
       subdistrict_code: '', subdistrict_name: '', description: '', image_url: '',
       location_lat: null, location_lng: null,
@@ -241,7 +240,6 @@ export function VillageAddDialog({
         .from('villages')
         .insert({
           name: formData.name.trim(),
-          village_category: formData.village_category.trim() || null,
           province: formData.province_name,
           regency: formData.regency_name,
           district: formData.district_name,
@@ -309,15 +307,6 @@ export function VillageAddDialog({
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                   placeholder="Nama desa wisata"
-                />
-              </div>
-              <div>
-                <Label>Kategori Desa</Label>
-                <Input
-                  value={formData.village_category}
-                  onChange={(e) => setFormData({ ...formData, village_category: e.target.value })}
-                  placeholder="Contoh: Alam, Budaya, Pertanian"
-                  maxLength={80}
                 />
               </div>
               <div>

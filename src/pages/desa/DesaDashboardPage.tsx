@@ -160,11 +160,17 @@ export default function DesaDashboardPage() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatsCard title="Total Wisata" value={stats.totalTourism} icon={<Mountain className="h-5 w-5" />} description={`${stats.activeTourism} aktif`} />
-        <StatsCard title="Total Pedagang" value={stats.totalMerchants} icon={<Store className="h-5 w-5" />} />
+        <button type="button" className="text-left" onClick={() => navigate('/desa/bumdes')} aria-label="Buka modul BUMDes">
+          <StatsCard title="Total Pedagang" value={stats.totalMerchants} icon={<Store className="h-5 w-5" />} description="Buka modul BUMDes" />
+        </button>
         <StatsCard title="Total Views" value={stats.totalViews} icon={<Eye className="h-5 w-5" />} />
       </div>
 
       <div className="grid grid-cols-2 gap-4 mb-8">
+        <Button variant="outline" className="h-auto py-4 flex flex-col items-center gap-2" onClick={() => navigate('/desa/bumdes')}>
+          <Store className="h-6 w-6" />
+          <span>Kelola BUMDes</span>
+        </Button>
         <Button variant="outline" className="h-auto py-4 flex flex-col items-center gap-2" onClick={() => navigate('/desa/tourism')}>
           <Mountain className="h-6 w-6" />
           <span>Kelola Wisata</span>

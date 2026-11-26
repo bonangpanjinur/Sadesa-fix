@@ -46,17 +46,6 @@ async function sha256(value: string) {
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 function timestamp() { return new Date().toISOString(); }
-async function timedJson(input: string, init: RequestInit, timeoutMs = 12_000): Promise<{ response: Response; data: GdcResponse }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const response = await fetch(input, { ...init, signal: controller.signal });
-    const data = await response.json().catch(() => ({})) as GdcResponse;
-    return { response, data };
-  } finally {
-    clearTimeout(timer);
-  }
-}
 export function getGdcCredentials(): GdcCredentials {
   const credentials = {
     clientKey: Deno.env.get("GDC_CLIENT_KEY") || "",
@@ -81,28 +70,23 @@ async function getAccessToken(credentials: GdcCredentials) {
   new Uint8Array(keyBuffer).set(keyBytes);
   const key = await crypto.subtle.importKey("pkcs8", keyBuffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, encoder.encode(`${credentials.clientKey}|${now}`));
-  const { response: result, data } = await timedJson(`${GDC_API_BASE}/v1.0/access-token/b2b`, {
+  const result = await fetch(`${GDC_API_BASE}/v1.0/access-token/b2b`, {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Timestamp": now, "Client-Key": credentials.clientKey, "X-Signature": base64(new Uint8Array(signature)) },
     body: JSON.stringify({ grantType: "client_credentials" }),
   });
+  const data = await result.json().catch(() => ({})) as GdcResponse;
   if (!result.ok || data.responseCode !== "2007300" || !data.accessToken) throw new Error("Gagal menghubungkan ke layanan QRIS.");
   tokenCache = { token: data.accessToken, expiresAt: Date.now() + Math.max(60, Number(data.expiresIn || 900)) * 1000 };
   return data.accessToken;
 }
-export async function gdcPost(
-  credentials: GdcCredentials,
-  path: string,
-  body: Record<string, unknown>,
-  externalId?: string,
-  timeoutMs = 12_000,
-): Promise<GdcResponse> {
+export async function gdcPost(credentials: GdcCredentials, path: string, body: Record<string, unknown>, externalId?: string): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
   const payloadHash = await sha256(JSON.stringify(body));
   const signingKey = await crypto.subtle.importKey("raw", encoder.encode(credentials.clientSecret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("HMAC", signingKey, encoder.encode(`POST:${path}:${token}:${payloadHash}:${now}`));
-  const { response: result, data } = await timedJson(`${GDC_API_BASE}${path}`, {
+  const result = await fetch(`${GDC_API_BASE}${path}`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${token}`,
@@ -115,7 +99,8 @@ export async function gdcPost(
       "X-Signature": base64(new Uint8Array(signature)),
     },
     body: JSON.stringify(body),
-  }, timeoutMs);
+  });
+  const data = await result.json().catch(() => ({})) as GdcResponse;
   if (!result.ok) throw new Error("Layanan QRIS belum dapat memproses pembayaran.");
   return data;
 }

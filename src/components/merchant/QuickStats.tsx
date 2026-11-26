@@ -63,18 +63,21 @@ export function QuickStats({ merchantId }: QuickStatsProps) {
       today.setHours(0, 0, 0, 0);
       const todayISO = today.toISOString();
 
-      const [todayOrdersRes, pendingOrdersRes, processingOrdersRes, completedTodayRes, canceledTodayRes, payoutSummaryRes] = await Promise.all([
+      const [todayOrdersRes, pendingOrdersRes, processingOrdersRes, completedTodayRes, canceledTodayRes, merchantRes] = await Promise.all([
         supabase.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId).gte('created_at', todayISO),
         supabase.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId).in('status', ['NEW', 'PENDING_CONFIRMATION']),
         supabase.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId).eq('status', 'PROCESSED'),
         supabase.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId).eq('status', 'DONE').gte('created_at', todayISO),
         supabase.from('orders').select('id', { count: 'exact', head: true }).eq('merchant_id', merchantId).eq('status', 'CANCELED').gte('created_at', todayISO),
-        supabase.rpc('get_my_payout_summary'),
+        supabase
+          .from('merchants')
+          .select('available_balance, pending_balance')
+          .eq('id', merchantId)
+          .maybeSingle(),
       ]);
-      const queryErrors = [todayOrdersRes.error, pendingOrdersRes.error, processingOrdersRes.error, completedTodayRes.error, canceledTodayRes.error, payoutSummaryRes.error];
+      const queryErrors = [todayOrdersRes.error, pendingOrdersRes.error, processingOrdersRes.error, completedTodayRes.error, canceledTodayRes.error, merchantRes.error];
       const queryError = queryErrors.find(Boolean);
       if (queryError) throw queryError;
-      const payoutSummary = Array.isArray(payoutSummaryRes.data) ? payoutSummaryRes.data[0] : payoutSummaryRes.data;
 
       // Sum every completed order from today in bounded pages; never silently
       // treat the API's default row cap as the whole day's revenue.
@@ -104,8 +107,8 @@ export function QuickStats({ merchantId }: QuickStatsProps) {
         completedToday: completedTodayRes.count || 0,
         canceledToday: canceledTodayRes.count || 0,
         todayRevenue,
-        pendingBalance: Number(payoutSummary?.held_rupiah ?? 0),
-        availableBalance: Number(payoutSummary?.available_rupiah ?? 0),
+        pendingBalance: merchantRes.data?.pending_balance || 0,
+        availableBalance: merchantRes.data?.available_balance || 0,
       });
     } catch (error) {
       console.error('Error fetching stats:', error);
@@ -120,8 +123,7 @@ export function QuickStats({ merchantId }: QuickStatsProps) {
     const channel = supabase
       .channel(`merchant-quick-stats-${merchantId}-${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'orders', filter: `merchant_id=eq.${merchantId}` }, () => void fetchStats())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_ledger', filter: `merchant_id=eq.${merchantId}` }, () => void fetchStats())
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'payout_withdrawals', filter: `merchant_id=eq.${merchantId}` }, () => void fetchStats())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'merchants', filter: `id=eq.${merchantId}` }, () => void fetchStats())
       .subscribe();
 
     return () => {
@@ -173,20 +175,12 @@ export function QuickStats({ merchantId }: QuickStatsProps) {
       bgColor: 'bg-success/10',
       isPrice: true
     },
-    {
-      label: 'Payout Tersedia',
-      value: formatPrice(stats.availableBalance),
-      icon: Wallet,
-      color: 'text-primary',
-      bgColor: 'bg-primary/10',
-      isPrice: true,
-    },
   ];
 
   if (loading) {
     return (
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-7">
-        {[1, 2, 3, 4, 5, 6, 7].map(i => (
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        {[1, 2, 3, 4, 5, 6].map(i => (
           <Card key={i}>
             <CardContent className="p-4">
               <div className="animate-pulse space-y-2">
@@ -206,7 +200,7 @@ export function QuickStats({ merchantId }: QuickStatsProps) {
   }
 
   return (
-    <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-7">
+    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
       {statItems.map((item) => (
         <Card key={item.label}>
           <CardContent className="p-4">

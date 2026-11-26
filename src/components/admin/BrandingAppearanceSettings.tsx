@@ -931,7 +931,7 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
           <Card className="mt-6">
             <CardHeader>
               <CardTitle className="flex items-center gap-2"><FileCode2 className="h-5 w-5" /> Ikon Menu Utama</CardTitle>
-              <CardDescription>Kelola ikon SVG yang tampil pada menu utama di beranda. File SVG dibersihkan sebelum disimpan agar aman ditampilkan sebagai gambar.</CardDescription>
+              <CardDescription>Kelola ikon SVG yang tampil pada tiga menu utama di beranda. File SVG dibersihkan sebelum disimpan agar aman ditampilkan sebagai gambar.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
               <div className="overflow-hidden rounded-xl border">

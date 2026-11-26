@@ -156,26 +156,8 @@ jobs:
       - name: Run staging integration suite
         env:
           RUN_POS_INTEGRATION: 'true'
-          RUN_SERVICE_MARKETPLACE_SPRINT2_INTEGRATION: 'true'
           SUPABASE_TEST_URL: ${{ secrets.SUPABASE_STAGING_URL }}
           SUPABASE_TEST_ANON_KEY: ${{ secrets.SUPABASE_STAGING_ANON_KEY }}
-          SVC_S2_BUYER_A_EMAIL: ${{ secrets.SVC_S2_BUYER_A_EMAIL }}
-          SVC_S2_BUYER_A_PASSWORD: ${{ secrets.SVC_S2_BUYER_A_PASSWORD }}
-          SVC_S2_BUYER_B_EMAIL: ${{ secrets.SVC_S2_BUYER_B_EMAIL }}
-          SVC_S2_BUYER_B_PASSWORD: ${{ secrets.SVC_S2_BUYER_B_PASSWORD }}
-          SVC_S2_PROVIDER_A_EMAIL: ${{ secrets.SVC_S2_PROVIDER_A_EMAIL }}
-          SVC_S2_PROVIDER_A_PASSWORD: ${{ secrets.SVC_S2_PROVIDER_A_PASSWORD }}
-          SVC_S2_PROVIDER_B_EMAIL: ${{ secrets.SVC_S2_PROVIDER_B_EMAIL }}
-          SVC_S2_PROVIDER_B_PASSWORD: ${{ secrets.SVC_S2_PROVIDER_B_PASSWORD }}
-          SVC_S2_ADMIN_EMAIL: ${{ secrets.SVC_S2_ADMIN_EMAIL }}
-          SVC_S2_ADMIN_PASSWORD: ${{ secrets.SVC_S2_ADMIN_PASSWORD }}
-          SVC_S2_ORDINARY_EMAIL: ${{ secrets.SVC_S2_ORDINARY_EMAIL }}
-          SVC_S2_ORDINARY_PASSWORD: ${{ secrets.SVC_S2_ORDINARY_PASSWORD }}
-          SVC_S2_BUYER_B_REQUEST_ID: ${{ secrets.SVC_S2_BUYER_B_REQUEST_ID }}
-          SVC_S2_PROVIDER_B_PROFILE_ID: ${{ secrets.SVC_S2_PROVIDER_B_PROFILE_ID }}
-          SVC_S2_PROVIDER_B_FILE_PATH: ${{ secrets.SVC_S2_PROVIDER_B_FILE_PATH }}
-          SVC_S2_PROVIDER_B_REQUIREMENT_ID: ${{ secrets.SVC_S2_PROVIDER_B_REQUIREMENT_ID }}
-          SVC_S2_PROVIDER_A_PROFILE_ID: ${{ secrets.SVC_S2_PROVIDER_A_PROFILE_ID }}
         run: pnpm test:integration
 
       - name: Run staging API security smoke test

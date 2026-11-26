@@ -23,14 +23,12 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
 
   it('selects the checkout mapping strictly by orders.merchant_id and only when active and enabled', () => {
     const checkoutMapping = between(
-      ".from('qris_applications')\n    .select('merchant_id, gdc_merchant_id, gdc_account_number, gdc_mpm_enabled",
+      ".from('qris_applications')\n    .select('gdc_merchant_id, gdc_account_number, gdc_mpm_enabled",
       '.maybeSingle()',
     );
     expect(checkoutMapping).toContain(".eq('merchant_id', order.merchant_id)");
-    expect(checkoutMapping).toContain(".select('merchant_id, gdc_merchant_id, gdc_account_number, gdc_mpm_enabled");
     expect(checkoutMapping).toContain(".eq('status', 'ACTIVE')");
     expect(checkoutMapping).toContain(".eq('gdc_mpm_enabled', true)");
-    expect(source).toContain('application.merchant_id !== order.merchant_id');
   });
 
   it('takes MID and account number from the same mapping row in every generate request', () => {
