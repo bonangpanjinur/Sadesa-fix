@@ -10,12 +10,13 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { toast } from 'sonner';
-import { isValidKtpNumber } from '@/lib/identityValidation';
+import { isValidKtpNumber, normalizeKtpNumber } from '@/lib/identityValidation';
+import { validateUploadFile } from '@/lib/fileValidation';
 
 const db = supabase as unknown as { from: typeof supabase.from; rpc: typeof supabase.rpc };
 
 type Category = { id: string; name: string; sort_order: number; subcategories: { id: string; name: string; sort_order: number }[] };
-type Requirement = { id: string; category_id: string | null; data_key: string; label: string; description: string | null; field_type: 'text' | 'textarea' | 'number' | 'select' | 'file'; is_required: boolean; validation_rules?: { options?: string[] }; accepted_mime_types: string[]; max_file_size_mb: number; sort_order: number };
+type Requirement = { id: string; category_id: string | null; data_key: string; label: string; description: string | null; field_type: 'text' | 'textarea' | 'number' | 'select' | 'file'; is_required: boolean; validation_rules?: { options?: string[]; min_length?: number; max_length?: number; min?: number; max?: number }; accepted_mime_types: string[]; max_file_size_mb: number; sort_order: number };
 type RequirementFile = { requirement_id: string; storage_path: string; original_name: string; mime_type: string; size_bytes: number; created_at: string };
 type RequirementReview = { requirement_id: string; status: 'PENDING' | 'APPROVED' | 'NEEDS_REVISION'; note: string | null };
 type AccountProfile = { phone: string | null; ktp_number: string | null; address: string | null; address_detail: string | null; province_name: string | null; city_name: string | null; district_name: string | null; village_name: string | null };
@@ -42,6 +43,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
   const [open, setOpen] = useState(openOnMount);
   const [confirmReReviewOpen, setConfirmReReviewOpen] = useState(false);
   const [referralError, setReferralError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [post, setPost] = useState({ name: '', headline: '', bio: '', village: '', phone: '', ktpNumber: '', min_price: '', referralCode: '', skills: [] as string[], requirements: {} as Record<string, string> });
   const [requirementFiles, setRequirementFiles] = useState<Record<string, File | null>>({});
   const [existingRequirementFiles, setExistingRequirementFiles] = useState<Record<string, RequirementFile>>({});
@@ -101,7 +103,8 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     staleTime: 300000,
   });
   const selectedCategoryIds = useMemo(() => new Set(categories.filter((category) => category.subcategories.some((subcategory) => post.skills.includes(subcategory.id))).map((category) => category.id)), [categories, post.skills]);
-  const applicableRequirements = useMemo(() => requirements.filter((requirement) => !requirement.category_id || selectedCategoryIds.has(requirement.category_id)), [requirements, selectedCategoryIds]);
+  const ktpRequirement = useMemo(() => requirements.find((requirement) => requirement.data_key === 'ktp_number' && requirement.field_type !== 'file'), [requirements]);
+  const applicableRequirements = useMemo(() => requirements.filter((requirement) => requirement.data_key !== 'ktp_number' && (!requirement.category_id || selectedCategoryIds.has(requirement.category_id))), [requirements, selectedCategoryIds]);
   const savedRequirementValues = useMemo(() => new Map((requirementData?.values || []).map((value) => [value.requirement_id, String(value.text_value || value.json_value || '')])), [requirementData?.values]);
   const savedRequirementReviews = useMemo(() => new Map((requirementData?.reviews || []).map((review) => [review.requirement_id, review])), [requirementData?.reviews]);
   useEffect(() => {
@@ -153,6 +156,30 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     }
   }, [application, requirementData, savedRequirementValues]);
 
+  function getRequirementError(requirement: Requirement, value: string): string | null {
+    const trimmed = value.trim();
+    const rules = requirement.validation_rules || {};
+    if (requirement.is_required && !trimmed) return `${requirement.label} wajib diisi.`;
+    if (!trimmed) return null;
+    if (rules.min_length !== undefined && trimmed.length < rules.min_length) return `${requirement.label} minimal ${rules.min_length} karakter.`;
+    if (rules.max_length !== undefined && trimmed.length > rules.max_length) return `${requirement.label} maksimal ${rules.max_length} karakter.`;
+    if (requirement.field_type === 'number' && !Number.isFinite(Number(trimmed))) return `${requirement.label} harus berupa angka.`;
+    if (rules.min !== undefined && Number(trimmed) < rules.min) return `${requirement.label} minimal ${rules.min}.`;
+    if (rules.max !== undefined && Number(trimmed) > rules.max) return `${requirement.label} maksimal ${rules.max}.`;
+    if (requirement.field_type === 'select' && rules.options?.length && !rules.options.includes(trimmed)) return `Pilihan ${requirement.label} tidak valid.`;
+    return null;
+  }
+
+  function getProviderSubmitError(error: { code?: string; message?: string; details?: string } | null): string {
+    const message = `${error?.message || ''} ${error?.details || ''}`.toLowerCase();
+    if (error?.code === '23505' || message.includes('ktp') || message.includes('nik') || message.includes('profiles_ktp_number_unique')) return 'NIK tersebut sudah terdaftar pada akun lain. Periksa kembali NIK Anda atau hubungi admin jika ini adalah data Anda.';
+    if (error?.code === '42501') return 'Sesi akun tidak memiliki izin mengirim pendaftaran. Silakan masuk ulang lalu coba lagi.';
+    if (message.includes('authentication required')) return 'Sesi login berakhir. Silakan masuk ulang lalu coba lagi.';
+    if (message.includes('requirements are incomplete') || message.includes('required provider requirements')) return 'Masih ada persyaratan wajib yang belum lengkap. Periksa bagian Persyaratan verifikasi.';
+    if (message.includes('referral code')) return 'Kode referral tidak valid atau sudah tidak aktif.';
+    return 'Pendaftaran penyedia jasa gagal disimpan. Periksa data lalu coba lagi.';
+  }
+
   function submit() {
     if (categoriesLoading || categoriesError || categories.length === 0) {
       toast.error(categoriesError ? 'Kategori jasa belum dapat dimuat. Coba lagi sebelum memilih keahlian.' : 'Kategori jasa sedang dimuat atau belum tersedia.');
@@ -160,6 +187,10 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     }
     if (!hasCompleteAccountAddress) {
       toast.error('Lengkapi alamat utama di profil akun terlebih dahulu: provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan.');
+      return;
+    }
+    if (!isValidKtpNumber(post.ktpNumber)) {
+      toast.error('NIK wajib diisi dengan 16 digit angka yang valid sebelum pendaftaran dikirim.');
       return;
     }
     if (application?.verification_status === 'VERIFIED') {
@@ -174,7 +205,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         toast.error('Format kode referral tidak valid.');
         return;
       }
-      const missingRequirements = applicableRequirements.filter((requirement) => requirement.is_required && (requirement.field_type === 'file' ? !requirementFiles[requirement.id] && !existingRequirementFiles[requirement.id] : !(requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim())));
+      const missingRequirements = applicableRequirements.filter((requirement) => requirement.field_type === 'file' ? requirement.is_required && !requirementFiles[requirement.id] && !existingRequirementFiles[requirement.id] : Boolean(getRequirementError(requirement, requirement.data_key === 'profile_phone' ? post.phone : post.requirements[requirement.id] || '')));
       if (requirementsLoading) { toast.error('Persyaratan pendaftaran masih dimuat. Coba lagi.'); return; }
       if (missingRequirements.length) { toast.error(`Lengkapi persyaratan: ${missingRequirements.map((requirement) => requirement.label).join(', ')}`); return; }
       setConfirmReReviewOpen(true);
@@ -184,6 +215,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
   }
 
   async function submitProfile() {
+    if (isSubmitting) return;
     if (categoriesLoading || categoriesError || categories.length === 0) {
       toast.error(categoriesError ? 'Kategori jasa belum dapat dimuat. Coba lagi sebelum mengirim pendaftaran.' : 'Kategori jasa sedang dimuat atau belum tersedia.');
       return;
@@ -202,12 +234,28 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       return;
     }
     if (requirementsLoading) { toast.error('Persyaratan pendaftaran masih dimuat. Coba lagi.'); return; }
+    const invalidRequirement = applicableRequirements.find((requirement) => requirement.field_type !== 'file' && getRequirementError(requirement, requirement.data_key === 'profile_phone' ? post.phone : post.requirements[requirement.id] || ''));
+    if (invalidRequirement) {
+      toast.error(getRequirementError(invalidRequirement, invalidRequirement.data_key === 'profile_phone' ? post.phone : post.requirements[invalidRequirement.id] || '') || 'Periksa persyaratan verifikasi.');
+      return;
+    }
+    for (const requirement of applicableRequirements.filter((item) => item.field_type === 'file')) {
+      const file = requirementFiles[requirement.id];
+      if (!file) continue;
+      const fileValidation = validateUploadFile(file, { documents: true, maxBytes: requirement.max_file_size_mb * 1024 * 1024 });
+      if (!fileValidation.valid || (requirement.accepted_mime_types.length > 0 && !requirement.accepted_mime_types.includes(file.type))) {
+        toast.error(`${requirement.label}: ${!fileValidation.valid ? fileValidation.error : 'format file tidak diterima.'}`);
+        return;
+      }
+    }
     const referralCode = post.referralCode.trim().toUpperCase();
     if (referralCode && !/^[A-Z0-9_-]{3,32}$/.test(referralCode)) {
       toast.error('Format kode referral tidak valid.');
       return;
     }
     setReferralError('');
+    setIsSubmitting(true);
+    try {
     const { data: publishedProfile, error } = await db.rpc('service_publish_profile', {
       p_provider_name: post.name,
       p_headline: post.headline,
@@ -217,16 +265,19 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       p_min_price: minPrice,
       p_subcategory_ids: post.skills,
       p_verifikator_code: referralCode || null,
-      p_ktp_number: post.ktpNumber,
+      p_ktp_number: normalizeKtpNumber(post.ktpNumber),
     });
     if (error) {
       if (error.message?.toLowerCase().includes('referral code')) setReferralError(error.message);
-      toast.error(error.message || 'Pendaftaran penyedia jasa gagal dikirim.');
+      toast.error(getProviderSubmitError(error));
       return;
     }
     const profileId = (publishedProfile as { id?: string } | null)?.id;
     if (!profileId) { toast.error('Profil tersimpan tetapi ID profil tidak diterima. Hubungi admin.'); return; }
-    const valueRows = applicableRequirements.filter((requirement) => requirement.field_type !== 'file').map((requirement) => ({ profile_id: profileId, requirement_id: requirement.id, text_value: requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim() || null, json_value: null })).filter((row) => Boolean(row.text_value?.trim()));
+    const valueRows = [
+      ...(ktpRequirement ? [{ profile_id: profileId, requirement_id: ktpRequirement.id, text_value: normalizeKtpNumber(post.ktpNumber), json_value: null }] : []),
+      ...applicableRequirements.filter((requirement) => requirement.field_type !== 'file').map((requirement) => ({ profile_id: profileId, requirement_id: requirement.id, text_value: requirement.data_key === 'profile_phone' ? post.phone.trim() : post.requirements[requirement.id]?.trim() || null, json_value: null })),
+    ].filter((row) => Boolean(row.text_value?.trim()));
     if (valueRows.length) {
       const { error: valueError } = await db.from('service_provider_requirement_values').upsert(valueRows, { onConflict: 'profile_id,requirement_id' });
       if (valueError) { toast.error(`Data persyaratan gagal disimpan: ${valueError.message}`); return; }
@@ -239,15 +290,22 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       const { error: uploadError } = await supabase.storage.from('service-provider-documents').upload(storagePath, file, { contentType: file.type, upsert: false });
       if (uploadError) { toast.error(`Upload ${requirement.label} gagal: ${uploadError.message}`); return; }
       const { error: fileError } = await db.from('service_provider_requirement_files').upsert({ profile_id: profileId, requirement_id: requirement.id, storage_path: storagePath, original_name: file.name, mime_type: file.type, size_bytes: file.size }, { onConflict: 'profile_id,requirement_id' });
-      if (fileError) { toast.error(`Metadata ${requirement.label} gagal disimpan: ${fileError.message}`); return; }
+      if (fileError) {
+        await supabase.storage.from('service-provider-documents').remove([storagePath]);
+        toast.error(`Metadata ${requirement.label} gagal disimpan. Coba pilih file lagi.`);
+        return;
+      }
     }
     const { error: submitError } = await db.rpc('service_submit_provider_onboarding' as never, { p_profile_id: profileId } as never);
-    if (submitError) { toast.error(`Draft tersimpan. Lengkapi persyaratan wajib sebelum mengirim untuk review: ${submitError.message}`); await refetch(); return; }
+    if (submitError) { toast.error(`Draft tersimpan. Lengkapi persyaratan wajib sebelum mengirim untuk review: ${getProviderSubmitError(submitError)}`); await refetch(); return; }
     toast.success(referralCode ? 'Pendaftaran lengkap dikirim ke verifikator pemilik kode.' : 'Pendaftaran lengkap dikirim dan menunggu review admin.');
     setOpen(false);
     setConfirmReReviewOpen(false);
     await refetch();
     queryClient.invalidateQueries({ queryKey: ['service-providers'] });
+    } finally {
+      setIsSubmitting(false);
+    }
   }
 
   const status = application?.verification_status;
@@ -277,7 +335,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
         <label className="block space-y-1 text-sm font-medium">Judul layanan<Input aria-label="Judul layanan" required minLength={3} maxLength={120} placeholder="Contoh: Teknisi elektronik panggilan" value={post.headline} onChange={(e) => setPost({ ...post, headline: e.target.value })} /></label>
         <label className="block space-y-1 text-sm font-medium">Nomor WhatsApp<Input aria-label="Nomor WhatsApp penyedia" type="tel" required minLength={8} maxLength={30} placeholder={accountProfile?.phone ? `Nomor WhatsApp dari profil: ${accountProfile.phone}` : "08xxxxxxxxxx"} value={post.phone} onChange={(e) => setPost({ ...post, phone: e.target.value })} /></label>
         <p className="-mt-2 text-xs text-muted-foreground">Nomor WhatsApp diambil dari profil akun. Anda tetap dapat mengubahnya jika ingin memakai nomor khusus layanan.</p>
-        <div className="space-y-1"><label htmlFor="service-ktp-number" className="text-sm font-semibold">NIK (16 digit)</label><Input id="service-ktp-number" inputMode="numeric" autoComplete="off" maxLength={16} placeholder="Masukkan 16 digit NIK" value={post.ktpNumber} onChange={(e) => setPost({ ...post, ktpNumber: e.target.value.replace(/\D/g, '').slice(0, 16) })} /><p className="text-xs text-muted-foreground">NIK digunakan untuk verifikasi penyedia jasa.</p></div>
+        <div className="space-y-1"><label htmlFor="service-ktp-number" className="text-sm font-semibold">NIK akun (16 digit) <span className="text-destructive">*</span></label><Input id="service-ktp-number" required aria-describedby="service-ktp-help" inputMode="numeric" autoComplete="off" maxLength={16} placeholder="Masukkan 16 digit NIK" value={post.ktpNumber} onChange={(e) => setPost({ ...post, ktpNumber: normalizeKtpNumber(e.target.value) })} /><p id="service-ktp-help" className="text-xs text-muted-foreground">Satu NIK dipakai sebagai identitas akun dan verifikasi provider. Field ini menggantikan requirement Nomor KTP dinamis agar tidak tercatat dua kali.</p></div>
         <label className="block space-y-1 text-sm font-medium">Pengalaman, layanan, dan area yang dilayani (opsional)<Textarea aria-label="Pengalaman, layanan, dan area yang dilayani" maxLength={2000} placeholder="Ceritakan pengalaman dan layanan Anda" value={post.bio} onChange={(e) => setPost({ ...post, bio: e.target.value })} /></label>
         <div className="space-y-2 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3"><p className="text-sm font-bold text-emerald-950">Alamat layanan mengikuti profil akun</p><p className="text-xs leading-relaxed text-emerald-900/75">Alamat lengkap dan titik Google Maps provider diambil dari Profil Akun agar konsisten dan mudah ditemukan berdasarkan jarak.</p><p className="text-sm text-emerald-950">{accountAddress || 'Alamat utama belum lengkap.'}</p>{!hasCompleteAccountAddress && <p className="text-xs font-semibold text-destructive">Lengkapi alamat utama di menu profil sebelum mengirim pendaftaran.</p>}</div>
         <label className="block space-y-1 text-sm font-medium">Harga minimum jasa (Rp)<Input aria-label="Harga minimum jasa dalam rupiah" type="number" min="0" step="1000" placeholder="Masukkan tarif mulai" value={post.min_price} onChange={(e) => setPost({ ...post, min_price: e.target.value })} /><span className="text-xs font-normal text-muted-foreground">Tarif final tetap disepakati pada penawaran untuk setiap request.</span></label>
@@ -287,7 +345,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       </div>
     </>
   );
-  const submitButton = <Button onClick={submit} disabled={categoriesLoading || categoriesError || categories.length === 0 || applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button>;
+  const submitButton = <Button onClick={submit} disabled={isSubmitting || categoriesLoading || categoriesError || categories.length === 0 || applicationLoading || applicationError} className="w-full rounded-full bg-emerald-700"><Send className="mr-2 h-4 w-4" />{isSubmitting ? 'Menyimpan pendaftaran…' : status === 'VERIFIED' ? 'Kirim perubahan untuk ditinjau ulang' : 'Kirim pendaftaran untuk verifikasi'}</Button>;
   return <>
     {!pageMode && <Card className="mb-6 overflow-hidden border-emerald-200 bg-gradient-to-br from-emerald-50 via-card to-amber-50/50">
       <CardHeader className="pb-3">
@@ -306,6 +364,6 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
 
 
     {pageMode ? (applicationLoading ? <div role="status" className="rounded-2xl border bg-card p-6 text-sm text-muted-foreground">Memuat status dan data pendaftaran...</div> : applicationError ? <div role="alert" className="space-y-3 rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-900"><p>Data pendaftaran gagal dimuat. Form belum dibuka agar data yang sudah tersimpan tidak tertimpa.</p><Button type="button" variant="outline" onClick={() => void refetch()}>Coba lagi</Button></div> : <section aria-label="Formulir pendaftaran penyedia jasa" className="space-y-4 rounded-3xl border bg-card p-4 shadow-sm sm:p-6"><header className="space-y-1"><h2 className="text-xl font-bold">{application ? 'Perbarui pendaftaran penyedia jasa' : 'Daftar sebagai penyedia jasa'}</h2><p className="text-sm text-muted-foreground">Isi data dasar, pilih kelompok keahlian, lalu kirim untuk diverifikasi sebelum profil tampil di katalog.</p></header>{registrationFields}<div className="pt-2">{submitButton}</div></section>) : <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[90vh] overflow-y-auto rounded-3xl sm:max-w-xl"><DialogHeader><DialogTitle>{application ? 'Perbarui pendaftaran penyedia jasa' : 'Daftar sebagai penyedia jasa'}</DialogTitle><DialogDescription>Isi data dasar, pilih kelompok keahlian, lalu kirim untuk diverifikasi sebelum profil tampil di katalog.</DialogDescription></DialogHeader>{registrationFields}<DialogFooter>{submitButton}</DialogFooter></DialogContent></Dialog>}
-    <AlertDialog open={confirmReReviewOpen} onOpenChange={setConfirmReReviewOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Kirim profil untuk verifikasi ulang?</AlertDialogTitle><AlertDialogDescription>Profil dan listing Anda tidak akan tampil sementara setelah perubahan dikirim. Listing baru dapat menerima request lagi setelah admin menyetujui profil.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Batal</AlertDialogCancel><AlertDialogAction disabled={categoriesLoading || categoriesError || categories.length === 0} onClick={() => void submitProfile()}>Ya, kirim untuk ditinjau</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
+    <AlertDialog open={confirmReReviewOpen} onOpenChange={setConfirmReReviewOpen}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Kirim profil untuk verifikasi ulang?</AlertDialogTitle><AlertDialogDescription>Profil dan listing Anda tidak akan tampil sementara setelah perubahan dikirim. Listing baru dapat menerima request lagi setelah admin menyetujui profil.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel disabled={isSubmitting}>Batal</AlertDialogCancel><AlertDialogAction disabled={isSubmitting || categoriesLoading || categoriesError || categories.length === 0} onClick={() => void submitProfile()}>Ya, kirim untuk ditinjau</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
   </>;
 }

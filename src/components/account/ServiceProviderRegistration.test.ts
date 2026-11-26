@@ -22,4 +22,20 @@ describe('ServiceProviderRegistration rendering modes', () => {
     expect(source).toContain('<DialogFooter>{submitButton}</DialogFooter>');
     expect(source).toContain('{!pageMode && <Card');
   });
+
+  it('uses one visible KTP field and persists it to the dynamic requirement contract', () => {
+    expect(source).toContain("requirement.data_key !== 'ktp_number'");
+    expect(source).toContain('const ktpRequirement = useMemo');
+    expect(source).toContain('requirement_id: ktpRequirement.id');
+    expect(source).toContain('normalizeKtpNumber(post.ktpNumber)');
+    expect(source).toContain('Field ini menggantikan requirement Nomor KTP dinamis');
+  });
+
+  it('guards duplicate submission and validates provider documents before upload', () => {
+    expect(source).toContain('if (isSubmitting) return;');
+    expect(source).toContain('disabled={isSubmitting ||');
+    expect(source).toContain('validateUploadFile(file, { documents: true');
+    expect(source).toContain("remove([storagePath])");
+    expect(source).toContain("error?.code === '23505'");
+  });
 });
