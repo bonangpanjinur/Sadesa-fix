@@ -48,7 +48,7 @@ export default function DesaPemanduPage() {
     event.target.value = '';
     if (!file || !villageId) return;
     const validation = validateUploadFile(file);
-    if (!validation.valid) { toast.error(validation.error); return; }
+    if (!validation.valid) { toast.error('error' in validation ? validation.error : 'File tidak valid'); return; }
     setPhotoUploading(true);
     try {
       const path = `tourism-guides/${villageId}/${crypto.randomUUID()}.${validation.extension}`;
