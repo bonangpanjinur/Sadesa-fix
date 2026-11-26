@@ -69,6 +69,16 @@ describe('AccountPage and /profile route', () => {
     expect(adminCourierEditor).toContain('vehicle_plate');
   });
 
+  it('keeps the provider registration entry in its status card without duplicating it in the onboarding grid', () => {
+    const onboardingSection = accountPageSource
+      .split('{/* Onboarding partner untuk buyer baru */}')[1]
+      ?.split('{/* Quick Access Grid */}')[0] || '';
+
+    expect(accountPageSource).toContain('<ServiceProviderRegistration userId={user.id}');
+    expect(onboardingSection).not.toContain('Penyedia Jasa');
+    expect(onboardingSection).not.toContain('/account?provider=1');
+  });
+
   it('shows an error on profile load failure and successfully retries', async () => {
     const databaseError = { message: 'Temporary profile lookup failure' };
     const profileResults: QueryResult[] = [
