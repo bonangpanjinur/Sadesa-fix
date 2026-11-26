@@ -32,6 +32,7 @@ import { VillageEditDialog } from '@/components/admin/VillageEditDialog';
 interface VillageRow {
   id: string;
   name: string;
+  village_category: string | null;
   regency: string;
   district: string;
   subdistrict: string | null;
@@ -62,7 +63,7 @@ export default function AdminVillagesPage() {
   const fetchVillagesData = async (): Promise<VillageRow[]> => {
     const { data: villagesData, error } = await supabase
       .from('villages')
-      .select('id, name, regency, district, subdistrict, description, image_url, location_lat, location_lng, contact_name, contact_phone, contact_email, registration_status, is_active, registered_at, user_id')
+      .select('id, name, village_category, regency, district, subdistrict, description, image_url, location_lat, location_lng, contact_name, contact_phone, contact_email, registration_status, is_active, registered_at, user_id')
       .order('registered_at', { ascending: false });
     if (error) throw error;
     const userIds = (villagesData || []).map(v => v.user_id).filter((id): id is string => id !== null);
@@ -137,6 +138,11 @@ export default function AdminVillagesPage() {
           <p className="text-xs text-muted-foreground line-clamp-1">{item.description || '-'}</p>
         </div>
       ),
+    },
+    {
+      key: 'village_category',
+      header: 'Kategori Desa',
+      render: (item: VillageRow) => <span className="text-sm">{item.village_category || 'Belum dikategorikan'}</span>,
     },
     {
       key: 'location',
@@ -265,6 +271,7 @@ export default function AdminVillagesPage() {
           villageId={selectedVillage.id}
           initialData={{
             name: selectedVillage.name,
+            village_category: selectedVillage.village_category,
             province: '',
             regency: selectedVillage.regency,
             district: selectedVillage.district,

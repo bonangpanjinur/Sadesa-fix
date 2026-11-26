@@ -33,16 +33,56 @@ jobs:
           cache: pnpm
 
       - name: Install dependencies
-        run: pnpm install --no-frozen-lockfile
+        run: pnpm install --frozen-lockfile
 
       - name: TypeScript
         run: pnpm exec tsc --noEmit
 
+      - name: Lint changed reliability surfaces
+        run: >-
+          pnpm exec eslint
+          src/lib/observability.ts
+          src/lib/observability.test.ts
+          src/lib/pilotRollout.ts
+          src/lib/pilotRollout.test.ts
+          src/lib/pilotReadiness.ts
+          src/lib/pilotReadiness.test.ts
+          src/lib/phase8GoNoGo.ts
+          src/lib/phase8GoNoGo.test.ts
+          src/lib/phase9ScaleUp.ts
+          src/lib/phase9ScaleUp.test.ts
+          src/lib/phase10Governance.ts
+          src/lib/phase10Governance.test.ts
+          src/lib/phase11FinancialIntegrity.ts
+          src/lib/phase11FinancialIntegrity.test.ts
+          src/lib/chat/rollout.ts
+          src/lib/chat/phase8Acceptance.test.ts
+          src/hooks/usePOSOfflineSync.ts
+          src/lib/posOfflineDB.ts
+          src/pages/pos/POSKasirPage.tsx
+          src/sw.ts
+          --max-warnings=0
+
       - name: Unit tests
         run: pnpm test -- --run
+
+      - name: Phase 8 acceptance matrix
+        run: pnpm run test:chat:phase8 && pnpm exec vitest run src/lib/phase8GoNoGo.test.ts
+
+      - name: Phase 9 scale-up gate
+        run: pnpm exec vitest run src/lib/phase9ScaleUp.test.ts
+
+      - name: Phase 10 governance gate
+        run: pnpm exec vitest run src/lib/phase10Governance.test.ts
+
+      - name: Phase 11 financial integrity gate
+        run: pnpm exec vitest run src/lib/phase11FinancialIntegrity.test.ts
 
       - name: Build
         run: pnpm build
 
       - name: Dependency audit
         run: pnpm audit --audit-level high
+
+      - name: Package manager consistency
+        run: pnpm run validate:package-manager

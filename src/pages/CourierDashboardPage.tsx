@@ -1,8 +1,9 @@
-import { useEffect, useState, useRef } from 'react';
+import { lazy, Suspense, useEffect, useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { 
+import {
+  Bell,
   Package, 
   MapPin, 
   Clock, 
@@ -28,18 +29,27 @@ import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import { CourierLocationUpdater } from '@/components/CourierLocationUpdater';
 import { NavigationButton } from '@/components/courier/NavigationButton';
 import { DeliveryOfferCard, type DeliveryOfferCardData } from '@/components/courier/DeliveryOfferCard';
-import { ProofOfDelivery } from '@/components/courier/ProofOfDelivery';
-import { OrderBatchingPanel } from '@/components/courier/OrderBatchingPanel';
+import { CourierDeliveryEarnings } from '@/components/courier/CourierDeliveryEarnings';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { formatDistance, calculateDistance } from '@/lib/etaCalculation';
 import { formatPrice } from '@/lib/utils';
 import { getRpcErrorMessage } from '@/lib/courierOrderStatus';
-import { usePushNotification } from '@/hooks/usePushNotification';
+import { getLastPushError, requestPushPermission, subscribeToPush } from '@/lib/pushNotification';
+import { useCourierDeliveryCommissionPolicy } from '@/hooks/useCourierDeliveryCommissionPolicy';
+import { MorningOperationsReminder } from '@/components/notifications/MorningOperationsReminder';
 
 interface CourierData {
   id: string;
@@ -49,6 +59,7 @@ interface CourierData {
   vehicle_type: string;
   current_lat: number | null;
   current_lng: number | null;
+  last_location_update: string | null;
   available_balance: number | null;
   registration_status: string;
   rejection_reason: string | null;
@@ -83,16 +94,27 @@ interface DeliveryOffer {
   orders?: DeliveryOfferCardData['order'];
 }
 
+const LazyProofOfDelivery = lazy(() =>
+  import('@/components/courier/ProofOfDelivery').then(({ ProofOfDelivery: Component }) => ({ default: Component })),
+);
+const LazyOrderBatchingPanel = lazy(() =>
+  import('@/components/courier/OrderBatchingPanel').then(({ OrderBatchingPanel: Component }) => ({ default: Component })),
+);
+
 export default function CourierDashboardPage() {
   const navigate = useNavigate();
   const { user, signOut, loading: authLoading } = useAuth();
   const queryClient = useQueryClient();
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [onlineConfirmationOpen, setOnlineConfirmationOpen] = useState(false);
   const [podOrderId, setPodOrderId] = useState<string | null>(null);
   const [respondingOffer, setRespondingOffer] = useState<string | null>(null);
   const [releasingOrder, setReleasingOrder] = useState<string | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [realtimeOnline, setRealtimeOnline] = useState(false);
-  const { isSupported: pushSupported, permission: pushPermission, subscribe: subscribeToPush } = usePushNotification();
+  const [presenceTick, setPresenceTick] = useState(() => Date.now());
+  const [batchingPanelVisible, setBatchingPanelVisible] = useState(false);
+  const batchingPanelRef = useRef<HTMLDivElement>(null);
 
   // Query: profil kurir + status registrasi
   const { data: courierQueryData, isLoading: courierLoading, isError: fetchError } = useQuery<CourierData | null>({
@@ -101,17 +123,32 @@ export default function CourierDashboardPage() {
       if (!user) return null;
       const { data, error } = await supabase
         .from('couriers')
-        .select('id, name, phone, is_available, vehicle_type, current_lat, current_lng, registration_status, rejection_reason, available_balance, rating_avg, rating_count')
+        .select('id, name, phone, is_available, vehicle_type, current_lat, current_lng, last_location_update, registration_status, rejection_reason, available_balance, rating_avg, rating_count')
         .eq('user_id', user.id)
         .maybeSingle();
       if (error) throw error;
       return data as CourierData | null;
     },
     enabled: !!user && !authLoading,
-    staleTime: 60_000,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
   });
 
   const courier = courierQueryData?.registration_status === 'APPROVED' ? courierQueryData : null;
+  const hasFreshLocation = Boolean(
+    courier?.last_location_update
+      && new Date(courier.last_location_update).getTime() >= presenceTick - 90_000,
+  );
+  const isOnline = Boolean(courier?.is_available && hasFreshLocation);
+  useEffect(() => {
+    const timer = window.setInterval(() => setPresenceTick(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const {
+    data: deliveryCommissionPolicy,
+    isLoading: commissionPolicyLoading,
+    isError: commissionPolicyError,
+  } = useCourierDeliveryCommissionPolicy(!!courier);
   const courierStatus = courierQueryData
     ? { registration_status: courierQueryData.registration_status, rejection_reason: courierQueryData.rejection_reason }
     : null;
@@ -125,7 +162,7 @@ export default function CourierDashboardPage() {
   // Query: only count ride offers targeted to this courier. Counting all
   // SEARCHING rides makes the dashboard promise work that this courier cannot
   // accept because accept_ride requires a matching pending offer.
-  const { data: rideRequestCount = 0 } = useQuery({
+  const { data: rideRequestCount = 0, isError: rideRequestError } = useQuery({
     queryKey: ['courier-ride-count', courier?.id],
     queryFn: async () => {
       if (!courier) return 0;
@@ -143,23 +180,27 @@ export default function CourierDashboardPage() {
     refetchInterval: 30_000,
   });
 
-  const { data: orders = [], isLoading: ordersLoading, isError: ordersError, isFetching: ordersFetching } = useQuery<AssignedOrder[]>({
+  const { data: orders = [], isLoading: ordersLoading, isError: ordersError, isFetching: ordersFetching, refetch: refetchOrders } = useQuery<AssignedOrder[]>({
     queryKey: ['courier-assigned-orders', courier?.id],
     queryFn: async () => {
       if (!courier) return [];
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('orders')
-        .select('*, pickup_address, pickup_lat, pickup_lng, shipping_cost, courier_earning_estimate, courier_platform_fee, merchants(name, address)')
+        .select('id, status, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, total, created_at, notes, pickup_address, pickup_lat, pickup_lng, shipping_cost, courier_earning_estimate, courier_platform_fee, merchants(name, address)')
         .eq('courier_id', courier.id)
         .in('status', ['COURIER_ACCEPTED', 'PICKED_UP', 'SENT', 'DELIVERING'])
         .order('created_at', { ascending: false });
-      return (data || []) as AssignedOrder[];
+      if (error) throw error;
+      return (data || []).map((row) => ({
+        ...row,
+        merchants: Array.isArray(row.merchants) ? row.merchants[0] ?? null : row.merchants ?? null,
+      })) as unknown as AssignedOrder[];
     },
     enabled: !!courier,
     staleTime: 30_000,
   });
 
-  const { data: deliveryOffers = [], isError: deliveryOffersError } = useQuery<DeliveryOffer[]>({
+  const { data: deliveryOffers = [], isError: deliveryOffersError, refetch: refetchDeliveryOffers } = useQuery<DeliveryOffer[]>({
     queryKey: ['courier-delivery-offers', courier?.id],
     queryFn: async () => {
       if (!courier) return [];
@@ -168,14 +209,15 @@ export default function CourierDashboardPage() {
       return (data || []) as unknown as DeliveryOffer[];
     },
     enabled: !!courier,
-    refetchInterval: 30_000,
+    // Realtime invalidations keep this fresh while connected; poll only as a fallback.
+    refetchInterval: realtimeOnline ? false : 30_000,
   });
 
   // Real-time notification for new assigned orders
   useEffect(() => {
     if (!courier?.id) return;
     const channel = supabase
-      .channel('courier-new-orders')
+      .channel(`courier-new-orders-${courier.id}`)
       .on('postgres_changes', {
         event: 'INSERT',
         schema: 'public',
@@ -216,11 +258,58 @@ export default function CourierDashboardPage() {
     return () => { supabase.removeChannel(channel); };
   }, [courier?.id, queryClient]);
 
-  const toggleAvailability = async (checked: boolean) => {
-    if (!courier) return;
+  useEffect(() => {
+    const target = batchingPanelRef.current;
+    if (!courier?.id || !target || batchingPanelVisible) return;
+
+    if (typeof IntersectionObserver === 'undefined') {
+      setBatchingPanelVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting) {
+        setBatchingPanelVisible(true);
+        observer.disconnect();
+      }
+    }, { rootMargin: '300px 0px' });
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [courier?.id, batchingPanelVisible]);
+
+  const toggleAvailability = async (checked: boolean): Promise<boolean> => {
+    if (!courier) return false;
     setUpdatingStatus(true);
+    let pushReady = false;
+    let pushErrorMessage = '';
 
     try {
+      if (checked) {
+        const supportsBackgroundPush = 'Notification' in window
+          && 'serviceWorker' in navigator
+          && 'PushManager' in window;
+        if (supportsBackgroundPush && user) {
+          // Request permission synchronously from the confirmation click, before
+          // geolocation or any network request can consume the browser gesture.
+          const permissionRequest = requestPushPermission();
+          try {
+            const notificationsAllowed = await permissionRequest;
+            if (notificationsAllowed) {
+              pushReady = await subscribeToPush(user.id);
+              if (!pushReady) pushErrorMessage = getLastPushError() || 'Pendaftaran push background belum berhasil.';
+            } else {
+              pushErrorMessage = Notification.permission === 'denied'
+                ? 'Izin notifikasi diblokir di pengaturan browser/perangkat.'
+                : 'Izin notifikasi belum diberikan.';
+            }
+          } catch (error) {
+            pushErrorMessage = error instanceof Error ? error.message : 'Izin notifikasi belum dapat dipastikan.';
+          }
+        } else {
+          pushErrorMessage = 'Browser ini belum mendukung Web Push background.';
+        }
+      }
+
       if (checked) {
         if (!navigator.geolocation) throw new Error('Perangkat ini tidak mendukung GPS');
         await new Promise<GeolocationPosition>((resolve, reject) => {
@@ -242,28 +331,39 @@ export default function CourierDashboardPage() {
       queryClient.setQueryData(['courier-global-presence', user?.id], (current: { id: string; is_available: boolean; registration_status: string } | null | undefined) =>
         current ? { ...current, is_available: checked } : current,
       );
-      if (checked && pushSupported && pushPermission !== 'denied') {
-        const subscribed = await subscribeToPush();
-        if (!subscribed) {
-          toast({
-            title: 'Notifikasi latar belum aktif',
-            description: 'Izinkan notifikasi agar bunyi dan getar tetap masuk saat aplikasi tidak dibuka.',
-            variant: 'destructive',
+      toast(checked && !pushReady
+        ? {
+            title: 'Anda online, tetapi push background belum aktif',
+            description: `${pushErrorMessage} Biarkan aplikasi SaDesa tetap terbuka agar Anda tidak melewatkan order.`
+          }
+        : {
+            title: checked ? 'Anda sekarang online' : 'Anda sekarang offline',
+            description: checked ? 'Notifikasi push aktif untuk membantu memberi tahu order baru.' : undefined,
           });
-        }
-      }
-      toast({
-        title: checked ? 'Anda sekarang online' : 'Anda sekarang offline',
-      });
+      return true;
     } catch (error) {
       console.error('Error updating availability:', error);
       toast({
         title: 'Gagal mengubah status',
         variant: 'destructive',
       });
+      return false;
     } finally {
       setUpdatingStatus(false);
     }
+  };
+
+  const handleAvailabilityChange = (checked: boolean) => {
+    if (checked) {
+      setOnlineConfirmationOpen(true);
+      return;
+    }
+    void toggleAvailability(false);
+  };
+
+  const confirmGoOnline = async () => {
+    const wentOnline = await toggleAvailability(true);
+    if (wentOnline) setOnlineConfirmationOpen(false);
   };
 
   const respondToDeliveryOffer = async (assignmentId: string, accept: boolean) => {
@@ -300,6 +400,7 @@ export default function CourierDashboardPage() {
   };
 
   const updateOrderStatus = async (orderId: string, newStatus: string) => {
+    setUpdatingOrderId(orderId);
     try {
       const { error } = await supabase.rpc('courier_transition_order' as never, {
         p_order_id: orderId,
@@ -319,6 +420,8 @@ export default function CourierDashboardPage() {
         description: getRpcErrorMessage(error),
         variant: 'destructive',
       });
+    } finally {
+      setUpdatingOrderId(null);
     }
   };
 
@@ -420,7 +523,7 @@ export default function CourierDashboardPage() {
           <p className="text-muted-foreground mb-4">
             Pendaftaran kurir Anda sedang dalam proses review oleh admin. Kami akan memberitahu Anda setelah disetujui.
           </p>
-          <Button variant="outline" onClick={() => navigate('/')}>
+          <Button variant="outline" onClick={() => navigate('/', { replace: true, state: { skipRoleRedirect: true } })}>
             Kembali ke Beranda
           </Button>
         </div>
@@ -441,7 +544,7 @@ export default function CourierDashboardPage() {
             {courierStatus.rejection_reason || 'Maaf, pendaftaran kurir Anda tidak disetujui. Silakan coba mendaftar kembali.'}
           </p>
           <div className="flex gap-2 justify-center">
-            <Button variant="outline" onClick={() => navigate('/')}>
+            <Button variant="outline" onClick={() => navigate('/', { replace: true, state: { skipRoleRedirect: true } })}>
               Beranda
             </Button>
             <Button onClick={() => navigate('/register/courier')}>
@@ -469,6 +572,7 @@ export default function CourierDashboardPage() {
   return (
     <CourierLayout title="Dashboard Kurir" subtitle="Kelola pengiriman dan perjalanan">
       <div className="space-y-6">
+        <MorningOperationsReminder audience="courier" userId={user?.id} />
         {/* Courier Profile Card */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -495,31 +599,70 @@ export default function CourierDashboardPage() {
                 </span>
               </div>
             </div>
-            <Button variant="ghost" size="icon" onClick={handleSignOut}>
+            <Button variant="ghost" size="icon" onClick={handleSignOut} aria-label="Keluar dari akun kurir" title="Keluar">
               <LogOut className="h-5 w-5 text-muted-foreground" />
             </Button>
           </div>
 
           {/* Online/Offline Toggle */}
-          <div className={`flex items-center justify-between rounded-xl border p-4 ${courier.is_available ? 'border-status-online/20 bg-status-online/5' : 'border-border bg-secondary'}`}>
+          <div className={`flex items-center justify-between rounded-xl border p-4 ${isOnline ? 'border-status-online/20 bg-status-online/5' : 'border-border bg-secondary'}`}>
             <div className="flex items-center gap-3">
-              <div className={`h-3 w-3 rounded-full ${courier.is_available ? 'bg-status-online animate-pulse' : 'bg-muted-foreground'}`} />
+              <div className={`h-3 w-3 rounded-full ${isOnline ? 'bg-status-online animate-pulse' : 'bg-muted-foreground'}`} />
               <div>
                 <Label className="font-medium">
-                  {courier.is_available ? 'Online' : 'Offline'}
+                  {isOnline ? 'Online' : courier.is_available ? 'Offline — GPS tidak segar' : 'Offline'}
                 </Label>
                 <p className="text-xs text-muted-foreground">
-                  {courier.is_available ? 'Siap menerima pesanan' : 'Tidak menerima pesanan'}
+                  {isOnline
+                    ? 'Siap menerima pesanan · lokasi aktif'
+                    : courier.is_available ? 'Tidak menerima order baru sampai lokasi aktif kembali'
+                    : 'Tidak menerima pesanan'}
                 </p>
               </div>
             </div>
             <Switch
-              checked={courier.is_available}
-              onCheckedChange={toggleAvailability}
+              checked={isOnline}
+              onCheckedChange={handleAvailabilityChange}
               disabled={updatingStatus}
               className="data-[state=checked]:bg-status-online"
             />
           </div>
+          <Dialog
+            open={onlineConfirmationOpen}
+            onOpenChange={(open) => !updatingStatus && setOnlineConfirmationOpen(open)}
+          >
+            <DialogContent className="max-w-md rounded-2xl">
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-left">
+                  <Bell className="h-5 w-5 text-primary" />
+                  Sebelum mulai online
+                </DialogTitle>
+                <DialogDescription className="text-left">
+                  Saat online, tawaran ojek dan pesanan pengiriman dapat masuk kapan saja.
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-3 rounded-xl border bg-muted/30 p-4 text-sm">
+                <p className="font-medium">Jangan tutup aplikasi SaDesa selama status Anda online. Jangan keluar atau force close aplikasi. Biarkan aplikasi tetap terbuka dan berjalan agar order masuk serta pembaruan lokasi tetap aktif.</p>
+                <p className="text-muted-foreground">Notifikasi Web Push VAPID dapat membantu saat aplikasi berada di latar belakang, jika izin browser/perangkat aktif. Pengiriman di latar belakang bergantung pada browser dan pengaturan perangkat, jadi cara paling andal adalah tetap membuka aplikasi.</p>
+                <p className="text-muted-foreground">Pastikan koneksi internet, GPS/lokasi, dan izin notifikasi aktif. Jika belum mengizinkan notifikasi, browser akan meminta izin saat Anda menekan “Aktifkan Online”.</p>
+              </div>
+              <DialogFooter className="gap-2 sm:flex-row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => setOnlineConfirmationOpen(false)}
+                  disabled={updatingStatus}
+                  className="sm:flex-1"
+                >
+                  Jangan dulu
+                </Button>
+                <Button type="button" onClick={() => void confirmGoOnline()} disabled={updatingStatus} className="sm:flex-1">
+                  {updatingStatus && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}
+                  {updatingStatus ? 'Mengaktifkan...' : 'Saya paham, aktifkan online'}
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </motion.div>
 
         {/* Balance Summary */}
@@ -555,8 +698,9 @@ export default function CourierDashboardPage() {
             }}
             onLocationUpdate={(lat, lng) => {
               queryClient.setQueryData<CourierData | null>(['courier-profile', user?.id], (old) =>
-                old ? { ...old, current_lat: lat, current_lng: lng } : old
+                old ? { ...old, current_lat: lat, current_lng: lng, last_location_update: new Date().toISOString() } : old
               );
+              setPresenceTick(Date.now());
             }}
           />
         </motion.div>
@@ -577,7 +721,7 @@ export default function CourierDashboardPage() {
           <Card className="border-border shadow-sm">
             <CardContent className="p-3 sm:p-4">
               <p className="text-[11px] text-muted-foreground sm:text-xs">Permintaan ojek</p>
-              <p className="mt-1 text-xl font-bold text-primary sm:text-2xl">{rideRequestCount}</p>
+              <p className="mt-1 text-xl font-bold text-primary sm:text-2xl">{rideRequestError ? '—' : rideRequestCount}</p>
             </CardContent>
           </Card>
         </div>
@@ -592,7 +736,10 @@ export default function CourierDashboardPage() {
               <Badge>{deliveryOffers.length}</Badge>
             </div>
             {deliveryOffersError ? (
-              <div className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">Tawaran belum dapat dimuat. Buka menu Pengiriman Barang untuk mencoba lagi.</div>
+              <div className="flex items-center justify-between gap-3 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+                <span>Tawaran belum dapat dimuat.</span>
+                <Button size="sm" variant="outline" onClick={() => void refetchDeliveryOffers()}>Coba lagi</Button>
+              </div>
             ) : deliveryOffers.length > 0 ? (
               deliveryOffers.map((offer) => (
                 <DeliveryOfferCard
@@ -600,14 +747,17 @@ export default function CourierDashboardPage() {
                   offer={{ id: offer.id, order_id: offer.order_id, expires_at: offer.expires_at, order: offer.orders || null }}
                   busy={respondingOffer === offer.id}
                   onRespond={respondToDeliveryOffer}
+                  commissionPolicy={deliveryCommissionPolicy}
+                  commissionPolicyLoading={commissionPolicyLoading}
+                  commissionPolicyError={commissionPolicyError}
                 />
               ))
             ) : (
               <div className="rounded-lg bg-secondary/60 p-3 text-sm text-muted-foreground">Belum ada tawaran aktif. Status Anda harus Online agar dapat menerima tawaran baru.</div>
             )}
             <div className="flex items-center justify-between gap-3">
-              <p className={`text-[11px] ${realtimeOnline ? 'text-emerald-600' : 'text-amber-600'}`}>
-                {realtimeOnline ? 'Realtime tersambung' : 'Memperbarui otomatis setiap 15 detik'}
+            <p className={`text-[11px] ${realtimeOnline ? 'text-emerald-600' : 'text-amber-600'}`}>
+                {realtimeOnline ? 'Realtime tersambung' : 'Memperbarui otomatis setiap 30 detik'}
               </p>
               <Link to="/courier/deliveries"><Button size="sm" variant="outline">Buka Pengiriman Barang</Button></Link>
             </div>
@@ -722,19 +872,30 @@ export default function CourierDashboardPage() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.19 }}
           >
-            <OrderBatchingPanel
-              activeOrders={orders.map(o => ({
-                id: o.id,
-                order_number: o.id.slice(0, 8).toUpperCase(),
-                buyer_name: o.delivery_name || 'Pembeli',
-                buyer_address: o.delivery_address || '-',
-                merchant_name: '-',
-                total: o.total,
-                status: o.status,
-                created_at: o.created_at,
-              }))}
-              onRefresh={fetchCourierData}
-            />
+            <div ref={batchingPanelRef}>
+              {batchingPanelVisible ? (
+                <Suspense fallback={<div className="h-32 animate-pulse rounded-xl border border-border bg-muted/40" aria-label="Memuat panel batching" />}>
+                  <LazyOrderBatchingPanel
+                    activeOrders={orders.map(o => ({
+                      id: o.id,
+                      order_number: o.id.slice(0, 8).toUpperCase(),
+                      buyer_name: o.delivery_name || 'Pembeli',
+                      buyer_address: o.delivery_address || '-',
+                      merchant_name: '-',
+                      total: o.total,
+                      status: o.status,
+                      created_at: o.created_at,
+                    }))}
+                    onRefresh={fetchCourierData}
+                  />
+                </Suspense>
+              ) : (
+                <div className="h-32 rounded-xl border border-border bg-card p-4" aria-label="Panel batching dimuat saat didekati">
+                  <div className="h-4 w-48 animate-pulse rounded bg-muted" />
+                  <div className="mt-3 h-3 w-full max-w-xs animate-pulse rounded bg-muted" />
+                </div>
+              )}
+            </div>
           </motion.div>
         )}
 
@@ -749,7 +910,7 @@ export default function CourierDashboardPage() {
               <Package className="h-5 w-5" />
               Pesanan Aktif
             </h3>
-            <Button variant="ghost" size="sm" onClick={fetchCourierData} disabled={ordersFetching} aria-label="Muat ulang pesanan aktif" title="Muat ulang pesanan aktif">
+            <Button variant="ghost" size="sm" onClick={() => void refetchOrders()} disabled={ordersFetching} aria-label="Muat ulang pesanan aktif" title="Muat ulang pesanan aktif">
               <RefreshCw className={`h-4 w-4 ${ordersFetching ? 'animate-spin' : ''}`} />
             </Button>
           </div>
@@ -763,7 +924,7 @@ export default function CourierDashboardPage() {
               <AlertCircle className="mx-auto mb-3 h-10 w-10 text-destructive" />
               <p className="font-medium">Pesanan aktif belum dapat dimuat</p>
               <p className="mt-1 text-sm text-muted-foreground">Periksa koneksi lalu coba muat ulang.</p>
-              <Button className="mt-4" variant="outline" onClick={fetchCourierData}>Coba lagi</Button>
+              <Button className="mt-4" variant="outline" onClick={() => void refetchOrders()}>Coba lagi</Button>
             </div>
           ) : orders.length === 0 ? (
             <div className="bg-card rounded-2xl p-8 border border-border text-center">
@@ -869,7 +1030,16 @@ export default function CourierDashboardPage() {
 
                     <div className="space-y-3 border-t border-border pt-3">
                       <div className="flex items-end justify-between gap-3">
-                        <div><p className="text-xs text-muted-foreground">Estimasi pendapatan kurir</p><p className="font-bold text-primary">{formatPrice(order.courier_earning_estimate || order.shipping_cost || 0)}</p><p className="text-[11px] text-muted-foreground">Total pesanan: {formatPrice(order.total)}</p></div>
+                        <div className="w-full space-y-2">
+                          <CourierDeliveryEarnings
+                            shippingCost={order.shipping_cost}
+                            earningEstimate={order.courier_earning_estimate}
+                            policy={deliveryCommissionPolicy}
+                            policyLoading={commissionPolicyLoading}
+                            policyError={commissionPolicyError}
+                          />
+                          <p className="text-[11px] text-muted-foreground">Total pesanan: {formatPrice(order.total)}</p>
+                        </div>
                       </div>
                       <div className={`grid gap-2 ${action ? 'grid-cols-2' : 'grid-cols-1'}`}>
                       <Button className="min-h-11 w-full" size="sm" variant="outline" onClick={() => void releaseOrder(order.id)} disabled={releasingOrder === order.id}>{releasingOrder === order.id ? 'Memproses…' : 'Lepas tugas'}</Button>
@@ -878,6 +1048,7 @@ export default function CourierDashboardPage() {
                           className="min-h-11 w-full"
                           size="sm"
                           onClick={handleAction}
+                          disabled={updatingOrderId === order.id}
                         >
                           {action.needsPOD ? (
                             <Camera className="h-4 w-4 mr-1" />
@@ -886,7 +1057,7 @@ export default function CourierDashboardPage() {
                           ) : (
                             <CheckCircle className="h-4 w-4 mr-1" />
                           )}
-                          {action.label}
+                          {updatingOrderId === order.id ? 'Memproses…' : action.label}
                         </Button>
                       )}
                       </div>
@@ -900,15 +1071,19 @@ export default function CourierDashboardPage() {
       </div>
 
       {/* POD Dialog */}
-      <ProofOfDelivery
-        orderId={podOrderId || ''}
-        open={!!podOrderId}
-        onOpenChange={(open) => !open && setPodOrderId(null)}
-        onSuccess={() => {
-          setPodOrderId(null);
-          fetchCourierData();
-        }}
-      />
+      {podOrderId && (
+        <Suspense fallback={<div role="status" className="fixed inset-0 z-50 grid place-items-center bg-background/70 text-sm">Menyiapkan formulir bukti pengiriman…</div>}>
+          <LazyProofOfDelivery
+            orderId={podOrderId}
+            open
+            onOpenChange={(open) => !open && setPodOrderId(null)}
+            onSuccess={() => {
+              setPodOrderId(null);
+              fetchCourierData();
+            }}
+          />
+        </Suspense>
+      )}
     </CourierLayout>
   );
 }

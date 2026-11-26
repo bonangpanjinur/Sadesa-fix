@@ -32,9 +32,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { subDays, startOfDay, endOfDay } from 'date-fns';
+import { subDays, startOfDay, endOfDay, format } from 'date-fns';
 import { formatPrice } from '@/lib/utils';
 import { calculatePosBusinessMetrics } from '@/lib/businessKpis';
+import { calculatePeriodOrderStats } from '@/lib/adminDashboardStats';
+import { ALL_DASHBOARD_CATEGORIES, UNCATEGORIZED_VILLAGE, getCategoryStats, uniqueVillageCategories, type CategoryProviderRow, type CategoryVillageRow } from '@/lib/adminDashboardCategoryFilters';
 
 interface OrderData {
   total: number;
@@ -60,6 +62,8 @@ export default function AdminDashboardPage() {
   
   const queryClient = useQueryClient();
   const [dateRange, setDateRange] = useState('14days');
+  const [villageCategoryFilter, setVillageCategoryFilter] = useState(ALL_DASHBOARD_CATEGORIES);
+  const [serviceCategoryFilter, setServiceCategoryFilter] = useState(ALL_DASHBOARD_CATEGORIES);
 
   // Bulk action states
   const [selectedItems, setSelectedItems] = useState<SelectedItem[]>([]);
@@ -72,13 +76,13 @@ export default function AdminDashboardPage() {
     const now = new Date();
     switch (dateRange) {
       case '7days':
-        return { start: startOfDay(subDays(now, 7)), end: endOfDay(now), days: 7 };
+        return { start: startOfDay(subDays(now, 6)), end: endOfDay(now), days: 7 };
       case '14days':
-        return { start: startOfDay(subDays(now, 14)), end: endOfDay(now), days: 14 };
+        return { start: startOfDay(subDays(now, 13)), end: endOfDay(now), days: 14 };
       case '30days':
-        return { start: startOfDay(subDays(now, 30)), end: endOfDay(now), days: 30 };
+        return { start: startOfDay(subDays(now, 29)), end: endOfDay(now), days: 30 };
       default:
-        return { start: startOfDay(subDays(now, 14)), end: endOfDay(now), days: 14 };
+        return { start: startOfDay(subDays(now, 13)), end: endOfDay(now), days: 14 };
     }
   }, [dateRange]);
 
@@ -116,14 +120,54 @@ export default function AdminDashboardPage() {
     staleTime: 60_000,
   });
 
+  const { data: dashboardCategories, isLoading: dashboardCategoriesLoading, error: dashboardCategoriesError } = useQuery({
+    queryKey: ['admin-dashboard-category-stats'],
+    queryFn: async () => {
+      const pageSize = 1000;
+      const [villages, providers, categoriesResult] = await Promise.all([
+        (async () => {
+          const rows: CategoryVillageRow[] = [];
+          for (let offset = 0; ; offset += pageSize) {
+            const { data, error } = await supabase.from('villages')
+              .select('village_category, is_active, registration_status')
+              .range(offset, offset + pageSize - 1);
+            if (error) throw error;
+            rows.push(...(data || []));
+            if ((data || []).length < pageSize) return rows;
+          }
+        })(),
+        (async () => {
+          const rows: CategoryProviderRow[] = [];
+          for (let offset = 0; ; offset += pageSize) {
+            const { data, error } = await supabase.from('service_profiles' as never)
+              .select('id, is_active, is_verified, verification_status, service_skills(service_subcategories(category_id))' as never)
+              .range(offset, offset + pageSize - 1);
+            if (error) throw error;
+            rows.push(...((data || []) as unknown as CategoryProviderRow[]));
+            if ((data || []).length < pageSize) return rows;
+          }
+        })(),
+        supabase.from('service_categories' as never)
+          .select('id, name, sort_order' as never)
+          .eq('is_active' as never, true as never)
+          .order('sort_order' as never, { ascending: true }),
+      ]);
+      if (categoriesResult.error) throw categoriesResult.error;
+      const serviceCategories = (categoriesResult.data || []) as unknown as Array<{ id: string; name: string }>;
+      return { villages, providers, serviceCategories };
+    },
+    staleTime: 60_000,
+  });
+
   const { data: orders = [], isLoading: ordersLoading } = useQuery<OrderData[]>({
     queryKey: ['admin-orders-chart', dateRange],
     queryFn: async () => {
-      const { start } = getDateRange();
+      const { start, end } = getDateRange();
       const { data } = await supabase
         .from('orders')
         .select('total, created_at, status')
         .gte('created_at', start.toISOString())
+        .lte('created_at', end.toISOString())
         .order('created_at', { ascending: true });
       return data || [];
     },
@@ -170,7 +214,7 @@ export default function AdminDashboardPage() {
     staleTime: 60_000,
   });
 
-  const loading = merchantsLoading || villagesLoading || couriersLoading || usersLoading || ordersLoading || posBusinessMetricsLoading;
+  const loading = merchantsLoading || villagesLoading || couriersLoading || usersLoading || ordersLoading || posBusinessMetricsLoading || dashboardCategoriesLoading;
 
   const loadData = () => {
     queryClient.invalidateQueries({ queryKey: ['admin-pending-merchants'] });
@@ -179,6 +223,7 @@ export default function AdminDashboardPage() {
     queryClient.invalidateQueries({ queryKey: ['admin-total-users'] });
     queryClient.invalidateQueries({ queryKey: ['admin-orders-chart', dateRange] });
     queryClient.invalidateQueries({ queryKey: ['admin-pos-business-metrics'] });
+    queryClient.invalidateQueries({ queryKey: ['admin-dashboard-category-stats'] });
   };
 
   // Calculate chart data from orders
@@ -187,7 +232,7 @@ export default function AdminDashboardPage() {
     const { days } = getDateRange();
     
     orders.forEach((order) => {
-      const date = order.created_at.split('T')[0];
+      const date = format(new Date(order.created_at), 'yyyy-MM-dd');
       const existing = dateMap.get(date) || { revenue: 0, orders: 0 };
       dateMap.set(date, {
         revenue: existing.revenue + (order.status === 'DONE' ? order.total : 0),
@@ -198,13 +243,38 @@ export default function AdminDashboardPage() {
     // Fill in missing dates
     const result: SalesChartData[] = [];
     for (let i = days - 1; i >= 0; i--) {
-      const date = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const date = format(new Date(Date.now() - i * 24 * 60 * 60 * 1000), 'yyyy-MM-dd');
       const data = dateMap.get(date) || { revenue: 0, orders: 0 };
       result.push({ date, ...data });
     }
     
     return result;
   }, [orders, getDateRange]);
+
+  const periodOrderStats = useMemo(() => calculatePeriodOrderStats(orders), [orders]);
+  const periodLabel = dateRange === '7days' ? '7 Hari Terakhir' : dateRange === '30days' ? '30 Hari Terakhir' : '14 Hari Terakhir';
+  const categoryStats = useMemo(() => getCategoryStats(
+    dashboardCategories?.villages || [],
+    dashboardCategories?.providers || [],
+    villageCategoryFilter,
+    serviceCategoryFilter,
+  ), [dashboardCategories, villageCategoryFilter, serviceCategoryFilter]);
+  const filteredStats = useMemo(() => ({
+    ...realtimeStats,
+    ...(dashboardCategories ? {
+      totalVillages: categoryStats.totalVillages,
+      activeVillages: categoryStats.activeVillages,
+      pendingVillages: categoryStats.pendingVillages,
+      totalServiceProviders: categoryStats.totalServiceProviders,
+      activeServiceProviders: categoryStats.activeServiceProviders,
+      pendingServiceProviders: categoryStats.pendingServiceProviders,
+    } : {}),
+    todayOrders: periodOrderStats.orders,
+    todayRevenue: periodOrderStats.revenue,
+    newOrders: periodOrderStats.pending,
+    processingOrders: periodOrderStats.processing,
+    completedOrders: periodOrderStats.completed,
+  }), [categoryStats, dashboardCategories, periodOrderStats, realtimeStats]);
 
 
   // Selection handlers
@@ -373,23 +443,50 @@ export default function AdminDashboardPage() {
                 Refresh
               </Button>
             </div>
-            <div className="flex items-center gap-2">
-              <Calendar className="h-4 w-4 text-muted-foreground" />
-              <Select value={dateRange} onValueChange={setDateRange}>
-                <SelectTrigger className="w-40">
-                  <SelectValue placeholder="Periode" />
+            <div className="flex flex-wrap items-center gap-2">
+              <Select value={villageCategoryFilter} onValueChange={setVillageCategoryFilter}>
+                <SelectTrigger className="w-48" aria-label="Filter kategori desa">
+                  <SelectValue placeholder="Semua kategori desa" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="7days">7 Hari</SelectItem>
-                  <SelectItem value="14days">14 Hari</SelectItem>
-                  <SelectItem value="30days">30 Hari</SelectItem>
+                  <SelectItem value={ALL_DASHBOARD_CATEGORIES}>Semua desa</SelectItem>
+                  {dashboardCategories?.villages.some((village) => !village.village_category?.trim())
+                    && <SelectItem value={UNCATEGORIZED_VILLAGE}>Belum dikategorikan</SelectItem>}
+                  {uniqueVillageCategories(dashboardCategories?.villages || []).map((category) => (
+                    <SelectItem key={category} value={category}>{category}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
+              <Select value={serviceCategoryFilter} onValueChange={setServiceCategoryFilter}>
+                <SelectTrigger className="w-56" aria-label="Filter kategori penyedia jasa">
+                  <SelectValue placeholder="Semua kategori jasa" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_DASHBOARD_CATEGORIES}>Semua penyedia jasa</SelectItem>
+                  {(dashboardCategories?.serviceCategories || []).map((category) => (
+                    <SelectItem key={category.id} value={category.id}>{category.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <div className="flex items-center gap-2">
+                <Calendar className="h-4 w-4 text-muted-foreground" />
+                <Select value={dateRange} onValueChange={setDateRange}>
+                  <SelectTrigger className="w-40">
+                    <SelectValue placeholder="Periode" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="7days">7 Hari</SelectItem>
+                    <SelectItem value="14days">14 Hari</SelectItem>
+                    <SelectItem value="30days">30 Hari</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
 
           {/* Live Stats Grid - Real-time data */}
-          <LiveStatsGrid stats={realtimeStats} className="mb-8" />
+          {dashboardCategoriesError && <p role="alert" className="mb-3 text-sm text-destructive">Gagal memuat filter kategori: {(dashboardCategoriesError as Error).message}</p>}
+          <LiveStatsGrid stats={filteredStats} periodLabel={periodLabel} className="mb-8" />
 
           {/* Phase 0 business KPI contract */}
           <section className="mb-8" aria-labelledby="business-kpi-title">

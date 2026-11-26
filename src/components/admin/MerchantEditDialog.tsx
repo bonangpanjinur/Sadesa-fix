@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Clock, Save, CreditCard, QrCode, UserCheck, Shield, Check, X } from 'lucide-react';
+import { Save, CreditCard, QrCode, UserCheck, Shield, Check, X } from 'lucide-react';
 import {
   Dialog,
   DialogContent,
@@ -45,8 +45,6 @@ interface MerchantEditDialogProps {
     city: string | null;
     district: string | null;
     subdistrict: string | null;
-    open_time: string | null;
-    close_time: string | null;
     business_category: string | null;
     business_description: string | null;
     is_open: boolean;
@@ -65,7 +63,6 @@ interface MerchantEditDialogProps {
     payment_cod_enabled?: boolean | null;
     payment_transfer_enabled?: boolean | null;
     verifikator_code?: string | null;
-    classification_price?: string | null;
   };
   onSuccess: () => void;
 }
@@ -87,14 +84,6 @@ const BADGES = [
   { value: 'VERIFIED', label: 'Verified' },
   { value: 'POPULAR', label: 'Popular' },
   { value: 'NEW', label: 'New' },
-];
-
-const PRICE_CLASSIFICATIONS = [
-  { value: 'none', label: 'Belum ditentukan' },
-  { value: 'UNDER_5K', label: 'Sangat Murah (< Rp 5.000)' },
-  { value: 'FROM_5K_TO_10K', label: 'Murah (Rp 5.000 - Rp 10.000)' },
-  { value: 'FROM_10K_TO_20K', label: 'Sedang (Rp 10.000 - Rp 20.000)' },
-  { value: 'ABOVE_20K', label: 'Premium (> Rp 20.000)' },
 ];
 
 // Helper: find code by matching name (case-insensitive, trimmed)
@@ -148,8 +137,6 @@ export function MerchantEditDialog({
     district_name: '',
     village_code: '',
     village_name: '',
-    open_time: '08:00',
-    close_time: '17:00',
     business_category: 'kuliner',
     business_description: '',
     is_open: true,
@@ -168,7 +155,6 @@ export function MerchantEditDialog({
     payment_cod_enabled: true,
     payment_transfer_enabled: true,
     verifikator_code: '',
-    classification_price: 'none',
   });
 
 
@@ -193,22 +179,18 @@ export function MerchantEditDialog({
 
     setIsValidatingCode(true);
     try {
-      const { data, error } = await supabase
-        .from('verifikator_codes')
-        .select('trade_group')
-        .eq('code', code)
-        .eq('is_active', true)
-        .maybeSingle();
-
+      const referralRpc = (supabase as unknown as {
+        rpc: (name: 'check_merchant_referral_code', args: { p_code: string }) => Promise<{
+          data: { valid?: boolean; owner_role?: string } | null;
+          error: unknown;
+        }>;
+      }).rpc;
+      const { data, error } = await referralRpc('check_merchant_referral_code', { p_code: code });
       if (error) throw error;
-
-      if (data) {
-        setTradeGroupName(data.trade_group);
-        setIsCodeValid(true);
-      } else {
-        setTradeGroupName(null);
-        setIsCodeValid(false);
-      }
+      const result = data;
+      const valid = result?.valid === true;
+      setTradeGroupName(valid ? (result?.owner_role === 'ADMIN_DESA' ? 'Admin Desa' : 'Verifikator') : null);
+      setIsCodeValid(valid);
     } catch (error) {
       console.error('Error validating code:', error);
       setIsCodeValid(false);
@@ -345,8 +327,6 @@ export function MerchantEditDialog({
       district_name: initialData.district || '',
       village_code: '',
       village_name: initialData.subdistrict || '',
-      open_time: initialData.open_time || '08:00',
-      close_time: initialData.close_time || '17:00',
       business_category: initialData.business_category || 'kuliner',
       business_description: initialData.business_description || '',
       is_open: initialData.is_open ?? true,
@@ -365,7 +345,6 @@ export function MerchantEditDialog({
       payment_cod_enabled: initialData.payment_cod_enabled ?? true,
       payment_transfer_enabled: initialData.payment_transfer_enabled ?? true,
       verifikator_code: initialData.verifikator_code || '',
-      classification_price: initialData.classification_price || 'none',
     });
 
     if (initialData.verifikator_code) {
@@ -479,8 +458,6 @@ export function MerchantEditDialog({
           city: formData.regency_name || null,
           district: formData.district_name || null,
           subdistrict: formData.village_name || null,
-          open_time: formData.open_time,
-          close_time: formData.close_time,
           business_category: formData.business_category,
           business_description: formData.business_description || null,
           is_open: formData.is_open,
@@ -500,7 +477,6 @@ export function MerchantEditDialog({
           payment_transfer_enabled: formData.payment_transfer_enabled,
           verifikator_code: formData.verifikator_code || null,
           trade_group: tradeGroupName || null,
-          classification_price: formData.classification_price === 'none' ? null : formData.classification_price,
           updated_at: new Date().toISOString(),
         })
         .eq('id', merchantId);
@@ -590,20 +566,6 @@ export function MerchantEditDialog({
                   <SelectContent>
                     {categories.map((category) => (
                       <SelectItem key={category.slug} value={category.slug}>{category.icon ? `${category.icon} ` : ''}{category.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Klasifikasi Harga</Label>
-                <Select
-                  value={formData.classification_price}
-                  onValueChange={(v) => setFormData({ ...formData, classification_price: v })}
-                >
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {PRICE_CLASSIFICATIONS.map((cls) => (
-                      <SelectItem key={cls.value} value={cls.value}>{cls.label}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
@@ -832,31 +794,6 @@ export function MerchantEditDialog({
           {/* Operational */}
           <div className="space-y-4 border-t pt-4">
             <h3 className="font-semibold text-sm text-muted-foreground uppercase tracking-wider">Operasional & Sistem</h3>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label className="flex items-center gap-1">
-                  <Clock className="h-3.5 w-3.5" />
-                  Jam Buka
-                </Label>
-                <Input
-                  type="time"
-                  value={formData.open_time}
-                  onChange={(e) => setFormData({ ...formData, open_time: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label className="flex items-center gap-1">
-                  <Clock className="h-3.5 w-3.5" />
-                  Jam Tutup
-                </Label>
-                <Input
-                  type="time"
-                  value={formData.close_time}
-                  onChange={(e) => setFormData({ ...formData, close_time: e.target.value })}
-                />
-              </div>
-            </div>
 
             <div className="grid grid-cols-3 gap-4">
               <div className="space-y-2">

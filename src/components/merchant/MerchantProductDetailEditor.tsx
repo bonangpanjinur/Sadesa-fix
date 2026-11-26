@@ -128,7 +128,7 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
     });
     if (!parsed.success) {
       const nextErrors: Record<string, string> = {};
-      parsed.error.errors.forEach((issue) => {
+      parsed.error.issues.forEach((issue) => {
         const field = issue.path[0];
         if (typeof field === 'string' && !nextErrors[field]) nextErrors[field] = issue.message;
       });
@@ -147,6 +147,7 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
           price: parsed.data.price,
           stock: parsed.data.stock,
           category: parsed.data.category,
+          category_id: categories.find((category) => category.slug === parsed.data.category)?.id || null,
           is_active: form.is_active,
           is_promo: form.is_promo,
           discount_percent: parsed.data.discount_percent ?? null,

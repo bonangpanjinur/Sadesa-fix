@@ -1,9 +1,11 @@
 import { useState, useEffect } from 'react';
-import { Save, ToggleLeft, Globe, CreditCard, AlertCircle, Truck, Percent, Plus, Trash2, ShieldCheck, Palette, Package } from 'lucide-react';
+import { Save, ToggleLeft, Globe, CreditCard, AlertCircle, Truck, Percent, Plus, Trash2, ShieldCheck, Palette, Package, ArrowDown, ArrowUp } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { ImageUpload } from '@/components/ui/ImageUpload';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -11,26 +13,41 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchAppSettings, updateAppSetting } from '@/lib/adminApi';
 import { clearCODSettingsCache } from '@/lib/codSecurity';
 import { BrandingAppearanceSettings } from '@/components/admin/BrandingAppearanceSettings';
+import { validateShippingFeeSettings, validateShippingZonesSettings } from '@/lib/shippingSettingsValidation';
+import { supabase } from '@/integrations/supabase/client';
 import type { 
   AppSetting, 
   RegistrationSettings, 
   PaymentSettings, 
-  AddressApiSettings,
   ShippingFeeSettings,
   PlatformFeeSettings,
   ShippingZonesSettings,
   ShippingZone,
   CODSettings,
 } from '@/types/admin';
+import { BUSINESS_PROFILE, DEFAULT_HELP_FAQS, type HelpFaqItem } from '@/config/businessProfile';
 import { toast } from 'sonner';
+
+type ShippingPricingAuditEntry = {
+  id: number;
+  setting_key: 'shipping_base_fee' | 'shipping_zones';
+  old_value: unknown;
+  new_value: unknown;
+  changed_by: string | null;
+  created_at: string;
+};
 
 export default function AdminSettingsPage() {
   const [settings, setSettings] = useState<AppSetting[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
+  const [shippingAudit, setShippingAudit] = useState<ShippingPricingAuditEntry[]>([]);
+  const [shippingAuditLoading, setShippingAuditLoading] = useState(true);
+  const [shippingAuditError, setShippingAuditError] = useState(false);
 
   useEffect(() => {
     loadSettings();
+    void loadShippingAudit();
   }, []);
 
   const loadSettings = async () => {
@@ -44,8 +61,40 @@ export default function AdminSettingsPage() {
     }
   };
 
+  const loadShippingAudit = async () => {
+    setShippingAuditLoading(true);
+    setShippingAuditError(false);
+    try {
+      const { data, error } = await supabase
+        .from('shipping_pricing_change_log' as never)
+        .select('id,setting_key,old_value,new_value,changed_by,created_at' as never)
+        .order('created_at' as never, { ascending: false } as never)
+        .limit(25);
+      if (error) throw error;
+      setShippingAudit((data || []) as unknown as ShippingPricingAuditEntry[]);
+    } catch (error) {
+      console.error('Error loading shipping pricing audit:', error);
+      setShippingAuditError(true);
+    } finally {
+      setShippingAuditLoading(false);
+    }
+  };
+
   const getSetting = (key: string): AppSetting | undefined => {
     return settings.find(s => s.key === key);
+  };
+
+  const getTextSetting = (keys: string[], fallback: string): string => {
+    for (const key of keys) {
+      const value = getSetting(key)?.value as unknown;
+      if (typeof value === 'string' && value.trim()) return value;
+      if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+      if (value && typeof value === 'object' && 'value' in value) {
+        const nested = (value as { value?: unknown }).value;
+        if (typeof nested === 'string' && nested.trim()) return nested;
+      }
+    }
+    return fallback;
   };
 
   const handleToggleRegistration = async (key: string, currentValue: boolean) => {
@@ -72,22 +121,9 @@ export default function AdminSettingsPage() {
     setSaving(null);
   };
 
-  const handleSaveAddressApi = async (values: AddressApiSettings) => {
-    setSaving('address_api');
-    const success = await updateAppSetting('address_api', values as unknown as Record<string, unknown>);
-    if (success) {
-      toast.success('Pengaturan API alamat berhasil disimpan');
-      loadSettings();
-    } else {
-      toast.error('Gagal menyimpan pengaturan');
-    }
-    setSaving(null);
-  };
-
   const registrationVillage = getSetting('registration_village')?.value as unknown as RegistrationSettings | undefined;
   const registrationMerchant = getSetting('registration_merchant')?.value as unknown as RegistrationSettings | undefined;
   const registrationCourier = getSetting('registration_courier')?.value as unknown as RegistrationSettings | undefined;
-  const addressApi = getSetting('address_api')?.value as unknown as AddressApiSettings | undefined;
   const paymentMidtrans = getSetting('payment_midtrans')?.value as unknown as PaymentSettings | undefined;
   const paymentXendit = getSetting('payment_xendit')?.value as unknown as PaymentSettings | undefined;
   const shippingBaseFee = getSetting('shipping_base_fee')?.value as unknown as ShippingFeeSettings | undefined;
@@ -96,8 +132,21 @@ export default function AdminSettingsPage() {
   const codSettings = getSetting('cod_settings')?.value as unknown as CODSettings | undefined;
   const adminPaymentInfo = getSetting('admin_payment_info')?.value as unknown as { bank_name: string; bank_account_number: string; bank_account_name: string; qris_image_url: string } | undefined;
   const freeTierQuota = getSetting('free_tier_quota')?.value as unknown as { limit: number } | undefined;
-  const courierCommission = getSetting('courier_commission')?.value as unknown as { percent: number } | undefined;
   const courierMinBalance = getSetting('courier_minimum_balance')?.value as unknown as { amount: number } | undefined;
+  const helpFaqValue = getSetting('help_faq')?.value as unknown;
+  const helpFaqItems = helpFaqValue && typeof helpFaqValue === 'object' && !Array.isArray(helpFaqValue) && 'items' in helpFaqValue
+    ? (helpFaqValue as { items?: HelpFaqItem[] }).items
+    : Array.isArray(helpFaqValue) ? helpFaqValue as HelpFaqItem[] : undefined;
+  const helpCenterInitialValues = {
+    legalName: getTextSetting(['company_legal_name', 'legal_name', 'company_name'], BUSINESS_PROFILE.legalName),
+    address: getTextSetting(['business_address', 'address', 'company_address'], BUSINESS_PROFILE.address),
+    phone: getTextSetting(['business_phone', 'support_phone', 'phone'], BUSINESS_PROFILE.phone),
+    whatsapp: getTextSetting(['business_whatsapp', 'support_whatsapp', 'whatsapp'], BUSINESS_PROFILE.whatsapp),
+    email: getTextSetting(['business_email', 'support_email', 'email'], BUSINESS_PROFILE.email),
+    operatingHours: getTextSetting(['business_operating_hours', 'operating_hours', 'hours'], BUSINESS_PROFILE.operatingHours),
+    serviceArea: getTextSetting(['business_service_area', 'service_area', 'coverage_area'], BUSINESS_PROFILE.serviceArea),
+    faqs: helpFaqItems?.length ? helpFaqItems : DEFAULT_HELP_FAQS,
+  };
 
   return (
     <AdminLayout title="Pengaturan" subtitle="Konfigurasi fitur dan kustomisasi aplikasi">
@@ -117,7 +166,7 @@ export default function AdminSettingsPage() {
 
               {/* Branding & Appearance Tab */}
               <TabsContent value="branding">
-                <Card>
+                <Card className="mb-6">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <Palette className="h-5 w-5" />
@@ -129,6 +178,44 @@ export default function AdminSettingsPage() {
                   </CardHeader>
                   <CardContent>
                     <BrandingAppearanceSettings isSaving={saving} />
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                      <Globe className="h-5 w-5" />
+                      Informasi Kontak &amp; Pusat Bantuan
+                    </CardTitle>
+                    <CardDescription>
+                      Data ini tampil di halaman <code>/help</code> dan <code>/contact</code>. FAQ dapat diubah tanpa mengubah kode aplikasi.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    <HelpCenterSettingsForm
+                      initialValues={helpCenterInitialValues}
+                      isSaving={saving === 'help_center'}
+                      onSave={async (values) => {
+                        setSaving('help_center');
+                        const updates: Array<[string, Record<string, unknown>]> = [
+                          ['company_legal_name', { value: values.legalName.trim() }],
+                          ['business_address', { value: values.address.trim() }],
+                          ['business_phone', { value: values.phone.trim() }],
+                          ['business_whatsapp', { value: values.whatsapp.trim() }],
+                          ['business_email', { value: values.email.trim() }],
+                          ['business_operating_hours', { value: values.operatingHours.trim() }],
+                          ['business_service_area', { value: values.serviceArea.trim() }],
+                          ['help_faq', { items: values.faqs }],
+                        ];
+                        const results = await Promise.all(updates.map(([key, value]) => updateAppSetting(key, value)));
+                        if (results.every(Boolean)) {
+                          toast.success('Informasi kontak dan Pusat Bantuan berhasil disimpan');
+                          await loadSettings();
+                        } else {
+                          toast.error('Sebagian pengaturan gagal disimpan');
+                        }
+                        setSaving(null);
+                      }}
+                    />
                   </CardContent>
                 </Card>
               </TabsContent>
@@ -222,7 +309,7 @@ export default function AdminSettingsPage() {
                   </CardContent>
                 </Card>
 
-                {/* Courier Commission */}
+                {/* Courier commission is configured in the authoritative wallet settings page. */}
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
@@ -230,25 +317,17 @@ export default function AdminSettingsPage() {
                       Komisi Kurir
                     </CardTitle>
                     <CardDescription>
-                      Persentase komisi kurir dari biaya pengiriman
+                      Pengaturan komisi kurir dikelola bersama konfigurasi wallet dan payout aktual
                     </CardDescription>
                   </CardHeader>
-                  <CardContent>
-                    <CourierCommissionForm
-                      initialPercent={courierCommission?.percent ?? 80}
-                      onSave={async (percent) => {
-                        setSaving('courier_commission');
-                        const success = await updateAppSetting('courier_commission', { percent });
-                        if (success) {
-                          toast.success('Komisi kurir berhasil disimpan');
-                          loadSettings();
-                        } else {
-                          toast.error('Gagal menyimpan');
-                        }
-                        setSaving(null);
-                      }}
-                      isSaving={saving === 'courier_commission'}
-                    />
+                  <CardContent className="space-y-3">
+                    <p className="text-sm text-muted-foreground">
+                      Pengaturan legacy tidak lagi digunakan. Payout membaca tarif, status aktif, dan cakupan
+                      pengiriman dari <code>commission_fee_settings</code>.
+                    </p>
+                    <Button asChild variant="outline">
+                      <Link to="/admin/wallet-commissions">Buka pengaturan komisi wallet</Link>
+                    </Button>
                   </CardContent>
                 </Card>
 
@@ -333,6 +412,7 @@ export default function AdminSettingsPage() {
                         if (success) {
                           toast.success('Pengaturan biaya kirim berhasil disimpan');
                           loadSettings();
+                          void loadShippingAudit();
                         } else {
                           toast.error('Gagal menyimpan pengaturan');
                         }
@@ -342,7 +422,8 @@ export default function AdminSettingsPage() {
                     />
 
                     <div className="border-t border-border pt-6">
-                      <h4 className="font-medium mb-4">Zona Pengiriman</h4>
+                      <h4 className="font-medium mb-4">Zona Pengiriman dan Kesulitan Jalan</h4>
+                      <p className="mb-4 text-sm text-muted-foreground">Ongkir ojek tetap dihitung berdasarkan jarak. Fee zona ditambahkan sebagai surcharge untuk jalan yang lebih sulit.</p>
                       <ShippingZonesForm
                         initialValues={shippingZones}
                         onSave={async (values) => {
@@ -351,6 +432,7 @@ export default function AdminSettingsPage() {
                           if (success) {
                             toast.success('Zona pengiriman berhasil disimpan');
                             loadSettings();
+                            void loadShippingAudit();
                           } else {
                             toast.error('Gagal menyimpan zona');
                           }
@@ -359,6 +441,46 @@ export default function AdminSettingsPage() {
                         isSaving={saving === 'shipping_zones'}
                       />
                     </div>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Riwayat perubahan tarif</CardTitle>
+                    <CardDescription>25 perubahan terakhir untuk tarif dasar dan zona pengiriman.</CardDescription>
+                  </CardHeader>
+                  <CardContent>
+                    {shippingAuditLoading ? (
+                      <p className="text-sm text-muted-foreground">Memuat riwayat perubahan...</p>
+                    ) : shippingAuditError ? (
+                      <p role="alert" className="text-sm text-destructive">Riwayat perubahan belum dapat dimuat.</p>
+                    ) : shippingAudit.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">Belum ada perubahan tarif yang tercatat.</p>
+                    ) : (
+                      <div className="space-y-3">
+                        {shippingAudit.map((entry) => (
+                          <div key={entry.id} className="rounded-lg border p-3">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div>
+                                <p className="text-sm font-medium">
+                                  {entry.setting_key === 'shipping_base_fee' ? 'Tarif dasar' : 'Zona pengiriman'}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {new Date(entry.created_at).toLocaleString('id-ID')} · {entry.changed_by ? `Admin ${entry.changed_by.slice(0, 8)}` : 'Sistem'}
+                                </p>
+                              </div>
+                            </div>
+                            <details className="mt-2 text-xs">
+                              <summary className="cursor-pointer text-primary">Lihat nilai sebelum dan sesudah</summary>
+                              <div className="mt-2 grid gap-2 md:grid-cols-2">
+                                <div><p className="mb-1 text-muted-foreground">Sebelum</p><pre className="overflow-x-auto whitespace-pre-wrap rounded bg-secondary p-2">{JSON.stringify(entry.old_value, null, 2) ?? '—'}</pre></div>
+                                <div><p className="mb-1 text-muted-foreground">Sesudah</p><pre className="overflow-x-auto whitespace-pre-wrap rounded bg-secondary p-2">{JSON.stringify(entry.new_value, null, 2) ?? '—'}</pre></div>
+                              </div>
+                            </details>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </CardContent>
                 </Card>
 
@@ -431,16 +553,12 @@ export default function AdminSettingsPage() {
                       <Globe className="h-5 w-5" />
                       API Alamat Wilayah
                     </CardTitle>
-                    <CardDescription>
-                      Konfigurasi API untuk data wilayah Indonesia
-                    </CardDescription>
+                    <CardDescription>Sumber data wilayah Indonesia yang digunakan seluruh formulir alamat</CardDescription>
                   </CardHeader>
-                  <CardContent>
-                    <AddressApiForm
-                      initialValues={addressApi}
-                      onSave={handleSaveAddressApi}
-                      isSaving={saving === 'address_api'}
-                    />
+                  <CardContent className="space-y-2 text-sm">
+                    <p><span className="font-medium">Provider:</span> EMSIFA API v2</p>
+                    <p><span className="font-medium">Base URL:</span> https://www.emsifa.com/api-wilayah-indonesia/v2</p>
+                    <p className="text-muted-foreground">Data dimuat melalui Supabase Edge Function dengan fallback langsung ke EMSIFA v2. Provider ini dikunci agar semua formulir memakai sumber data yang sama.</p>
                   </CardContent>
                 </Card>
 
@@ -504,20 +622,56 @@ export default function AdminSettingsPage() {
   );
 }
 
-// Sub-form components (AddressApiForm, PaymentMidtransForm, PaymentXenditForm, ShippingFeeForm, ShippingZonesForm, PlatformFeeForm, CODSettingsForm)
-// [Keeping the existing implementations from the original file...]
+interface HelpCenterSettingsValues {
+  legalName: string;
+  address: string;
+  phone: string;
+  whatsapp: string;
+  email: string;
+  operatingHours: string;
+  serviceArea: string;
+  faqs: HelpFaqItem[];
+}
 
-function AddressApiForm({ initialValues, onSave, isSaving }: { initialValues?: AddressApiSettings; onSave: (values: AddressApiSettings) => Promise<void>; isSaving: boolean; }) {
-  const [provider, setProvider] = useState(initialValues?.provider || 'wilayah.id');
-  const [baseUrl, setBaseUrl] = useState(initialValues?.base_url || 'https://wilayah.id/api');
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); onSave({ provider, base_url: baseUrl }); };
+function HelpCenterSettingsForm({ initialValues, onSave, isSaving }: { initialValues: HelpCenterSettingsValues; onSave: (values: HelpCenterSettingsValues) => Promise<void>; isSaving: boolean }) {
+  const [values, setValues] = useState<HelpCenterSettingsValues>(() => ({ ...initialValues, faqs: initialValues.faqs.map(item => ({ ...item })) }));
+  const updateField = (field: Exclude<keyof HelpCenterSettingsValues, 'faqs'>, value: string) => setValues(prev => ({ ...prev, [field]: value }));
+  const updateFaq = (index: number, field: keyof HelpFaqItem, value: string) => setValues(prev => ({
+    ...prev,
+    faqs: prev.faqs.map((item, currentIndex) => currentIndex === index ? { ...item, [field]: value } : item),
+  }));
+  const addFaq = () => setValues(prev => ({ ...prev, faqs: [...prev.faqs, { question: '', answer: '' }] }));
+  const removeFaq = (index: number) => setValues(prev => ({ ...prev, faqs: prev.faqs.filter((_, currentIndex) => currentIndex !== index) }));
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault();
+    const faqs = values.faqs
+      .map(item => ({ question: item.question.trim(), answer: item.answer.trim() }))
+      .filter(item => item.question && item.answer);
+    if (!values.email.trim() || faqs.length === 0) return;
+    void onSave({ ...values, faqs });
+  };
   return (
-    <form onSubmit={handleSubmit} className="space-y-4">
+    <form onSubmit={handleSubmit} className="space-y-6">
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2"><Label>Provider</Label><Input value={provider} onChange={(e) => setProvider(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Base URL</Label><Input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} /></div>
+        <div className="space-y-2"><Label>Nama badan usaha</Label><Input value={values.legalName} onChange={event => updateField('legalName', event.target.value)} /></div>
+        <div className="space-y-2"><Label>Email bantuan <span className="text-destructive">*</span></Label><Input type="email" value={values.email} onChange={event => updateField('email', event.target.value)} required /></div>
+        <div className="space-y-2"><Label>Telepon hotline</Label><Input value={values.phone} onChange={event => updateField('phone', event.target.value)} placeholder="Contoh: 081234567890" /></div>
+        <div className="space-y-2"><Label>WhatsApp layanan</Label><Input value={values.whatsapp} onChange={event => updateField('whatsapp', event.target.value)} placeholder="Contoh: 081234567890" /></div>
+        <div className="space-y-2 md:col-span-2"><Label>Alamat operasional / unit pelayanan</Label><Textarea value={values.address} onChange={event => updateField('address', event.target.value)} rows={2} /></div>
+        <div className="space-y-2"><Label>Jam operasional</Label><Input value={values.operatingHours} onChange={event => updateField('operatingHours', event.target.value)} /></div>
+        <div className="space-y-2"><Label>Wilayah layanan</Label><Input value={values.serviceArea} onChange={event => updateField('serviceArea', event.target.value)} /></div>
       </div>
-      <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
+      <div className="space-y-3 border-t pt-5">
+        <div className="flex items-center justify-between gap-3"><div><h3 className="font-semibold">Pertanyaan Umum (FAQ)</h3><p className="text-xs text-muted-foreground">Tampil di /help dan /contact.</p></div><Button type="button" variant="outline" onClick={addFaq}><Plus className="mr-2 h-4 w-4" />Tambah FAQ</Button></div>
+        {values.faqs.map((item, index) => (
+          <div key={`faq-${index}`} className="space-y-3 rounded-lg border bg-secondary/30 p-3">
+            <div className="flex items-center justify-between gap-2"><Label>Pertanyaan {index + 1}</Label><Button type="button" variant="ghost" size="icon" aria-label={`Hapus FAQ ${index + 1}`} onClick={() => removeFaq(index)} disabled={values.faqs.length <= 1}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>
+            <Input value={item.question} onChange={event => updateFaq(index, 'question', event.target.value)} placeholder="Tulis pertanyaan" />
+            <Textarea value={item.answer} onChange={event => updateFaq(index, 'answer', event.target.value)} placeholder="Tulis jawaban" rows={3} />
+          </div>
+        ))}
+      </div>
+      <Button type="submit" disabled={isSaving || !values.email.trim() || !values.faqs.some(item => item.question.trim() && item.answer.trim())}><Save className="mr-2 h-4 w-4" />{isSaving ? 'Menyimpan...' : 'Simpan Informasi Bantuan'}</Button>
     </form>
   );
 }
@@ -564,16 +718,38 @@ function ShippingFeeForm({ initialValues, onSave, isSaving }: { initialValues?: 
   const [minFee, setMinFee] = useState(initialValues?.min_fee?.toString() || '5000');
   const [maxFee, setMaxFee] = useState(initialValues?.max_fee?.toString() || '50000');
   const [freeShippingMinOrder, setFreeShippingMinOrder] = useState(initialValues?.free_shipping_min_order?.toString() || '100000');
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); onSave({ base_fee: parseInt(baseFee) || 0, per_km_fee: parseInt(perKmFee) || 0, min_fee: parseInt(minFee) || 0, max_fee: parseInt(maxFee) || 0, free_shipping_min_order: parseInt(freeShippingMinOrder) || 0 }); };
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const values = {
+      base_fee: baseFee.trim() ? Number(baseFee) : Number.NaN,
+      per_km_fee: perKmFee.trim() ? Number(perKmFee) : Number.NaN,
+      min_fee: minFee.trim() ? Number(minFee) : Number.NaN,
+      max_fee: maxFee.trim() ? Number(maxFee) : Number.NaN,
+      free_shipping_min_order: freeShippingMinOrder.trim() ? Number(freeShippingMinOrder) : Number.NaN,
+    };
+    const errors = validateShippingFeeSettings(values);
+    if (errors.length) {
+      setValidationError(errors[0]);
+      return;
+    }
+    setValidationError(null);
+    void onSave(values);
+  };
+  const updateValue = (setter: (value: string) => void) => (value: string) => {
+    setter(value);
+    setValidationError(null);
+  };
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
       <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2"><Label>Biaya Dasar (Rp)</Label><Input type="number" value={baseFee} onChange={(e) => setBaseFee(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Biaya per KM (Rp)</Label><Input type="number" value={perKmFee} onChange={(e) => setPerKmFee(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Biaya Minimum (Rp)</Label><Input type="number" value={minFee} onChange={(e) => setMinFee(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Biaya Maksimum (Rp)</Label><Input type="number" value={maxFee} onChange={(e) => setMaxFee(e.target.value)} /></div>
+        <div className="space-y-2"><Label>Biaya Dasar (Rp)</Label><Input type="number" min="0" step="1" value={baseFee} onChange={(e) => updateValue(setBaseFee)(e.target.value)} /></div>
+        <div className="space-y-2"><Label>Biaya per KM (Rp)</Label><Input type="number" min="0" step="1" value={perKmFee} onChange={(e) => updateValue(setPerKmFee)(e.target.value)} /></div>
+        <div className="space-y-2"><Label>Biaya Minimum (Rp)</Label><Input type="number" min="0" step="1" value={minFee} onChange={(e) => updateValue(setMinFee)(e.target.value)} /></div>
+        <div className="space-y-2"><Label>Biaya Maksimum (Rp)</Label><Input type="number" min="0" step="1" value={maxFee} onChange={(e) => updateValue(setMaxFee)(e.target.value)} /></div>
       </div>
-      <div className="space-y-2"><Label>Gratis Ongkir Min. Order (Rp)</Label><Input type="number" value={freeShippingMinOrder} onChange={(e) => setFreeShippingMinOrder(e.target.value)} /></div>
+      <div className="space-y-2"><Label>Gratis Ongkir Min. Order (Rp)</Label><Input type="number" min="0" step="1" value={freeShippingMinOrder} onChange={(e) => updateValue(setFreeShippingMinOrder)(e.target.value)} /></div>
+      {validationError && <p role="alert" data-testid="shipping-fee-validation-error" className="text-sm text-destructive">{validationError}</p>}
       <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
     </form>
   );
@@ -581,24 +757,62 @@ function ShippingFeeForm({ initialValues, onSave, isSaving }: { initialValues?: 
 
 function ShippingZonesForm({ initialValues, onSave, isSaving }: { initialValues?: ShippingZonesSettings; onSave: (values: ShippingZonesSettings) => Promise<void>; isSaving: boolean; }) {
   const [zones, setZones] = useState<ShippingZone[]>(initialValues?.zones || [{ name: 'Dalam Desa', max_distance_km: 5, fee: 5000 }]);
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); onSave({ zones }); };
-  const updateZone = (index: number, field: keyof ShippingZone, value: string | number) => { setZones(prev => prev.map((z, i) => i === index ? { ...z, [field]: field === 'name' ? value : parseInt(value as string) || 0 } : z)); };
-  const addZone = () => { setZones(prev => [...prev, { name: 'Zona Baru', max_distance_km: 0, fee: 0 }]); };
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const errors = validateShippingZonesSettings({ zones });
+    if (errors.length) {
+      setValidationError(errors[0]);
+      return;
+    }
+    setValidationError(null);
+    void onSave({ zones });
+  };
+  const updateZone = (index: number, field: keyof ShippingZone, value: string) => {
+    setZones((prev) => prev.map((zone, currentIndex) => currentIndex === index
+      ? { ...zone, [field]: field === 'name' ? value : value.trim() ? Number(value) : Number.NaN }
+      : zone));
+    setValidationError(null);
+  };
+  const addZone = () => {
+    setZones((prev) => {
+      const lastDistance = prev[prev.length - 1]?.max_distance_km;
+      const nextDistance = Number.isFinite(lastDistance) && lastDistance > 0 ? lastDistance + 5 : 5;
+      return [...prev, { name: 'Zona Baru', max_distance_km: nextDistance, fee: 0 }];
+    });
+    setValidationError(null);
+  };
   const removeZone = (index: number) => { setZones(prev => prev.filter((_, i) => i !== index)); };
+  const moveZone = (index: number, direction: -1 | 1) => {
+    setZones((prev) => {
+      const nextIndex = index + direction;
+      if (nextIndex < 0 || nextIndex >= prev.length) return prev;
+      const reordered = [...prev];
+      [reordered[index], reordered[nextIndex]] = [reordered[nextIndex], reordered[index]];
+      return reordered;
+    });
+    setValidationError(null);
+  };
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      <p className="text-xs text-muted-foreground">Urutkan batas zona dari jarak terdekat ke terjauh. Batas jarak tidak boleh berulang agar rentang zona tidak tumpang tindih.</p>
       <div className="space-y-3">
         {zones.map((zone, index) => (
-          <div key={index} className="flex items-center gap-2 p-3 bg-secondary/50 rounded-lg">
+          <div key={`${index}-${zone.name}`} className="flex items-center gap-2 p-3 bg-secondary/50 rounded-lg">
             <div className="flex-1 grid gap-2 md:grid-cols-3">
-              <Input value={zone.name} onChange={(e) => updateZone(index, 'name', e.target.value)} />
-              <Input type="number" value={zone.max_distance_km} onChange={(e) => updateZone(index, 'max_distance_km', e.target.value)} />
-              <Input type="number" value={zone.fee} onChange={(e) => updateZone(index, 'fee', e.target.value)} />
+              <Input aria-label={`Nama zona ${index + 1}`} value={zone.name} onChange={(e) => updateZone(index, 'name', e.target.value)} />
+              <Input type="number" min="0" step="any" aria-label={`Batas jarak zona ${index + 1} (km)`} value={Number.isFinite(zone.max_distance_km) ? zone.max_distance_km : ''} onChange={(e) => updateZone(index, 'max_distance_km', e.target.value)} />
+              <Input type="number" min="0" step="1" aria-label={`Surcharge zona ${index + 1} (Rp)`} value={Number.isFinite(zone.fee) ? zone.fee : ''} onChange={(e) => updateZone(index, 'fee', e.target.value)} />
             </div>
-            <Button type="button" variant="ghost" onClick={() => removeZone(index)} disabled={zones.length <= 1}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+            <div className="flex shrink-0 items-center">
+              <Button type="button" variant="ghost" size="icon" aria-label={`Pindahkan zona ${index + 1} ke atas`} onClick={() => moveZone(index, -1)} disabled={index === 0}><ArrowUp className="h-4 w-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label={`Pindahkan zona ${index + 1} ke bawah`} onClick={() => moveZone(index, 1)} disabled={index === zones.length - 1}><ArrowDown className="h-4 w-4" /></Button>
+              <Button type="button" variant="ghost" size="icon" aria-label={`Hapus zona ${index + 1}`} onClick={() => removeZone(index)} disabled={zones.length <= 1}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+            </div>
           </div>
         ))}
       </div>
+      {validationError && <p role="alert" data-testid="shipping-zones-validation-error" className="text-sm text-destructive">{validationError}</p>}
       <div className="flex items-center gap-2"><Button type="button" variant="outline" onClick={addZone}><Plus className="h-4 w-4 mr-2" /> Tambah Zona</Button><Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button></div>
     </form>
   );
@@ -697,21 +911,6 @@ function FreeTierQuotaForm({ initialLimit, onSave, isSaving }: { initialLimit: n
         <Label>Jumlah Kuota Gratis per Bulan</Label>
         <Input type="number" value={limit} onChange={(e) => setLimit(e.target.value)} min={0} />
         <p className="text-xs text-muted-foreground">Merchant tanpa paket berbayar akan mendapat kuota ini setiap bulan secara gratis</p>
-      </div>
-      <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
-    </form>
-  );
-}
-
-function CourierCommissionForm({ initialPercent, onSave, isSaving }: { initialPercent: number; onSave: (percent: number) => Promise<void>; isSaving: boolean }) {
-  const [percent, setPercent] = useState(initialPercent.toString());
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); onSave(parseFloat(percent) || 80); };
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="space-y-2">
-        <Label>Persentase Komisi (%)</Label>
-        <Input type="number" step="0.1" value={percent} onChange={(e) => setPercent(e.target.value)} min={0} max={100} />
-        <p className="text-xs text-muted-foreground">Kurir akan mendapatkan {percent}% dari biaya ongkir setiap pengiriman</p>
       </div>
       <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
     </form>

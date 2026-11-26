@@ -45,11 +45,13 @@ interface ProfileEditorProps {
   onSave: (data: { full_name: string; phone: string | null; address: string | null; avatar_url?: string | null; ktp_number?: string | null }) => void;
   onCancel: () => void;
   forceCompletion?: boolean;
+  requiredAddress?: boolean;
+  requirePhone?: boolean;
   requireCourierProfile?: boolean;
   requireMerchantProfile?: boolean;
 }
 
-export function ProfileEditor({ userId, initialData, onSave, onCancel, forceCompletion = false, requireCourierProfile = false, requireMerchantProfile = false }: ProfileEditorProps) {
+export function ProfileEditor({ userId, initialData, onSave, onCancel, forceCompletion = false, requiredAddress = false, requirePhone = false, requireCourierProfile = false, requireMerchantProfile = false }: ProfileEditorProps) {
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState(initialData.avatar_url || '');
@@ -206,7 +208,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       return;
     }
 
-    if (requireCourierProfile && !phone.trim()) {
+    if ((requirePhone || requireCourierProfile || requireMerchantProfile) && !phone.trim()) {
       toast({
         title: 'Nomor WhatsApp wajib diisi',
         description: 'Gunakan nomor WhatsApp yang aktif agar pelanggan dan sistem dapat menghubungi Anda.',
@@ -237,8 +239,16 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       addressData.province || addressData.city || addressData.district || addressData.village || addressData.detail.trim(),
     );
     const hasCompleteAddress = Boolean(
-      addressData.province && addressData.city && addressData.district && addressData.village && addressData.detail.trim(),
+      addressData.province && addressData.city && addressData.district && addressData.village,
     );
+    if (requiredAddress && !hasCompleteAddress) {
+      toast({
+        title: 'Alamat utama wajib dilengkapi',
+        description: 'Pilih provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan sebelum melanjutkan.',
+        variant: 'destructive',
+      });
+      return;
+    }
     if (hasAnyAddressValue && !hasCompleteAddress) {
       toast({
         title: 'Alamat belum lengkap',
@@ -332,16 +342,18 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
     <div className="space-y-4">
       {forceCompletion && (
         <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-foreground">
-          {requireCourierProfile
+          {requiredAddress
+            ? 'Alamat utama wajib dilengkapi hingga provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan. Detail jalan dan foto profil tetap opsional.'
+            : requirePhone || requireCourierProfile
             ? 'Nomor WhatsApp aktif membantu pelanggan menghubungi Anda. Foto selfie dianjurkan, tetapi tidak wajib.'
             : requireMerchantProfile
               ? 'Nomor KTP dan WhatsApp membantu proses merchant. Foto selfie dianjurkan, tetapi tidak wajib.'
-            : 'Lengkapi profil secara bertahap. Foto selfie dianjurkan untuk membangun kepercayaan, tetapi tetap opsional.'}
+              : 'Lengkapi profil secara bertahap. Foto selfie dianjurkan untuk membangun kepercayaan, tetapi tetap opsional.'}
         </div>
       )}
       {/* Optional profile photo */}
       <div className="space-y-2">
-        <Label>Foto Profil <span className="font-normal text-muted-foreground">(opsional)</span></Label>
+        <p className="text-sm font-medium">Foto Profil <span className="font-normal text-muted-foreground">(opsional)</span></p>
         <p className="text-xs text-muted-foreground">Gunakan foto diri yang jelas, bukan foto toko. Foto dapat ditambahkan atau dilewati kapan saja. Maksimal 2MB.</p>
         <div className="flex justify-center">
         <div className="relative">
@@ -359,8 +371,10 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
           </div>
           <button
             type="button"
+            aria-label="Unggah foto profil"
+            title="Unggah foto profil"
             onClick={() => fileInputRef.current?.click()}
-            className="absolute -bottom-1 -right-1 w-7 h-7 bg-primary text-primary-foreground rounded-full flex items-center justify-center shadow-md hover:opacity-90 transition"
+            className="absolute -bottom-2 -right-2 flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-md transition hover:opacity-90"
             disabled={uploadingAvatar}
           >
             <Camera className="h-3.5 w-3.5" />
@@ -377,21 +391,27 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       </div>
 
       <div className="space-y-2">
-        <Label>Nama Lengkap</Label>
+        <Label htmlFor="profile-full-name">Nama Lengkap</Label>
         <Input
+          id="profile-full-name"
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           placeholder="Nama lengkap"
+          autoComplete="name"
+          disabled={saving}
         />
       </div>
 
       <div className="space-y-2">
-        <Label>No. WhatsApp {(requireCourierProfile || requireMerchantProfile) && <span className="text-destructive">*</span>}{!(requireCourierProfile || requireMerchantProfile) && <span className="font-normal text-muted-foreground">(opsional)</span>}</Label>
+        <Label htmlFor="profile-phone">No. WhatsApp {(requireCourierProfile || requireMerchantProfile) && <span className="text-destructive">*</span>}{!(requireCourierProfile || requireMerchantProfile) && <span className="font-normal text-muted-foreground">(opsional)</span>}</Label>
         <PhoneInput
+          id="profile-phone"
           value={phone}
           onChange={setPhone}
           onValidationChange={handlePhoneValidation}
           disabled={saving}
+          required={requireCourierProfile || requireMerchantProfile}
+          autoComplete="tel"
         />
       </div>
 
@@ -413,11 +433,12 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       )}
 
       <div className="space-y-2">
-        <Label>Alamat</Label>
+        <Label>Alamat Utama{requiredAddress && <span className="text-destructive"> *</span>}</Label>
         <AddressSelector
           value={addressData}
           onChange={setAddressData}
           disabled={saving}
+          requiredFields={requiredAddress}
         />
       </div>
 

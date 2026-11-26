@@ -1,64 +1,65 @@
-# Mandatory Notification Onboarding Sadesa
+# Notifikasi Background SaDesa: Pesanan dan Chat
 
-## Tujuan
+## Yang bisa dan tidak bisa dilakukan
 
-Setelah pengguna berhasil login, Sadesa menampilkan onboarding wajib untuk mengaktifkan push notification. Notifikasi digunakan untuk menyampaikan update pesanan dan informasi penting. Akses aplikasi ditahan sampai browser memiliki subscription push yang aktif, dengan pengecualian ketika browser tidak mendukung teknologi push dan pengguna perlu berpindah browser.
+SaDesa adalah Progressive Web App (PWA), bukan aplikasi Android dengan foreground service. Browser/PWA tidak dapat menjaga JavaScript halaman atau audio terus berjalan setelah aplikasi ditutup; Android dan iOS dapat menangguhkan atau menghentikan proses untuk menghemat daya.
 
-## Perilaku pengguna
+Cara yang didukung untuk menerima pesanan dan chat saat halaman berada di background atau ditutup adalah **Web Push**. Service worker browser dapat menampilkan notifikasi sistem tanpa halaman aplikasi tetap aktif, jika perangkat, subscription browser, dan worker server sudah dikonfigurasi. Pengiriman tetap dapat tertunda/dibatasi oleh pengaturan baterai/data OS, izin yang dicabut, atau koneksi terputus.
 
-| Kondisi | Perilaku aplikasi | Aksi pengguna |
-| --- | --- | --- |
-| Belum ada keputusan izin (`default`) | Menampilkan layar onboarding penuh; tidak meminta izin saat halaman dibuka | Menekan **Aktifkan Notifikasi**; hanya aksi ini yang memicu dialog browser |
-| Izin `granted`, subscription belum tersimpan | Menampilkan onboarding dengan opsi aktivasi ulang | Menekan **Aktifkan Notifikasi** untuk memakai subscription yang sudah ada atau membuat subscription baru |
-| Izin `granted`, subscription aktif | Aplikasi dibuka normal | Tidak ada aksi tambahan |
-| Izin `denied`/Block | Menampilkan petunjuk pengaturan browser dan tidak memanggil `requestPermission()` | Mengubah izin situs menjadi **Allow**, kemudian menekan **Cek ulang izin** |
-| Browser tidak mendukung Notification API, Service Worker, atau Push API | Menampilkan pesan bahwa push tidak tersedia | Menggunakan browser modern yang mendukung push notification |
-| Aktivasi gagal karena jaringan/backend | Tetap menahan akses dan menampilkan pesan gagal | Mencoba aktivasi kembali |
+Audio alarm di dalam aplikasi hanya tersedia ketika halaman berjalan dan audio sudah dibuka dengan interaksi pengguna. Saat aplikasi ditutup, perangkat menjalankan perilaku notifikasi sistem (suara/getar mengikuti pengaturan perangkat), bukan audio aplikasi yang terus hidup.
 
-## Batasan keamanan dan platform
+## Aktivasi di perangkat
 
-Aplikasi **tidak** meminta izin secara otomatis pada saat landing page atau saat komponen pertama kali dirender. Pemanggilan `Notification.requestPermission()` hanya terjadi di rantai aksi tombol **Aktifkan Notifikasi**. Aplikasi juga tidak dapat mengubah izin `denied` menjadi `granted`, mengaktifkan notifikasi tanpa persetujuan pengguna, atau mengirim push ketika permission belum `granted`.
+1. Buka SaDesa lewat HTTPS di browser terbaru yang mendukung Web Push. Di Android, gunakan **Install app**/**Add to Home screen**. Di iOS, tambahkan situs ke Home Screen bila menggunakan Web Push.
+2. Masuk ke akun yang akan menerima notifikasi pada perangkat tersebut.
+3. Dari halaman merchant/kurir, tekan **Aktifkan Alarm & Notifikasi** dan izinkan notifikasi browser/OS. Subscription disimpan untuk akun yang sedang login; tidak dibagikan ke akun lain.
+4. Pastikan aplikasi melaporkan notifikasi background aktif. Jika izin pernah diblokir, ubah izin situs ke **Allow** di pengaturan browser lalu aktivasi ulang.
+5. Izinkan suara notifikasi dan background data di pengaturan sistem. Pada Android, uji dengan pengaturan baterai yang sesuai dan periksa pembatasan vendor; Battery Saver/Data Saver/task killer dapat menunda pengiriman.
+6. Uji menggunakan akun pengirim/pembeli terpisah: buat order baru, lalu kirim pesan chat baru kepada akun penerima setelah PWA diminimalkan/ditutup. Pastikan notifikasi OS tampil. Jangan menguji dengan hanya membuka dropdown notifikasi di halaman.
 
-Saat browser sudah mengembalikan `denied`, helper push langsung berhenti dan tidak memanggil dialog izin lagi. Pengguna diarahkan secara tekstual ke pengaturan situs browser: **Site Settings → Notifications → Sadesa → Allow**. Setelah kembali ke aplikasi, tombol **Cek ulang izin** membaca ulang permission dan subscription.
+## Jalur server
 
-## Implementasi
+### Pesanan
 
-Komponen `src/components/notifications/NotificationOnboardingGate.tsx` ditempatkan di dalam `AuthProvider` dan `PWAProvider`, sebelum router dan halaman aplikasi. Dengan posisi ini, pengguna anonim tetap dapat membuka halaman publik/login, sedangkan pengguna terautentikasi tidak dapat menggunakan konten aplikasi sebelum onboarding selesai.
+1. Trigger database memasukkan job `push` ke `notification_delivery_jobs`.
+2. `process-notification-queue` mengambil job dan mengirim Web Push.
+3. Service worker menerima event `push`, menjalankan `showNotification`, lalu membuka deep link saat pengguna mengetuk notifikasi.
 
-Helper `src/lib/pushNotification.ts` memakai service worker yang sudah ada, mempertahankan subscription browser yang sudah tersedia, dan menyimpan endpoint beserta kunci `p256dh`/`auth` ke tabel `push_subscriptions`. Subscription diverifikasi menggunakan `user_id`, endpoint, dan status permission.
+### Chat
 
-## Alur teknis
+1. Trigger `chat_messages_notify_recipient` memanggil `send_chat_notification`, yang tetap membuat notifikasi in-app.
+2. Jika penerima memiliki `push_subscriptions` aktif, fungsi yang sama menambah satu job `new_chat_message` ke antrean. Push tidak memuat isi pesan; hanya nama pengirim dan teks generik agar konten tidak tampil di lock screen.
+3. Trigger queue menjalankan worker segera; cron satu-menit tetap menjadi fallback/retry. Service worker membuka tautan chat sesuai peran penerima.
 
-1. `AuthProvider` menyelesaikan pemuatan session.
-2. Gate memeriksa dukungan push dan membaca `Notification.permission` tanpa meminta izin.
-3. Untuk permission `default`, gate menunggu klik eksplisit pengguna.
-4. Klik tombol memanggil `subscribeToPush(user.id)`.
-5. Helper meminta izin hanya bila status masih `default`; bila `denied`, helper mengembalikan gagal tanpa prompt.
-6. Setelah permission `granted`, helper mengambil subscription yang sudah ada atau membuat subscription melalui `PushManager`.
-7. Subscription disimpan melalui upsert ke `push_subscriptions`.
-8. Gate membuka aplikasi hanya setelah subscription terverifikasi tersimpan.
+Job chat dideduplikasi per pasangan pesan/penerima. Jika penerima tidak berlangganan push, notifikasi in-app/Realtime tetap bekerja dan job push tidak dibuat.
 
-## Acceptance criteria
+## Konfigurasi server dan verifikasi staging
 
-- Pengguna yang belum login tidak melihat onboarding wajib.
-- Pengguna login dengan permission `default` melihat teks “Aktifkan notifikasi untuk menerima update pesanan”.
-- Tidak ada `Notification.requestPermission()` yang berjalan dari `useEffect`, landing page, atau render awal.
-- Tombol **Aktifkan Notifikasi** memicu permission prompt browser.
-- Permission `denied` tidak memicu prompt kedua dan menampilkan instruksi pengaturan browser.
-- Permission `granted` dengan subscription aktif tidak melihat gate.
-- Gagal menyimpan subscription tidak membuka akses aplikasi secara diam-diam.
-- Service worker tetap menangani event `push` dan klik notifikasi yang sudah ada.
+Kebutuhan Edge Function:
 
-## Verifikasi manual
+- `VAPID_PUBLIC_KEY` dan `VAPID_PRIVATE_KEY` pada secrets Edge Functions; gunakan pasangan yang sama saat `push-subscription` menghasilkan subscription.
+- `WORKER_CRON_SECRET` pada Edge Functions dan nilai yang sama pada Supabase Vault.
+- Supabase Vault entries: `sadesa_project_url`, `sadesa_publishable_key`, `sadesa_notification_worker_secret`.
+- Migration `20261005150000_notification_delivery_worker_cron.sql` harus sudah diterapkan dan job `sadesa-notification-delivery` terdaftar pada `cron.job`.
+- Deploy `push-subscription` dan `process-notification-queue`; `process-notification-queue` memakai `verify_jwt = false`, tetapi handler tetap memeriksa header `x-worker-secret`.
 
-Gunakan browser dengan DevTools untuk menguji tiga kondisi permission: `default`, `granted`, dan `denied`. Setelah login, pastikan gate muncul untuk `default`; klik tombol dan konfirmasikan bahwa dialog browser hanya muncul setelah klik. Untuk `denied`, ubah izin melalui pengaturan situs, kembali ke tab aplikasi, lalu pilih **Cek ulang izin**.
+Urutan uji pada **staging saja**:
 
-Jalankan pemeriksaan otomatis dari root repository:
+1. Verifikasi `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` dan `WORKER_CRON_SECRET` tersedia tanpa mencetak nilainya; pastikan key publik pada endpoint berpasangan dengan private key.
+2. Pastikan scheduler `sadesa-notification-delivery` aktif. Periksa log `process-notification-queue` untuk error VAPID, endpoint 404/410, atau job yang gagal.
+3. Login sebagai penerima merchant dan aktifkan push di PWA perangkat uji; konfirmasi satu baris subscription pada `push_subscriptions` untuk user tersebut.
+4. Buat order uji: pastikan job `new_merchant_order` dibuat lalu statusnya menjadi `sent`.
+5. Kirim pesan chat dari akun lain: pastikan job `new_chat_message` dibuat satu kali dengan deep link yang benar, body push generik, lalu status `sent`.
+6. Tutup/minimalkan PWA penerima sebelum pengiriman. Verifikasi notifikasi OS muncul dan tautan membukanya ke order/chat yang sesuai.
+7. Tanpa subscription penerima, pastikan pesan chat tetap membuat notifikasi in-app namun tidak membuat job push. Jika provider menolak job, periksa `last_error`, percobaan berikutnya, dan status dead-letter.
 
-```bash
-npm run lint
-npm run test -- --run
-npm run build
-```
+Jangan masukkan service-role key, VAPID private key, atau worker secret ke kode frontend, Git, log, maupun pesan. Jalankan migrasi dan uji hanya pada staging yang memang ditetapkan sebagai non-production.
 
-Jika proyek dijalankan menggunakan Bun, perintah ekuivalennya adalah `bun run lint`, `bun run test -- --run`, dan `bun run build`.
+## Batas izin
+
+- Izin notifikasi tidak diminta otomatis; pengguna harus menekan tombol aktivasi.
+- Aplikasi tidak dapat mengubah izin browser dari **Block** ke **Allow** atau mengesampingkan pembatasan OS/vendor.
+- Service worker dapat bangun untuk event push dan menampilkan notifikasi; ia tidak menjaga halaman aplikasi tetap hidup.
+- Keberhasilan build lokal tidak membuktikan konfigurasi VAPID, scheduler, trigger database, subscription, maupun pengiriman ke perangkat nyata.
+
+Lihat [Evaluasi Background Services PWA dan Native](../architecture/background-services-pwa-native-evaluation-2026-10-06.md) untuk lokasi kurir/alarm yang memerlukan platform native.

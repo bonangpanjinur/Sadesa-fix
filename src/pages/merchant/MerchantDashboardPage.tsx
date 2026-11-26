@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -10,6 +10,7 @@ import {
   CheckCircle,
   CircleCheck,
   Eye,
+  Layers,
   Package,
   Percent,
   Receipt,
@@ -22,13 +23,10 @@ import {
   XCircle,
 } from 'lucide-react';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
-import { SalesAreaChart, OrdersBarChart } from '@/components/admin/SalesChart';
 import { QuickStats } from '@/components/merchant/QuickStats';
 import { StockAlerts } from '@/components/merchant/StockAlerts';
 import { CustomerReviews } from '@/components/merchant/CustomerReviews';
 import { OrderStatusManager } from '@/components/merchant/OrderStatusManager';
-import { QuotaStatusCard } from '@/components/merchant/QuotaStatusCard';
-import { QuotaAlertBanner } from '@/components/merchant/QuotaAlertBanner';
 import { MerchantGroupCard } from '@/components/merchant/MerchantGroupCard';
 import { MerchantKasCard } from '@/components/merchant/MerchantKasCard';
 import { DailySummaryCard } from '@/components/merchant/DailySummaryCard';
@@ -44,6 +42,11 @@ import { toast } from 'sonner';
 import { cn, formatPrice } from '@/lib/utils';
 import { useRealtimeOrders, type OrderRow } from '@/hooks/useRealtimeOrders';
 import { MerchantCardError } from '@/components/merchant/MerchantDataState';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { buildMerchantSalesChartData } from '@/lib/merchantDashboard';
+import { hasMerchantPaymentSetup } from '@/lib/merchantPaymentSetup';
+import { MorningOperationsReminder } from '@/components/notifications/MorningOperationsReminder';
 
 interface MerchantData {
   id: string;
@@ -54,6 +57,10 @@ interface MerchantData {
   rejection_reason: string | null;
   image_url: string | null;
   slug: string | null;
+  bank_name: string | null;
+  bank_account_number: string | null;
+  bank_account_name: string | null;
+  qris_image_url: string | null;
 }
 
 interface OrderData {
@@ -63,6 +70,19 @@ interface OrderData {
   subtotal?: number;
   created_at: string;
 }
+
+interface MerchantWalletOverview {
+  wallet: { balance_rupiah: number; debt_rupiah: number; is_active: boolean } | null;
+  feeEnabled: boolean;
+  lowBalanceThreshold: number;
+}
+
+const SalesAreaChart = lazy(() =>
+  import('@/components/admin/SalesChart').then((module) => ({ default: module.SalesAreaChart })),
+);
+const OrdersBarChart = lazy(() =>
+  import('@/components/admin/SalesChart').then((module) => ({ default: module.OrdersBarChart })),
+);
 
 export default function MerchantDashboardPage() {
   const navigate = useNavigate();
@@ -83,7 +103,7 @@ export default function MerchantDashboardPage() {
       if (!user) return null;
       const { data, error } = await supabase
         .from('merchants')
-        .select('id, name, is_open, status, registration_status, rejection_reason, image_url, slug')
+        .select('id, name, is_open, status, registration_status, rejection_reason, image_url, slug, bank_name, bank_account_number, bank_account_name, qris_image_url')
         .eq('user_id', user.id)
         .maybeSingle();
       if (error) throw error;
@@ -91,6 +111,39 @@ export default function MerchantDashboardPage() {
     },
     enabled: !!user,
     staleTime: 60_000,
+  });
+
+  const {
+    data: walletOverview,
+    isLoading: walletOverviewLoading,
+    isError: walletOverviewError,
+    refetch: refetchWalletOverview,
+  } = useQuery<MerchantWalletOverview>({
+    queryKey: ['merchant-wallet-dashboard', merchant?.id],
+    queryFn: async () => {
+      if (!merchant?.id) throw new Error('Profil merchant belum tersedia');
+      const [walletResult, feeResult, policyResult] = await Promise.all([
+        supabase.from('commission_wallets' as never).select('balance_rupiah,debt_rupiah,is_active')
+          .eq('owner_type' as never, 'MERCHANT' as never).eq('merchant_id' as never, merchant.id as never).maybeSingle(),
+        supabase.from('commission_fee_settings' as never).select('is_enabled')
+          .eq('owner_type' as never, 'MERCHANT' as never).maybeSingle(),
+        supabase.from('commission_wallet_policy_settings' as never).select('low_balance_threshold_rupiah')
+          .eq('id' as never, true as never).maybeSingle(),
+      ]);
+      if (walletResult.error) throw walletResult.error;
+      if (feeResult.error) throw feeResult.error;
+      const wallet = walletResult.data as unknown as MerchantWalletOverview['wallet'];
+      const fee = feeResult.data as unknown as { is_enabled: boolean } | null;
+      const policy = policyResult.data as unknown as { low_balance_threshold_rupiah: number } | null;
+      return {
+        wallet,
+        feeEnabled: Boolean(fee?.is_enabled),
+        lowBalanceThreshold: Number(policy?.low_balance_threshold_rupiah ?? 10_000),
+      };
+    },
+    enabled: !!merchant?.id,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
   });
 
   const {
@@ -102,17 +155,29 @@ export default function MerchantDashboardPage() {
     queryKey: ['merchant-orders-chart', merchant?.id],
     queryFn: async () => {
       if (!merchant?.id) return [];
-      const { data, error } = await supabase
-        .from('orders')
-        .select('id, status, total, created_at')
-        .eq('merchant_id', merchant.id)
-        .order('created_at', { ascending: false })
-        .limit(500);
-      if (error) throw error;
-      return data || [];
+      const startDate = new Date();
+      startDate.setHours(0, 0, 0, 0);
+      startDate.setDate(startDate.getDate() - 13);
+      const pageSize = 1000;
+      const allOrders: OrderData[] = [];
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase
+          .from('orders')
+          .select('id, status, subtotal, total, created_at')
+          .eq('merchant_id', merchant.id)
+          .gte('created_at', startDate.toISOString())
+          .order('created_at', { ascending: true })
+          .range(offset, offset + pageSize - 1);
+        if (error) throw error;
+        const page = data || [];
+        allOrders.push(...page);
+        if (page.length < pageSize) break;
+      }
+      return allOrders;
     },
     enabled: !!merchant?.id,
     staleTime: 60_000,
+    refetchInterval: 60_000,
   });
 
   const {
@@ -155,25 +220,7 @@ export default function MerchantDashboardPage() {
   const pendingOrders = pendingOrdersSnapshot.orders;
   const pendingOrderCount = pendingOrdersSnapshot.count;
 
-  const salesChartData = useMemo(() => {
-    const dateMap = new Map<string, { revenue: number; orders: number }>();
-
-    orders.forEach((order) => {
-      const date = order.created_at.split('T')[0];
-      const existing = dateMap.get(date) || { revenue: 0, orders: 0 };
-      dateMap.set(date, {
-        revenue: existing.revenue + (order.status === 'DONE' ? (order.subtotal || order.total) : 0),
-        orders: existing.orders + 1,
-      });
-    });
-
-    const result: { date: string; revenue: number; orders: number }[] = [];
-    for (let i = 13; i >= 0; i -= 1) {
-      const date = new Date(Date.now() - i * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
-      result.push({ date, ...(dateMap.get(date) || { revenue: 0, orders: 0 }) });
-    }
-    return result;
-  }, [orders]);
+  const salesChartData = useMemo(() => buildMerchantSalesChartData(orders), [orders]);
 
   const toggleStoreStatus = async (isOpen: boolean) => {
     if (!merchant) return;
@@ -314,22 +361,46 @@ export default function MerchantDashboardPage() {
     day: 'numeric',
     month: 'long',
   }).format(new Date());
+  const dashboardWallet = walletOverview?.wallet;
+  const paymentSetupMissing = !hasMerchantPaymentSetup(merchant);
+  const walletBalance = Number(dashboardWallet?.balance_rupiah ?? 0);
+  const walletDebt = Number(dashboardWallet?.debt_rupiah ?? 0);
+  const walletThreshold = walletOverview?.lowBalanceThreshold ?? 10_000;
+  const quickActions = [
+    {
+      label: 'Pesanan',
+      description: pendingOrdersLoading ? 'Memeriksa pesanan…' : pendingOrderCount > 0 ? `${pendingOrderCount} menunggu konfirmasi` : 'Semua pesanan tertangani',
+      icon: Receipt,
+      path: '/merchant/orders',
+      iconTone: pendingOrderCount > 0 ? 'bg-warning/10 text-warning' : 'bg-primary/10 text-primary',
+    },
+    { label: 'Produk', description: 'Kelola katalog toko', icon: Package, path: '/merchant/products', iconTone: 'bg-info/10 text-info' },
+    { label: 'Stok', description: 'Pantau persediaan', icon: Layers, path: '/merchant/stock', iconTone: 'bg-success/10 text-success' },
+    {
+      label: 'Commission Wallet',
+      description: walletOverviewLoading ? 'Memuat saldo…' : walletOverviewError ? 'Lihat detail saldo' : `${formatPrice(walletBalance)} tersedia`,
+      icon: Wallet,
+      path: '/merchant/wallet',
+      iconTone: 'bg-primary/10 text-primary',
+    },
+  ];
 
   return (
     <MerchantLayout title="Dashboard" subtitle="Ringkasan toko Anda">
       <div className="space-y-6 pb-8" data-testid="merchant-dashboard">
-        <section className="rounded-2xl border border-warning/30 bg-warning/[0.04] p-4 shadow-sm sm:flex sm:items-center sm:justify-between sm:gap-4" aria-label="Pesanan perlu tindakan">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warning/10 text-warning"><Bell className="h-5 w-5" /></div>
-            <div>
-              <p className="text-sm font-semibold">{pendingOrdersLoading ? 'Memuat pesanan perlu tindakan...' : pendingOrdersError ? 'Pesanan perlu tindakan belum tersedia' : pendingOrderCount ? `${pendingOrderCount} pesanan perlu tindakan` : 'Tidak ada pesanan yang perlu tindakan'}</p>
-              <p className="mt-1 text-xs text-muted-foreground">{pendingOrdersError ? 'Coba lagi untuk memastikan jumlah pesanan terbaru.' : 'Prioritaskan konfirmasi sebelum melihat statistik lainnya.'}</p>
-            </div>
-          </div>
-          <Button variant="outline" size="sm" className="mt-3 sm:mt-0" onClick={() => navigate('/merchant/orders')}>
-            <Receipt className="mr-2 h-4 w-4" />Buka pesanan
-          </Button>
-        </section>
+        <MorningOperationsReminder audience="merchant" userId={user?.id} />
+        {paymentSetupMissing && (
+          <Alert className="border-warning/40 bg-warning/5" data-testid="merchant-payment-setup-warning">
+            <AlertCircle className="h-4 w-4 text-warning" />
+            <AlertTitle>Lengkapi pengaturan pembayaran toko</AlertTitle>
+            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+              <span>Tambahkan rekening bank lengkap atau unggah QRIS agar pelanggan dapat membayar langsung ke toko Anda. Pengingat push dikirim setelah Notifikasi Push diaktifkan.</span>
+              <Button size="sm" variant="outline" onClick={() => navigate('/merchant/settings')}>
+                Atur Pembayaran <ArrowUpRight className="ml-1.5 h-4 w-4" />
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
         <section className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.55fr)]">
           <div className="relative overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/[0.13] via-card to-card p-5 shadow-sm sm:p-7">
             <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
@@ -343,13 +414,7 @@ export default function MerchantDashboardPage() {
                   {greeting}, {merchant.name}
                 </h2>
                 <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">
-                  {pendingOrdersLoading
-                    ? 'Memuat ringkasan pesanan...'
-                    : pendingOrdersError
-                      ? 'Ringkasan pesanan gagal dimuat. Periksa kembali sebelum mengambil tindakan.'
-                      : pendingOrderCount > 0
-                        ? `Ada ${pendingOrderCount} pesanan baru yang perlu Anda konfirmasi.`
-                        : 'Semua pesanan sudah tertangani. Gunakan waktu ini untuk merapikan toko.'}
+                  Pantau pesanan dan kelola toko melalui ringkasan operasional hari ini.
                 </p>
               </div>
               <div className="mt-7 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-muted-foreground">
@@ -361,6 +426,40 @@ export default function MerchantDashboardPage() {
                   <CircleCheck className="h-3.5 w-3.5 text-success" />
                   Data diperbarui otomatis
                 </span>
+              </div>
+              <div className="mt-6 flex flex-wrap items-center gap-2" aria-live="polite">
+                {pendingOrdersError ? (
+                  <>
+                    <Button variant="outline" size="sm" onClick={() => navigate('/merchant/orders')}>
+                      <Receipt className="mr-2 h-4 w-4" />Buka daftar pesanan
+                    </Button>
+                    <Button variant="ghost" size="sm" onClick={() => void refetchPendingOrders()}>
+                      Coba lagi
+                    </Button>
+                  </>
+                ) : (
+                  <Button
+                    variant={pendingOrderCount > 0 ? 'default' : 'outline'}
+                    size="sm"
+                    className="gap-2"
+                    onClick={() => navigate('/merchant/orders')}
+                    disabled={pendingOrdersLoading}
+                  >
+                    {pendingOrdersLoading ? (
+                      <span className="h-2 w-2 animate-pulse rounded-full bg-current" aria-hidden="true" />
+                    ) : pendingOrderCount > 0 ? (
+                      <Bell className="h-4 w-4" />
+                    ) : (
+                      <Receipt className="h-4 w-4" />
+                    )}
+                    {pendingOrdersLoading
+                      ? 'Memeriksa pesanan…'
+                      : pendingOrderCount > 0
+                        ? `Tinjau ${pendingOrderCount} pesanan`
+                        : 'Lihat daftar pesanan'}
+                    {!pendingOrdersLoading && <ArrowUpRight className="h-4 w-4" aria-hidden="true" />}
+                  </Button>
+                )}
               </div>
             </div>
           </div>
@@ -404,7 +503,7 @@ export default function MerchantDashboardPage() {
                 <Eye className="mr-1.5 h-3.5 w-3.5" />
                 Lihat toko
               </Button>
-              <StoreQRCode merchantId={merchant.id} merchantName={merchant.name} merchantImage={merchant.image_url} slug={merchant.slug} />
+              <StoreQRCode merchantId={merchant.id} merchantName={merchant.name} slug={merchant.slug} />
               <div className="flex w-full items-center justify-between rounded-lg border border-border bg-muted/30 px-3 py-2 sm:w-auto sm:flex-1">
                 <Label className="cursor-pointer text-xs font-medium" htmlFor="store-status">
                   {merchant.is_open ? 'Buka' : 'Tutup'}
@@ -421,57 +520,127 @@ export default function MerchantDashboardPage() {
           </div>
         </section>
 
-        <QuotaAlertBanner />
+        <section aria-label="Akses cepat" data-testid="merchant-quick-actions">
+          <div className="mb-3 flex items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Mulai dari sini</p>
+              <h3 className="mt-1 text-lg font-semibold tracking-tight">Akses cepat</h3>
+            </div>
+            <span className="hidden text-xs text-muted-foreground sm:block">Pintasan operasional toko</span>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {quickActions.map((action) => {
+              const ActionIcon = action.icon;
+              return (
+                <button
+                  key={action.label}
+                  type="button"
+                  className="group flex min-w-0 items-center gap-3 rounded-2xl border border-border bg-card p-4 text-left shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  onClick={() => navigate(action.path)}
+                >
+                  <span className={cn('flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-transform group-hover:scale-105', action.iconTone)}>
+                    <ActionIcon className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-sm font-semibold">{action.label}</span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">{action.description}</span>
+                  </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
+                </button>
+              );
+            })}
+          </div>
+        </section>
 
-        <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3" data-testid="merchant-status-cards">
-          <QuotaStatusCard />
+        <section aria-label="Saldo toko" className="grid gap-4 lg:grid-cols-[minmax(260px,0.7fr)_minmax(0,1.3fr)]" data-testid="merchant-wallet-overview">
+          <Card className="border-primary/20 bg-gradient-to-br from-primary/[0.06] to-card">
+            <CardHeader className="pb-2">
+              <CardDescription>Saldo</CardDescription>
+              <CardTitle className="text-3xl" data-testid="merchant-wallet-balance">
+                {walletOverviewLoading ? 'Memuat…' : walletOverviewError ? '—' : dashboardWallet ? formatPrice(walletBalance) : 'Belum tersedia'}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {dashboardWallet ? <>
+                <p className="text-sm text-muted-foreground">Tagihan komisi: <strong className={walletDebt > 0 ? 'text-destructive' : 'text-foreground'}>{formatPrice(walletDebt)}</strong></p>
+                <p className="text-xs text-muted-foreground">Tarif komisi {walletOverview?.feeEnabled ? 'aktif' : 'belum aktif'} · wallet {dashboardWallet.is_active ? 'aktif' : 'nonaktif'}</p>
+              </> : !walletOverviewLoading && !walletOverviewError && <p className="text-sm text-muted-foreground">Wallet belum tersedia. Hubungi admin jika masalah berlanjut.</p>}
+              <Button size="sm" variant="outline" onClick={() => navigate('/merchant/wallet')}>
+                Kelola saldo <ArrowUpRight className="h-4 w-4" />
+              </Button>
+            </CardContent>
+          </Card>
+
+          <div className="flex flex-col justify-center">
+            {walletOverviewLoading ? <div role="status" className="h-28 animate-pulse rounded-xl bg-muted" aria-label="Memuat status saldo" /> : walletOverviewError ? (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Saldo belum dapat dimuat</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                  <span>Coba muat ulang ringkasan atau buka halaman Saldo untuk detailnya.</span>
+                  <Button size="sm" variant="outline" onClick={() => void refetchWalletOverview()}>Coba lagi</Button>
+                </AlertDescription>
+              </Alert>
+            ) : !dashboardWallet ? (
+              <Alert>
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Wallet belum tersedia</AlertTitle>
+                <AlertDescription>Hubungi admin untuk memastikan wallet toko sudah dibuat.</AlertDescription>
+              </Alert>
+            ) : walletDebt > 0 ? (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Pesanan baru ditahan sampai tagihan lunas</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                  <span>Tagihan {formatPrice(walletDebt)} akan dilunasi lebih dahulu dari top-up; sisanya menjadi saldo tersedia.</span>
+                  <Button size="sm" variant="outline" onClick={() => navigate('/merchant/wallet')}>Isi saldo</Button>
+                </AlertDescription>
+              </Alert>
+            ) : walletOverview?.feeEnabled && !dashboardWallet.is_active ? (
+              <Alert variant="destructive">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>Wallet tidak aktif</AlertTitle>
+                <AlertDescription>Hubungi admin untuk mengaktifkan wallet sebelum tarif komisi berlaku.</AlertDescription>
+              </Alert>
+            ) : walletOverview?.feeEnabled && walletBalance <= walletThreshold ? (
+              <Alert className="border-warning/40 bg-warning/5 [&>svg]:text-warning">
+                <AlertCircle className="h-4 w-4" />
+                <AlertTitle>{walletBalance > 0 ? 'Saldo mulai menipis' : 'Isi saldo agar toko tetap memenuhi syarat'}</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                  <span>{walletBalance > 0 ? `Saldo ${formatPrice(walletBalance)} berada pada/di bawah ambang ${formatPrice(walletThreshold)}. Kekurangan komisi dapat menjadi tagihan dan menahan pesanan berikutnya.` : 'Saat tarif komisi aktif, wallet harus memiliki saldo positif agar toko memenuhi syarat tampil dan menerima pesanan.'}</span>
+                  <Button size="sm" variant="outline" onClick={() => navigate('/merchant/wallet')}>Top-up saldo</Button>
+                </AlertDescription>
+              </Alert>
+            ) : walletOverview?.feeEnabled ? (
+              <Alert className="border-success/30 bg-success/[0.04] [&>svg]:text-success">
+                <CheckCircle className="h-4 w-4" />
+                <AlertTitle>Saldo siap digunakan</AlertTitle>
+                <AlertDescription>Wallet aktif, saldo di atas ambang, dan tidak ada tagihan komisi tertunggak.</AlertDescription>
+              </Alert>
+            ) : (
+              <Alert>
+                <Wallet className="h-4 w-4" />
+                <AlertTitle>Saldo wallet toko</AlertTitle>
+                <AlertDescription>Tarif komisi belum aktif; saldo tetap dapat dipantau di dashboard ini.</AlertDescription>
+              </Alert>
+            )}
+          </div>
+        </section>
+
+        <section className="grid gap-4 md:grid-cols-2" data-testid="merchant-status-cards">
           <MerchantGroupCard />
           <MerchantKasCard merchantId={merchant.id} />
         </section>
 
-        <section className="grid gap-4 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
+        <section aria-label="Ringkasan hari ini" className="max-w-4xl">
           <DailySummaryCard merchantId={merchant.id} />
-          <div className="rounded-2xl border border-border bg-card p-4 shadow-sm sm:p-5">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Kondisi hari ini</p>
-                <h3 className="mt-1 text-base font-semibold">Aktivitas pesanan</h3>
-              </div>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                <TrendingUp className="h-4 w-4" />
-              </div>
-            </div>
-            <p className="text-sm leading-6 text-muted-foreground">
-              {pendingOrdersError
-                ? 'Ringkasan pesanan gagal dimuat.'
-                : pendingOrdersLoading
-                  ? 'Memuat ringkasan pesanan...'
-                  : pendingOrderCount > 0
-                    ? 'Prioritaskan pesanan baru agar waktu respons toko tetap cepat.'
-                    : 'Belum ada pesanan yang membutuhkan tindakan segera.'}
-            </p>
-            <div className="mt-5 flex items-center gap-3 rounded-xl bg-muted/40 px-3 py-3">
-              <div className={cn(
-                'flex h-9 w-9 items-center justify-center rounded-lg',
-                pendingOrderCount > 0 ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success'
-              )}>
-                {pendingOrderCount > 0 ? <Bell className="h-4 w-4" /> : <CheckCircle className="h-4 w-4" />}
-              </div>
-              <div>
-                <p className="text-sm font-semibold">
-                  {pendingOrdersError ? 'Data belum tersedia' : pendingOrdersLoading ? 'Memuat...' : pendingOrderCount > 0 ? `${pendingOrderCount} perlu ditinjau` : 'Semua tertangani'}
-                </p>
-                <p className="text-xs text-muted-foreground">Jumlah dari seluruh pesanan merchant</p>
-              </div>
-            </div>
-          </div>
         </section>
 
         <section>
           <div className="mb-3 flex items-end justify-between gap-3">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Snapshot performa</p>
-              <h3 className="mt-1 text-lg font-semibold tracking-tight">Angka penting toko Anda</h3>
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">Detail operasional</p>
+              <h3 className="mt-1 text-lg font-semibold tracking-tight">Status pesanan hari ini</h3>
             </div>
             <span className="hidden text-xs text-muted-foreground sm:block">Hari ini</span>
           </div>
@@ -581,16 +750,23 @@ export default function MerchantDashboardPage() {
             ) : (
               <div className="space-y-2">
                 <p className="text-xs text-muted-foreground">
-                  Grafik 14 hari memakai maksimal 500 pesanan terbaru; ringkasan angka pesanan di atas menggunakan hitungan server.
+                Grafik 14 hari memakai data pada periode yang sama; ringkasan angka pesanan di atas menggunakan hitungan server.
                 </p>
-                <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
-                  <div className="overflow-hidden rounded-2xl border border-border bg-card p-1 shadow-sm">
-                    <SalesAreaChart data={salesChartData} title="Pendapatan 14 hari terakhir" />
+                <Suspense fallback={
+                  <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]" aria-label="Memuat grafik">
+                    <div className="h-[310px] animate-pulse rounded-2xl bg-muted" />
+                    <div className="h-[310px] animate-pulse rounded-2xl bg-muted" />
                   </div>
-                  <div className="overflow-hidden rounded-2xl border border-border bg-card p-1 shadow-sm">
-                    <OrdersBarChart data={salesChartData} title="Pesanan 14 hari terakhir" />
+                }>
+                  <div className="grid gap-4 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,0.65fr)]">
+                    <div className="overflow-hidden rounded-2xl border border-border bg-card p-1 shadow-sm">
+                      <SalesAreaChart data={salesChartData} title="Pendapatan 14 hari terakhir" />
+                    </div>
+                    <div className="overflow-hidden rounded-2xl border border-border bg-card p-1 shadow-sm">
+                      <OrdersBarChart data={salesChartData} title="Pesanan 14 hari terakhir" />
+                    </div>
                   </div>
-                </div>
+                </Suspense>
               </div>
             )}
 

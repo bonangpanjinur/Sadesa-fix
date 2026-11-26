@@ -35,7 +35,7 @@ describe('order notification sound settings', () => {
 
     expect(result.preset).toBe('custom');
     expect(result.custom_audio_url).toContain('alarm.mp3');
-    expect(result.merchant_enabled).toBe(false);
+    expect(result.merchant_enabled).toBe(true);
     expect(result.courier_enabled).toBe(true);
     expect(result.merchant_preset).toBe('custom');
     expect(result.courier_preset).toBe('custom');
@@ -56,6 +56,26 @@ describe('order notification sound settings', () => {
     expect(result.courier_volume).toBe(0.8);
   });
 
+  it('resolves independent merchant and courier profiles', () => {
+    const settings = normalizeOrderNotificationSoundSettings({
+      merchant_preset: 'bell',
+      merchant_volume: 0.35,
+      courier_preset: 'chime',
+      courier_volume: 0.85,
+    });
+
+    expect(resolveOrderSoundProfile(settings, 'merchant', null)).toMatchObject({
+      enabled: true,
+      preset: 'bell',
+      volume: 0.35,
+    });
+    expect(resolveOrderSoundProfile(settings, 'courier', null)).toMatchObject({
+      enabled: true,
+      preset: 'chime',
+      volume: 0.85,
+    });
+  });
+
   it('keeps courier sound mandatory despite old disabled settings or local overrides', () => {
     const settings = normalizeOrderNotificationSoundSettings({ enabled: false, courier_enabled: false, courier_volume: 0 });
     const courierProfile = resolveOrderSoundProfile(settings, 'courier', { enabled: false, volume: 0 });
@@ -66,10 +86,13 @@ describe('order notification sound settings', () => {
     expect(shouldPlayOrderNotificationSound(settings, 'courier', courierProfile)).toBe(true);
   });
 
-  it('continues respecting optional merchant sound controls', () => {
-    const settings = normalizeOrderNotificationSoundSettings({ enabled: false, merchant_enabled: true });
-    const merchantProfile = resolveOrderSoundProfile(settings, 'merchant', null);
+  it('keeps merchant sound mandatory despite disabled legacy settings or overrides', () => {
+    const settings = normalizeOrderNotificationSoundSettings({ enabled: false, merchant_enabled: false, merchant_volume: 0 });
+    const merchantProfile = resolveOrderSoundProfile(settings, 'merchant', { enabled: false, volume: 0 });
 
-    expect(shouldPlayOrderNotificationSound(settings, 'merchant', merchantProfile)).toBe(false);
+    expect(settings.enabled).toBe(true);
+    expect(settings.merchant_enabled).toBe(true);
+    expect(merchantProfile).toMatchObject({ enabled: true, volume: 0.1 });
+    expect(shouldPlayOrderNotificationSound(settings, 'merchant', merchantProfile)).toBe(true);
   });
 });

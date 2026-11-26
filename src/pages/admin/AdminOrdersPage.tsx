@@ -11,7 +11,8 @@ import {
   Clock, 
   CheckCircle2,
   Check,
-  BarChart3
+  BarChart3,
+  Trash2
 } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
@@ -41,6 +42,7 @@ import {
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { formatPrice, cn } from '@/lib/utils';
+import { escapeAdminOrderCsvCell, getAdminOrderLocalDate } from '@/lib/adminOrders';
 
 interface OrderItem {
   id: string;
@@ -54,6 +56,7 @@ interface OrderRow {
   id: string;
   status: string;
   payment_status: string | null;
+  payment_method: string | null;
   payment_proof_url: string | null;
   delivery_type: string;
   delivery_name: string | null;
@@ -96,6 +99,8 @@ const ADMIN_CANCEL_REASONS = [
   'Lainnya',
 ] as const;
 
+const ADMIN_DELETABLE_ORDER_STATUSES = ['CANCELED', 'CANCELLED'] as const;
+
 export default function AdminOrdersPage() {
   const queryClient = useQueryClient();
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
@@ -106,6 +111,10 @@ export default function AdminOrdersPage() {
   const [cancelSubmitting, setCancelSubmitting] = useState(false);
   const [cancelReason, setCancelReason] = useState('');
   const [customCancelReason, setCustomCancelReason] = useState('');
+  const [pendingDeleteOrder, setPendingDeleteOrder] = useState<OrderRow | null>(null);
+  const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
 
   const { data: orders = [], isLoading: loading, error: ordersError, refetch: refetchOrders } = useQuery<OrderRow[]>({
     queryKey: ['admin-orders-list'],
@@ -152,7 +161,6 @@ export default function AdminOrdersPage() {
         p_order_id: orderId,
         p_to_status: newStatus,
         p_reason: newStatus === 'CANCELED' ? reason ?? 'Dibatalkan oleh admin' : 'Pembaruan status oleh admin',
-        p_is_self_delivery: null,
       } as never);
 
       if (error) throw error;
@@ -193,26 +201,59 @@ export default function AdminOrdersPage() {
     setCustomCancelReason('');
   };
 
+  const deleteCanceledOrder = async () => {
+    if (!pendingDeleteOrder || !ADMIN_DELETABLE_ORDER_STATUSES.includes(pendingDeleteOrder.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number])) return;
+    setDeleteSubmitting(true);
+    try {
+      const { error } = await supabase.rpc('admin_delete_canceled_order' as never, {
+        p_order_id: pendingDeleteOrder.id,
+      } as never);
+      if (error) throw error;
+      toast.success('Pesanan dibatalkan berhasil dihapus');
+      setPendingDeleteOrder(null);
+      setSelectedOrder(null);
+      setDetailDialogOpen(false);
+      await fetchOrders();
+    } catch (error) {
+      console.error('Admin canceled order deletion failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Gagal menghapus pesanan dibatalkan');
+    } finally {
+      setDeleteSubmitting(false);
+    }
+  };
+
   const verifyPayment = async (orderId: string) => {
     try {
-      const { error } = await supabase
-        .from('orders')
-        .update({ 
-          payment_status: 'PAID',
-          payment_paid_at: new Date().toISOString(),
-          status: 'PROCESSED',
-          confirmed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', orderId);
-
+      const { error } = await supabase.rpc('merchant_verify_order_payment' as never, { p_order_id: orderId } as never);
       if (error) throw error;
       
       toast.success('Pembayaran berhasil diverifikasi');
       setDetailDialogOpen(false);
-      fetchOrders();
+      await fetchOrders();
+      return true;
     } catch (error) {
+      console.error('Admin payment verification failed:', error);
       toast.error('Gagal memverifikasi pembayaran');
+      return false;
+    }
+  };
+
+  const rejectPayment = async (orderId: string, reason: string) => {
+    try {
+      const { error } = await supabase.rpc('admin_reject_order_payment' as never, {
+        p_order_id: orderId,
+        p_reason: reason,
+      } as never);
+      if (error) throw error;
+
+      toast.success('Bukti pembayaran ditolak. Pembeli dapat mengunggah bukti baru.');
+      setDetailDialogOpen(false);
+      await fetchOrders();
+      return true;
+    } catch (error) {
+      console.error('Admin payment rejection failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Gagal menolak bukti pembayaran');
+      return false;
     }
   };
 
@@ -221,35 +262,64 @@ export default function AdminOrdersPage() {
     setCourierAssignDialogOpen(true);
   };
 
-  const handleExport = (data: OrderRow[]) => {
-    if (data.length === 0) return;
-    
-    const headers = ['ID', 'Merchant', 'Pelanggan', 'Total', 'Status', 'Pembayaran', 'Tanggal'];
-    const csvData = data.map(o => [
-      o.id,
-      o.merchants?.name || '-',
-      o.delivery_name || '-',
-      o.total,
-      o.status,
-      o.payment_status || '-',
-      new Date(o.created_at).toLocaleString('id-ID')
-    ]);
-    
-    const csvContent = [
-      headers.join(','),
-      ...csvData.map(row => row.join(','))
-    ].join('\n');
-    
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+  const exportHeaders = ['ID', 'Merchant', 'Pelanggan', 'Nomor WhatsApp', 'Alamat', 'Subtotal', 'Ongkir', 'Total', 'Status', 'Pembayaran', 'Pengiriman', 'Alasan Pembatalan', 'Tanggal'];
+  const getExportRows = (data: OrderRow[]) => data.map((order) => [
+    order.id,
+    order.merchants?.name || '-',
+    order.delivery_name || '-',
+    order.delivery_phone || '-',
+    order.delivery_address || '-',
+    order.subtotal,
+    order.shipping_cost,
+    order.total,
+    order.status,
+    order.payment_status || '-',
+    order.delivery_type,
+    order.cancellation_reason || '-',
+    new Date(order.created_at).toLocaleString('id-ID'),
+  ]);
+
+  const downloadExport = (content: string | Blob, filename: string, type?: string) => {
+    const blob = content instanceof Blob ? content : new Blob([content], { type });
     const link = document.createElement('a');
     const url = URL.createObjectURL(blob);
     link.setAttribute('href', url);
-    link.setAttribute('download', `pesanan-umkm-${new Date().toISOString().split('T')[0]}.csv`);
+    link.setAttribute('download', filename);
     link.style.visibility = 'hidden';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success('Data pesanan berhasil diekspor');
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExport = (data: OrderRow[]) => {
+    if (data.length === 0) {
+      toast.info('Tidak ada data pesanan untuk diekspor');
+      return;
+    }
+    const csvContent = [
+      exportHeaders,
+      ...getExportRows(data),
+    ].map((row) => row.map(escapeAdminOrderCsvCell).join(',')).join('\r\n');
+    const date = new Date().toISOString().split('T')[0];
+    downloadExport(`\uFEFF${csvContent}`, `pesanan-umkm-${date}.csv`, 'text/csv;charset=utf-8;');
+    toast.success(`${data.length} pesanan berhasil diekspor ke CSV`);
+  };
+
+  const handleExportExcel = (data: OrderRow[]) => {
+    if (data.length === 0) {
+      toast.info('Tidak ada data pesanan untuk diekspor');
+      return;
+    }
+    const escapeHtml = (value: unknown) => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const table = [
+      `<tr>${exportHeaders.map((header) => `<th>${escapeHtml(header)}</th>`).join('')}</tr>`,
+      ...getExportRows(data).map((row) => `<tr>${row.map((value) => `<td>${escapeHtml(value)}</td>`).join('')}</tr>`),
+    ].join('');
+    const html = `<html><head><meta charset="UTF-8"></head><body><table>${table}</table></body></html>`;
+    const date = new Date().toISOString().split('T')[0];
+    downloadExport(`\uFEFF${html}`, `pesanan-umkm-${date}.xls`, 'application/vnd.ms-excel;charset=utf-8;');
+    toast.success(`${data.length} pesanan berhasil diekspor ke Excel`);
   };
 
   const getStatusBadge = (status: string) => {
@@ -259,12 +329,19 @@ export default function AdminOrdersPage() {
       'PENDING_CONFIRMATION': { label: 'Menunggu Konfirmasi', variant: 'warning' },
       'CONFIRMED': { label: 'Dikonfirmasi', variant: 'info' },
       'PROCESSED': { label: 'Diproses', variant: 'warning' },
+      'READY': { label: 'Siap Diambil/Dikirim', variant: 'info' },
       'ASSIGNED': { label: 'Kurir Ditugaskan', variant: 'pending' },
+      'COURIER_ASSIGNED': { label: 'Kurir Ditugaskan', variant: 'pending' },
+      'COURIER_ACCEPTED': { label: 'Kurir Menerima', variant: 'pending' },
+      'COURIER_REJECTED': { label: 'Kurir Menolak', variant: 'destructive' },
       'PICKED_UP': { label: 'Diambil Kurir', variant: 'pending' },
       'DELIVERING': { label: 'Diantar Penjual', variant: 'pending' },
       'SENT': { label: 'Dikirim', variant: 'pending' },
       'DELIVERED': { label: 'Sampai', variant: 'warning' },
       'DONE': { label: 'Selesai', variant: 'success' },
+      'REJECTED': { label: 'Ditolak', variant: 'destructive' },
+      'REJECTED_BY_BUYER': { label: 'Dibatalkan Pembeli', variant: 'destructive' },
+      'REFUNDED': { label: 'Dana Dikembalikan', variant: 'destructive' },
       'CANCELLED': { label: 'Dibatalkan', variant: 'destructive' },
       'CANCELED': { label: 'Dibatalkan', variant: 'destructive' },
     };
@@ -277,7 +354,9 @@ export default function AdminOrdersPage() {
     const statusMap: Record<string, { label: string; variant: 'warning' | 'info' | 'success' | 'destructive' | 'pending' }> = {
       'UNPAID': { label: 'Belum Bayar', variant: 'warning' },
       'PENDING': { label: 'Menunggu', variant: 'info' },
+      'PENDING_TRANSFER': { label: 'Menunggu verifikasi', variant: 'info' },
       'PAID': { label: 'Lunas', variant: 'success' },
+      'FAILED': { label: 'Ditolak', variant: 'destructive' },
       'EXPIRED': { label: 'Expired', variant: 'destructive' },
       'COD': { label: 'COD', variant: 'pending' },
     };
@@ -406,10 +485,16 @@ export default function AdminOrdersPage() {
             )}
             <DropdownMenuSeparator />
             {/* Payment verification */}
-            {item.status === 'PENDING_PAYMENT' && item.payment_proof_url && (
+            {item.status === 'PENDING_PAYMENT' && item.payment_proof_url && item.payment_status !== 'FAILED' && (
               <DropdownMenuItem onClick={() => verifyPayment(item.id)}>
                 <Check className="h-4 w-4 mr-2" />
                 Verifikasi Pembayaran
+              </DropdownMenuItem>
+            )}
+            {item.status === 'PENDING_PAYMENT' && item.payment_status === 'FAILED' && (
+              <DropdownMenuItem disabled className="text-muted-foreground">
+                <Clock className="h-4 w-4 mr-2" />
+                Menunggu Bukti Baru
               </DropdownMenuItem>
             )}
             {item.status === 'PENDING_PAYMENT' && !item.payment_proof_url && (
@@ -426,10 +511,22 @@ export default function AdminOrdersPage() {
                 </DropdownMenuItem>
               </>
             )}
-            {item.status === 'PROCESSED' && (
-              <DropdownMenuItem onClick={() => updateOrderStatus(item.id, 'SENT')}>
+            {item.status === 'PROCESSED' && item.delivery_type === 'PICKUP' && (
+              <DropdownMenuItem onClick={() => updateOrderStatus(item.id, 'READY')}>
                 <Truck className="h-4 w-4 mr-2" />
-                Kirim
+                Siap Diambil
+              </DropdownMenuItem>
+            )}
+            {item.status === 'PROCESSED' && item.delivery_type === 'INTERNAL' && !item.courier_id && (
+              <DropdownMenuItem onClick={() => openAssignDialog(item)}>
+                <Truck className="h-4 w-4 mr-2" />
+                Tugaskan Kurir Desa
+              </DropdownMenuItem>
+            )}
+            {item.status === 'READY' && item.delivery_type === 'PICKUP' && (
+              <DropdownMenuItem onClick={() => updateOrderStatus(item.id, 'DONE')}>
+                <Check className="h-4 w-4 mr-2" />
+                Tandai Sudah Diambil / Selesai
               </DropdownMenuItem>
             )}
             {ADMIN_CANCELLABLE_ORDER_STATUSES.includes(item.status as typeof ADMIN_CANCELLABLE_ORDER_STATUSES[number]) && (
@@ -439,6 +536,12 @@ export default function AdminOrdersPage() {
               >
                 <AlertCircle className="h-4 w-4 mr-2" />
                 Batalkan Pesanan
+              </DropdownMenuItem>
+            )}
+            {ADMIN_DELETABLE_ORDER_STATUSES.includes(item.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]) && (
+              <DropdownMenuItem onClick={() => setPendingDeleteOrder(item)} className="text-destructive">
+                <Trash2 className="h-4 w-4 mr-2" />
+                Hapus Pesanan Uji Coba
               </DropdownMenuItem>
             )}
           </DropdownMenuContent>
@@ -457,13 +560,21 @@ export default function AdminOrdersPage() {
         { value: 'PENDING_CONFIRMATION', label: 'Menunggu Konfirmasi' },
         { value: 'CONFIRMED', label: 'Dikonfirmasi' },
         { value: 'PROCESSED', label: 'Diproses' },
+        { value: 'READY', label: 'Siap Diambil/Dikirim' },
         { value: 'ASSIGNED', label: 'Kurir Ditugaskan' },
+        { value: 'COURIER_ASSIGNED', label: 'Kurir Ditugaskan (legacy)' },
+        { value: 'COURIER_ACCEPTED', label: 'Kurir Menerima' },
+        { value: 'COURIER_REJECTED', label: 'Kurir Menolak' },
         { value: 'PICKED_UP', label: 'Diambil Kurir' },
         { value: 'DELIVERING', label: 'Diantar Penjual' },
         { value: 'SENT', label: 'Dikirim' },
         { value: 'DELIVERED', label: 'Sampai' },
         { value: 'DONE', label: 'Selesai' },
-        { value: 'CANCELLED', label: 'Dibatalkan' },
+        { value: 'CANCELED', label: 'Dibatalkan' },
+        { value: 'CANCELLED', label: 'Dibatalkan (legacy)' },
+        { value: 'REJECTED', label: 'Ditolak' },
+        { value: 'REJECTED_BY_BUYER', label: 'Dibatalkan Pembeli' },
+        { value: 'REFUNDED', label: 'Dana Dikembalikan' },
       ],
     },
     {
@@ -472,7 +583,9 @@ export default function AdminOrdersPage() {
       options: [
         { value: 'UNPAID', label: 'Belum Bayar' },
         { value: 'PENDING', label: 'Menunggu' },
+        { value: 'PENDING_TRANSFER', label: 'Menunggu verifikasi' },
         { value: 'PAID', label: 'Lunas' },
+        { value: 'FAILED', label: 'Ditolak' },
         { value: 'COD', label: 'COD' },
       ],
     },
@@ -482,9 +595,17 @@ export default function AdminOrdersPage() {
       options: [
         { value: 'PICKUP', label: 'Ambil Sendiri' },
         { value: 'INTERNAL', label: 'Diantar' },
+        { value: 'EXPEDITION', label: 'Ekspedisi' },
       ],
     },
   ];
+
+  const dateFilteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      const orderDate = getAdminOrderLocalDate(order.created_at);
+      return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
+    });
+  }, [orders, dateFrom, dateTo]);
 
   return (
     <AdminLayout title="Manajemen Pesanan" subtitle="Pantau dan kelola semua transaksi masuk">
@@ -577,8 +698,48 @@ export default function AdminOrdersPage() {
         </div>
 
         <div className="bg-card border border-border rounded-xl p-6">
+          <div className="mb-4 flex flex-col gap-3 rounded-lg border border-border bg-secondary/20 p-3 sm:flex-row sm:items-end sm:justify-between">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                Tanggal mulai
+                <input
+                  type="date"
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(event) => setDateFrom(event.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm font-normal text-foreground"
+                  aria-label="Tanggal mulai pesanan"
+                />
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+                Tanggal sampai
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(event) => setDateTo(event.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-3 text-sm font-normal text-foreground"
+                  aria-label="Tanggal sampai pesanan"
+                />
+              </label>
+            </div>
+            {(dateFrom || dateTo) && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-9 self-start sm:self-end"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              >
+                Reset tanggal
+              </Button>
+            )}
+          </div>
           <DataTable
-            data={orders}
+            data={dateFilteredOrders}
             columns={columns}
             searchKeys={['id', 'delivery_name', 'delivery_phone']}
             searchPlaceholder="Cari ID, pelanggan, atau telepon..."
@@ -587,6 +748,7 @@ export default function AdminOrdersPage() {
             error={ordersError ? 'Gagal memuat daftar pesanan. Periksa koneksi dan permission database.' : null}
             onRetry={() => void refetchOrders()}
             onExport={handleExport}
+            onExportExcel={handleExportExcel}
             emptyMessage="Belum ada pesanan yang sesuai"
           />
         </div>
@@ -601,6 +763,8 @@ export default function AdminOrdersPage() {
         onOpenAssignCourier={openAssignDialog}
         getStatusBadge={getStatusBadge}
         getPaymentBadge={getPaymentBadge}
+        onVerifyPayment={verifyPayment}
+        onRejectPayment={rejectPayment}
       />
 
       {selectedOrder && (
@@ -687,6 +851,38 @@ export default function AdminOrdersPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {cancelSubmitting ? 'Membatalkan...' : 'Ya, Batalkan Pesanan'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={!!pendingDeleteOrder}
+        onOpenChange={(open) => {
+          if (!open && !deleteSubmitting) setPendingDeleteOrder(null);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="h-5 w-5" />
+              Hapus pesanan dibatalkan?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Pesanan <strong>#{pendingDeleteOrder?.id.slice(0, 8).toUpperCase()}</strong> akan dihapus permanen dari database.
+              Aksi ini hanya tersedia untuk pesanan berstatus <strong>Dibatalkan</strong> dan tidak dapat dibatalkan kembali.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteSubmitting}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void deleteCanceledOrder();
+              }}
+              disabled={deleteSubmitting}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

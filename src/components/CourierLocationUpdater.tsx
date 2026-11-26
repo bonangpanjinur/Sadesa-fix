@@ -34,6 +34,10 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
   const locationRef = useRef<{ lat: number; lng: number } | null>(null);
   const isInitialMount = useRef(true);
 
+  const markOffline = useCallback(() => {
+    void supabase.from('couriers').update({ is_available: false }).eq('id', courierId);
+  }, [courierId]);
+
   const updateLocationToServer = useCallback(async (lat: number, lng: number) => {
     try {
       const { error } = await supabase
@@ -42,7 +46,6 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
           current_lat: lat,
           current_lng: lng,
           last_location_update: new Date().toISOString(),
-          is_available: true,
         })
         .eq('id', courierId);
 
@@ -85,7 +88,7 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
       (err) => {
         setError(getGeolocationError(err));
         setLoading(false);
-        void supabase.from('couriers').update({ is_available: false }).eq('id', courierId);
+        markOffline();
         onTrackingError?.();
       },
       {
@@ -129,7 +132,7 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
         console.error('Watch position error:', err);
         setError(getGeolocationError(err));
         setIsTracking(false);
-        void supabase.from('couriers').update({ is_available: false }).eq('id', courierId);
+        markOffline();
         onTrackingError?.();
       },
       {
@@ -145,7 +148,7 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
         updateLocationToServer(locationRef.current.lat, locationRef.current.lng);
       }
     }, 30000);
-  }, [courierId, onTrackingError, updateLocationToServer]);
+  }, [courierId, markOffline, onTrackingError, updateLocationToServer]);
 
   const stopTracking = useCallback(() => {
     if (watchIdRef.current !== null) {
@@ -168,12 +171,12 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
     }
 
     setIsTracking(false);
-    void supabase.from('couriers').update({ is_available: false }).eq('id', courierId);
+    markOffline();
     localStorage.removeItem(`courier-tracking-${courierId}`);
     toast({
       title: 'Tracking dinonaktifkan',
     });
-  }, [courierId]);
+  }, [courierId, markOffline]);
 
   const handleToggle = (checked: boolean) => {
     if (checked) {
@@ -218,8 +221,11 @@ export function CourierLocationUpdater({ courierId, onLocationUpdate, onTracking
       if (sharedChannelRef.current) {
         supabase.removeChannel(sharedChannelRef.current);
       }
+      // Best effort only; server-side freshness remains authoritative when a
+      // browser is force-closed and skips cleanup.
+      markOffline();
     };
-  }, []);
+  }, [markOffline]);
 
   const getGeolocationError = (error: GeolocationPositionError): string => {
     switch (error.code) {

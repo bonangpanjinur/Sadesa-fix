@@ -11,6 +11,7 @@ import {
   Database,
   DollarSign,
   FileCheck2,
+  FileCog,
   FileText,
   Gift,
   HeadphonesIcon,
@@ -23,6 +24,7 @@ import {
   Package,
   Percent,
   Receipt,
+  QrCode,
   RotateCcw,
   Search,
   Settings,
@@ -36,6 +38,7 @@ import {
   Truck,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -99,6 +102,7 @@ export function AdminSidebar({
         { label: 'Pesanan', href: '/admin/orders', icon: <Receipt className="h-4 w-4" />, badge: pendingOrders },
         { label: 'Chat Admin', href: '/admin/chat', icon: <MessageCircle className="h-4 w-4" /> },
         { label: 'Pedagang', href: '/admin/merchants', icon: <Store className="h-4 w-4" />, badge: pendingMerchants },
+        { label: 'Pengajuan QRIS', href: '/admin/qris-applications', icon: <QrCode className="h-4 w-4" /> },
         { label: 'Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
         { label: 'Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
         { label: 'Master Ekspedisi', href: '/admin/expeditions', icon: <Truck className="h-4 w-4" /> },
@@ -109,6 +113,13 @@ export function AdminSidebar({
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
         { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Wrench className="h-4 w-4" /> },
+        { label: 'Approval & Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Operasional Jasa', href: '/admin/services/operations', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Dashboard Katalog Jasa', href: '/admin/services/catalog', icon: <LayoutDashboard className="h-4 w-4" /> },
+        { label: 'Kategori Jasa', href: '/admin/services/categories', icon: <Tags className="h-4 w-4" /> },
+        { label: 'Persyaratan Provider', href: '/admin/services/requirements', icon: <FileCog className="h-4 w-4" /> },
+        { label: 'Review Listing Jasa', href: '/admin/services/offerings', icon: <FileCheck2 className="h-4 w-4" /> },
       ],
     },
     {
@@ -117,11 +128,13 @@ export function AdminSidebar({
         { label: 'Refund', href: '/admin/refunds', icon: <RotateCcw className="h-4 w-4" />, badge: pendingRefunds },
         { label: 'Approval Center', href: '/admin/approval-center', icon: <FileCheck2 className="h-4 w-4" /> },
         { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <RotateCcw className="h-4 w-4" />, badge: pendingWithdrawals },
+        { label: 'Komisi Saldo Pedagang/Ojek', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
+        { label: 'Pengaturan Komisi Merchant', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
         { label: 'WD Verifikator', href: '/admin/verifikator-withdrawals', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Komisi Platform', href: '/admin/komisi', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Komisi Verifikator', href: '/admin/verifikator-commissions', icon: <Percent className="h-4 w-4" />, badge: pendingVerifikatorWithdrawals },
+        { label: 'Komisi Referral Merchant', href: '/admin/referral-commissions', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Laporan Keuangan', href: '/admin/finance', icon: <DollarSign className="h-4 w-4" /> },
-        { label: 'Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Program Cashback', href: '/admin/cashback', icon: <Gift className="h-4 w-4" /> },
       ],
     },
@@ -132,8 +145,12 @@ export function AdminSidebar({
         { label: 'Promosi', href: '/admin/promotions', icon: <Megaphone className="h-4 w-4" /> },
         { label: 'Iklan Berbayar', href: '/admin/iklan', icon: <Megaphone className="h-4 w-4" /> },
         { label: 'Laporan Performa Iklan', href: '/admin/iklan/laporan', icon: <BarChart3 className="h-4 w-4" /> },
+        { label: 'Analitik Pengunjung', href: '/admin/visitor-analytics', icon: <Activity className="h-4 w-4" /> },
         { label: 'Broadcast', href: '/admin/broadcast', icon: <Bell className="h-4 w-4" /> },
+        { label: 'Monitor Push', href: '/admin/push-monitoring', icon: <Activity className="h-4 w-4" /> },
         { label: 'Push Notification', href: '/admin/push-notification', icon: <Bell className="h-4 w-4" /> },
+        { label: 'Template Pengingat Makan', href: '/admin/meal-recommendations', icon: <Clock3 className="h-4 w-4" /> },
+        { label: 'Langganan Push Aktif', href: '/admin/push-subscribers', icon: <Smartphone className="h-4 w-4" /> },
         { label: 'SEO & Konten', href: '/admin/seo', icon: <Search className="h-4 w-4" /> },
       ],
     },
@@ -141,6 +158,7 @@ export function AdminSidebar({
       label: 'Compliance',
       items: [
         { label: 'Pengguna', href: '/admin/users', icon: <Users className="h-4 w-4" /> },
+        { label: 'Sebaran Pengguna', href: '/admin/users/geography', icon: <MapPin className="h-4 w-4" /> },
         { label: 'Role & Permission', href: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
         { label: 'Tim Verifikator', href: '/admin/verifikator-teams', icon: <Users className="h-4 w-4" /> },
         { label: 'Sertifikasi Halal', href: '/admin/halal', icon: <ShieldCheck className="h-4 w-4" /> },
@@ -154,6 +172,7 @@ export function AdminSidebar({
       label: 'Sistem',
       items: [
         { label: 'PWA Devices', href: '/admin/pwa-devices', icon: <Smartphone className="h-4 w-4" /> },
+        { label: 'Aktivitas Login', href: '/admin/login-activity', icon: <Clock3 className="h-4 w-4" /> },
         { label: 'Fraud Blocks', href: '/admin/fraud-blocks', icon: <ShieldOff className="h-4 w-4" /> },
         { label: 'Backup Data', href: '/admin/backup', icon: <Database className="h-4 w-4" /> },
         { label: 'Ojek Desa', href: '/admin/rides', icon: <Activity className="h-4 w-4" /> },
@@ -176,14 +195,14 @@ export function AdminSidebar({
     .filter((group) => group.items.length > 0);
 
   const pendingCount = pendingMerchants + pendingVillages + pendingCouriers + pendingOrders + pendingRefunds + pendingWithdrawals + pendingVerifikatorWithdrawals;
-  const isActive = (href: string) => location.pathname === href || (href !== '/admin' && location.pathname.startsWith(href));
+  const isActive = (href: string) => location.pathname === href || (href !== '/admin' && href !== '/admin/users' && location.pathname.startsWith(href));
 
   const toggleGroup = (label: string) => {
     setOpenGroups((current) => ({ ...current, [label]: !current[label] }));
   };
 
   return (
-    <aside className="w-full h-screen bg-card border-r border-border flex flex-col sticky top-0 overflow-hidden">
+    <aside className="w-full h-dvh min-h-0 bg-card border-r border-border flex flex-col sticky top-0 overflow-hidden">
       <div className="p-3 sm:p-4 border-b border-border flex items-center justify-between">
         <div className="flex items-center gap-2 min-w-0">
           <div className="h-8 w-8 rounded-xl bg-primary/10 flex items-center justify-center">
@@ -271,7 +290,10 @@ export function AdminSidebar({
         {visibleGroups.length === 0 && <p className="px-3 py-8 text-center text-xs text-muted-foreground">Menu tidak ditemukan.</p>}
       </nav>
 
-      <div className="p-2 sm:p-3 border-t border-border">
+      <div
+        className="shrink-0 p-2 sm:p-3 border-t border-border"
+        style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom))' }}
+      >
         <Link to="/" state={{ skipRoleRedirect: true }} onClick={onClose} className="flex items-center gap-2 px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-medium text-muted-foreground hover:bg-secondary hover:text-foreground transition-colors">
           <ChevronLeft className="h-4 w-4 flex-shrink-0" />
           <span className="truncate">Kembali ke Aplikasi</span>

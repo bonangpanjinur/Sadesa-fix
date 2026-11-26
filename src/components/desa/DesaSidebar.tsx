@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, Mountain, ChevronLeft, Home,
   TrendingUp, Calendar, Award, Megaphone, Map, BarChart3,
-  ShieldCheck, Building2, Package, User, DollarSign, Heart, Search, MessageCircle
+  ShieldCheck, Building2, Package, User, DollarSign, Heart, Search, MessageCircle, Store
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
@@ -56,12 +56,13 @@ export function DesaSidebar() {
 
   const menuItems: SidebarItem[] = [
     { label: 'Dashboard',           href: '/desa',                     icon: <LayoutDashboard className="h-4 w-4" /> },
+    { label: 'BUMDes',              href: '/desa/bumdes',               icon: <Store className="h-4 w-4" /> },
     { label: 'Chat',                href: '/desa/chat',                icon: <MessageCircle className="h-4 w-4" /> },
     { label: 'Profil Desa',         href: '/desa/profil',              icon: <Building2 className="h-4 w-4" /> },
     { label: 'Destinasi Wisata',    href: '/desa/tourism',             icon: <Mountain className="h-4 w-4" /> },
     { label: 'Paket Wisata',        href: '/desa/paket-wisata',        icon: <Package className="h-4 w-4" /> },
     { label: 'Pemandu Wisata',      href: '/desa/pemandu',             icon: <User className="h-4 w-4" /> },
-    { label: 'Verifikasi Merchant', href: '/desa/merchants',           icon: <ShieldCheck className="h-4 w-4" />, badge: pendingMerchants },
+    { label: 'Verifikasi Pedagang', href: '/desa/merchants',           icon: <ShieldCheck className="h-4 w-4" />, badge: pendingMerchants },
     { label: 'Laporan Keuangan',    href: '/desa/laporan-keuangan',    icon: <DollarSign className="h-4 w-4" /> },
     { label: 'Laporan Ekonomi',     href: '/desa/ekonomi',             icon: <TrendingUp className="h-4 w-4" /> },
     { label: 'Event Desa',          href: '/desa/event',               icon: <Calendar className="h-4 w-4" /> },
@@ -69,6 +70,7 @@ export function DesaSidebar() {
     { label: 'Broadcast',           href: '/desa/broadcast',           icon: <Megaphone className="h-4 w-4" /> },
     { label: 'Peta Interaktif',     href: '/desa/peta',                icon: <Map className="h-4 w-4" /> },
     { label: 'Laporan Wisata',      href: '/desa/laporan-wisata',      icon: <BarChart3 className="h-4 w-4" /> },
+    { label: 'Komisi Referral Pedagang', href: '/desa/komisi-referral', icon: <DollarSign className="h-4 w-4" /> },
     { label: 'Donasi & Crowdfunding', href: '/desa/donasi',            icon: <Heart className="h-4 w-4" /> },
   ];
   const normalizedSearch = searchTerm.trim().toLowerCase();
@@ -97,7 +99,7 @@ export function DesaSidebar() {
           />
         </div>
         {visibleMenuItems.map((item) => {
-          const isActive = location.pathname === item.href;
+          const isActive = location.pathname === item.href || (item.href === '/desa/bumdes' && location.pathname.startsWith('/desa/bumdes/'));
           return (
             <Link
               key={item.href}

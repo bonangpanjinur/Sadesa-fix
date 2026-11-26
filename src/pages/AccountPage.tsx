@@ -15,8 +15,10 @@ import { toast } from '@/hooks/use-toast';
 import { ProfileEditor } from '@/components/account/ProfileEditor';
 import { isValidIndonesianPhone } from '@/lib/phoneValidation';
 import { isValidKtpNumber } from '@/lib/identityValidation';
+import { canRegisterAsServiceProvider } from '@/lib/serviceProviderEligibility';
 import { ServiceProviderRegistration } from '@/components/account/ServiceProviderRegistration';
 import { SERVICE_PROVIDER_REGISTRATION_ENABLED } from '@/lib/featureFlags';
+import { getSignupAddressBackfill, restoreSignupAddress } from '@/lib/signupAddressMetadata';
 
 interface Profile {
   full_name: string;
@@ -40,13 +42,17 @@ export default function AccountPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, signOut, loading: authLoading, isAdmin, isVerifikator, isMerchant, isCourier, isAdminDesa, isServiceProvider } = useAuth();
+  const providerRegistrationBlocked = !canRegisterAsServiceProvider({ isAdmin, isAdminDesa, isVerifikator, isMerchant, isCourier, isServiceProvider });
   const fallbackName = user?.user_metadata?.full_name?.trim()
     || user?.email?.split('@')[0]?.replace(/[._-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
     || 'Pengguna';
   const [profile, setProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileError, setProfileError] = useState<string | null>(null);
   const [hasPartnerApplication, setHasPartnerApplication] = useState<boolean | null>(null);
-  const [hasServiceApplication, setHasServiceApplication] = useState(false);
+  const [hasServiceApplication, setHasServiceApplication] = useState<boolean | null>(null);
+  const [partnerCheckError, setPartnerCheckError] = useState<string | null>(null);
+  const [applicationCheckVersion, setApplicationCheckVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [profileRequired, setProfileRequired] = useState(false);
   const [courierProfileRequired, setCourierProfileRequired] = useState(false);
@@ -66,6 +72,8 @@ export default function AccountPage() {
 
   const fetchProfile = useCallback(async () => {
     if (!user) return;
+    setProfileError(null);
+    setLoading(true);
 
     try {
       const primaryResult = await supabase
@@ -91,11 +99,35 @@ export default function AccountPage() {
 
       if (error) throw error;
 
+      const signupAddressBackfill = getSignupAddressBackfill(data, user.user_metadata);
+      if (Object.keys(signupAddressBackfill).length > 0) {
+        const syncResult = data
+          ? await supabase.from('profiles').update(signupAddressBackfill).eq('user_id', user.id)
+          : await supabase.from('profiles').insert({
+              user_id: user.id,
+              email: user.email,
+              full_name: fallbackName,
+              ...signupAddressBackfill,
+            });
+        if (syncResult.error) {
+          // The UI still uses auth metadata as a fallback, but report a schema
+          // or permission issue rather than blocking access to the account.
+          console.warn('Unable to sync signup address to profile automatically:', syncResult.error);
+        } else {
+          window.dispatchEvent(new Event('sadesa-profile-address-updated'));
+        }
+      }
+
+      data = restoreSignupAddress(data, user.user_metadata, fallbackName) as Profile | null;
+
       if (data) {
         setProfile(data);
         // Foto profil adalah rekomendasi, bukan syarat akses akun atau route.
-        const complete = Boolean(data.full_name?.trim());
+        const completeAddress = Boolean(data.province_id && data.city_id && data.district_id && data.village_id);
+        const completePhone = Boolean(data.phone && isValidIndonesianPhone(data.phone));
+        const complete = Boolean(data.full_name?.trim()) && completeAddress && completePhone;
         setProfileRequired(!complete);
+        if (!completeAddress || !completePhone) setEditing(true);
         const courierIncomplete = Boolean(
           isCourier && (!data.phone || !isValidIndonesianPhone(data.phone)),
         );
@@ -108,6 +140,7 @@ export default function AccountPage() {
         if (merchantIncomplete) setEditing(true);
       } else {
         setProfileRequired(true);
+        setEditing(true);
         setCourierProfileRequired(isCourier);
         if (isCourier) setEditing(true);
         setMerchantProfileRequired(isMerchant);
@@ -115,10 +148,11 @@ export default function AccountPage() {
       }
     } catch (error) {
       console.error('Error fetching profile:', error);
+      setProfileError('Profil belum dapat dimuat. Data Anda tetap aman; coba muat ulang.');
     } finally {
       setLoading(false);
     }
-  }, [isCourier, isMerchant, user]);
+  }, [fallbackName, isCourier, isMerchant, user]);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -133,8 +167,12 @@ export default function AccountPage() {
     const checkPartnerApplication = async () => {
       if (!user) {
         setHasPartnerApplication(false);
+        setHasServiceApplication(false);
+        setPartnerCheckError(null);
         return;
       }
+
+      setPartnerCheckError(null);
 
       const [merchantResult, courierResult, serviceResult] = await Promise.all([
         supabase.from('merchants').select('id').eq('user_id', user.id).limit(1),
@@ -144,7 +182,9 @@ export default function AccountPage() {
 
       if (!cancelled) {
         if (merchantResult.error || courierResult.error || serviceResult.error) {
-          setHasPartnerApplication(true);
+          setHasPartnerApplication(null);
+          setHasServiceApplication(null);
+          setPartnerCheckError('Status pendaftaran belum dapat diperiksa.');
           return;
         }
         setHasPartnerApplication(
@@ -157,15 +197,16 @@ export default function AccountPage() {
     checkPartnerApplication().catch((error) => {
       console.error('Error checking partner application:', error);
       if (!cancelled) {
-        setHasPartnerApplication(true);
-        setHasServiceApplication(true);
+        setHasPartnerApplication(null);
+        setHasServiceApplication(null);
+        setPartnerCheckError('Status pendaftaran belum dapat diperiksa.');
       }
     });
 
     return () => {
       cancelled = true;
     };
-  }, [user]);
+  }, [user, applicationCheckVersion]);
 
   const handleProfileSave = async () => {
     setProfileRequired(false);
@@ -213,7 +254,7 @@ export default function AccountPage() {
 
     if (isMerchant || isAdmin) {
       buttons.push({
-        label: 'Dashboard Merchant',
+        label: 'Dashboard Pedagang',
         path: '/merchant',
         icon: <Store className="h-5 w-5" />,
         color: 'bg-warning/10 text-warning border-warning/20',
@@ -235,6 +276,12 @@ export default function AccountPage() {
         icon: <Wrench className="h-5 w-5" />,
         color: 'bg-emerald-50 text-emerald-800 border-emerald-200',
       });
+      buttons.push({
+        label: 'Kelola Listing Jasa',
+        path: '/services/provider-listings',
+        icon: <Wrench className="h-5 w-5" />,
+        color: 'bg-amber-50 text-amber-800 border-amber-200',
+      });
     }
 
     return buttons;
@@ -244,8 +291,9 @@ export default function AccountPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="mobile-shell bg-background flex items-center justify-center min-h-screen">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
+      <div className="mobile-shell bg-background flex items-center justify-center min-h-screen" role="status" aria-label="Memuat profil">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" aria-hidden="true" />
+        <span className="sr-only">Memuat profil...</span>
       </div>
     );
   }
@@ -262,6 +310,21 @@ export default function AccountPage() {
         >
           {user ? (
             <>
+              <div className="mb-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Akun</p>
+                  <h1 className="text-xl font-bold text-foreground">Akun Saya</h1>
+                </div>
+                <Button variant="outline" size="sm" onClick={() => void Promise.all([fetchProfile(), setApplicationCheckVersion((version) => version + 1)])} disabled={loading}>
+                  <RefreshCw className="mr-1.5 h-3.5 w-3.5" /> Muat ulang
+                </Button>
+              </div>
+              {profileError && (
+                <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-sm">
+                  <span className="text-destructive">{profileError}</span>
+                  <Button variant="outline" size="sm" onClick={() => void fetchProfile()}>Coba lagi</Button>
+                </div>
+              )}
               {/* Profile Card */}
               <div className="bg-card rounded-2xl p-6 border border-border mb-6">
                 <div className="flex items-center gap-4 mb-4">
@@ -280,8 +343,11 @@ export default function AccountPage() {
                   </div>
                   {!editing && (
                     <button
+                      type="button"
+                      aria-label="Edit profil"
+                      title="Edit profil"
                       onClick={() => setEditing(true)}
-                      className="p-2 hover:bg-secondary rounded-lg transition"
+                      className="min-h-11 min-w-11 p-2 hover:bg-secondary rounded-lg transition"
                     >
                       <Edit className="h-4 w-4 text-muted-foreground" />
                     </button>
@@ -310,6 +376,8 @@ export default function AccountPage() {
                     onSave={handleProfileSave}
                     onCancel={() => setEditing(false)}
                     forceCompletion={profileRequired || courierProfileRequired || merchantProfileRequired}
+                    requiredAddress={profileRequired && !(profile?.province_id && profile?.city_id && profile?.district_id && profile?.village_id)}
+                    requirePhone={profileRequired && !profile?.phone}
                     requireCourierProfile={courierProfileRequired}
                     requireMerchantProfile={merchantProfileRequired}
                   />
@@ -318,10 +386,12 @@ export default function AccountPage() {
                     {(profileRequired || courierProfileRequired || merchantProfileRequired) && (
                       <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-primary">
                         {merchantProfileRequired
-                          ? 'Lengkapi nomor KTP dan WhatsApp aktif untuk mengoptimalkan fitur merchant. Foto profil tetap opsional.'
+                          ? 'Lengkapi nomor KTP dan WhatsApp aktif untuk mengoptimalkan fitur pedagang. Foto profil tetap opsional.'
                           : courierProfileRequired
                           ? 'Tambahkan nomor WhatsApp aktif untuk mengoptimalkan fitur kurir. Foto profil tetap opsional.'
-                          : 'Profil Anda belum lengkap. Tambahkan alamat atau foto profil kapan saja, tanpa mengunci akses menu.'}
+                        : !profile?.phone
+                          ? 'Profil harus dilengkapi, terutama nomor WhatsApp aktif, agar akun dapat digunakan dengan optimal.'
+                          : 'Alamat utama wajib dilengkapi sampai provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan sebelum menggunakan fitur akun.'}
                       </p>
                     )}
                     {profile?.phone && (
@@ -351,15 +421,26 @@ export default function AccountPage() {
 
               {/* Pendaftaran penyedia jasa dapat dibuka kembali lewat feature flag. */}
               {SERVICE_PROVIDER_REGISTRATION_ENABLED && !isMerchant && !isCourier && !isServiceProvider && !isAdmin && !isAdminDesa && !isVerifikator && <ServiceProviderRegistration userId={user.id} openOnMount={searchParams.get('provider') === '1'} />}
+              {SERVICE_PROVIDER_REGISTRATION_ENABLED && searchParams.get('provider') === '1' && providerRegistrationBlocked && (
+                <div role="alert" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+                  Pendaftaran penyedia jasa tidak tersedia untuk akun yang memiliki peran admin, admin desa, verifikator, pedagang, kurir, atau penyedia jasa.
+                </div>
+              )}
               {/* Onboarding partner untuk buyer baru */}
-              {user && hasPartnerApplication === false && !hasServiceApplication && !isMerchant && !isCourier && !isServiceProvider && !isAdmin && !isAdminDesa && !isVerifikator && (
+              {partnerCheckError && (
+                <div role="status" className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                  <span>{partnerCheckError}</span>
+                  <Button variant="outline" size="sm" onClick={() => setApplicationCheckVersion((version) => version + 1)}>Coba lagi</Button>
+                </div>
+              )}
+              {user && hasPartnerApplication === false && hasServiceApplication === false && !isMerchant && !isCourier && !isServiceProvider && !isAdmin && !isAdminDesa && !isVerifikator && (
                 <section className="mb-6 overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/5 via-card to-accent/10 p-4">
                   <div className="mb-3">
                     <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">Peluang di Sadesa</p>
                     <h3 className="mt-1 font-heading text-base font-extrabold text-foreground">Mau ikut tumbuh bersama desa?</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Gunakan akun ini untuk membuka usaha atau mendapatkan penghasilan sebagai kurir.</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih peran pedagang atau kurir untuk mulai berkarya dan mendapatkan penghasilan bersama desa.</p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     <button
                       type="button"
                       onClick={() => navigate('/register/merchant')}
@@ -367,7 +448,7 @@ export default function AccountPage() {
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20"><Store className="h-5 w-5" /></span>
                       <span>
-                        <span className="block text-sm font-bold">Daftar Merchant</span>
+                        <span className="block text-sm font-bold">Daftar Pedagang</span>
                         <span className="mt-0.5 block text-[10px] text-white/80">Jual makanan & produk</span>
                       </span>
                     </button>
@@ -387,12 +468,13 @@ export default function AccountPage() {
               )}
 
               {/* Quick Access Grid */}
-              <div className="grid grid-cols-4 gap-3 mb-6">
+              <div className="grid grid-cols-2 gap-3 mb-6 sm:grid-cols-5">
                 {[
                   { icon: MessageCircle, label: 'Chat', path: '/buyer/chat', color: 'text-primary bg-primary/10' },
                   { icon: Heart, label: 'Wishlist', path: '/wishlist', color: 'text-destructive bg-destructive/10' },
                   { icon: MapPin, label: 'Alamat', path: '/addresses', color: 'text-info bg-info/10' },
-                  { icon: HelpCircle, label: 'Bantuan', path: '/help', color: 'text-warning bg-warning/10' },
+                  { icon: HelpCircle, label: 'Pusat Bantuan', path: '/help', color: 'text-warning bg-warning/10' },
+                  { icon: MessageCircle, label: 'Kontak', path: '/contact', color: 'text-success bg-success/10' },
                 ].map((item) => (
                   <button
                     key={item.path}

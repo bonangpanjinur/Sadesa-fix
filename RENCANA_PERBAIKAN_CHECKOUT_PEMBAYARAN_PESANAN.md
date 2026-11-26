@@ -1,0 +1,455 @@
+# Rencana Perbaikan Checkout, Pembayaran, dan Pesanan Sadesa
+
+**Tanggal:** 22 November 2026  
+**Repository:** `bonangpanjinur/Sadesa-fix`  
+**Branch:** `main`  
+**Commit baseline:** `e9c95663`
+
+## 1. Tujuan
+
+Rencana ini bertujuan memperkuat alur checkout sampai pesanan selesai, khususnya pembayaran QRIS Dinamis GDC. Fokus utamanya adalah memastikan status pembayaran cepat, akurat, aman, tidak menghasilkan notifikasi ganda, dan mudah dipahami oleh buyer maupun merchant.
+
+Target pengalaman pengguna:
+
+- Setelah pembayaran berhasil, status order berubah ke `PAID` dan tampil di halaman buyer serta merchant tanpa refresh manual.
+- Buyer menerima satu notifikasi pembayaran yang jelas.
+- Merchant menerima informasi bahwa order sudah dibayar dan siap diproses.
+- Pembayaran tidak gagal hanya karena notifikasi atau push notification bermasalah.
+- User tidak terdorong melakukan pembayaran dua kali ketika status provider masih dalam proses sinkronisasi.
+- Admin memiliki audit trail yang cukup untuk menangani komplain pembayaran.
+
+## 2. Kondisi yang Sudah Berjalan
+
+Perbaikan berikut sudah diterapkan:
+
+- Halaman QRIS GDC melakukan polling setiap 5 detik selama status masih `PENDING`.
+- Halaman payment user login memiliki Supabase Realtime untuk order terkait.
+- Worker rekonsiliasi GDC dijadwalkan setiap 1 menit sebagai fallback ketika halaman pembayaran ditutup.
+- Settlement menggunakan RPC `settle_gdc_qris_mpm_payment` dengan validasi identity, nominal, currency, deadline, reservasi stok, row lock, dan duplicate settlement.
+- Trigger notifikasi khusus pembayaran sudah dibuat untuk buyer dan merchant.
+- QRIS universal dan download QR tetap tersedia.
+- Shortcut DANA, ShopeePay, GoPay, OVO, dan LinkAja tetap disembunyikan sampai deep link resmi tersedia.
+- Guest checkout tetap tidak menggunakan QRIS Dinamis GDC karena function GDC membutuhkan sesi login.
+
+Perbaikan berikut belum dilakukan dan menjadi isi rencana ini:
+
+- Menghindari notifikasi ganda.
+- Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
+- Menambahkan deduplication key untuk push notification.
+- Menambahkan countdown dan state pembayaran yang lebih jelas.
+- Menampilkan waktu pembayaran pada halaman order.
+- Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi.
+- Menambahkan audit log settlement yang lengkap.
+- Mengintegrasikan webhook resmi GDC jika kontrak signature sudah tersedia.
+
+## 3. Prinsip Teknis
+
+### 3.1 Settlement adalah sumber kebenaran pembayaran
+
+Browser tidak boleh menentukan bahwa pembayaran berhasil. Status `PAID` hanya boleh ditetapkan oleh jalur server yang telah memvalidasi response GDC dan memanggil settlement RPC.
+
+### 3.2 Notifikasi tidak boleh menggagalkan pembayaran
+
+Jika insert notifikasi, push queue, atau provider push gagal, transaksi settlement tetap harus dapat berhasil. Kegagalan notifikasi harus dicatat dan diproses ulang secara terpisah.
+
+### 3.3 Semua event pembayaran harus idempotent
+
+Query provider, webhook, worker, retry, dan refresh browser dapat terjadi berkali-kali. Semua jalur harus aman apabila menerima event pembayaran yang sama lebih dari satu kali.
+
+### 3.4 Jangan menebak kontrak webhook GDC
+
+Webhook hanya boleh diaktifkan setelah GDC memberikan dokumentasi resmi mengenai URL callback, signature, header, payload, response code, retry behavior, dan timestamp tolerance.
+
+## 4. Prioritas Implementasi
+
+## P0 — Keamanan dan konsistensi pembayaran
+
+### P0.1 Hilangkan notifikasi ganda
+
+**Masalah:** Settlement mengubah `payment_status` menjadi `PAID` dan `status` menjadi `PROCESSED`. Trigger generic order status dapat mengirim notifikasi `Sedang Diproses`, sementara trigger pembayaran mengirim `Pembayaran Diterima`.
+
+**Perubahan:**
+
+- Ubah trigger `notify_order_change()` agar tidak mengirim notifikasi generic ketika:
+  - `OLD.payment_status` bukan `PAID`;
+  - `NEW.payment_status = 'PAID'`;
+  - perubahan status yang sama terjadi dalam transaksi settlement.
+- Buyer menerima notifikasi khusus `Pembayaran Diterima` sebagai notifikasi utama.
+- Merchant menerima notifikasi `Pembayaran Diterima` dan order siap diproses.
+- Perubahan status berikutnya, seperti `SENT` atau `DONE`, tetap mengirim notifikasi generic.
+
+**Kriteria selesai:**
+
+- Satu settlement normal menghasilkan paling banyak satu notifikasi pembayaran buyer.
+- Satu settlement normal menghasilkan paling banyak satu notifikasi pembayaran merchant.
+- Perubahan status non-pembayaran tetap menghasilkan notifikasi status order.
+
+### P0.2 Buat trigger notifikasi fail-safe
+
+**Masalah:** Trigger database berjalan dalam transaksi yang sama dengan update order. Jika `notification_delivery_jobs` atau insert notification gagal, settlement berpotensi ikut rollback.
+
+**Perubahan:**
+
+- Settlement payment tidak boleh bergantung pada keberhasilan push queue.
+- Gunakan pola outbox yang aman atau blok `EXCEPTION` terkontrol pada bagian notifikasi.
+- Jika notifikasi gagal, tulis error ke tabel/log observability tanpa melempar error ke transaksi settlement.
+- Sediakan retry worker untuk job notifikasi yang gagal.
+
+**Catatan:** Jangan menangkap error settlement. Hanya error pengiriman notifikasi yang boleh dibuat fail-safe.
+
+**Kriteria selesai:**
+
+- Simulasi kegagalan insert push job tidak membatalkan perubahan `orders.payment_status = 'PAID'`.
+- Error notifikasi dapat ditemukan oleh admin/monitoring.
+- Settlement tetap idempotent.
+
+### P0.3 Tambahkan deduplication key
+
+**Masalah:** Retry atau trigger yang dieksekusi ulang dapat membuat push notification ganda.
+
+**Perubahan:**
+
+Gunakan key deterministik:
+
+```text
+payment_received:buyer:{order_id}
+payment_received:merchant:{order_id}
+```
+
+- Tambahkan unique constraint atau unique index pada scope deduplication yang sesuai dengan struktur tabel.
+- Gunakan `ON CONFLICT DO NOTHING` saat enqueue.
+- Jangan menggunakan timestamp sebagai bagian dari deduplication key.
+
+**Kriteria selesai:**
+
+- Repeated settlement atau repeated worker tidak membuat push job pembayaran baru.
+- Buyer dan merchant tetap menerima maksimal satu event pembayaran untuk satu order.
+
+## P1 — UX pembayaran dan status order
+
+### P1.1 Tambahkan countdown pembayaran
+
+**File terkait:**
+
+- `src/pages/PaymentConfirmationPage.tsx`
+- komponen status pembayaran terkait
+
+**Perubahan:**
+
+- Tampilkan waktu tersisa berdasarkan `confirmation_deadline`.
+- Tampilkan state:
+  - `Menunggu pembayaran`;
+  - `Sedang memeriksa pembayaran`;
+  - `Pembayaran diterima`;
+  - `Pembayaran gagal`;
+  - `QRIS kedaluwarsa`;
+  - `Pembayaran sedang diverifikasi`.
+- Hentikan polling ketika deadline terlewati.
+- Tampilkan tombol `Cek Status Sekarang`.
+- Tampilkan tombol retry hanya untuk error pembuatan QR yang aman diulang.
+- Jangan menampilkan retry pembayaran yang dapat membuat user membayar dua kali.
+
+**Kriteria selesai:**
+
+- User dapat melihat sisa waktu pembayaran.
+- User memahami kapan QR tidak lagi valid.
+- User mendapat peringatan untuk tidak membayar ulang ketika transaksi sedang diverifikasi.
+
+### P1.2 Tampilkan waktu update dan waktu pembayaran
+
+**Perubahan:**
+
+- Tambahkan `payment_paid_at` pada query detail/list order yang relevan.
+- Tampilkan waktu pembayaran dalam format lokal Indonesia.
+- Tampilkan `Terakhir diperiksa pada ...` pada halaman payment.
+- Tampilkan status koneksi realtime atau fallback polling jika subscription terputus.
+
+**Kriteria selesai:**
+
+- Buyer dapat melihat kapan pembayaran diterima.
+- Merchant dapat melihat kapan pembayaran diterima.
+- Timestamp tidak berasal dari waktu browser sebagai sumber kebenaran.
+
+### P1.3 Pisahkan status pembayaran dan status proses order
+
+**Perubahan:**
+
+Gunakan dua badge berbeda:
+
+```text
+Pembayaran: Sudah Dibayar
+Pesanan: Sedang Diproses
+```
+
+Status pembayaran yang disarankan:
+
+- `UNPAID` / `PENDING_TRANSFER` — Belum dibayar;
+- `PENDING_VERIFICATION` — Sedang diverifikasi;
+- `PAID` — Sudah dibayar;
+- `FAILED` — Pembayaran gagal;
+- `EXPIRED` — Batas pembayaran lewat;
+- `REFUNDED` — Dana dikembalikan.
+
+**Kriteria selesai:**
+
+- User tidak perlu menebak status pembayaran dari status proses order.
+- Merchant dapat memfilter order berdasarkan status pembayaran.
+
+### P1.4 Perbaiki status “sudah bayar tetapi belum terdeteksi”
+
+**Perubahan copy:**
+
+> Pembayaran sedang diverifikasi. Jangan melakukan pembayaran ulang. Status akan diperbarui otomatis setelah konfirmasi dari penyedia pembayaran.
+
+**Perubahan teknis:**
+
+- Jika query GDC timeout atau provider mengembalikan status belum final, jangan ubah order menjadi `FAILED`.
+- Pertahankan state `PENDING` atau `PENDING_VERIFICATION`.
+- Sediakan retry query, bukan retry payment creation.
+
+## P2 — Observability dan dukungan admin
+
+### P2.1 Tambahkan audit log settlement
+
+Catat minimal:
+
+- `order_id`;
+- `payment_id`;
+- `partner_reference_no`;
+- `reference_no`;
+- `external_id`;
+- nominal yang diminta;
+- nominal dari provider;
+- currency;
+- response code GDC;
+- transaction status GDC;
+- `provider_paid_at`;
+- waktu query;
+- waktu settlement;
+- sumber event: `polling`, `reconcile`, atau `webhook`;
+- hasil settlement;
+- kode error;
+- ringkasan error yang tidak membocorkan secret.
+
+**Keamanan:**
+
+- Jangan menyimpan access token, private key, client secret, atau payload sensitif yang tidak diperlukan.
+- Batasi akses audit log ke admin/service role.
+- Gunakan retention policy sesuai kebutuhan operasional.
+
+### P2.2 Tambahkan metric operasional
+
+Metric yang disarankan:
+
+- waktu rata-rata dari `provider_paid_at` ke `orders.payment_paid_at`;
+- jumlah payment query per order;
+- jumlah settlement duplicate;
+- jumlah amount mismatch;
+- jumlah payment expired;
+- jumlah paid-after-expiry;
+- jumlah notification queue failure;
+- jumlah order yang masih `PENDING` lebih dari batas normal;
+- keberhasilan worker rekonsiliasi per eksekusi.
+
+### P2.3 Tambahkan monitoring worker
+
+Worker setiap menit perlu memiliki:
+
+- log jumlah order yang diperiksa;
+- jumlah pembayaran berhasil disettle;
+- jumlah error provider;
+- durasi eksekusi;
+- status HTTP function;
+- alert jika worker gagal berulang;
+- alert jika tidak ada eksekusi selama periode tertentu.
+
+## P3 — Integrasi webhook resmi GDC
+
+Webhook menjadi target akhir untuk mengurangi ketergantungan pada polling dan worker.
+
+### Prasyarat dari GDC
+
+Minta dokumentasi resmi berikut:
+
+- URL dan HTTP method callback;
+- format payload;
+- header signature;
+- algoritma signature;
+- cara mendapatkan raw request body;
+- timestamp dan replay protection;
+- daftar response code;
+- mekanisme retry;
+- timeout callback;
+- sandbox dan production endpoint;
+- contoh event sukses, pending, failed, dan duplicate.
+
+### Implementasi setelah kontrak tersedia
+
+1. Buat Edge Function webhook khusus.
+2. Validasi signature sebelum membaca event sebagai valid.
+3. Validasi merchant, reference, external ID, nominal, currency, dan order mapping.
+4. Simpan event idempotency sebelum settlement.
+5. Panggil RPC settlement yang sama dengan polling.
+6. Kembalikan response sesuai kontrak GDC.
+7. Pertahankan polling dan worker sebagai fallback.
+8. Tambahkan test signature valid, signature invalid, replay, duplicate, mismatch, dan event terlambat.
+
+**Larangan:** Jangan mengaktifkan endpoint legacy `gdc-webhook` hanya karena endpoint tersebut sudah ada. Endpoint legacy tetap dianggap non-canonical sampai kontrak resmi GDC diverifikasi.
+
+## 5. Rencana Perubahan File
+
+### Frontend
+
+- `src/pages/PaymentConfirmationPage.tsx`
+  - countdown;
+  - last checked timestamp;
+  - state pending verification;
+  - error/retry copy;
+  - proteksi agar user tidak membayar ulang.
+
+- `src/pages/OrdersPage.tsx`
+  - badge payment status;
+  - `payment_paid_at`;
+  - filter/status copy;
+  - toast khusus payment received.
+
+- `src/pages/merchant/MerchantOrdersPage.tsx`
+  - badge payment status;
+  - filter PAID/UNPAID/FAILED/EXPIRED;
+  - waktu pembayaran;
+  - highlight order yang baru dibayar.
+
+- `src/hooks/useRealtimeOrders.ts`
+  - pastikan perubahan `payment_status` dan `payment_paid_at` selalu meng-update row;
+  - fallback refetch ketika realtime offline.
+
+### Backend dan database
+
+- `supabase/functions/gdc-qris-mpm/index.ts`
+  - pertahankan settlement server-side;
+  - bedakan error provider sementara dan payment failed;
+  - teruskan sumber event jika audit log sudah tersedia.
+
+- `supabase/functions/gdc-qris-reconcile/index.ts`
+  - tambahkan observability;
+  - pastikan retry dan duplicate event aman.
+
+- migration/bootstrap settlement GDC
+  - hilangkan duplicate notification;
+  - fail-safe notification;
+  - dedupe push jobs;
+  - audit log settlement.
+
+- `supabase/bootstrap/147_20261121112000_gdc_qris_mpm_worker_schedule.sql`
+  - pertahankan worker setiap menit sampai webhook resmi aktif;
+  - tambahkan monitoring keberhasilan schedule.
+
+### Test
+
+- `src/pages/PaymentConfirmationPage.test.tsx`
+  - countdown;
+  - polling fixed interval;
+  - pending verification;
+  - tidak retry payment setelah provider timeout.
+
+- test RPC/SQL
+  - settlement sukses;
+  - duplicate settlement;
+  - amount mismatch;
+  - expired payment;
+  - notification failure tidak rollback payment;
+  - dedupe buyer dan merchant.
+
+- test realtime
+  - buyer menerima update `payment_status`;
+  - merchant menerima update `payment_status`;
+  - fallback refetch ketika subscription gagal.
+
+## 6. Urutan Eksekusi
+
+### Fase 1 — Konsistensi dan keamanan
+
+1. Hilangkan notifikasi ganda.
+2. Buat notification trigger fail-safe.
+3. Tambahkan deduplication key.
+4. Jalankan migration pada staging terlebih dahulu.
+5. Uji settlement normal, duplicate, mismatch, dan notification failure.
+
+### Fase 2 — UX pembayaran
+
+1. Tambahkan countdown.
+2. Tambahkan last checked timestamp.
+3. Tambahkan pending verification state.
+4. Tambahkan waktu `payment_paid_at`.
+5. Tambahkan warning jangan membayar ulang.
+
+### Fase 3 — Halaman order
+
+1. Tambahkan payment badge buyer.
+2. Tambahkan payment badge merchant.
+3. Tambahkan filter payment status merchant.
+4. Tambahkan fallback refetch realtime.
+5. Tambahkan highlight order baru dibayar.
+
+### Fase 4 — Observability
+
+1. Tambahkan audit log settlement.
+2. Tambahkan metric worker dan notification queue.
+3. Tambahkan dashboard/alert admin.
+4. Uji simulasi provider timeout dan worker failure.
+
+### Fase 5 — Webhook resmi GDC
+
+1. Verifikasi dokumentasi signature GDC.
+2. Implementasikan webhook terpisah.
+3. Uji signature, replay, duplicate, dan mismatch.
+4. Jalankan webhook bersama polling/worker sebagai fallback.
+5. Setelah stabil, evaluasi apakah interval worker dapat dikurangi.
+
+## 7. Acceptance Checklist
+
+Sebuah perubahan dianggap selesai apabila:
+
+- [ ] Pembayaran sukses mengubah `orders.payment_status` menjadi `PAID`.
+- [ ] `payment_paid_at` terisi dari waktu provider atau waktu server yang tervalidasi.
+- [ ] Buyer menerima satu notifikasi pembayaran.
+- [ ] Merchant menerima satu notifikasi pembayaran.
+- [ ] Push notification tidak menggagalkan settlement.
+- [ ] Retry tidak menghasilkan notifikasi ganda.
+- [ ] Halaman pembayaran berubah tanpa refresh manual.
+- [ ] Daftar order buyer berubah tanpa refresh manual.
+- [ ] Daftar order merchant berubah tanpa refresh manual.
+- [ ] User melihat pesan jelas ketika pembayaran masih diverifikasi.
+- [ ] User melihat countdown dan status expired.
+- [ ] User diperingatkan untuk tidak membayar ulang ketika status belum final.
+- [ ] Duplicate settlement tidak mengubah hasil menjadi tidak konsisten.
+- [ ] Amount mismatch ditolak dan tercatat.
+- [ ] Payment after expiry ditolak dan tercatat.
+- [ ] Worker rekonsiliasi memiliki log dan monitoring.
+- [ ] Audit log tidak menyimpan secret provider.
+- [ ] Semua test terkait lulus.
+- [ ] Build production lulus.
+- [ ] Bootstrap dan migration validation lulus.
+- [ ] Perubahan dicommit dan dipush ke `main`.
+
+## 8. Risiko dan Mitigasi
+
+| Risiko | Dampak | Mitigasi |
+|---|---|---|
+| GDC query timeout | Status terlambat | Pertahankan `PENDING`, retry query, jangan membuat payment baru |
+| Worker gagal | Settlement terlambat | Monitoring, retry, webhook resmi sebagai target akhir |
+| Notification queue gagal | Notifikasi tidak terkirim | Fail-safe trigger dan retry queue |
+| Trigger menghasilkan duplikasi | User menerima spam | Deterministic dedupe key dan unique constraint |
+| Pembayaran setelah deadline | Order tidak dapat diproses aman | Validasi settlement, tandai untuk review admin |
+| Realtime terputus | UI tidak berubah otomatis | Fallback polling/refetch dan indikator koneksi |
+| Webhook signature salah | Settlement palsu | Jangan aktifkan tanpa kontrak resmi dan test signature |
+| Perbedaan migration production/repository | Perilaku tidak konsisten | Catat migration runtime dan lakukan verification read-only |
+
+## 9. Keputusan yang Harus Dipertahankan
+
+- Deep link DANA, ShopeePay, GoPay, OVO, dan LinkAja tetap kosong sampai ada deep link resmi.
+- QRIS universal dan QR download tetap tersedia.
+- Guest checkout tetap menggunakan transfer/manual payment sampai alur autentikasi guest untuk GDC dirancang dan diamankan.
+- Settlement tetap dilakukan server-side.
+- Webhook legacy tidak diaktifkan tanpa validasi signature resmi GDC.
+- Worker satu menit dipertahankan sebagai fallback sampai webhook resmi terbukti stabil.

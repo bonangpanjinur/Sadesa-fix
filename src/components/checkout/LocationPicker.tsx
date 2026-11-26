@@ -3,6 +3,9 @@ import { MapPin, Loader2, LocateFixed, Navigation, AlertCircle } from 'lucide-re
 import { Button } from '@/components/ui/button';
 import { getDeliveryDistanceKm } from '@/lib/routeCalculation';
 import { MapContainer, TileLayer, Marker, useMapEvents, useMap } from 'react-leaflet';
+import { useTranslation } from '@/lib/i18n';
+import { isGoogleMapsCheckoutEnabled } from '@/lib/googleMaps';
+import { GoogleLocationCanvas } from '@/components/maps/GoogleLocationCanvas';
 import L from 'leaflet';
 
 // Checkout delivery point uses a location pin, not a vehicle icon.
@@ -20,8 +23,10 @@ interface LocationPickerProps {
   value: { lat: number; lng: number } | null;
   onChange: (location: { lat: number; lng: number }) => void;
   merchantLocation?: { lat: number; lng: number } | null;
-  onDistanceChange?: (distanceKm: number) => void;
+  onDistanceChange?: (distanceKm: number | null) => void;
+  onDistanceSourceChange?: (source: 'google' | 'fallback' | 'straight-line' | 'calculating' | null) => void;
   onLocationSelected?: (lat: number, lng: number) => void;
+  onLocationSourceChange?: (source: 'gps' | 'manual') => void;
   disabled?: boolean;
   externalCenter?: { lat: number; lng: number } | null;
 }
@@ -52,14 +57,17 @@ export function LocationPicker({
   onChange,
   merchantLocation,
   onDistanceChange,
+  onDistanceSourceChange,
   onLocationSelected,
+  onLocationSourceChange,
   disabled,
   externalCenter,
 }: LocationPickerProps) {
+  const { t } = useTranslation();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [googleMapFailed, setGoogleMapFailed] = useState(!isGoogleMapsCheckoutEnabled());
   const [mapCenter, setMapCenter] = useState<{ lat: number; lng: number }>({ lat: -7.3274, lng: 108.2207 });
-  const [autoGpsTriggered, setAutoGpsTriggered] = useState(false);
   
   // Update map center when external center changes (from address geocoding)
   useEffect(() => {
@@ -71,20 +79,35 @@ export function LocationPicker({
   // Calculate the drivable delivery distance. Abort old requests so a slower
   // response for a previous pin can never overwrite the current checkout.
   useEffect(() => {
-    if (!value || !merchantLocation || !onDistanceChange) return;
+    if (!value || !merchantLocation || !onDistanceChange) {
+      onDistanceChange?.(null);
+      onDistanceSourceChange?.(null);
+      return;
+    }
     const controller = new AbortController();
-    void getDeliveryDistanceKm(merchantLocation, value, controller.signal)
-      .then(({ distanceKm }) => onDistanceChange(distanceKm))
-      .catch((error) => {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-        console.error('Delivery distance calculation failed:', error);
-      });
-    return () => controller.abort();
-  }, [value, merchantLocation, onDistanceChange]);
+    onDistanceChange(null);
+    onDistanceSourceChange?.('calculating');
+    const timeout = window.setTimeout(() => {
+      void getDeliveryDistanceKm(merchantLocation, value, controller.signal)
+        .then(({ distanceKm, source }) => {
+          if (controller.signal.aborted) return;
+          onDistanceChange(distanceKm);
+          onDistanceSourceChange?.(source);
+        })
+        .catch((error) => {
+          if (error instanceof DOMException && error.name === 'AbortError') return;
+          console.error('Delivery distance calculation failed:', error);
+        });
+    }, 350);
+    return () => {
+      window.clearTimeout(timeout);
+      controller.abort();
+    };
+  }, [value, merchantLocation, onDistanceChange, onDistanceSourceChange]);
 
   const handleGetCurrentLocation = useCallback(() => {
     if (!navigator.geolocation) {
-      setError('Browser tidak mendukung geolokasi');
+      setError(t('checkout.location.gpsUnsupported'));
       return;
     }
 
@@ -98,6 +121,7 @@ export function LocationPicker({
           lng: position.coords.longitude,
         };
         onChange(location);
+        onLocationSourceChange?.('gps');
         setMapCenter(location);
         
         // Notify parent to update address based on coordinates
@@ -109,7 +133,7 @@ export function LocationPicker({
       },
       (err) => {
         console.error('Geolocation error:', err);
-        setError('Gagal mendapatkan lokasi. Pastikan izin lokasi diaktifkan.');
+        setError(t('checkout.location.gpsFailed'));
         setLoading(false);
       },
       {
@@ -118,27 +142,20 @@ export function LocationPicker({
         maximumAge: 0,
       }
     );
-  }, [onChange, onLocationSelected]);
-
-  // Auto-trigger GPS on mount
-  useEffect(() => {
-    if (!autoGpsTriggered && !value && !disabled) {
-      setAutoGpsTriggered(true);
-      handleGetCurrentLocation();
-    }
-  }, [autoGpsTriggered, value, disabled, handleGetCurrentLocation]);
+  }, [onChange, onLocationSelected, onLocationSourceChange, t]);
 
   const handleMapClick = useCallback((lat: number, lng: number) => {
     if (!disabled) {
       const location = { lat, lng };
       onChange(location);
+      onLocationSourceChange?.('manual');
       
       // Notify parent to update address based on coordinates
       if (onLocationSelected) {
         onLocationSelected(lat, lng);
       }
     }
-  }, [onChange, onLocationSelected, disabled]);
+  }, [onChange, onLocationSelected, onLocationSourceChange, disabled]);
 
   return (
     <div className="space-y-3">
@@ -146,7 +163,7 @@ export function LocationPicker({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <MapPin className="h-4 w-4 text-primary" />
-          <span className="text-sm font-medium">Tentukan Lokasi Pengiriman</span>
+          <span className="text-sm font-medium">{t('checkout.address.locationTitle')}</span>
         </div>
         <div className="flex gap-2">
           <Button
@@ -155,15 +172,15 @@ export function LocationPicker({
             size="sm"
             onClick={handleGetCurrentLocation}
             disabled={loading || disabled}
-            title="Gunakan GPS untuk mendeteksi lokasi Anda saat ini"
+            title={t('checkout.location.gpsTitle')}
           >
             {loading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <>
                 <LocateFixed className="h-4 w-4 mr-1" />
-                <span className="hidden sm:inline">Lokasi Saya</span>
-                <span className="sm:hidden">GPS</span>
+                <span className="hidden sm:inline">{t('checkout.location.useGps')}</span>
+                <span className="sm:hidden">{t('checkout.location.gpsShort')}</span>
               </>
             )}
           </Button>
@@ -180,9 +197,20 @@ export function LocationPicker({
 
       {/* OpenStreetMap Container - Enhanced UI */}
       <div 
-        className="relative rounded-lg border-2 border-primary/30 overflow-hidden bg-muted shadow-sm hover:border-primary/50 transition-colors cursor-crosshair"
-        style={{ height: '280px', width: '100%', zIndex: 0 }}
+        className="relative h-[220px] overflow-hidden rounded-lg border-2 border-primary/30 bg-muted shadow-sm transition-colors hover:border-primary/50 sm:h-[280px] cursor-crosshair"
+        style={{ width: '100%', zIndex: 0 }}
       >
+        {isGoogleMapsCheckoutEnabled() && !googleMapFailed ? (
+          <GoogleLocationCanvas
+            center={mapCenter}
+            value={value}
+            disabled={disabled}
+            onSelect={(point) => handleMapClick(point.lat, point.lng)}
+            onReady={() => undefined}
+            onFailure={() => setGoogleMapFailed(true)}
+          />
+        ) : (
+        <>
         <style>
           {`
             .leaflet-container {
@@ -228,49 +256,59 @@ export function LocationPicker({
             <Marker position={[value.lat, value.lng]} />
           )}
         </MapContainer>
+        </>
+        )}
       </div>
+      {googleMapFailed && isGoogleMapsCheckoutEnabled() && (
+        <p className="text-xs text-muted-foreground" role="status">
+          Google Maps belum tersedia; peta cadangan OpenStreetMap aktif.
+        </p>
+      )}
 
-      {/* Helper text */}
-      <div className="flex items-start gap-2 p-3 rounded-lg bg-blue-50 border border-blue-200">
-        <Navigation className="h-4 w-4 text-blue-600 mt-0.5 flex-shrink-0" />
-        <div className="text-xs text-blue-700 space-y-1">
-          <p className="font-medium">Cara menggunakan peta:</p>
-          <ul className="list-disc list-inside space-y-0.5">
-            <li>Klik pada peta untuk menentukan titik pengiriman</li>
-            <li>Gunakan tombol "Lokasi Saya" untuk GPS otomatis</li>
-            <li>Geser peta untuk melihat area lain</li>
-          </ul>
-        </div>
-      </div>
+      {/* Helper text is collapsible on mobile to keep the address flow short. */}
+      <details className="group rounded-lg border border-blue-200 bg-blue-50 p-3 text-xs text-blue-700">
+        <summary className="flex cursor-pointer list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden">
+          <Navigation className="h-4 w-4 flex-shrink-0" />
+          <span>{t('checkout.location.instructions')}</span>
+          <span className="ml-auto text-blue-500 transition group-open:rotate-180">⌄</span>
+        </summary>
+        <ul className="mt-2 list-disc space-y-0.5 pl-5">
+          <li>{t('checkout.location.manualStart')}</li>
+          <li>{t('checkout.location.refine')}</li>
+        </ul>
+      </details>
+      <p className="text-xs text-muted-foreground">
+        Untuk menghitung rute dan membantu mengenali alamat, titik lokasi dapat diproses oleh Google Maps. Jika layanan tidak tersedia, aplikasi memakai layanan peta cadangan.
+      </p>
 
       {/* Location status - Enhanced */}
-      <div className="rounded-lg border-2 p-4 bg-card">
+      <div className="rounded-lg border p-3 bg-card">
         {value ? (
           <div className="space-y-3">
             <div className="flex items-center gap-2 text-primary">
               <div className="h-2 w-2 rounded-full bg-green-500 animate-pulse" />
-              <span className="text-sm font-semibold">Lokasi Dipilih</span>
+              <span className="text-sm font-semibold">{t('checkout.location.selected')}</span>
             </div>
-            <div className="grid grid-cols-2 gap-2 text-xs">
+            <div className="grid grid-cols-2 gap-2 text-[11px]">
               <div className="bg-muted p-2 rounded">
-                <p className="text-muted-foreground">Latitude</p>
+                <p className="text-muted-foreground">{t('checkout.location.latitude')}</p>
                 <p className="font-mono font-medium">{value.lat.toFixed(6)}</p>
               </div>
               <div className="bg-muted p-2 rounded">
-                <p className="text-muted-foreground">Longitude</p>
+                <p className="text-muted-foreground">{t('checkout.location.longitude')}</p>
                 <p className="font-mono font-medium">{value.lng.toFixed(6)}</p>
               </div>
             </div>
             <p className="text-xs text-muted-foreground">
-              Akurasi: ~5-10m (GPS/Peta)
+              {t('checkout.location.accuracy')}
             </p>
           </div>
         ) : (
           <div className="text-center py-4">
             <MapPin className="h-8 w-8 text-muted-foreground/50 mx-auto mb-2" />
-            <p className="text-sm font-medium text-muted-foreground">Belum ada lokasi dipilih</p>
+            <p className="text-sm font-medium text-muted-foreground">{t('checkout.location.none')}</p>
             <p className="text-xs text-muted-foreground mt-1">
-              Klik pada peta atau gunakan "Lokasi Saya" untuk memulai
+              {t('checkout.location.clickToStart')}
             </p>
           </div>
         )}

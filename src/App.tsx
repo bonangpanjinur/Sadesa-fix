@@ -3,7 +3,8 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useNavigationType } from "react-router-dom";
-import { lazy, Suspense, useEffect, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useState, type ReactNode } from "react";
+import { ThemeProvider } from "next-themes";
 import { CartProvider } from "@/contexts/CartContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { useAuth } from "@/contexts/AuthContext";
@@ -13,17 +14,21 @@ import { useCourierOrderAlarm } from "@/hooks/useCourierOrderAlarm";
 import { PWAProvider } from "@/hooks/PWAProvider";
 import { WhitelabelProvider } from "@/contexts/WhitelabelContext";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
+import { DashboardRoute } from "@/components/auth/DashboardRoute";
 import { InstallBanner } from "@/components/pwa/InstallBanner";
 import { SEO } from "@/components/SEO";
+import { FeatureTour } from "@/components/onboarding/FeatureTour";
 import { OfflineIndicator } from "@/components/pwa/OfflineIndicator";
 import { UpdatePrompt } from "@/components/pwa/UpdatePrompt";
 import { PublicFooter } from "@/components/layout/PublicFooter";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { SplashScreen } from "@/components/SplashScreen";
+import { AudioPermissionModal } from "@/components/audio/AudioPermissionModal";
 import { POSProvider } from "./contexts/POSContext";
 import { POSAccessRoute } from "@/components/pos/posPermissions";
 import { logUnhandledErrors, reportObservability } from '@/lib/observability';
 import { getRedirectPathForRoles } from '@/types/auth';
+import { supabase } from '@/integrations/supabase/client';
 import {
   PwaFileHandlerPage,
   PwaProtocolHandlerPage,
@@ -40,6 +45,7 @@ const TourismDetail = lazy(() => import("./pages/TourismDetail"));
 const CartPage = lazy(() => import("./pages/CartPage"));
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
 const PaymentConfirmationPage = lazy(() => import("./pages/PaymentConfirmationPage"));
+const GuestOrderStatusPage = lazy(() => import("./pages/GuestOrderStatusPage"));
 const SearchResultsPage = lazy(() => import("./pages/SearchResultsPage"));
 const OrdersPage = lazy(() => import("./pages/OrdersPage"));
 const AccountPage = lazy(() => import("./pages/AccountPage"));
@@ -56,11 +62,14 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const CourierDashboardPage = lazy(() => import("./pages/CourierDashboardPage"));
 const CourierEarningsPage = lazy(() => import("./pages/courier/CourierEarningsPage"));
 const CourierDepositPage = lazy(() => import("./pages/courier/CourierDepositPage"));
+const MerchantCommissionWalletPage = lazy(() => import("./pages/CommissionWalletPage").then((m) => ({ default: m.MerchantCommissionWalletPage })));
+const CourierCommissionWalletPage = lazy(() => import("./pages/CommissionWalletPage").then((m) => ({ default: m.CourierCommissionWalletPage })));
 const OrderTrackingPage = lazy(() => import("./pages/OrderTrackingPage"));
 const UnauthorizedPage = lazy(() => import("./pages/UnauthorizedPage"));
 const VillageDetailPage = lazy(() => import("./pages/VillageDetailPage"));
 const MerchantSlugResolver = lazy(() => import("./pages/MerchantSlugResolver"));
 const ShopsPage = lazy(() => import("./pages/ShopsPage"));
+const BumdesDirectoryPage = lazy(() => import("./pages/BumdesDirectoryPage"));
 const InstallPage = lazy(() => import("./pages/InstallPage"));
 const HelpPage = lazy(() => import("./pages/HelpPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
@@ -80,6 +89,8 @@ const AdminChatPage = lazy(() => import("./pages/admin/AdminChatPage"));
 const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 const AdminMerchantDetailPage = lazy(() => import("./pages/admin/AdminMerchantDetailPage"));
 const AdminMerchantsPage = lazy(() => import("./pages/admin/AdminMerchantsPage"));
+const AdminServiceProvidersPage = lazy(() => import("./pages/admin/AdminServiceProvidersPage"));
+const AdminQrisApplicationsPage = lazy(() => import("./pages/admin/AdminQrisApplicationsPage"));
 const AdminVillagesPage = lazy(() => import("./pages/admin/AdminVillagesPage"));
 const AdminVillageDetailPage = lazy(() => import("./pages/admin/AdminVillageDetailPage"));
 const AdminCouriersPage = lazy(() => import("./pages/admin/AdminCouriersPage"));
@@ -87,7 +98,9 @@ const AdminPromotionsPage = lazy(() => import("./pages/admin/AdminPromotionsPage
 const AdminCodesPage = lazy(() => import("./pages/admin/AdminCodesPage"));
 const AdminOrdersPage = lazy(() => import("./pages/admin/AdminOrdersPage"));
 const AdminUsersPage = lazy(() => import("./pages/admin/AdminUsersPage"));
+const AdminUserGeographyPage = lazy(() => import("./pages/admin/AdminUserGeographyPage"));
 const AdminReportsPage = lazy(() => import("./pages/admin/AdminReportsPage"));
+const AdminVisitorAnalyticsPage = lazy(() => import("./pages/admin/AdminVisitorAnalyticsPage"));
 const AdminRefundsPage = lazy(() => import("./pages/admin/AdminRefundsPage"));
 const AdminApprovalCenterPage = lazy(() => import("./pages/admin/AdminApprovalCenterPage"));
 const AdminDisputeCenterPage = lazy(() => import("./pages/admin/AdminDisputeCenterPage"));
@@ -97,17 +110,24 @@ const AdminWithdrawalsPage = lazy(() => import("./pages/admin/AdminWithdrawalsPa
 const AdminHalalManagementPage = lazy(() => import("./pages/admin/AdminHalalManagementPage"));
 const AdminHalalRegulationPage = lazy(() => import("./pages/admin/AdminHalalRegulationPage"));
 const AdminTransactionQuotaPage = lazy(() => import("./pages/admin/AdminTransactionQuotaPage"));
+const AdminWalletCommissionPage = lazy(() => import("./pages/admin/AdminWalletCommissionPage"));
+const AdminCommissionSettingsPage = lazy(() => import("./pages/admin/AdminCommissionSettingsPage"));
+const AdminReferralCommissionsPage = lazy(() => import("./pages/admin/AdminReferralCommissionsPage"));
 const AdminFreeQuotaPage = lazy(() => import("./pages/admin/AdminFreeQuotaPage"));
 const AdminVerifikatorCommissionsPage = lazy(() => import("./pages/admin/AdminVerifikatorCommissionsPage"));
 const AdminVerifierCommercePage = lazy(() => import("./pages/admin/AdminVerifierCommercePage"));
 const AdminFinancePage = lazy(() => import("./pages/admin/AdminFinancePage"));
 const AdminServicesPage = lazy(() => import("./pages/admin/AdminServicesPage"));
+const AdminServiceOperationsPage = lazy(() => import("./pages/admin/AdminServiceOperationsPage"));
 const AdminBannersPage = lazy(() => import("./pages/admin/AdminBannersPage"));
 const AdminBroadcastPage = lazy(() => import("./pages/admin/AdminBroadcastPage"));
 const AdminRolesPage = lazy(() => import("./pages/admin/AdminRolesPage"));
 const AdminVerifikatorTeamsPage = lazy(() => import("./pages/admin/AdminVerifikatorTeamsPage"));
 const AdminBackupPage = lazy(() => import("./pages/admin/AdminBackupPage"));
 const AdminCategoriesPage = lazy(() => import("./pages/admin/AdminCategoriesPage"));
+const AdminServiceCategoriesPage = lazy(() => import("./pages/admin/AdminServiceCategoriesPage"));
+const AdminServiceRequirementsPage = lazy(() => import("./pages/admin/AdminServiceRequirementsPage"));
+const AdminServiceCatalogDashboardPage = lazy(() => import("./pages/admin/AdminServiceCatalogDashboardPage"));
 const AdminVerifikatorWithdrawalsPage = lazy(() => import("./pages/admin/AdminVerifikatorWithdrawalsPage"));
 const AdminPOSPage = lazy(() => import("./pages/admin/AdminPOSPage"));
 const AdminRidesPage = lazy(() => import("./pages/admin/AdminRidesPage"));
@@ -116,7 +136,11 @@ const AdminAuditLogPage = lazy(() => import("./pages/admin/AdminAuditLogPage"));
 const AdminWhatsAppPage = lazy(() => import("./pages/admin/AdminWhatsAppPage"));
 const AdminApiKeysPage = lazy(() => import("./pages/admin/AdminApiKeysPage"));
 const AdminPushNotificationPage = lazy(() => import("./pages/admin/AdminPushNotificationPage"));
+const AdminPushMonitoringPage = lazy(() => import("./pages/admin/AdminPushMonitoringPage"));
+const AdminMealRecommendationsPage = lazy(() => import("./pages/admin/AdminMealRecommendationsPage"));
+const AdminPushSubscribersPage = lazy(() => import("./pages/admin/AdminPushSubscribersPage"));
 const AdminPwaDevicesPage = lazy(() => import("./pages/admin/AdminPwaDevicesPage"));
+const AdminLoginActivityPage = lazy(() => import("./pages/admin/AdminLoginActivityPage"));
 const AdminOrderFraudBlocksPage = lazy(() => import("./pages/admin/AdminOrderFraudBlocksPage"));
 const AdminCashbackPage = lazy(() => import("./pages/admin/AdminCashbackPage"));
 const AdminIklanPage = lazy(() => import("./pages/admin/AdminIklanPage"));
@@ -127,8 +151,14 @@ const AdminSEOPage = lazy(() => import("./pages/admin/AdminSEOPage"));
 const AdminExpeditionProvidersPage = lazy(() => import("./pages/admin/AdminExpeditionProvidersPage"));
 const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
+const ServiceOfferingDetailsPage = lazy(() => import("./pages/ServiceOfferingDetailsPage"));
 const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
+const ServiceProviderPayoutPage = lazy(() => import("./pages/ServiceProviderPayoutPage"));
+const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
+const ServiceProviderRegistrationPage = lazy(() => import("./pages/ServiceProviderRegistrationPage"));
+const AdminServiceOfferingsPage = lazy(() => import("./pages/admin/AdminServiceOfferingsPage"));
+const ServiceProviderDetailPage = lazy(() => import("./pages/ServiceProviderDetailPage"));
 
 // Courier Pages
 const CourierHistoryPage = lazy(() => import("./pages/courier/CourierHistoryPage"));
@@ -168,7 +198,6 @@ const MerchantAnalyticsPage = lazy(() => import("./pages/merchant/MerchantAnalyt
 const MerchantReviewsPage = lazy(() => import("./pages/merchant/MerchantReviewsPage"));
 const MerchantPromoPage = lazy(() => import("./pages/merchant/MerchantPromoPage"));
 const MerchantWithdrawalPage = lazy(() => import("./pages/merchant/MerchantWithdrawalPage"));
-const MerchantSubscriptionPage = lazy(() => import("./pages/merchant/MerchantSubscriptionPage"));
 const MerchantFlashSalePage = lazy(() => import("./pages/merchant/MerchantFlashSalePage"));
 const MerchantVouchersPage = lazy(() => import("./pages/merchant/MerchantVouchersPage"));
 const MerchantScheduledPromoPage = lazy(() => import("./pages/merchant/MerchantScheduledPromoPage"));
@@ -187,6 +216,7 @@ const MerchantInsightPage = lazy(() => import("./pages/merchant/MerchantInsightP
 const MerchantIklanPage = lazy(() => import("./pages/merchant/MerchantIklanPage"));
 const MerchantGalleryPage = lazy(() => import("./pages/merchant/MerchantGalleryPage"));
 const MerchantFinancePage = lazy(() => import("./pages/merchant/MerchantFinancePage"));
+const MerchantFinancialStatementPage = lazy(() => import("./pages/merchant/MerchantFinancialStatementPage"));
 const MerchantStockPage = lazy(() => import("./pages/merchant/MerchantStockPage"));
 const MerchantBundlePage = lazy(() => import("./pages/merchant/MerchantBundlePage"));
 const MerchantPreOrderPage = lazy(() => import("./pages/merchant/MerchantPreOrderPage"));
@@ -259,6 +289,8 @@ function LegacyPOSRedirect() {
 const DesaDashboardPage = lazy(() => import("./pages/desa/DesaDashboardPage"));
 const DesaChatPage = lazy(() => import("./pages/desa/DesaChatPage"));
 const DesaMerchantPage = lazy(() => import("./pages/desa/DesaMerchantPage"));
+const DesaBumdesPage = lazy(() => import("./pages/desa/DesaBumdesPage"));
+const DesaBumdesFinancialPage = lazy(() => import("./pages/desa/DesaBumdesFinancialPage"));
 const DesaTourismPage = lazy(() => import("./pages/desa/DesaTourismPage"));
 const DesaEkonomiPage = lazy(() => import("./pages/desa/DesaEkonomiPage"));
 const DesaEventPage = lazy(() => import("./pages/desa/DesaEventPage"));
@@ -271,9 +303,11 @@ const DesaProfilPage = lazy(() => import("./pages/desa/DesaProfilPage"));
 const DesaPaketWisataPage = lazy(() => import("./pages/desa/DesaPaketWisataPage"));
 const DesaPemanduPage = lazy(() => import("./pages/desa/DesaPemanduPage"));
 const DesaLaporanKeuanganPage = lazy(() => import("./pages/desa/DesaLaporanKeuanganPage"));
+const DesaReferralEarningsPage = lazy(() => import("./pages/desa/DesaReferralEarningsPage"));
 
 // P3: Buyer Tourism Booking
 const TourismBookingPage = lazy(() => import("./pages/buyer/TourismBookingPage"));
+const TourismBookingsPage = lazy(() => import("./pages/buyer/TourismBookingsPage"));
 
 // Buyer Pages
 const CashbackPage = lazy(() => import("./pages/buyer/CashbackPage"));
@@ -375,7 +409,8 @@ function RedirectHandler() {
 
 // S3-05: Restok wishlist notification (inside auth context)
 function RestockNotificationHandler() {
-  useRestockNotification();
+  const { roles } = useAuth();
+  useRestockNotification(roles.includes('buyer'));
   return null;
 }
 
@@ -394,24 +429,59 @@ function ObservabilityBootstrap() {
 function HomeRoute() {
   const location = useLocation();
   const navigationType = useNavigationType();
-  const { user, roles, loading, rolesLoading } = useAuth();
+  const { user, roles, loading, rolesLoading, merchantRoleRecoveryLoading } = useAuth();
+  const addressUserId = user?.id;
+  const [addressStatus, setAddressStatus] = useState<'checking' | 'complete' | 'incomplete' | 'error'>('checking');
   const skipRoleRedirect = (location.state as { skipRoleRedirect?: boolean } | null)?.skipRoleRedirect === true;
   const isManualHomeNavigation = manualHomeNavigationKeys.has(location.key)
     || (skipRoleRedirect && navigationType !== 'POP');
-  const query = new URLSearchParams(location.search);
   const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
-  const isRecoveryCallback = query.has('code') || hash.get('type') === 'recovery';
+  // Signup confirmation and password recovery can both use a PKCE `code`.
+  // Recovery links are sent directly to /reset-password, so only legacy
+  // recovery callbacks that land on the home route need redirecting here.
+  const isRecoveryCallback = hash.get('type') === 'recovery';
 
   useEffect(() => {
     if (skipRoleRedirect && navigationType !== 'POP') {
       manualHomeNavigationKeys.add(location.key);
     }
   }, [location.key, navigationType, skipRoleRedirect]);
+  useEffect(() => {
+    if (!addressUserId) {
+      setAddressStatus('complete');
+      return;
+    }
+
+    let cancelled = false;
+    setAddressStatus('checking');
+    void supabase
+      .from('profiles')
+      .select('province_id, city_id, district_id, village_id')
+      .eq('user_id', addressUserId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        if (error) {
+          console.warn('Unable to verify profile address on home route:', error);
+          setAddressStatus('error');
+          return;
+        }
+        setAddressStatus(data?.province_id && data?.city_id && data?.district_id && data?.village_id
+          ? 'complete'
+          : 'incomplete');
+      });
+
+    return () => { cancelled = true; };
+  }, [addressUserId]);
 
   if (isRecoveryCallback) {
     return <Navigate to={`/reset-password${location.search}${location.hash}`} replace />;
   }
-  if (loading || (user && rolesLoading)) return <PageLoading />;
+  if (loading || (user && (rolesLoading || merchantRoleRecoveryLoading))) return <PageLoading />;
+  if (user && addressStatus === 'checking') return <PageLoading />;
+  if (user && addressStatus === 'incomplete') {
+    return <Navigate to="/account?completeAddress=1" state={{ reason: 'profile_address_required' }} replace />;
+  }
   if (user && !isManualHomeNavigation) {
     const dashboardPath = getRedirectPathForRoles(roles);
     if (dashboardPath !== '/') return <Navigate to={dashboardPath} replace />;
@@ -446,13 +516,13 @@ function RouteTransition({ children }: { children: ReactNode }) {
 }
 
 function CheckoutRoute() {
-  const { user } = useAuth();
-  return user ? <CheckoutPage /> : <CheckoutInfoPage />;
+  return <CheckoutPage />;
 }
 
 const App = () => (
-  <SplashScreen>
-    <ErrorBoundary>
+  <ThemeProvider attribute="class" defaultTheme="light" forcedTheme="light">
+    <SplashScreen>
+      <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <AuthProvider>
@@ -463,6 +533,7 @@ const App = () => (
               <PWAProvider>
               <Toaster />
               <Sonner />
+              <AudioPermissionModal />
               <OfflineIndicator />
               <RestockNotificationHandler />
               <ObservabilityBootstrap />
@@ -486,9 +557,15 @@ const App = () => (
                   <TourismBookingPage />
                 </ProtectedRoute>
               } />
+              <Route path="/tourism/bookings" element={
+                <ProtectedRoute>
+                  <TourismBookingsPage />
+                </ProtectedRoute>
+              } />
               <Route path="/village/:id" element={<VillageDetailPage />} />
               <Route path="/merchant/:slugOrId" element={<MerchantSlugResolver />} />
               <Route path="/shops" element={<ShopsPage />} />
+              <Route path="/bumdes" element={<BumdesDirectoryPage />} />
               <Route path="/search" element={<SearchResultsPage />} />
               <Route path="/auth" element={<AuthPage />} />
               {/* T-04: Redirect alias URL login yang umum */}
@@ -522,7 +599,17 @@ const App = () => (
               <Route path="/file-handler" element={<PwaFileHandlerPage />} />
               <Route path="/protocol-handler" element={<PwaProtocolHandlerPage />} />
               <Route path="/services" element={<ServicesPage />} />
+              <Route path="/services/provider/register" element={<ServiceProviderRegistrationPage />} />
+              <Route path="/services/:listingId" element={<ServiceOfferingDetailsPage />} />
               <Route path="/services/requests" element={<ServiceRequestsPage />} />
+              <Route path="/services/provider/payout" element={
+                <ProtectedRoute allowedRoles={['service_provider']}>
+                  <ServiceProviderPayoutPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/services/provider-listings" element={<ServiceProviderListingsPage />} />
+              <Route path="/admin/services/offerings" element={<AdminServiceOfferingsPage />} />
+              <Route path="/services/providers/:profileId" element={<ServiceProviderDetailPage />} />
               <Route path="/services/provider-history" element={
                 <ProtectedRoute allowedRoles={['service_provider']}>
                   <ServiceProviderHistoryPage />
@@ -543,15 +630,16 @@ const App = () => (
               <Route path="/email-confirmation" element={<EmailConfirmationPage />} />
               <Route path="/unauthorized" element={<UnauthorizedPage />} />
 
+              {/* Generic dashboard entrypoint: route users to their role workspace. */}
+              <Route path="/dashboard" element={<DashboardRoute />} />
+
               {/* Protected buyer routes */}
               <Route path="/cart" element={<CartPage />} />
               <Route path="/checkout-info" element={<CheckoutInfoPage />} />
               <Route path="/checkout" element={<CheckoutRoute />} />
-              <Route path="/payment/:orderId" element={
-                <ProtectedRoute>
-                  <PaymentConfirmationPage />
-                </ProtectedRoute>
-              } />
+              <Route path="/payment/:orderId" element={<PaymentConfirmationPage />} />
+              <Route path="/guest-orders/:orderId" element={<GuestOrderStatusPage />} />
+              <Route path="/guest-order/:orderId" element={<GuestOrderStatusPage />} />
               <Route path="/orders" element={
                 <ProtectedRoute>
                   <OrdersPage />
@@ -568,6 +656,11 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/account" element={
+                <ProtectedRoute>
+                  <AccountPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/profile" element={
                 <ProtectedRoute>
                   <AccountPage />
                 </ProtectedRoute>
@@ -612,6 +705,11 @@ const App = () => (
               <Route path="/courier/deposit" element={
                 <ProtectedRoute>
                   <CourierDepositPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/courier/commission-wallet" element={
+                <ProtectedRoute>
+                  <CourierCommissionWalletPage />
                 </ProtectedRoute>
               } />
               <Route path="/courier/chat" element={
@@ -732,6 +830,16 @@ const App = () => (
                     <AdminMerchantsPage />
                   </ProtectedRoute>
                 } />
+                <Route path="/admin/service-providers" element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <AdminServiceProvidersPage />
+                  </ProtectedRoute>
+                } />
+                <Route path="/admin/qris-applications" element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <AdminQrisApplicationsPage />
+                  </ProtectedRoute>
+                } />
                 <Route path="/admin/halal" element={
                   <ProtectedRoute allowedRoles={['admin']}>
                     <AdminHalalManagementPage />
@@ -778,7 +886,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/admin/orders" element={
-                <ProtectedRoute allowedRoles={['admin']}>
+                <ProtectedRoute allowedRoles={['admin', 'super_admin']}>
                   <AdminOrdersPage />
                 </ProtectedRoute>
               } />
@@ -787,9 +895,19 @@ const App = () => (
                   <AdminUsersPage />
                 </ProtectedRoute>
               } />
+              <Route path="/admin/users/geography" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminUserGeographyPage />
+                </ProtectedRoute>
+              } />
               <Route path="/admin/reports" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminReportsPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/visitor-analytics" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminVisitorAnalyticsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/refunds" element={
@@ -827,6 +945,21 @@ const App = () => (
                   <AdminTransactionQuotaPage />
                 </ProtectedRoute>
               } />
+              <Route path="/admin/wallet-commissions" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminWalletCommissionPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/commission-settings" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminCommissionSettingsPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/referral-commissions" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminReferralCommissionsPage />
+                </ProtectedRoute>
+              } />
               <Route path="/admin/free-quota" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminFreeQuotaPage />
@@ -850,6 +983,26 @@ const App = () => (
               <Route path="/admin/services" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminServicesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/operations" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceOperationsPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/categories" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceCategoriesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/catalog" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceCatalogDashboardPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/requirements" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceRequirementsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/banners" element={
@@ -938,6 +1091,11 @@ const App = () => (
                   <AdminPwaDevicesPage />
                 </ProtectedRoute>
               } />
+              <Route path="/admin/login-activity" element={
+                <ProtectedRoute allowedRoles={["admin"]}>
+                  <AdminLoginActivityPage />
+                </ProtectedRoute>
+              } />
               <Route path="/admin/fraud-blocks" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminOrderFraudBlocksPage />
@@ -946,6 +1104,21 @@ const App = () => (
               <Route path="/admin/push-notification" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminPushNotificationPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/push-monitoring" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPushMonitoringPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/meal-recommendations" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminMealRecommendationsPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/push-subscribers" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPushSubscribersPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/cashback" element={
@@ -1096,6 +1269,11 @@ const App = () => (
                   <MerchantFinancePage />
                 </ProtectedRoute>
               } />
+              <Route path="/merchant/financial-statement" element={
+                <ProtectedRoute allowedRoles={['merchant']}>
+                  <MerchantFinancialStatementPage />
+                </ProtectedRoute>
+              } />
               <Route path="/merchant/stock" element={
                 <ProtectedRoute>
                   <MerchantStockPage />
@@ -1103,7 +1281,12 @@ const App = () => (
               } />
               <Route path="/merchant/subscription" element={
                 <ProtectedRoute>
-                  <MerchantSubscriptionPage />
+                  <Navigate to="/merchant/wallet" replace />
+                </ProtectedRoute>
+              } />
+              <Route path="/merchant/wallet" element={
+                <ProtectedRoute>
+                  <MerchantCommissionWalletPage />
                 </ProtectedRoute>
               } />
               <Route path="/merchant/flash-sale" element={
@@ -1243,6 +1426,36 @@ const App = () => (
                   <DesaDonasiPage />
                 </ProtectedRoute>
               } />
+              <Route path="/desa/bumdes" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/orders" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/products" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/stores" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/transactions" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesFinancialPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/reports" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesFinancialPage />
+                </ProtectedRoute>
+              } />
               {/* P1.4: Verifikasi merchant oleh admin desa */}
               <Route path="/desa/merchants" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
@@ -1268,6 +1481,11 @@ const App = () => (
               <Route path="/desa/laporan-keuangan" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaLaporanKeuanganPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/komisi-referral" element={
+                <ProtectedRoute allowedRoles={['admin_desa']}>
+                  <DesaReferralEarningsPage />
                 </ProtectedRoute>
               } />
 
@@ -1345,6 +1563,7 @@ const App = () => (
               </Routes>
               </RouteTransition>
                 </Suspense>
+            <FeatureTour />
             <PublicFooter />
           </BrowserRouter>
               </PWAProvider>
@@ -1354,8 +1573,9 @@ const App = () => (
     </AuthProvider>
   </TooltipProvider>
       </QueryClientProvider>
-    </ErrorBoundary>
-  </SplashScreen>
+      </ErrorBoundary>
+    </SplashScreen>
+  </ThemeProvider>
 );
 
 export default App;

@@ -20,20 +20,22 @@ describe('merchant operational feedback contract', () => {
   });
 
   it('shows loading, retryable error, and valid empty states for order items and proof', () => {
+    expect(ordersPage.match(/<DialogDescription/g)).toHaveLength(3);
     expect(ordersPage).toContain('Memuat item pesanan...');
     expect(ordersPage).toContain('orderItemsQuery.isError');
     expect(ordersPage).toContain('onRetry={() => void orderItemsQuery.refetch()}');
     expect(ordersPage).toContain('Belum ada item pesanan yang dapat ditampilkan.');
     expect(ordersPage).toContain('Memuat bukti pembayaran...');
     expect(ordersPage).toContain('onRetry={() => void paymentProofQuery.refetch()}');
+    expect(ordersPage).toContain('minta pembeli mengunggah ulang bukti pembayaran');
     expect(ordersPage).toContain('orderItemsQuery.isError || orderItems.length === 0');
   });
 
   it('does not turn finance query failures into a valid zero report and provides retry', () => {
     expect(financePage).toContain('if (error) throw error;');
-    expect(financePage).toContain('if (isError)');
+    expect(financePage).toContain('if (query.isError)');
     expect(financePage).toContain('<MerchantCardError');
-    expect(financePage).toContain('onRetry={() => void refetch()}');
-    expect(financePage).toContain('Belum ada pesanan selesai dalam {period} bulan terakhir.');
+    expect(financePage).toContain('onRetry={() => void query.refetch()}');
+    expect(financePage).toContain('Belum ada transaksi yang cocok');
   });
 });

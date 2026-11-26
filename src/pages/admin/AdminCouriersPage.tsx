@@ -18,6 +18,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { approveCourier, rejectCourier } from '@/lib/adminApi';
 import { createCourierDocumentSignedUrl } from '@/lib/courierDocuments';
+import { isCourierOnline } from '@/lib/courierPresence';
 
 interface CourierRow {
   id: string;
@@ -82,6 +83,7 @@ export default function AdminCouriersPage() {
     queryKey: ['admin-couriers-list'],
     queryFn: fetchCouriersData,
     staleTime: 30_000,
+    refetchInterval: 30_000,
   });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['admin-couriers-list'] });
@@ -134,10 +136,10 @@ export default function AdminCouriersPage() {
     }
   };
 
-  const getStatusBadge = (regStatus: string, status: string, isAvailable: boolean) => {
+  const getStatusBadge = (regStatus: string, status: string, isAvailable: boolean, lastLocationUpdate: string | null) => {
     if (regStatus === 'PENDING') return <Badge variant="secondary" className="bg-amber-100 text-amber-700 hover:bg-amber-100 border-amber-200">Menunggu</Badge>;
     if (regStatus === 'REJECTED') return <Badge variant="destructive">Ditolak</Badge>;
-    if (status === 'ACTIVE' && isAvailable) return <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-emerald-200">Online</Badge>;
+    if (status === 'ACTIVE' && isCourierOnline(isAvailable, lastLocationUpdate)) return <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-emerald-200">Online</Badge>;
     if (status === 'ACTIVE') return <Badge variant="outline" className="text-muted-foreground">Offline</Badge>;
     return <Badge variant="outline" className="bg-slate-100 text-slate-500">Nonaktif</Badge>;
   };
@@ -209,7 +211,7 @@ export default function AdminCouriersPage() {
     {
       key: 'status',
       header: 'Status',
-      render: (item: CourierRow) => getStatusBadge(item.registration_status, item.status, item.is_available),
+      render: (item: CourierRow) => getStatusBadge(item.registration_status, item.status, item.is_available, item.last_location_update),
     },
     {
       key: 'last_active',
@@ -297,7 +299,7 @@ export default function AdminCouriersPage() {
           <div className="flex flex-col">
             <h2 className="text-lg font-bold">Daftar Ojek</h2>
             <span className="text-muted-foreground text-xs">
-              {couriers.length} ojek terdaftar • {couriers.filter(c => c.is_available).length} online
+              {couriers.length} ojek terdaftar • {couriers.filter(c => isCourierOnline(c.is_available, c.last_location_update)).length} online
             </span>
           </div>
         </div>

@@ -1,16 +1,30 @@
-project_id = "ygozkcyazayubjicagej"
+project_id = "xqdbnlcvboelvkdotilj"
 
 [functions.wilayah-proxy]
+verify_jwt = false
+
+[functions.track-visitor]
+# The function accepts anonymous page views and validates optional user tokens itself.
+verify_jwt = false
+
+[functions.google-maps]
+# Public/guest checkout calls are rate-limited inside the handler before any
+# billable Google request. Do not enable gateway JWT verification for anon keys.
 verify_jwt = false
 
 [functions.assign-courier]
 verify_jwt = true
 
 [functions.push-subscription]
-verify_jwt = true
+# The handler validates the user token with auth.getUser() and returns CORS-aware errors.
+verify_jwt = false
 
 [functions.send-push-notification]
 verify_jwt = true
+
+[functions.process-notification-queue]
+# The handler validates WORKER_CRON_SECRET before accessing the service-role-backed queue.
+verify_jwt = false
 
 [functions.xendit-payment]
 verify_jwt = true
@@ -21,5 +35,25 @@ verify_jwt = false
 [functions.admin-create-user]
 verify_jwt = true
 
+[functions.gdc-qris-mpm]
+# The function requires a logged-in user and independently checks the user/admin role.
+verify_jwt = true
+
+[functions.gdc-qris-reconcile]
+# pg_cron/pg_net calls this worker with the dedicated CRON_SECRET header.
+# It must not use a service-role JWT as its scheduler credential.
+verify_jwt = false
+
 [functions.admin-delete-user]
+verify_jwt = true
+
+[functions.gdc-webhook]
+verify_jwt = false
+
+[functions.gdc-tourism-payment]
+# Buyer authentication is required; the function also validates user ownership itself.
+verify_jwt = true
+
+[functions.gdc-payout]
+# Finance/admin JWT is required; handler repeats user/admin checks before any provider call.
 verify_jwt = true

@@ -1,7 +1,8 @@
 import { supabase } from '@/integrations/supabase/client';
 import { observe, reportObservability } from '@/lib/observability';
+import { fitImageDimensions, type ImageCompressionOptions } from '@/lib/imageCompression';
 
-export type StorageBucket = 'products' | 'product-images' | 'tourism-images' | 'profile-images' | 'merchant-images' | 'promotions' | 'pod-images' | 'village-images' | 'payment-proofs' | 'admin-assets';
+export type StorageBucket = 'products' | 'product-images' | 'tourism-images' | 'profile-images' | 'merchant-images' | 'qris-merchant-static' | 'promotions' | 'pod-images' | 'village-images' | 'payment-proofs' | 'admin-assets';
 
 interface UploadOptions {
   bucket: StorageBucket;
@@ -14,6 +15,7 @@ interface UploadOptions {
 
 interface UploadResult {
   url: string | null;
+  path: string | null;
   error: string | null;
 }
 
@@ -24,9 +26,8 @@ export async function uploadFile({ bucket, path, file, fileName, upsert = false 
   const context = { bucket, fileType: file.type || 'unknown', sizeBytes: file.size };
   try {
     return await observe('upload', 'file_upload', async () => {
-    // Settings images use a stable name so repeated saves replace the same
-    // object instead of accumulating orphaned files. Other callers retain the
-    // existing unique-file behavior.
+    // Callers may pass a stable filename when overwriting is desired;
+    // otherwise each upload receives a unique object name.
     const fileExt = file.name.split('.').pop()?.toLowerCase() || 'jpg';
     const objectName = fileName
       ? `${path}/${fileName}`
@@ -46,11 +47,11 @@ export async function uploadFile({ bucket, path, file, fileName, upsert = false 
       .from(bucket)
       .getPublicUrl(objectName);
 
-    return { url: urlData.publicUrl, error: null };
+    return { url: urlData.publicUrl, path: objectName, error: null };
     }, context);
   } catch (err) {
     reportObservability('upload', 'file_upload_result_error', 'error', context, err);
-    return { url: null, error: 'Gagal mengupload file' };
+    return { url: null, path: null, error: err instanceof Error ? err.message : 'Gagal mengupload file' };
   }
 }
 
@@ -61,11 +62,14 @@ export async function deleteFile(bucket: StorageBucket, url: string): Promise<bo
   try {
     reportObservability('upload', 'file_delete_started', 'info', { bucket });
     // Extract path from URL
-    const urlObj = new URL(url);
-    const pathParts = urlObj.pathname.split(`/storage/v1/object/public/${bucket}/`);
-    if (pathParts.length < 2) return false;
-    
-    const filePath = decodeURIComponent(pathParts[1]);
+    let filePath = url;
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      const urlObj = new URL(url);
+      const pathParts = urlObj.pathname.split(`/storage/v1/object/public/${bucket}/`);
+      if (pathParts.length < 2) return false;
+      filePath = decodeURIComponent(pathParts[1]);
+    }
+    if (!filePath || filePath.startsWith('/') || filePath.includes('..')) return false;
     
     const { error } = await supabase.storage
       .from(bucket)
@@ -101,10 +105,26 @@ export function validateFile(file: File, maxSizeMB: number = 5): string | null {
 /**
  * Compress image before upload
  */
-export async function compressImage(file: File, maxWidth: number = 1200, quality: number = 0.8): Promise<File> {
+export async function compressImage(
+  file: File,
+  optionsOrMaxWidth: ImageCompressionOptions | number = 1200,
+  legacyQuality: number = 0.8,
+): Promise<File> {
+  const options: ImageCompressionOptions = typeof optionsOrMaxWidth === 'number'
+    ? { maxWidth: optionsOrMaxWidth, quality: legacyQuality }
+    : optionsOrMaxWidth;
+  const maxWidth = options.maxWidth ?? 1200;
+  const maxHeight = options.maxHeight;
+  const quality = options.quality ?? 0.8;
+  const minSizeBytes = options.minSizeBytes ?? 500 * 1024;
+  const force = options.force ?? false;
+  const outputFormat = options.outputFormat ?? 'jpeg';
+  const mimeType = outputFormat === 'png' ? 'image/png' : 'image/jpeg';
+
   return new Promise((resolve) => {
-    // If file is small enough or not compressible, return as-is
-    if (file.size < 500 * 1024 || file.type === 'image/gif') {
+    // Keep current behavior for general uploads unless a caller explicitly
+    // requests compression. Forced compression converts GIFs to a static JPEG.
+    if (!force && (file.size < minSizeBytes || file.type === 'image/gif')) {
       resolve(file);
       return;
     }
@@ -114,13 +134,7 @@ export async function compressImage(file: File, maxWidth: number = 1200, quality
     const ctx = canvas.getContext('2d');
 
     img.onload = () => {
-      let { width, height } = img;
-      
-      // Scale down if larger than maxWidth
-      if (width > maxWidth) {
-        height = (height * maxWidth) / width;
-        width = maxWidth;
-      }
+      const { width, height } = fitImageDimensions(img.width, img.height, { maxWidth, maxHeight });
 
       canvas.width = width;
       canvas.height = height;
@@ -131,7 +145,7 @@ export async function compressImage(file: File, maxWidth: number = 1200, quality
         (blob) => {
           if (blob) {
             const compressedFile = new File([blob], file.name, {
-              type: 'image/jpeg',
+              type: mimeType,
               lastModified: Date.now(),
             });
             resolve(compressedFile);
@@ -139,7 +153,7 @@ export async function compressImage(file: File, maxWidth: number = 1200, quality
             resolve(file);
           }
         },
-        'image/jpeg',
+        mimeType,
         quality
       );
       URL.revokeObjectURL(img.src);

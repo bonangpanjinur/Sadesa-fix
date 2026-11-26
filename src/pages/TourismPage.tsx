@@ -1,32 +1,125 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { MapPin, Search, SlidersHorizontal, ArrowUpDown, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsUpDown, List, Map as MapIcon, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
-import { TourismCard } from '@/components/TourismCard';
+import { TourismCardCompact } from '@/components/explore/TourismCardCompact';
+import { TourismMap } from '@/components/village/TourismMap';
 import { Skeleton } from '@/components/ui/skeleton';
 import { fetchTourism, fetchVillages } from '@/lib/api';
-import { useUserLocation, sortByDistance } from '@/hooks/useUserLocation';
-import { Badge } from '@/components/ui/badge';
+import { calculateDistance, useUserLocation } from '@/hooks/useUserLocation';
 import { Button } from '@/components/ui/button';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { cn } from '@/lib/utils';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { filterTourismByLocation, getTourismLocationOptions, type TourismLocationSelection } from '@/lib/tourismLocationFilters';
 import type { Tourism, Village } from '@/types';
 
 type SortMode = 'nearest' | 'popular' | 'newest';
+type ViewMode = 'list' | 'map';
+type Radius = 'all' | '1' | '3' | '5' | '10';
+
+function hasTourismCoordinates(tourism: Tourism) {
+  return Number.isFinite(tourism.locationLat)
+    && Number.isFinite(tourism.locationLng)
+    && (tourism.locationLat !== 0 || tourism.locationLng !== 0);
+}
+
+interface LocationComboboxProps {
+  label: string;
+  placeholder: string;
+  searchPlaceholder: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  displayValue?: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}
+
+function LocationCombobox({
+  label,
+  placeholder,
+  searchPlaceholder,
+  value,
+  displayValue,
+  options,
+  disabled = false,
+  onChange,
+}: LocationComboboxProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-label={label}
+          aria-expanded={open}
+          disabled={disabled}
+          className="h-9 w-full justify-between gap-1.5 rounded-lg border-[#e4eae2] bg-white px-2.5 text-left text-xs font-medium text-[#425349]"
+        >
+          <span className="truncate">{displayValue || value || placeholder}</span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#75857a]" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+        <Command>
+          <CommandInput placeholder={searchPlaceholder} />
+          <CommandList>
+            <CommandEmpty>{options.length ? `${label} tidak ditemukan.` : `Belum ada pilihan ${label.toLocaleLowerCase('id')}.`}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                value="semua"
+                keywords={[placeholder]}
+                onSelect={() => {
+                  onChange('');
+                  setOpen(false);
+                }}
+              >
+                <Check className={cn('mr-2 h-4 w-4', value ? 'opacity-0' : 'opacity-100')} aria-hidden="true" />
+                {placeholder}
+              </CommandItem>
+              {options.map((option) => (
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  keywords={option.label === option.value ? undefined : [option.label]}
+                  onSelect={() => {
+                    onChange(option.value);
+                    setOpen(false);
+                  }}
+                >
+                  <Check className={cn('mr-2 h-4 w-4', value === option.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+                  <span className="truncate">{option.label}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 export default function TourismPage() {
   const { location: userLocation } = useUserLocation();
   const [search, setSearch] = useState('');
-  const [selectedVillage, setSelectedVillage] = useState<string>('all');
+  const [selectedProvince, setSelectedProvince] = useState('');
+  const [selectedRegency, setSelectedRegency] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
+  const [selectedVillage, setSelectedVillage] = useState('all');
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
-  const [sortMode, setSortMode] = useState<SortMode>(userLocation ? 'nearest' : 'popular');
+  const [sortMode, setSortMode] = useState<SortMode>(() => (
+    userLocation && userLocation.source !== 'default' ? 'nearest' : 'popular'
+  ));
+  const [viewMode, setViewMode] = useState<ViewMode>('list');
+  const [radius, setRadius] = useState<Radius>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const hasGpsLocation = Boolean(userLocation && userLocation.source !== 'default');
 
   const { data: tourismSpots = [], isLoading: tourismLoading } = useQuery<Tourism[]>({
     queryKey: ['tourism-spots'],
@@ -41,195 +134,311 @@ export default function TourismPage() {
   });
 
   const loading = tourismLoading || villagesLoading;
-
-  // Extract all unique facilities
+  const locationSelection = useMemo<TourismLocationSelection>(() => ({
+    province: selectedProvince,
+    regency: selectedRegency,
+    district: selectedDistrict,
+    villageId: selectedVillage === 'all' ? '' : selectedVillage,
+  }), [selectedProvince, selectedRegency, selectedDistrict, selectedVillage]);
+  const locationOptions = useMemo(
+    () => getTourismLocationOptions(villages, tourismSpots, locationSelection),
+    [villages, tourismSpots, locationSelection],
+  );
   const allFacilities = useMemo(() => {
-    const set = new Set<string>();
-    tourismSpots.forEach(t => t.facilities?.forEach(f => set.add(f)));
-    return Array.from(set).sort();
+    const facilities = new Set<string>();
+    tourismSpots.forEach((tourism) => tourism.facilities?.forEach((facility) => facilities.add(facility)));
+    return Array.from(facilities).sort((a, b) => a.localeCompare(b, 'id'));
   }, [tourismSpots]);
 
-  const toggleFacility = (f: string) => {
-    setSelectedFacilities(prev =>
-      prev.includes(f) ? prev.filter(x => x !== f) : [...prev, f]
-    );
-  };
-
-  // Filter & sort
   const filteredTourism = useMemo(() => {
     let result = tourismSpots;
+    const query = search.trim().toLocaleLowerCase('id');
 
-    // Search
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(t =>
-        t.name.toLowerCase().includes(q) ||
-        t.description.toLowerCase().includes(q) ||
-        t.villageName.toLowerCase().includes(q)
-      );
+    if (query) {
+      result = result.filter((tourism) => (
+        tourism.name.toLocaleLowerCase('id').includes(query)
+        || tourism.description.toLocaleLowerCase('id').includes(query)
+        || tourism.villageName.toLocaleLowerCase('id').includes(query)
+      ));
     }
-
-    // Village filter
-    if (selectedVillage !== 'all') {
-      result = result.filter(t => t.villageId === selectedVillage);
-    }
-
-    // Facilities filter
+    result = filterTourismByLocation(result, villages, locationSelection);
     if (selectedFacilities.length > 0) {
-      result = result.filter(t =>
-        selectedFacilities.every(f => t.facilities?.includes(f))
-      );
+      result = result.filter((tourism) => selectedFacilities.every((facility) => tourism.facilities?.includes(facility)));
+    }
+    if (radius !== 'all') {
+      result = hasGpsLocation && userLocation
+        ? result.filter((tourism) => hasTourismCoordinates(tourism)
+          && calculateDistance(userLocation.lat, userLocation.lng, tourism.locationLat, tourism.locationLng) <= Number(radius))
+        : [];
     }
 
-    // Sort
-    if (sortMode === 'nearest' && userLocation) {
-      result = sortByDistance(result, userLocation.lat, userLocation.lng);
+    if (sortMode === 'nearest' && hasGpsLocation && userLocation) {
+      result = [...result].sort((a, b) => {
+        const hasPointA = hasTourismCoordinates(a);
+        const hasPointB = hasTourismCoordinates(b);
+        if (hasPointA !== hasPointB) return hasPointA ? -1 : 1;
+        if (!hasPointA) return 0;
+        return calculateDistance(userLocation.lat, userLocation.lng, a.locationLat, a.locationLng)
+          - calculateDistance(userLocation.lat, userLocation.lng, b.locationLat, b.locationLng);
+      });
     } else if (sortMode === 'popular') {
       result = [...result].sort((a, b) => (b.viewCount || 0) - (a.viewCount || 0));
-    } else {
-      // newest – no specific sort field, keep default order
+    } else if (sortMode === 'newest') {
+      result = [...result].sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
     }
-
     return result;
-  }, [tourismSpots, search, selectedVillage, selectedFacilities, sortMode, userLocation]);
+  }, [tourismSpots, villages, search, locationSelection, selectedFacilities, sortMode, userLocation, radius, hasGpsLocation]);
 
-  const hasActiveFilters = search || selectedVillage !== 'all' || selectedFacilities.length > 0;
+  const selectedVillageData = villages.find((village) => village.id === selectedVillage);
+  const villageCenter = selectedVillageData
+    && selectedVillageData.locationLat != null
+    && selectedVillageData.locationLng != null
+    && Number.isFinite(selectedVillageData.locationLat)
+    && Number.isFinite(selectedVillageData.locationLng)
+    && (selectedVillageData.locationLat !== 0 || selectedVillageData.locationLng !== 0)
+    ? {
+      name: selectedVillageData.name,
+      lat: selectedVillageData.locationLat,
+      lng: selectedVillageData.locationLng,
+      image: selectedVillageData.image,
+    }
+    : null;
 
+  const hasActiveFilters = Boolean(search.trim() || selectedProvince || selectedRegency || selectedDistrict || selectedVillage !== 'all' || selectedFacilities.length || radius !== 'all');
+  const activeFilterCount = Number(Boolean(selectedProvince)) + Number(Boolean(selectedRegency)) + Number(Boolean(selectedDistrict)) + Number(selectedVillage !== 'all') + Number(radius !== 'all') + selectedFacilities.length;
   const clearFilters = () => {
     setSearch('');
+    setSelectedProvince('');
+    setSelectedRegency('');
+    setSelectedDistrict('');
     setSelectedVillage('all');
     setSelectedFacilities([]);
+    setRadius('all');
+  };
+  const toggleFacility = (facility: string) => {
+    setSelectedFacilities((previous) => previous.includes(facility)
+      ? previous.filter((item) => item !== facility)
+      : [...previous, facility]);
   };
 
   return (
-    <div className="mobile-shell bg-background flex flex-col min-h-screen">
+    <div className="mobile-shell flex min-h-screen flex-col bg-[#f8fbf7]">
       <Header />
-      
       <div className="flex-1 overflow-y-auto pb-24">
-        <motion.div 
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          className="px-5 py-4"
-        >
-          <h1 className="text-xl font-bold text-foreground mb-1">Wisata Desa</h1>
-          <p className="text-sm text-muted-foreground mb-4">
-            Jelajahi destinasi wisata alam dan budaya
-          </p>
-
-          {/* Search Bar */}
-          <div className="relative mb-3">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <input
-              type="text"
-              placeholder="Cari wisata..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full bg-secondary border border-border rounded-xl pl-9 pr-4 py-2.5 text-xs focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary transition placeholder:text-muted-foreground"
-            />
-          </div>
-
-          {/* Sort & Village filter row */}
-          <div className="flex gap-2 mb-3">
-            <Select value={sortMode} onValueChange={(v) => setSortMode(v as SortMode)}>
-              <SelectTrigger className="h-9 text-xs flex-1">
-                <ArrowUpDown className="h-3.5 w-3.5 mr-1.5" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {userLocation && <SelectItem value="nearest">Terdekat</SelectItem>}
-                <SelectItem value="popular">Terpopuler</SelectItem>
-                <SelectItem value="newest">Terbaru</SelectItem>
-              </SelectContent>
-            </Select>
-
-            <Select value={selectedVillage} onValueChange={setSelectedVillage}>
-              <SelectTrigger className="h-9 text-xs flex-1">
-                <MapPin className="h-3.5 w-3.5 mr-1.5" />
-                <SelectValue placeholder="Semua Desa" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Semua Desa</SelectItem>
-                {villages.map(v => (
-                  <SelectItem key={v.id} value={v.id}>{v.name}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Facility chips */}
-          {allFacilities.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-4">
-              <SlidersHorizontal className="h-3.5 w-3.5 text-muted-foreground mt-1" />
-              {allFacilities.map(f => (
-                <Badge
-                  key={f}
-                  variant={selectedFacilities.includes(f) ? 'default' : 'outline'}
-                  className="text-[10px] cursor-pointer hover:opacity-80 transition"
-                  onClick={() => toggleFacility(f)}
-                >
-                  {f}
-                </Badge>
-              ))}
-            </div>
-          )}
-
-          {/* Active filters indicator */}
-          {hasActiveFilters && (
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-xs text-muted-foreground">
-                {filteredTourism.length} wisata ditemukan
+        <main className="mx-auto w-full max-w-5xl space-y-3 px-4 py-4 sm:px-5 sm:py-6">
+          <header>
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#43805a]">Jelajah desa</p>
+            <div className="mt-1 flex items-end justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-extrabold tracking-tight text-[#18372a] sm:text-2xl">Wisata Desa</h1>
+                <p className="mt-1 text-xs text-[#718077] sm:text-sm">Temukan tempat singgah dan pengalaman lokal.</p>
+              </div>
+              <span className="hidden rounded-full bg-[#e8f3e4] px-3 py-1.5 text-[11px] font-bold text-[#0b7549] sm:inline-flex">
+                {loading ? 'Memuat…' : `${filteredTourism.length} tujuan`}
               </span>
-              <Button variant="ghost" size="sm" className="text-xs h-7 px-2" onClick={clearFilters}>
-                <X className="h-3 w-3 mr-1" />
-                Reset Filter
+            </div>
+          </header>
+
+          <section className="rounded-2xl border border-[#e2ebe0] bg-white p-2.5 shadow-[0_8px_24px_-22px_rgba(24,55,42,0.6)]" aria-label="Cari destinasi wisata">
+            <div className="flex gap-2">
+              <div className="relative min-w-0 flex-1">
+                <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#6c8072]" aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="Cari nama wisata, desa, atau deskripsi"
+                  placeholder="Cari wisata atau desa..."
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  className="h-11 w-full rounded-xl border border-[#e4eae2] bg-[#fbfdfb] pl-10 pr-3 text-sm outline-none transition placeholder:text-[#98a39b] focus:border-[#86bc79] focus:ring-4 focus:ring-[#86bc79]/15"
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                aria-expanded={filtersOpen}
+                aria-controls="tourism-filters"
+                onClick={() => setFiltersOpen((open) => !open)}
+                className={cn('h-11 shrink-0 rounded-xl border-[#dce8d8] px-3 text-[#0b7549]', filtersOpen && 'bg-[#edf6e9]')}
+              >
+                <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
+                <span className="ml-1.5 hidden text-xs font-bold sm:inline">Filter</span>
+                {activeFilterCount > 0 && <span className="ml-1 rounded-full bg-[#0b7549] px-1.5 py-0.5 text-[10px] font-bold text-white">{activeFilterCount}</span>}
               </Button>
             </div>
-          )}
-          
-          {userLocation && sortMode === 'nearest' && (
-            <div className="flex items-center gap-1.5 text-xs text-muted-foreground mb-4 bg-muted/50 px-3 py-2 rounded-lg">
-              <MapPin className="h-3.5 w-3.5 text-primary" />
-              <span>
-                Diurutkan berdasarkan {userLocation.source === 'gps' ? 'lokasi GPS Anda' : 'lokasi terdekat'}
-              </span>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto pt-1" aria-label="Filter cepat destinasi">
+              <span className="shrink-0 pr-0.5 text-[10px] font-bold text-[#718077]">Cepat:</span>
+              <button
+                type="button"
+                aria-pressed={sortMode === 'popular'}
+                onClick={() => { setSortMode('popular'); setRadius('all'); }}
+                className={cn('relative shrink-0 overflow-hidden rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-[border-color,color,transform] duration-200 active:scale-95', sortMode === 'popular' ? 'border-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+              >
+                {sortMode === 'popular' && <motion.span layoutId="tourism-quick-filter-active" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute inset-0 rounded-full bg-[#0b7549]" />}
+                <span className="relative z-10">Terpopuler</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={sortMode === 'nearest'}
+                disabled={!hasGpsLocation}
+                onClick={() => { setSortMode('nearest'); setRadius('all'); }}
+                className={cn('relative shrink-0 overflow-hidden rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-[border-color,color,transform] duration-200 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45', sortMode === 'nearest' ? 'border-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+              >
+                {sortMode === 'nearest' && <motion.span layoutId="tourism-quick-filter-active" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute inset-0 rounded-full bg-[#0b7549]" />}
+                <span className="relative z-10">Terdekat</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={sortMode === 'newest'}
+                onClick={() => { setSortMode('newest'); setRadius('all'); }}
+                className={cn('relative shrink-0 overflow-hidden rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-[border-color,color,transform] duration-200 active:scale-95', sortMode === 'newest' ? 'border-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+              >
+                {sortMode === 'newest' && <motion.span layoutId="tourism-quick-filter-active" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute inset-0 rounded-full bg-[#0b7549]" />}
+                <span className="relative z-10">Terbaru</span>
+              </button>
             </div>
-          )}
-          
-          {loading ? (
-            <div className="space-y-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="bg-card rounded-xl border border-border overflow-hidden">
-                  <Skeleton className="w-full h-40" />
-                  <div className="p-3 space-y-2">
-                    <Skeleton className="h-4 w-3/4" />
-                    <Skeleton className="h-3 w-1/2" />
-                    <Skeleton className="h-3 w-full" />
+
+            {filtersOpen && (
+              <div id="tourism-filters" className="mt-2 space-y-2 border-t border-[#eff3ee] pt-2">
+                <div className="space-y-2.5">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-[#718077]">Lokasi</p>
+                    <p className="mt-0.5 text-[10px] text-[#87938a]">Pilih provinsi atau langsung cari kabupaten/kota; kecamatan dan desa mempersempit hasil.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Provinsi</p>
+                      <LocationCombobox
+                        label="Provinsi"
+                        placeholder="Semua provinsi"
+                        searchPlaceholder="Cari provinsi..."
+                        value={selectedProvince}
+                        options={locationOptions.provinces.map((value) => ({ value, label: value }))}
+                        disabled={loading || locationOptions.provinces.length === 0}
+                        onChange={(value) => {
+                          if (value !== selectedProvince) {
+                            setSelectedProvince(value);
+                            setSelectedRegency('');
+                            setSelectedDistrict('');
+                            setSelectedVillage('all');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Kabupaten / Kota</p>
+                      <LocationCombobox
+                        label="Kabupaten/kota"
+                        placeholder="Semua kabupaten/kota"
+                        searchPlaceholder="Cari kabupaten/kota..."
+                        value={selectedRegency}
+                        displayValue={locationOptions.regencies.find((option) => option.value === selectedRegency)?.label}
+                        options={locationOptions.regencies}
+                        disabled={loading || locationOptions.regencies.length === 0}
+                        onChange={(value) => {
+                          if (value !== selectedRegency) {
+                            setSelectedRegency(value);
+                            setSelectedDistrict('');
+                            setSelectedVillage('all');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Kecamatan</p>
+                      <LocationCombobox
+                        label="Kecamatan"
+                        placeholder="Semua kecamatan"
+                        searchPlaceholder="Cari kecamatan..."
+                        value={selectedDistrict}
+                        displayValue={locationOptions.districts.find((option) => option.value === selectedDistrict)?.label}
+                        options={locationOptions.districts}
+                        disabled={loading || !selectedRegency || locationOptions.districts.length === 0}
+                        onChange={(value) => {
+                          if (value !== selectedDistrict) {
+                            setSelectedDistrict(value);
+                            setSelectedVillage('all');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Desa</p>
+                      <LocationCombobox
+                        label="Desa"
+                        placeholder="Semua desa"
+                        searchPlaceholder="Cari desa..."
+                        value={selectedVillage === 'all' ? '' : selectedVillage}
+                        displayValue={villages.find((village) => village.id === selectedVillage)?.name || ''}
+                        options={locationOptions.villages.map((village) => ({ value: village.id, label: village.name }))}
+                        disabled={loading || !selectedDistrict || locationOptions.villages.length === 0}
+                        onChange={(value) => setSelectedVillage(value || 'all')}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
+                      <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs"><ArrowUpDown className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Urutkan" /></SelectTrigger>
+                      <SelectContent>{hasGpsLocation && <SelectItem value="nearest">Terdekat</SelectItem>}<SelectItem value="popular">Terpopuler</SelectItem><SelectItem value="newest">Terbaru</SelectItem></SelectContent>
+                    </Select>
+                    <Select value={radius} onValueChange={(value) => setRadius(value as Radius)} disabled={!hasGpsLocation}>
+                      <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs disabled:opacity-60"><MapPin className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Semua jarak" /></SelectTrigger>
+                      <SelectContent><SelectItem value="all">Semua jarak</SelectItem><SelectItem value="1">Dalam 1 km</SelectItem><SelectItem value="3">Dalam 3 km</SelectItem><SelectItem value="5">Dalam 5 km</SelectItem><SelectItem value="10">Dalam 10 km</SelectItem></SelectContent>
+                    </Select>
                   </div>
                 </div>
-              ))}
+                {!hasGpsLocation && <p className="text-[10px] text-[#78867c]">Aktifkan lokasi untuk memakai filter jarak.</p>}
+                {allFacilities.length > 0 && (
+                  <div>
+                    <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-[#718077]">Fasilitas</p>
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                      {allFacilities.map((facility) => {
+                        const selected = selectedFacilities.includes(facility);
+                        return <button key={facility} type="button" aria-pressed={selected} onClick={() => toggleFacility(facility)} className={cn('shrink-0 rounded-full border px-2.5 py-1.5 text-[10px] font-semibold', selected ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a]')}>{facility}</button>;
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+
+          <div className="flex min-h-9 items-center justify-between gap-2">
+            <p className="text-xs font-semibold text-[#53645a]" aria-live="polite">{loading ? 'Memuat destinasi...' : `${filteredTourism.length} destinasi ditemukan`}</p>
+            {hasActiveFilters && <Button variant="ghost" size="sm" className="h-8 rounded-full px-2.5 text-xs text-[#0b7549] hover:bg-[#eaf4e7]" onClick={clearFilters}><X className="mr-1 h-3.5 w-3.5" aria-hidden="true" /> Reset</Button>}
+          </div>
+
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-lg bg-[#eaf2e7] p-0.5" role="tablist" aria-label="Tampilan wisata">
+              <button type="button" role="tab" id="tourism-list-tab" aria-controls="tourism-list-panel" aria-selected={viewMode === 'list'} onClick={() => setViewMode('list')} className={cn('flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold', viewMode === 'list' ? 'bg-white text-[#0b7549] shadow-sm' : 'text-[#68766d]')}><List className="h-3.5 w-3.5" aria-hidden="true" /> Destinasi</button>
+              <button type="button" role="tab" id="tourism-map-tab" aria-controls="tourism-map-panel" aria-selected={viewMode === 'map'} onClick={() => setViewMode('map')} className={cn('flex h-8 items-center gap-1.5 rounded-md px-3 text-xs font-semibold', viewMode === 'map' ? 'bg-white text-[#0b7549] shadow-sm' : 'text-[#68766d]')}><MapIcon className="h-3.5 w-3.5" aria-hidden="true" /> Peta</button>
             </div>
+            {hasGpsLocation && sortMode === 'nearest' && <span className="text-[10px] font-semibold text-[#317144]">Terdekat dari Anda</span>}
+          </div>
+
+          {loading ? (
+            <div className="grid gap-2.5 sm:grid-cols-2" aria-busy="true" aria-label="Memuat daftar wisata">
+              {Array.from({ length: 3 }).map((_, index) => <div key={index} className="flex min-h-[126px] gap-3 rounded-2xl border border-[#e3ebe2] bg-white p-2.5"><Skeleton className="h-[106px] w-[100px] shrink-0 rounded-xl" /><div className="flex-1 space-y-2 py-1"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/2" /><Skeleton className="h-7 w-full" /></div></div>)}
+            </div>
+          ) : viewMode === 'map' ? (
+            <section id="tourism-map-panel" role="tabpanel" aria-labelledby="tourism-map-tab" aria-label="Peta destinasi wisata" className="space-y-2">
+              <TourismMap tourismSpots={filteredTourism} villageCenter={villageCenter} height="min(58vh, 480px)" />
+              {filteredTourism.length > 0 && <p className="text-[10px] leading-relaxed text-[#859087]">Peta menggunakan OpenStreetMap dan koordinat destinasi yang tersimpan.</p>}
+            </section>
           ) : filteredTourism.length === 0 ? (
-            <div className="text-center py-12">
-              <MapPin className="h-10 w-10 text-muted-foreground/30 mx-auto mb-3" />
-              <p className="text-muted-foreground font-medium mb-1">
-                {hasActiveFilters ? 'Tidak ada wisata yang cocok' : 'Belum ada wisata tersedia'}
-              </p>
-              {hasActiveFilters && (
-                <Button variant="link" size="sm" className="text-xs" onClick={clearFilters}>
-                  Reset filter
-                </Button>
-              )}
-            </div>
+            <section id="tourism-list-panel" role="tabpanel" aria-labelledby="tourism-list-tab" className="rounded-2xl border border-dashed border-[#d9e6d5] bg-white px-5 py-10 text-center">
+              <MapPin className="mx-auto mb-3 h-9 w-9 text-[#9bb794]" aria-hidden="true" />
+              <h2 className="text-sm font-bold text-[#43554a]">{hasActiveFilters ? 'Tidak ada wisata yang cocok' : 'Belum ada wisata tersedia'}</h2>
+              <p className="mt-1 text-xs text-[#849087]">{hasActiveFilters ? 'Coba ubah kata kunci atau filter.' : 'Destinasi yang sudah dipublikasikan akan tampil di sini.'}</p>
+              {hasActiveFilters && <Button variant="link" size="sm" className="mt-2 text-xs text-[#0b7549]" onClick={clearFilters}>Reset filter</Button>}
+            </section>
           ) : (
-            <div className="space-y-4">
-              {filteredTourism.map((tourism, idx) => (
-                <TourismCard key={tourism.id} tourism={tourism} index={idx} />
-              ))}
-            </div>
+            <section id="tourism-list-panel" role="tabpanel" aria-labelledby="tourism-list-tab" aria-label="Daftar destinasi wisata">
+              <div className="grid gap-2.5 sm:grid-cols-2">{filteredTourism.map((tourism, index) => <TourismCardCompact key={tourism.id} tourism={tourism} index={index} />)}</div>
+            </section>
           )}
-        </motion.div>
+        </main>
       </div>
-      
       <BottomNav />
     </div>
   );

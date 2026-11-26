@@ -2,7 +2,8 @@ import { useState, useRef } from 'react';
 import { Upload, X, Loader2, ImageIcon } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
-import { uploadFile, validateFile, compressImage, StorageBucket } from '@/lib/storage';
+import { uploadFile, validateFile, compressImage, type StorageBucket } from '@/lib/storage';
+import { isImageAspectRatioValid, readImageDimensions, type ImageAspectRatioValidation, type ImageCompressionOptions } from '@/lib/imageCompression';
 import { toast } from 'sonner';
 
 interface ImageUploadProps {
@@ -11,11 +12,14 @@ interface ImageUploadProps {
   value?: string | null;
   onChange: (url: string | null) => void;
   className?: string;
-  aspectRatio?: 'square' | 'video' | 'wide';
+  aspectRatio?: 'square' | 'video' | 'wide' | 'home-card';
   maxSizeMB?: number;
+  compressionOptions?: ImageCompressionOptions;
+  aspectRatioValidation?: ImageAspectRatioValidation;
   placeholder?: string;
   disabled?: boolean;
   stableFileName?: boolean;
+  objectFit?: 'cover' | 'contain';
 }
 
 export function ImageUpload({
@@ -26,9 +30,12 @@ export function ImageUpload({
   className,
   aspectRatio = 'square',
   maxSizeMB = 5,
+  compressionOptions,
+  aspectRatioValidation,
   placeholder = 'Upload gambar',
   disabled = false,
   stableFileName = false,
+  objectFit = 'cover',
 }: ImageUploadProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -38,6 +45,7 @@ export function ImageUpload({
     square: 'aspect-square',
     video: 'aspect-video',
     wide: 'aspect-[3/1]',
+    'home-card': 'aspect-[1.12/1]',
   }[aspectRatio];
 
   const handleFile = async (file: File) => {
@@ -51,8 +59,29 @@ export function ImageUpload({
     setIsUploading(true);
 
     try {
+      if (aspectRatioValidation) {
+        const dimensions = await readImageDimensions(file);
+        if (!dimensions) {
+          toast.error('Dimensi gambar tidak dapat dibaca. Coba gunakan file gambar lain.');
+          return;
+        }
+
+        if (!isImageAspectRatioValid(dimensions.width, dimensions.height, aspectRatioValidation)) {
+          const actualRatio = (dimensions.width / dimensions.height).toLocaleString('id-ID', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          const targetRatio = aspectRatioValidation.ratio.toLocaleString('id-ID', {
+            minimumFractionDigits: 2,
+            maximumFractionDigits: 2,
+          });
+          toast.error(`Rasio gambar harus sekitar ${targetRatio}:1. File ini ${dimensions.width} × ${dimensions.height} px (${actualRatio}:1). Crop gambar terlebih dahulu.`);
+          return;
+        }
+      }
+
       // Compress image
-      const compressedFile = await compressImage(file);
+      const compressedFile = await compressImage(file, compressionOptions);
       
       // Upload
       const result = await uploadFile({
@@ -144,7 +173,7 @@ export function ImageUpload({
             <img
               src={value}
               alt="Preview"
-              className="absolute inset-0 w-full h-full object-cover"
+              className={cn('absolute inset-0 h-full w-full', objectFit === 'contain' ? 'object-contain p-3' : 'object-cover')}
             />
             {!disabled && (
               <Button

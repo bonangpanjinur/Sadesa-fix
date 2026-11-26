@@ -1,5 +1,5 @@
-import { useState, useMemo, useEffect, useDeferredValue, useCallback } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { lazy, Suspense, useState, useMemo, useEffect, useDeferredValue, useCallback, type ComponentProps } from 'react';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Map as MapIcon, MapPin, ArrowUpDown, PackageOpen, ShoppingCart, Search, SlidersHorizontal, ArrowLeft, ChevronRight, Grid2X2, Zap, X } from 'lucide-react';
@@ -8,12 +8,11 @@ import { BottomNav } from '../components/layout/BottomNav';
 import { ProductCard } from '../components/ProductCard';
 import { Skeleton } from '../components/ui/skeleton';
 import { Button } from '../components/ui/button';
-import { fetchProducts } from '../lib/api';
+import { fetchProductCategoryCounts, fetchProductPage } from '../lib/api';
 import { calculateDistance, useUserLocation, sortByDistance } from '../hooks/useUserLocation';
 import { cn } from '../lib/utils';
 import { FoodFilterSheet } from '../components/product/FoodFilterSheet';
 import { defaultFoodFilters, getCatalogTypeFromSearchParams, type FoodFilters, type FoodType } from '../components/product/foodFilters';
-import { ProductMerchantMap } from '../components/product/ProductMerchantMap';
 import { useAdminCategories } from '../hooks/useAdminCategories';
 import {
   Select,
@@ -23,7 +22,7 @@ import {
   SelectValue,
 } from '../components/ui/select';
 import type { Product } from '../types';
-import { getCategoryAncestors, getCategoryBySlug, getCategoryDescendantSlugs, getCategoryDisplayLabel, getCategoryParent, getCategoryChildren, getFoodCategoryNavigationCategories, getShoppingCategorySlugs, hideRedundantFoodRootCategories, isCombinedFoodCategory, sortProductCategories, type ProductCategory } from '../lib/productCategories';
+import { getCategoryAncestors, getCategoryBySlug, getCategoryDescendantSlugs, getCategoryDisplayLabel, getCategoryParent, getCategoryChildren, getCategoryFilterIds, getFoodCategoryNavigationCategories, getShoppingCategorySlugs, hideRedundantFoodRootCategories, isCombinedFoodCategory, sortProductCategories, type ProductCategory } from '../lib/productCategories';
 import { OptimizedImage } from '../components/ui/OptimizedImage';
 import { WishlistButton } from '../components/WishlistButton';
 import { useCart } from '../contexts/CartContext';
@@ -32,6 +31,25 @@ import { FlashSaleTimer } from '../components/FlashSaleTimer';
 import { formatPrice } from '../lib/utils';
 import { fetchBannerPromotions, fetchCategoryBannerPromotions, incrementPromotionClick, incrementPromotionView, type Promotion } from '../lib/promotions';
 import { HeroCarousel, type BannerSlide } from '../components/home/HeroCarousel';
+import { isCompleteProduct } from '../lib/homepageProducts';
+
+const LazyProductMerchantMap = lazy(() =>
+  import('../components/product/ProductMerchantMap').then(({ ProductMerchantMap: Component }) => ({ default: Component })),
+);
+
+function ProductMapLoading() {
+  return (
+    <div role="status" aria-label="Memuat peta toko" className="h-[390px] w-full animate-pulse rounded-2xl border border-border bg-muted/50" />
+  );
+}
+
+function ProductMerchantMap(props: ComponentProps<typeof LazyProductMerchantMap>) {
+  return (
+    <Suspense fallback={<ProductMapLoading />}>
+      <LazyProductMerchantMap {...props} />
+    </Suspense>
+  );
+}
 
 type SortMode = 'nearest' | 'cheapest' | 'expensive' | 'newest';
 type ViewMode = 'products' | 'map';
@@ -132,6 +150,13 @@ function normalize(value: string | undefined) {
   return (value || '').toLowerCase().trim();
 }
 
+const SORT_MODES: SortMode[] = ['nearest', 'cheapest', 'expensive', 'newest'];
+const VIEW_MODES: ViewMode[] = ['products', 'map'];
+const RADII: MapRadius[] = ['all', '1', '3', '5', '10'];
+const asAllowed = <T extends string>(value: string | null, allowed: readonly T[], fallback: T): T => (
+  value && (allowed as readonly string[]).includes(value) ? value as T : fallback
+);
+
 function getCategoryFilterSlugs(type: FoodType, categories: ProductCategory[]) {
   if (type === 'all') return null;
   if (normalize(type) === 'belanja') {
@@ -211,15 +236,24 @@ function FlashSaleReminder({ sale }: { sale: FlashSale }) {
   </Link>;
 }
 
-function FoodCatalogView({ products, filteredProducts, searchQuery, setSearchQuery, onCategoryChange, activeType, onBack, loading, isError, refetch, filters, onFiltersChange, activeFilterCount, userLocation, locationLoading, onRefreshLocation, categoryOptions, foodCategories, foodBanners, nearbyRadius, onNearbyRadiusChange, sortMode, onSortChange, viewMode, onViewModeChange, mapRadius, onMapRadiusChange, mapProducts, onResetFilters, flashSales, catalogType, catalogTitle, catalogDescription, searchPlaceholder, filterTitle, filterDescription, showHalal, filterFoodOnly, filterRoot }: { products: Product[]; filteredProducts: Product[]; searchQuery: string; setSearchQuery: (value: string) => void; onCategoryChange: (type: FoodType) => void; activeType: FoodType; onBack: () => void; loading: boolean; isError: boolean; refetch: () => void; filters: FoodFilters; onFiltersChange: (filters: FoodFilters) => void; activeFilterCount: number; userLocation: { lat: number; lng: number; source?: string } | null; locationLoading: boolean; onRefreshLocation: () => void; categoryOptions: { slug: string; name: string }[]; foodCategories: ProductCategory[]; foodBanners: Promotion[]; nearbyRadius: FoodRadius; onNearbyRadiusChange: (radius: FoodRadius) => void; sortMode: SortMode; onSortChange: (mode: SortMode) => void; viewMode: ViewMode; onViewModeChange: (mode: ViewMode) => void; mapRadius: MapRadius; onMapRadiusChange: (radius: MapRadius) => void; mapProducts: Product[]; onResetFilters: () => void; flashSales: FlashSale[]; catalogType: 'kuliner' | 'belanja' | 'pertanian'; catalogTitle: string; catalogDescription: string; searchPlaceholder: string; filterTitle: string; filterDescription: string; showHalal: boolean; filterFoodOnly: boolean; filterRoot: FoodType; }) {
+function FoodCatalogView({ products, filteredProducts, searchQuery, setSearchQuery, onCategoryChange, activeType, onBack, loading, isError, refetch, filters, onFiltersChange, activeFilterCount, userLocation, locationLoading, onRefreshLocation, categoryOptions, foodCategories, foodBanners, nearbyRadius, onNearbyRadiusChange, sortMode, onSortChange, viewMode, onViewModeChange, mapRadius, onMapRadiusChange, mapProducts, onResetFilters, flashSales, catalogType, catalogTitle, catalogDescription, searchPlaceholder, filterTitle, filterDescription, showHalal, filterFoodOnly, filterRoot, hasNextPage, isFetchingNextPage, onLoadMore }: { products: Product[]; filteredProducts: Product[]; searchQuery: string; setSearchQuery: (value: string) => void; onCategoryChange: (type: FoodType) => void; activeType: FoodType; onBack: () => void; loading: boolean; isError: boolean; refetch: () => void; filters: FoodFilters; onFiltersChange: (filters: FoodFilters) => void; activeFilterCount: number; userLocation: { lat: number; lng: number; source?: string } | null; locationLoading: boolean; onRefreshLocation: () => void; categoryOptions: { slug: string; name: string }[]; foodCategories: ProductCategory[]; foodBanners: Promotion[]; nearbyRadius: FoodRadius; onNearbyRadiusChange: (radius: FoodRadius) => void; sortMode: SortMode; onSortChange: (mode: SortMode) => void; viewMode: ViewMode; onViewModeChange: (mode: ViewMode) => void; mapRadius: MapRadius; onMapRadiusChange: (radius: MapRadius) => void; mapProducts: Product[]; onResetFilters: () => void; flashSales: FlashSale[]; catalogType: 'kuliner' | 'belanja' | 'pertanian'; catalogTitle: string; catalogDescription: string; searchPlaceholder: string; filterTitle: string; filterDescription: string; showHalal: boolean; filterFoodOnly: boolean; filterRoot: FoodType; hasNextPage: boolean; isFetchingNextPage: boolean; onLoadMore: () => void; }) {
   const flashSalesByProduct = useMemo(() => new Map(flashSales.map((sale) => [sale.productId, sale])), [flashSales]);
   const { getItemCount } = useCart();
   const cartCount = getItemCount();
-  const hasActiveDiscoveryFilters = Boolean(searchQuery.trim() || activeFilterCount || nearbyRadius !== 'all' || sortMode !== 'newest');
+  const hasActiveDiscoveryFilters = Boolean(searchQuery.trim() || activeFilterCount > (filters.type !== 'all' ? 1 : 0) || nearbyRadius !== 'all' || sortMode !== 'newest');
   const showDiscoverySections = !hasActiveDiscoveryFilters;
+  const hasGpsLocation = Boolean(userLocation && userLocation.source !== 'default');
+  const needsLocationForRadius = nearbyRadius !== 'all' && !hasGpsLocation;
   const itemLabel = catalogType === 'kuliner' ? 'menu' : 'produk';
   const locationLabel = catalogType === 'kuliner' ? 'warung' : 'toko';
-  const merchants = Array.from(new Map(filteredProducts.map((product) => [product.merchantId, product])).values())
+  const inRangeProducts = nearbyRadius === 'all'
+    ? filteredProducts
+    : userLocation && userLocation.source !== 'default'
+      ? sortByDistance(filteredProducts.filter((product) => (
+        calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) <= Number(nearbyRadius)
+      )), userLocation.lat, userLocation.lng)
+      : [];
+  const merchants = Array.from(new Map(inRangeProducts.map((product) => [product.merchantId, product])).values())
     .map((product) => ({
       product,
       distanceKm: userLocation && product.locationLat != null && product.locationLng != null
@@ -231,8 +265,8 @@ function FoodCatalogView({ products, filteredProducts, searchQuery, setSearchQue
     .sort((a, b) => Number(b.product.isMerchantOpen !== false) - Number(a.product.isMerchantOpen !== false))
     .map(({ product }) => product)
     .slice(0, 4);
-  const promotions = filteredProducts.filter((product) => product.isPromo).sort((a, b) => Number(b.isAvailable) - Number(a.isAvailable)).slice(0, 6);
-  const recommendations = filteredProducts.filter((product) => !product.isPromo).sort((a, b) => Number(b.isAvailable) - Number(a.isAvailable)).slice(0, 6);
+  const promotions = inRangeProducts.filter((product) => product.isPromo).sort((a, b) => Number(b.isAvailable) - Number(a.isAvailable)).slice(0, 6);
+  const recommendations = inRangeProducts.filter((product) => !product.isPromo).sort((a, b) => Number(b.isAvailable) - Number(a.isAvailable)).slice(0, 6);
   const closestMerchantDistanceKm = merchants.reduce<number | undefined>((closest, product) => {
     if (!userLocation || product.locationLat == null || product.locationLng == null) return closest;
     const distance = calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng);
@@ -258,7 +292,7 @@ function FoodCatalogView({ products, filteredProducts, searchQuery, setSearchQue
       <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e4eae2] bg-white px-3 py-2 text-xs text-[#637168]">
         <MapPin className="h-3.5 w-3.5 text-[#0b7549]" />
         <span>{locationLabel} dalam</span>
-        <Select value={nearbyRadius} onValueChange={(value) => onNearbyRadiusChange(value as FoodRadius)} disabled={!userLocation}><SelectTrigger className="h-7 w-[112px] border-0 bg-transparent p-0 text-xs shadow-none focus:ring-0"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Semua jarak</SelectItem><SelectItem value="1">1 km</SelectItem><SelectItem value="3">3 km</SelectItem><SelectItem value="5">5 km</SelectItem><SelectItem value="10">10 km</SelectItem></SelectContent></Select>
+        <Select value={nearbyRadius} onValueChange={(value) => onNearbyRadiusChange(value as FoodRadius)} disabled={!userLocation || userLocation.source === 'default'}><SelectTrigger className="h-7 w-[112px] border-0 bg-transparent p-0 text-xs shadow-none focus:ring-0"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="1">1 km</SelectItem><SelectItem value="3">3 km</SelectItem><SelectItem value="5">5 km</SelectItem><SelectItem value="10">10 km</SelectItem></SelectContent></Select>
         <button type="button" onClick={onRefreshLocation} disabled={locationLoading} className="ml-auto rounded-full px-2 py-1 font-semibold text-[#0b7549] hover:bg-[#eef6e9]">{locationLoading ? 'Memuat...' : userLocation?.source === 'gps' ? 'Lokasi GPS aktif' : 'Gunakan lokasi saya'}</button>
       </div>
       <section className="space-y-2">
@@ -288,16 +322,17 @@ function FoodCatalogView({ products, filteredProducts, searchQuery, setSearchQue
           <span className="shrink-0 text-[10px] text-[#718077]">Urutkan & tampilan</span>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <Select value={sortMode} onValueChange={(value) => onSortChange(value as SortMode)}><SelectTrigger className="h-10 rounded-xl text-xs"><ArrowUpDown className="mr-1.5 h-3.5 w-3.5" /><SelectValue /></SelectTrigger><SelectContent><SelectItem value="newest">Terbaru</SelectItem>{userLocation && <SelectItem value="nearest">Terdekat dari saya</SelectItem>}<SelectItem value="cheapest">Harga terendah</SelectItem><SelectItem value="expensive">Harga tertinggi</SelectItem></SelectContent></Select>
+          <Select value={sortMode} onValueChange={(value) => onSortChange(value as SortMode)}><SelectTrigger className="h-10 rounded-xl text-xs"><ArrowUpDown className="mr-1.5 h-3.5 w-3.5" /><SelectValue /></SelectTrigger><SelectContent><SelectItem value="newest">Terbaru</SelectItem>{hasGpsLocation && <SelectItem value="nearest">Terdekat dari saya</SelectItem>}<SelectItem value="cheapest">Harga terendah</SelectItem><SelectItem value="expensive">Harga tertinggi</SelectItem></SelectContent></Select>
           <div className="grid grid-cols-2 rounded-xl bg-[#e9f2e5] p-1" role="tablist" aria-label={`Tampilan katalog ${catalogTitle.toLowerCase()}`}><button type="button" role="tab" aria-selected={viewMode === 'products'} onClick={() => onViewModeChange('products')} className={cn('rounded-lg text-xs font-semibold', viewMode === 'products' ? 'bg-white py-1.5 text-[#0b7549] shadow-sm' : 'text-[#637168]')}>{catalogType === 'kuliner' ? 'Menu' : 'Produk'}</button><button type="button" role="tab" aria-selected={viewMode === 'map'} onClick={() => onViewModeChange('map')} className={cn('rounded-lg text-xs font-semibold', viewMode === 'map' ? 'bg-white py-1.5 text-[#0b7549] shadow-sm' : 'text-[#637168]')}>Peta</button></div>
         </div>
       </div>
-      {viewMode === 'map' && <div className="flex items-center gap-2 rounded-xl border border-[#e4eae2] bg-white px-3 py-2 text-xs"><MapPin className="h-3.5 w-3.5 text-[#0b7549]" /><span>Radius peta</span><Select value={mapRadius} onValueChange={(value) => onMapRadiusChange(value as MapRadius)}><SelectTrigger className="ml-auto h-7 w-[150px] border-0 p-0 text-xs shadow-none"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">Semua jarak</SelectItem><SelectItem value="1">Maks. 1 km</SelectItem><SelectItem value="3">Maks. 3 km</SelectItem><SelectItem value="5">Maks. 5 km</SelectItem><SelectItem value="10">Maks. 10 km</SelectItem></SelectContent></Select></div>}
-      {viewMode === 'map' && !loading && !isError ? <ProductMerchantMap products={mapProducts} center={userLocation || { lat: -7.3274, lng: 108.2207 }} userLocation={userLocation} /> : loading ? <div className="grid grid-cols-2 gap-3">{Array.from({ length: 4 }).map((_, index) => <ProductSkeleton key={index} />)}</div> : isError ? <div className="rounded-2xl bg-white px-5 py-10 text-center shadow-sm"><p className="font-semibold">{itemLabel[0].toUpperCase() + itemLabel.slice(1)} belum dapat dimuat</p><Button variant="outline" size="sm" onClick={() => refetch()} className="mt-3 rounded-full">Coba lagi</Button></div> : <>
+      {viewMode === 'map' && <div className="flex items-center gap-2 rounded-xl border border-[#e4eae2] bg-white px-3 py-2 text-xs"><MapPin className="h-3.5 w-3.5 text-[#0b7549]" /><span>Radius peta</span><Select value={mapRadius} onValueChange={(value) => onMapRadiusChange(value as MapRadius)} disabled={!userLocation || userLocation.source === 'default'}><SelectTrigger className="ml-auto h-7 w-[150px] border-0 p-0 text-xs shadow-none"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="1">Maks. 1 km</SelectItem><SelectItem value="3">Maks. 3 km</SelectItem><SelectItem value="5">Maks. 5 km</SelectItem><SelectItem value="10">Maks. 10 km</SelectItem></SelectContent></Select></div>}
+      {viewMode === 'map' && !hasGpsLocation && !loading && !isError ? <div className="rounded-2xl border border-dashed border-[#cfe3c8] bg-white px-5 py-10 text-center"><MapPin className="mx-auto mb-3 h-8 w-8 text-[#0b7549]" /><p className="font-semibold text-[#18372a]">Aktifkan lokasi untuk melihat peta toko</p><p className="mx-auto mt-1 max-w-[270px] text-sm text-[#718077]">Kami membutuhkan lokasi kamu agar posisi toko dan jaraknya akurat.</p><button type="button" onClick={onRefreshLocation} disabled={locationLoading} className="mt-4 rounded-full bg-[#0b7549] px-4 py-2 text-xs font-bold text-white disabled:opacity-60">{locationLoading ? 'Memuat lokasi...' : 'Gunakan GPS'}</button></div> : viewMode === 'map' && !loading && !isError ? <ProductMerchantMap products={mapProducts} center={userLocation || { lat: -7.3274, lng: 108.2207 }} userLocation={userLocation} /> : loading ? <div className="grid grid-cols-2 gap-3">{Array.from({ length: 4 }).map((_, index) => <ProductSkeleton key={index} />)}</div> : isError ? <div className="rounded-2xl bg-white px-5 py-10 text-center shadow-sm"><p className="font-semibold">{itemLabel[0].toUpperCase() + itemLabel.slice(1)} belum dapat dimuat</p><Button variant="outline" size="sm" onClick={() => refetch()} className="mt-3 rounded-full">Coba lagi</Button></div> : <>
         {showDiscoverySections && promotions.length > 0 && <section className="-mx-1 overflow-hidden rounded-[1.35rem] border border-[#ffd3c5] bg-gradient-to-br from-[#fff4ed] via-[#fffaf5] to-white p-3 shadow-[0_12px_28px_-20px_rgba(205,71,27,0.65)]"><div className="mb-3 flex items-start justify-between gap-3"><div><div className="mb-1 inline-flex items-center gap-1 rounded-full bg-[#e94724] px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.08em] text-white"><span className="h-1.5 w-1.5 rounded-full bg-white" />Promo spesial</div><h2 className="text-[16px] font-extrabold text-[#7c2417]">Hemat lebih banyak hari ini</h2><p className="mt-0.5 text-[10px] text-[#9b6358]">{itemLabel[0].toUpperCase() + itemLabel.slice(1)} pilihan dengan harga spesial untukmu</p></div><button type="button" onClick={() => { onFiltersChange({ ...filters, promoOnly: true }); requestAnimationFrame(scrollToCatalog); }} className="mt-1 flex shrink-0 items-center gap-1 text-[11px] font-bold text-[#d43f23]">Lihat semua <ChevronRight className="h-3.5 w-3.5" /></button></div><div className="-mx-3 flex gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">{promotions.map((product, index) => { const distanceKm = userLocation && product.locationLat != null && product.locationLng != null ? calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) : undefined; return <div key={product.id} className="w-[10.25rem] shrink-0"><ProductCard product={product} index={index} distanceKm={distanceKm} deliveryEta={getDeliveryEta(distanceKm)} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} /></div>; })}</div></section>}
 {showDiscoverySections && <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[15px] font-extrabold">Rekomendasi untuk kamu</h2><button type="button" onClick={scrollToCatalog} className="flex items-center gap-1 text-[11px] font-bold text-[#0b7549]">Lihat semua {itemLabel} <ChevronRight className="h-3.5 w-3.5" /></button></div>{recommendations.length ? <div className="-mx-5 flex gap-3 overflow-x-auto px-5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">{recommendations.map((product, index) => { const distanceKm = userLocation && product.locationLat != null && product.locationLng != null ? calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) : undefined; return <div key={product.id} className="w-[10.25rem] shrink-0"><ProductCard product={product} index={index} distanceKm={distanceKm} deliveryEta={getDeliveryEta(distanceKm)} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} /></div>; })}</div> : <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#7d887f]"><p>{searchQuery ? `Tidak ada ${itemLabel} untuk “${searchQuery}”${filters.openNow ? ' yang sedang buka' : ''}.` : filters.openNow ? `Tidak ada ${itemLabel} yang sedang buka.` : `Belum ada ${itemLabel} yang cocok dengan filter ini.`}</p>{hasActiveDiscoveryFilters && <button type="button" onClick={onResetFilters} className="mt-3 rounded-full bg-[#e8f5e3] px-4 py-2 text-xs font-bold text-[#0b7549]">Reset pencarian & filter</button>}</div>}</section>}
         {showDiscoverySections && merchants.length > 0 && <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[15px] font-extrabold">{merchantSectionTitle}</h2><button type="button" onClick={scrollToCatalog} className="flex items-center gap-1 text-[11px] font-bold text-[#0b7549]">Lihat Semua <ChevronRight className="h-3.5 w-3.5" /></button></div><div className="space-y-2.5">{merchants.map((product) => <FoodMerchantRow key={product.merchantId} product={product} userLocation={userLocation} catalogType={catalogType} />)}</div></section>}
-        <section id="catalog-list" className="scroll-mt-24"><div className="mb-3 flex items-end justify-between gap-3"><div><h2 className="text-[15px] font-extrabold">Semua {itemLabel}</h2><p className="mt-0.5 text-[11px] text-[#718077]">{filteredProducts.length} pilihan sesuai pencarian dan filter</p></div>{hasActiveDiscoveryFilters && <button type="button" onClick={onResetFilters} className="shrink-0 text-[11px] font-bold text-[#0b7549]">Reset filter</button>}</div>{filteredProducts.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{filteredProducts.map((product, index) => { const distanceKm = userLocation && product.locationLat != null && product.locationLng != null ? calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) : undefined; return <ProductCard key={product.id} product={product} index={index} distanceKm={distanceKm} deliveryEta={getDeliveryEta(distanceKm)} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} />; })}</div> : <div className="rounded-2xl border border-dashed border-[#cfe3c8] bg-white p-7 text-center text-sm text-[#7d887f]"><PackageOpen className="mx-auto mb-2 h-7 w-7 text-[#8bb77c]" /><p>Tidak ada {itemLabel} yang sesuai.</p><button type="button" onClick={onResetFilters} className="mt-3 rounded-full bg-[#e8f5e3] px-4 py-2 text-xs font-bold text-[#0b7549]">Tampilkan semua</button></div>}</section>
+        <section id="catalog-list" className="scroll-mt-24"><div className="mb-3 flex items-end justify-between gap-3"><div><h2 className="text-[15px] font-extrabold">Semua {itemLabel}</h2><p className="mt-0.5 text-[11px] text-[#718077]">{inRangeProducts.length} pilihan sesuai pencarian dan filter</p></div>{hasActiveDiscoveryFilters && <button type="button" onClick={onResetFilters} className="shrink-0 text-[11px] font-bold text-[#0b7549]">Reset filter</button>}</div>{inRangeProducts.length ? <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">{inRangeProducts.map((product, index) => { const distanceKm = userLocation && product.locationLat != null && product.locationLng != null ? calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) : undefined; return <ProductCard key={product.id} product={product} index={index} distanceKm={distanceKm} deliveryEta={getDeliveryEta(distanceKm)} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} />; })}</div> : <div className="rounded-2xl border border-dashed border-[#cfe3c8] bg-white p-7 text-center text-sm text-[#7d887f]"><PackageOpen className="mx-auto mb-2 h-7 w-7 text-[#8bb77c]" /><p>{needsLocationForRadius ? 'Aktifkan lokasi untuk menampilkan produk dalam radius pilihan.' : `Tidak ada ${itemLabel} dalam radius ${nearbyRadius} km.`}</p>{needsLocationForRadius && <button type="button" onClick={onRefreshLocation} disabled={locationLoading} className="mr-2 mt-3 rounded-full bg-[#0b7549] px-4 py-2 text-xs font-bold text-white disabled:opacity-60">{locationLoading ? 'Memuat lokasi...' : 'Gunakan GPS'}</button>}<button type="button" onClick={onResetFilters} className="mt-3 rounded-full bg-[#e8f5e3] px-4 py-2 text-xs font-bold text-[#0b7549]">Tampilkan semua</button></div>}</section>
+        {hasNextPage && <button type="button" onClick={onLoadMore} disabled={isFetchingNextPage} className="w-full rounded-xl border border-[#b8ddad] bg-white py-3 text-xs font-bold text-[#0b7549] disabled:opacity-60">{isFetchingNextPage ? 'Memuat produk...' : 'Muat lebih banyak produk'}</button>}
       </>}
     </motion.main><BottomNav />
   </div>;
@@ -313,11 +348,11 @@ interface HubCategory {
 function CategoryHubView({ categories, products, searchQuery, setSearchQuery, loading, flashSalesByProduct }: { categories: HubCategory[]; products: Product[]; searchQuery: string; setSearchQuery: (value: string) => void; loading: boolean; flashSalesByProduct: ReadonlyMap<string, FlashSale> }) {
   const results = searchQuery.trim() ? products.filter((product) => `${product.name} ${product.description} ${product.merchantName} ${product.category}`.toLowerCase().includes(searchQuery.trim().toLowerCase())).slice(0, 6) : [];
   return <div className="mobile-shell min-h-screen bg-[#f8fbf7] pb-28 text-[#18372a]">
-    <header className="sticky top-0 z-40 border-b border-[#edf1eb] bg-white/95 px-5 py-4 backdrop-blur-xl"><h1 className="text-[20px] font-extrabold">Jelajah Produk</h1><p className="mt-1 text-xs text-[#718077]">Pilih kategori untuk menemukan produk dan toko di sekitarmu.</p></header>
+    <header className="sticky top-0 z-40 border-b border-[#edf1eb] bg-white/95 px-5 py-4 backdrop-blur-xl"><h1 className="text-[20px] font-extrabold">Jelajah</h1><p className="mt-1 text-xs text-[#718077]">Pilih kategori produk atau temukan destinasi wisata desa di sekitarmu.</p></header>
     <main className="space-y-5 px-5 pt-4">
       <div className="relative"><Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7b887f]" /><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Cari produk, toko, atau kategori" aria-label="Cari produk, toko, atau kategori" className="h-12 w-full rounded-2xl border border-[#e4eae2] bg-white pl-11 pr-4 text-sm shadow-[0_8px_22px_-18px_rgba(12,62,38,0.6)] outline-none focus:border-[#86bc79] focus:ring-4 focus:ring-[#86bc79]/15" /></div>
       {searchQuery.trim() ? <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[15px] font-extrabold">Hasil pencarian</h2><span className="text-xs text-[#718077]">{results.length} produk</span></div>{loading ? <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#718077]">Memuat produk...</div> : results.length ? <div className="grid grid-cols-2 gap-3">{results.map((product, index) => <div key={product.id} className="relative"><ProductCard product={product} index={index} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} /><span className="absolute left-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[9px] font-bold text-[#0b7549] shadow-sm">{product.category || 'Produk'}</span></div>)}</div> : <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#718077]">Produk atau toko belum ditemukan.</div>}</section> : <>
-        <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-extrabold">Pilih kategori</h2><span className="text-xs text-[#718077]">{categories.length} kategori</span></div><div className="grid grid-cols-2 gap-3">{categories.map((category) => <Link key={category.slug} to={`/products?type=${category.slug === 'belanja' ? 'kelontongan' : category.slug}`} className="group rounded-2xl border border-[#e4eae2] bg-white p-4 shadow-[0_8px_20px_-18px_rgba(12,62,38,0.7)] transition hover:-translate-y-0.5 hover:border-[#b8dcae]"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#e8f5e3] text-2xl">{category.icon}</span><ChevronRight className="h-4 w-4 text-[#9aaa9f] transition group-hover:translate-x-0.5 group-hover:text-[#0b7549]" /></div><p className="mt-3 text-sm font-extrabold">{category.name}</p><p className="mt-1 text-[11px] text-[#718077]">{category.count} produk tersedia</p></Link>)}</div></section>
+        <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-extrabold">Pilih kategori</h2><span className="text-xs text-[#718077]">{categories.length + 1} pilihan</span></div><div className="grid grid-cols-2 gap-3"><Link to="/tourism" data-testid="explore-category-tourism" className="group rounded-2xl border border-[#bfe5eb] bg-gradient-to-br from-[#effcff] to-white p-4 shadow-[0_8px_20px_-18px_rgba(12,62,38,0.7)] transition hover:-translate-y-0.5 hover:border-[#7fcbd8]"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#dff6fa] text-[#08788b]"><MapIcon className="h-5 w-5" /></span><ChevronRight className="h-4 w-4 text-[#6aaeba] transition group-hover:translate-x-0.5 group-hover:text-[#08788b]" /></div><p className="mt-3 text-sm font-extrabold">Wisata Desa</p><p className="mt-1 text-[11px] text-[#5f8790]">Destinasi alam dan budaya</p></Link>{categories.map((category) => <Link key={category.slug} to={`/products?type=${category.slug === 'belanja' ? 'kelontongan' : category.slug}`} className="group rounded-2xl border border-[#e4eae2] bg-white p-4 shadow-[0_8px_20px_-18px_rgba(12,62,38,0.7)] transition hover:-translate-y-0.5 hover:border-[#b8dcae]"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#e8f5e3] text-2xl">{category.icon}</span><ChevronRight className="h-4 w-4 text-[#9aaa9f] transition group-hover:translate-x-0.5 group-hover:text-[#0b7549]" /></div><p className="mt-3 text-sm font-extrabold">{category.name}</p><p className="mt-1 text-[11px] text-[#718077]">{category.count} produk tersedia</p></Link>)}</div></section>
         <section className="rounded-2xl border border-[#dcebd7] bg-gradient-to-br from-[#eff8eb] to-white p-4"><p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#0b7549]">Tips menjelajah</p><p className="mt-1 text-sm font-bold text-[#18372a]">Masuk ke kategori agar filter dan pencarian lebih relevan.</p><p className="mt-1 text-xs leading-relaxed text-[#718077]">Setiap kategori memiliki pilihan produk, toko, jarak, harga, promo, dan stok yang disesuaikan.</p></section>
       </>}
     </main><BottomNav />
@@ -330,14 +365,16 @@ export default function ProductsPage() {
   const initialType = getCatalogTypeFromSearchParams(searchParams);
   const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '');
   const [foodFilters, setFoodFilters] = useState<FoodFilters>({ type: initialType, openNow: searchParams.get('openNow') === '1', inStockOnly: searchParams.get('inStock') === '1', promoOnly: searchParams.get('promoOnly') === '1', halalOnly: searchParams.get('halalOnly') === '1', maxPrice: Number(searchParams.get('maxPrice')) || defaultFoodFilters.maxPrice });
-  const [sortMode, setSortMode] = useState<SortMode>((searchParams.get('sort') as SortMode) || 'newest');
-  const [viewMode, setViewMode] = useState<ViewMode>((searchParams.get('view') as ViewMode) || 'products');
-  const [mapRadius, setMapRadius] = useState<MapRadius>((searchParams.get('mapRadius') as MapRadius) || 'all');
-  const [nearbyRadius, setNearbyRadius] = useState<FoodRadius>((searchParams.get('radius') as FoodRadius) || 'all');
+  const [sortMode, setSortMode] = useState<SortMode>(asAllowed(searchParams.get('sort'), SORT_MODES, 'newest'));
+  const [viewMode, setViewMode] = useState<ViewMode>(asAllowed(searchParams.get('view'), VIEW_MODES, 'products'));
+  const mapRadiusFromUrl = asAllowed(searchParams.get('mapRadius'), RADII, '10');
+  const [mapRadius, setMapRadius] = useState<MapRadius>(mapRadiusFromUrl === 'all' ? '10' : mapRadiusFromUrl);
+  const radiusFromUrl = asAllowed(searchParams.get('radius'), RADII, 'all');
+  const [nearbyRadius, setNearbyRadius] = useState<FoodRadius>(radiusFromUrl);
   const merchantId = searchParams.get('merchant');
   const deferredSearchQuery = useDeferredValue(searchQuery);
   const { location: userLocation, loading: locationLoading, refreshLocation } = useUserLocation();
-  const { data: categories = [] } = useAdminCategories();
+  const { data: categories = [], isError: categoriesError } = useAdminCategories();
   const selectedCategory = useMemo(
     () => categories.find((category) => category.slug === foodFilters.type),
     [categories, foodFilters.type],
@@ -468,25 +505,36 @@ export default function ProductsPage() {
     }
   }, [categories, foodFilters.type, searchParams, setSearchParams]);
 
-  const { data: products = [], isLoading: loading, isError, refetch } = useQuery<Product[]>({
-    queryKey: ['all-products'],
-    // Product cards do not render merchant review bodies on this route.
-    queryFn: () => fetchProducts({ includeReviews: false, cacheKey: 'catalog-products' }),
+  const categoryIds = useMemo(() => getCategoryFilterIds(categories as ProductCategory[], foodFilters.type), [categories, foodFilters.type]);
+  const catalogQuery = useInfiniteQuery({
+    queryKey: ['catalog-products', deferredSearchQuery.trim(), categoryIds, merchantId, foodFilters.promoOnly, foodFilters.inStockOnly, foodFilters.maxPrice, sortMode],
+    initialPageParam: 0,
+    queryFn: ({ pageParam }) => fetchProductPage({
+      offset: pageParam,
+      search: deferredSearchQuery,
+      categoryIds,
+      merchantId,
+      promoOnly: foodFilters.promoOnly,
+      inStockOnly: foodFilters.inStockOnly,
+      maxPrice: foodFilters.maxPrice,
+      sort: sortMode,
+      cacheKey: 'catalog-products',
+    }),
+    getNextPageParam: (lastPage, allPages) => lastPage.hasMore ? allPages.reduce((total, page) => total + page.products.length, 0) : undefined,
     staleTime: 120_000,
   });
+  const products = useMemo(() => catalogQuery.data?.pages.flatMap((page) => page.products) || [], [catalogQuery.data]);
+  const loading = catalogQuery.isLoading;
+  const isError = catalogQuery.isError;
+  const refetch = catalogQuery.refetch;
 
   const filteredAndSortedProducts = useMemo(() => {
     let result = products.filter((product) => {
-      const query = normalize(deferredSearchQuery);
-      const haystack = `${normalize(product.name)} ${normalize(product.description)} ${normalize(product.merchantName)} ${normalize(product.category)}`;
-      if (merchantId && product.merchantId !== merchantId) return false;
-      if (query && !haystack.includes(query)) return false;
-      if (!matchesFoodType(product, foodFilters.type, categories as ProductCategory[])) return false;
+      if (categoryIds && product.categoryId && !categoryIds.includes(product.categoryId)) return false;
       if (foodFilters.openNow && product.isMerchantOpen === false) return false;
       if (foodFilters.inStockOnly && (product.stock <= 0 || product.isAvailable === false)) return false;
       if (foodFilters.promoOnly && !product.isPromo) return false;
       if (foodFilters.halalOnly && product.halal_status !== 'VERIFIED') return false;
-      if (foodFilters.maxPrice < 100000 && product.price > foodFilters.maxPrice) return false;
       return true;
     });
 
@@ -494,12 +542,18 @@ export default function ProductsPage() {
       case 'nearest':
         if (userLocation) result = sortByDistance(result, userLocation.lat, userLocation.lng);
         break;
-      case 'cheapest': result = [...result].sort((a, b) => a.price - b.price); break;
-      case 'expensive': result = [...result].sort((a, b) => b.price - a.price); break;
-      case 'newest': result = [...result].sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)); break;
+      case 'cheapest': break;
+      case 'expensive': break;
+      case 'newest': result = result.filter(isCompleteProduct).sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0)); break;
+    }
+    if (nearbyRadius !== 'all') {
+      if (!userLocation || userLocation.source === 'default') return [];
+      result = sortByDistance(result.filter((product) => (
+        calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) <= Number(nearbyRadius)
+      )), userLocation.lat, userLocation.lng);
     }
     return result;
-  }, [products, deferredSearchQuery, foodFilters, sortMode, userLocation, categories, merchantId]);
+  }, [products, foodFilters, sortMode, userLocation, categoryIds, nearbyRadius]);
 
   const activeFilterCount = useMemo(() => (
     (foodFilters.type !== 'all' ? 1 : 0) +
@@ -511,22 +565,31 @@ export default function ProductsPage() {
   ), [foodFilters]);
 
   const mapProducts = useMemo(() => {
-    if (mapRadius === 'all' || !userLocation) return filteredAndSortedProducts;
+    if (mapRadius === 'all' || !userLocation || userLocation.source === 'default') return [];
     const radiusKm = Number(mapRadius);
     return filteredAndSortedProducts.filter((product) => (
       calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) <= radiusKm
     ));
   }, [filteredAndSortedProducts, mapRadius, userLocation]);
 
+  const { data: categoryCounts = {}, isError: categoryCountsError } = useQuery({
+    queryKey: ['product-category-counts'],
+    queryFn: fetchProductCategoryCounts,
+    staleTime: 120_000,
+  });
   const hubCategories = useMemo<HubCategory[]>(() => {
     const iconBySlug: Record<string, string> = { kuliner: '🍲', belanja: '🛒', pertanian: '🌱', sembako: '🛍️', kelontongan: '📦', sayuran: '🥬', buah: '🍎', elektronik: '🔌' };
     return topCategoryOptions.filter((category) => category.slug !== 'all').map((category) => ({
       slug: category.slug,
       name: category.name,
       icon: iconBySlug[category.slug] || '🧺',
-      count: products.filter((product) => matchesFoodType(product, category.slug, categories as ProductCategory[])).length,
+      count: (getCategoryFilterIds(categories as ProductCategory[], category.slug) || []).reduce((total, id) => total + (categoryCounts[id] || 0), 0),
     }));
-  }, [topCategoryOptions, products, categories]);
+  }, [topCategoryOptions, categories, categoryCounts]);
+
+  if (categoriesError || categoryCountsError) {
+    return <div className="mobile-shell min-h-screen bg-background"><Header /><main className="px-5 py-12 text-center"><PackageOpen className="mx-auto h-10 w-10 text-destructive" /><h1 className="mt-4 font-semibold">Kategori belum dapat dimuat</h1><p className="mx-auto mt-2 max-w-sm text-sm text-muted-foreground">Terjadi gangguan saat memuat kategori produk. Coba lagi tanpa menganggap katalog kosong.</p><Button className="mt-4 rounded-full" onClick={() => window.location.reload()}>Coba lagi</Button></main><BottomNav /></div>;
+  }
 
   if (!promoOnly && (!searchParams.get('type') || searchParams.get('type') === 'all')) {
     return <CategoryHubView categories={hubCategories} products={products} searchQuery={searchQuery} setSearchQuery={setSearchQuery} loading={loading} flashSalesByProduct={flashSalesByProduct} />;
@@ -553,7 +616,7 @@ export default function ProductsPage() {
     setNearbyRadius('all');
     setSortMode('newest');
     setViewMode('products');
-    setMapRadius('all');
+    setMapRadius('10');
   };
 
   const selectedParentCategory = getCategoryParent(categories as ProductCategory[], selectedCategory || null) || selectedCategory;
@@ -604,6 +667,9 @@ export default function ProductsPage() {
         showHalal={catalogProfile.isFood}
         filterFoodOnly
         filterRoot={catalogProfile.isFood ? 'kuliner' : catalogProfile.isAgriculture ? 'pertanian' : 'belanja'}
+        hasNextPage={Boolean(catalogQuery.hasNextPage)}
+        isFetchingNextPage={catalogQuery.isFetchingNextPage}
+        onLoadMore={() => void catalogQuery.fetchNextPage()}
       />
     );
   }
@@ -638,6 +704,14 @@ export default function ProductsPage() {
         </div>
 
         <div className="mt-3 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Link
+            to="/tourism"
+            aria-label="Jelajahi kategori wisata"
+            className="shrink-0 rounded-full border border-primary/20 bg-primary/5 px-3 py-1.5 text-xs font-semibold text-primary transition hover:bg-primary/10"
+            data-testid="explore-category-tourism"
+          >
+            Wisata
+          </Link>
           {topCategoryOptions.map(({ slug, name }) => (
             <button key={slug} type="button" onClick={() => handleTypeChange(slug)} className={cn('shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold transition active:scale-95', activeTopCategory === slug ? 'bg-primary text-primary-foreground shadow-sm' : 'bg-secondary text-secondary-foreground hover:bg-secondary/80')}>
               {name}
@@ -683,13 +757,18 @@ export default function ProductsPage() {
             <SelectTrigger className="h-9 flex-1 rounded-xl text-xs"><ArrowUpDown className="mr-1.5 h-3.5 w-3.5" /><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="newest">Terbaru</SelectItem>
-              {userLocation && <SelectItem value="nearest">Terdekat dari saya</SelectItem>}
+              {userLocation && userLocation.source !== 'default' && <SelectItem value="nearest">Terdekat dari saya</SelectItem>}
               <SelectItem value="cheapest">Harga terendah</SelectItem>
               <SelectItem value="expensive">Harga tertinggi</SelectItem>
             </SelectContent>
           </Select>
+          <Select value={nearbyRadius} onValueChange={(value) => setNearbyRadius(value as FoodRadius)} disabled={!userLocation || userLocation.source === 'default'}>
+            <SelectTrigger className="h-9 flex-1 rounded-xl text-xs"><MapPin className="mr-1.5 h-3.5 w-3.5" /><SelectValue placeholder="Radius" /></SelectTrigger>
+            <SelectContent><SelectItem value="1">Maks. 1 km</SelectItem><SelectItem value="3">Maks. 3 km</SelectItem><SelectItem value="5">Maks. 5 km</SelectItem><SelectItem value="10">Maks. 10 km</SelectItem></SelectContent>
+          </Select>
           <div className="flex items-center gap-1 text-xs text-muted-foreground"><SlidersHorizontal className="h-3.5 w-3.5" />{activeFilterCount ? `${activeFilterCount} filter aktif` : 'Filter katalog'}</div>
         </div>
+        {(!userLocation || userLocation.source === 'default') && <div className="mt-2 flex items-center justify-between gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><span>Izinkan lokasi agar katalog menampilkan produk terdekat.</span><button type="button" onClick={() => void refreshLocation()} disabled={locationLoading} className="shrink-0 font-semibold text-primary">{locationLoading ? 'Memuat...' : 'Gunakan GPS'}</button></div>}
 
         {viewMode === 'map' && (
           <div className="mt-3 grid grid-cols-2 gap-2">
@@ -702,10 +781,9 @@ export default function ProductsPage() {
                 {categoryOptions.map((category) => <SelectItem key={category.slug} value={category.slug}>{category.name}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Select value={mapRadius} onValueChange={(value) => setMapRadius(value as MapRadius)}>
+            <Select value={mapRadius} onValueChange={(value) => setMapRadius(value as MapRadius)} disabled={!userLocation || userLocation.source === 'default'}>
               <SelectTrigger className="h-9 rounded-xl text-xs"><MapPin className="mr-1.5 h-3.5 w-3.5" /><SelectValue placeholder="Jarak toko" /></SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">Semua jarak</SelectItem>
                 <SelectItem value="1">Terdekat, maksimal 1 km</SelectItem>
                 <SelectItem value="3">Maksimal 3 km</SelectItem>
                 <SelectItem value="5">Maksimal 5 km</SelectItem>

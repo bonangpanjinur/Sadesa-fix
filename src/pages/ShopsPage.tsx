@@ -12,7 +12,7 @@ import { Button } from '../components/ui/button';
 import { ShopFilterSheet, type ShopFilters } from '../components/shop/ShopFilterSheet';
 import { supabase } from '../integrations/supabase/client';
 import { useUserLocation, calculateDistance } from '../hooks/useUserLocation';
-import { getMerchantOperatingStatus, type OperatingDaySchedule } from '../lib/merchantOperatingHours';
+import { getMerchantOperatingStatus, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
 
 interface ShopProductCategory {
   category: string | null;
@@ -42,6 +42,7 @@ interface ShopData {
   locationLng: number | null;
   slug: string | null;
   businessCategory: string | null;
+  isBumdes: boolean;
 }
 
 export default function ShopsPage() {
@@ -62,7 +63,7 @@ export default function ShopsPage() {
         .from('merchants')
         .select(`
           id, name, address, phone, rating_avg, rating_count, is_open, open_time, close_time, badge, image_url,
-          village_id, location_lat, location_lng, slug, business_category,
+          village_id, location_lat, location_lng, slug, business_category, is_bumdes,
           villages(name, location_lat, location_lng),
           products(id, category)
         `)
@@ -72,23 +73,23 @@ export default function ShopsPage() {
       if (error) throw error;
 
       const merchantIds = (merchantsData || []).map((merchant) => merchant.id);
-      const { data: schedules, error: schedulesError } = merchantIds.length > 0
-        ? await supabase
+      const weeklyHoursByMerchant = new Map<string, OperatingDaySchedule[]>();
+      if (merchantIds.length > 0) {
+        const { data: weeklyHours, error: weeklyHoursError } = await supabase
           .from('merchant_operating_hours')
           .select('merchant_id, day_of_week, open_time, close_time, is_closed')
-          .in('merchant_id', merchantIds)
-        : { data: [], error: null };
-      if (schedulesError) throw schedulesError;
-      const scheduleByMerchant = new Map<string, OperatingDaySchedule[]>();
-      for (const schedule of schedules || []) {
-        const current = scheduleByMerchant.get(schedule.merchant_id) || [];
-        current.push({
-          day_of_week: schedule.day_of_week,
-          open_time: schedule.open_time,
-          close_time: schedule.close_time,
-          is_closed: schedule.is_closed,
-        });
-        scheduleByMerchant.set(schedule.merchant_id, current);
+          .in('merchant_id', merchantIds);
+        if (weeklyHoursError) throw weeklyHoursError;
+        for (const row of weeklyHours || []) {
+          const schedule = weeklyHoursByMerchant.get(row.merchant_id) || [];
+          schedule.push({
+            day_of_week: row.day_of_week,
+            open_time: row.open_time,
+            close_time: row.close_time,
+            is_closed: row.is_closed,
+          });
+          weeklyHoursByMerchant.set(row.merchant_id, schedule);
+        }
       }
 
       return (merchantsData || []).map((m) => {
@@ -101,20 +102,21 @@ export default function ShopsPage() {
         const locationLng = m.location_lng
           ? Number(m.location_lng)
           : (village?.location_lng ? Number(village.location_lng) : null);
-        const isOpen = getMerchantOperatingStatus(
-          m.is_open,
-          m.open_time,
-          m.close_time,
-          scheduleByMerchant.get(m.id),
-        ).isCurrentlyOpen;
         return {
           id: m.id, name: m.name, address: m.address, phone: m.phone,
           ratingAvg: Number(m.rating_avg) || 0, ratingCount: m.rating_count || 0,
-          isOpen, badge: m.badge, imageUrl: m.image_url,
+          isOpen: getMerchantOperatingStatus(
+            m.is_open,
+            m.open_time,
+            m.close_time,
+            weeklyHoursByMerchant.get(m.id),
+          ).isCurrentlyOpen,
+          badge: m.badge, imageUrl: m.image_url,
           villageId: m.village_id, villageName: village?.name || null,
           productCount: prods.length, categories: cats,
           locationLat, locationLng, slug: m.slug || null,
           businessCategory: m.business_category || null,
+          isBumdes: m.is_bumdes === true,
         };
       });
     },
@@ -246,6 +248,16 @@ export default function ShopsPage() {
         )}
       </div>
 
+      <div className="px-5 pt-3">
+        <Link to="/bumdes" className="flex items-center justify-between rounded-2xl border border-primary/20 bg-primary/5 p-4 transition-colors hover:bg-primary/10">
+          <div>
+            <p className="font-semibold text-foreground">Jelajahi Toko BUMDes</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Produk khas, kerajinan, dan hasil bumi langsung dari desa</p>
+          </div>
+          <ChevronRightIcon className="h-5 w-5 shrink-0 text-primary" />
+        </Link>
+      </div>
+
       {/* Results Count with Location Indicator */}
       <div className="px-5 py-4 text-sm text-muted-foreground flex items-center justify-between">
         <div className="flex items-center gap-2">
@@ -349,6 +361,11 @@ export default function ShopsPage() {
                             {shop.badge && (
                               <Badge variant="secondary" className="h-5 px-1.5 text-[10px] bg-primary/10 text-primary border-none">
                                 {shop.badge}
+                              </Badge>
+                            )}
+                            {shop.isBumdes && (
+                              <Badge variant="secondary" className="h-5 px-1.5 text-[10px] bg-emerald-700/10 text-emerald-800 border-none">
+                                BUMDes
                               </Badge>
                             )}
                             <span className={`inline-flex items-center gap-1 text-[10px] font-medium px-1.5 py-0.5 rounded-full ${shop.isOpen ? 'bg-green-500/10 text-green-600' : 'bg-destructive/10 text-destructive'}`}>

@@ -73,18 +73,32 @@ async function getFreeTierLimit(): Promise<number> {
 }
 
 // Helper to get merchant IDs with active quota (subscriptions OR free tier)
-async function getMerchantsWithActiveQuota(): Promise<Set<string>> {
-  // Run the three independent reads in parallel instead of a request waterfall.
+async function getMerchantsWithActiveQuota(merchantScopeIds: string[]): Promise<Set<string>> {
+  if (merchantScopeIds.length === 0) return new Set();
+  const { data: walletGate, error: walletGateError } = await supabase.rpc(
+    'get_merchant_wallet_gate' as never,
+    { p_merchant_ids: merchantScopeIds } as never,
+  );
+  if (walletGateError && !['PGRST202', '42883'].includes(walletGateError.code)) {
+    throw new Error(`Unable to check merchant wallet gate: ${walletGateError.message}`);
+  }
+  const walletGateRows = (walletGate ?? []) as unknown as Array<{ is_enabled: boolean; merchant_id: string | null }>;
+  if (!walletGateError && walletGateRows.some((row) => row.is_enabled)) {
+    return new Set(walletGateRows.flatMap((row) => row.merchant_id ? [row.merchant_id] : []));
+  }
+  // Scope every quota lookup to merchants represented by the current page.
   const [FREE_TIER_LIMIT, merchantsRes, subsRes] = await Promise.all([
     getFreeTierLimit(),
     supabase
       .from('merchants')
       .select('id')
+      .in('id', merchantScopeIds)
       .eq('status', 'ACTIVE')
       .eq('registration_status', 'APPROVED'),
     supabase
       .from('merchant_subscriptions')
       .select('merchant_id, transaction_quota, used_quota')
+      .in('merchant_id', merchantScopeIds)
       .eq('status', 'ACTIVE')
       .gte('expired_at', new Date().toISOString()),
   ]);
@@ -167,6 +181,18 @@ async function getMerchantsWithActiveQuota(): Promise<Set<string>> {
 // Check if a specific merchant has active quota
 export async function checkMerchantHasActiveQuota(merchantId: string): Promise<boolean> {
   try {
+    const { data: walletGate, error: walletGateError } = await supabase.rpc(
+      'get_merchant_wallet_gate' as never,
+      { p_merchant_ids: [merchantId] } as never,
+    );
+    if (walletGateError && !['PGRST202', '42883'].includes(walletGateError.code)) {
+      console.error('Unable to check merchant wallet gate:', walletGateError);
+      return false;
+    }
+    const walletGateRows = (walletGate ?? []) as unknown as Array<{ is_enabled: boolean; merchant_id: string | null }>;
+    if (!walletGateError && walletGateRows.some((row) => row.is_enabled)) {
+      return walletGateRows.some((row) => row.merchant_id === merchantId);
+    }
     // First check subscriptions
     const { data, error: subError } = await supabase
       .from('merchant_subscriptions')
@@ -211,16 +237,78 @@ export async function checkMerchantHasActiveQuota(merchantId: string): Promise<b
 
 interface FetchProductsOptions {
   limit?: number;
+  offset?: number;
   includeReviews?: boolean;
   cacheKey?: string;
+  search?: string;
+  categoryIds?: string[] | null;
+  /** Slug fallback for legacy product rows whose category_id is null. */
+  categorySlugs?: string[] | null;
+  merchantId?: string | null;
+  createdAfter?: string;
+  promoOnly?: boolean;
+  inStockOnly?: boolean;
+  maxPrice?: number;
+  sort?: 'nearest' | 'cheapest' | 'expensive' | 'newest' | 'best-selling';
+}
+
+export interface ProductPage {
+  products: Product[];
+  hasMore: boolean;
+  total: number | null;
+}
+
+interface CatalogMerchant {
+  id?: string;
+  name?: string | null;
+  image_url?: string | null;
+  slug?: string | null;
+  address?: string | null;
+  rating_avg?: number | null;
+  rating_count?: number | null;
+  is_open?: boolean | null;
+  open_time?: string | null;
+  close_time?: string | null;
+  location_lat?: number | null;
+  location_lng?: number | null;
+  reviews?: Array<{ id: string; rating: number; comment?: string | null; created_at: string; is_visible?: boolean | null }>;
+  villages?: { name?: string | null; location_lat?: number | null; location_lng?: number | null } | null;
+}
+
+export async function fetchProductCategoryCounts(): Promise<Record<string, number>> {
+  const { data, error } = await supabase.rpc('get_product_category_counts' as never);
+  if (error) throw error;
+  return Object.fromEntries(((data || []) as Array<{ category_id: string; product_count: number }>).map((row) => [row.category_id, Number(row.product_count)]));
 }
 
 // Fetch products from database (include availability status and location).
 // Homepage callers can request a smaller payload because review details are not
 // rendered in product cards.
 export async function fetchProducts(options: FetchProductsOptions = {}): Promise<Product[]> {
-  const { limit = 200, includeReviews = true, cacheKey = 'products' } = options;
-  const cached = getCached<Product[]>(cacheKey);
+  const page = await fetchProductPage(options);
+  return page.products;
+}
+
+export async function fetchProductPage(options: FetchProductsOptions = {}): Promise<ProductPage> {
+  const {
+    limit = 24,
+    offset = 0,
+    includeReviews = false,
+    cacheKey = 'products',
+    search = '',
+    categoryIds,
+    categorySlugs,
+    merchantId,
+    createdAfter,
+    promoOnly = false,
+    inStockOnly = false,
+    maxPrice,
+    sort = 'newest',
+  } = options;
+  const normalizedLimit = Math.min(Math.max(limit, 1), 48);
+  const cacheSuffix = JSON.stringify({ offset, normalizedLimit, search, categoryIds, categorySlugs, merchantId, createdAfter, promoOnly, inStockOnly, maxPrice, sort });
+  const cacheKeyWithParams = `${cacheKey}:${cacheSuffix}`;
+  const cached = getCached<ProductPage>(cacheKeyWithParams);
   if (cached) return cached;
   const merchantFields = includeReviews
     ? `
@@ -254,15 +342,43 @@ export async function fetchProducts(options: FetchProductsOptions = {}): Promise
           location_lng,
           villages (name, location_lat, location_lng)
         `;
-  // Quota lookup and the product query are independent — fire both at once.
-  const [merchantsWithQuota, { data, error }] = await Promise.all([
-    getMerchantsWithActiveQuota(),
-    supabase
-      .from('products')
-      .select(`*, merchants (${merchantFields})`)
-      .order('created_at', { ascending: false })
-      .limit(limit),
-  ]);
+  let query = supabase
+    .from('products')
+    .select(`id, merchant_id, name, description, price, stock, category, category_id, image_url, is_active, is_promo, discount_percent, sold_count, created_at, merchants (${merchantFields})`, { count: 'exact' })
+    .eq('is_active', true);
+  let merchantSearchIds: string[] = [];
+  if (search.trim()) {
+    const term = `%${search.trim().replace(/[%(),]/g, ' ')}%`;
+    const { data: matchingMerchants } = await supabase.from('merchants').select('id').ilike('name', term).limit(50);
+    merchantSearchIds = (matchingMerchants || []).map((merchant) => merchant.id);
+    const merchantClause = merchantSearchIds.length ? `,merchant_id.in.(${merchantSearchIds.join(',')})` : '';
+    query = query.or(`name.ilike.${term},description.ilike.${term},category.ilike.${term}${merchantClause}`);
+  }
+  const safeCategorySlugs = (categorySlugs || []).filter((slug) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/i.test(slug));
+  // Match the active category tree by ID while retaining old rows that have no category_id.
+  if (categoryIds?.length && safeCategorySlugs.length) {
+    query = query.or(`category_id.in.(${categoryIds.join(',')}),and(category_id.is.null,category.in.(${safeCategorySlugs.join(',')}))`);
+  } else if (categoryIds?.length) {
+    query = query.in('category_id', categoryIds);
+  } else if (safeCategorySlugs.length) {
+    query = query.is('category_id', null).in('category', safeCategorySlugs);
+  }
+  if (merchantId) query = query.eq('merchant_id', merchantId);
+  if (createdAfter) query = query.gte('created_at', createdAfter);
+  if (promoOnly) query = query.eq('is_promo', true);
+  if (inStockOnly) query = query.gt('stock', 0);
+  if (maxPrice != null && maxPrice < 100000) query = query.lte('price', maxPrice);
+  if (sort === 'cheapest') query = query.order('price', { ascending: true });
+  else if (sort === 'expensive') query = query.order('price', { ascending: false });
+  else if (sort === 'best-selling') {
+    query = query
+      .order('sold_count', { ascending: false })
+      .order('created_at', { ascending: false });
+  }
+  else query = query.order('created_at', { ascending: false });
+  query = query.order('id', { ascending: true }).range(offset, offset + normalizedLimit - 1);
+
+  const { data, error, count } = await query;
 
   if (error) {
     console.error('Error fetching products:', error);
@@ -271,37 +387,65 @@ export async function fetchProducts(options: FetchProductsOptions = {}): Promise
     throw error;
   }
 
-  const merchantIds = [...new Set((data || []).map((product) => product.merchant_id).filter(Boolean))];
-  const { data: schedules, error: schedulesError } = merchantIds.length > 0
-    ? await supabase
+  // Some products store their photos in the gallery table instead of the
+  // legacy products.image_url column. Use the first ordered gallery image for
+  // catalogue cards, while keeping the catalogue usable if the optional table
+  // is unavailable on an older deployment.
+  const galleryImageByProduct = new Map<string, string>();
+  const productIds = (data || []).map((item) => item.id).filter(Boolean);
+  if (productIds.length > 0) {
+    const { data: galleryData, error: galleryError } = await supabase
+      .from('product_images')
+      .select('product_id, image_url, sort_order')
+      .in('product_id', productIds)
+      .order('sort_order', { ascending: true });
+    if (galleryError) {
+      console.warn('Unable to load product gallery images:', galleryError.message);
+    } else {
+      for (const image of (galleryData || []) as Array<{ product_id: string; image_url: string | null }>) {
+        if (image.image_url && !galleryImageByProduct.has(image.product_id)) {
+          galleryImageByProduct.set(image.product_id, image.image_url);
+        }
+      }
+    }
+  }
+  const merchantIds = [...new Set((data || []).map((p) => p.merchant_id).filter(Boolean))];
+  const merchantsWithQuota = await getMerchantsWithActiveQuota(merchantIds);
+  const weeklyHoursByMerchant = new Map<string, OperatingDaySchedule[]>();
+  if (merchantIds.length > 0) {
+    const { data: weeklyHours, error: weeklyHoursError } = await supabase
       .from('merchant_operating_hours')
       .select('merchant_id, day_of_week, open_time, close_time, is_closed')
-      .in('merchant_id', merchantIds)
-    : { data: [], error: null };
-  if (schedulesError) console.error('Error fetching merchant operating hours:', schedulesError);
-
-  const scheduleByMerchant = new Map<string, OperatingDaySchedule[]>();
-  for (const schedule of schedules || []) {
-    const merchantSchedule = scheduleByMerchant.get(schedule.merchant_id) || [];
-    merchantSchedule.push({
-      day_of_week: schedule.day_of_week,
-      open_time: schedule.open_time,
-      close_time: schedule.close_time,
-      is_closed: schedule.is_closed,
-    });
-    scheduleByMerchant.set(schedule.merchant_id, merchantSchedule);
+      .in('merchant_id', merchantIds);
+    if (weeklyHoursError) {
+      throw new Error(`Unable to load merchant operating hours: ${weeklyHoursError.message}`);
+    }
+    for (const row of weeklyHours || []) {
+      const schedule = weeklyHoursByMerchant.get(row.merchant_id) || [];
+      schedule.push({
+        day_of_week: row.day_of_week,
+        open_time: row.open_time,
+        close_time: row.close_time,
+        is_closed: row.is_closed,
+      });
+      weeklyHoursByMerchant.set(row.merchant_id, schedule);
+    }
   }
-
-  const mappedProducts = (data || []).map(p => {
+  const mappedProducts = (data || []).map((rawProduct) => {
+    const p = rawProduct;
     const hasQuota = merchantsWithQuota.has(p.merchant_id);
-    const merchant = p.merchants;
+    const merchant = (Array.isArray(p.merchants) ? p.merchants[0] : p.merchants) as CatalogMerchant | null;
     
-    // Jadwal mingguan adalah sumber jam canonical; is_open tetap menjadi kill switch manual.
+    // Weekly schedule is canonical; legacy hours are used only when no weekly
+    // schedule exists for this merchant.
+    const isManuallyOpen = merchant?.is_open ?? true;
+    const openTime = merchant?.open_time || '08:00';
+    const closeTime = merchant?.close_time || '17:00';
     const isMerchantOpen = getMerchantOperatingStatus(
-      merchant?.is_open ?? true,
-      merchant?.open_time || null,
-      merchant?.close_time || null,
-      scheduleByMerchant.get(p.merchant_id),
+      isManuallyOpen,
+      openTime,
+      closeTime,
+      weeklyHoursByMerchant.get(p.merchant_id),
     ).isCurrentlyOpen;
     
     const unavailableReason = getProductUnavailableReason({
@@ -354,8 +498,10 @@ export async function fetchProducts(options: FetchProductsOptions = {}): Promise
       stock: p.stock,
       // Jangan tampilkan foto menu lain ketika merchant belum mengunggah foto.
       // Placeholder netral lebih jujur daripada membuat dimsum terlihat seperti keripik.
-      image: productImages[p.id] || p.image_url || '/placeholder.svg',
+      image: productImages[p.id] || p.image_url || galleryImageByProduct.get(p.id) || '/placeholder.svg',
+      hasImage: Boolean(productImages[p.id] || p.image_url || galleryImageByProduct.get(p.id)),
       category: p.category as Product['category'],
+      categoryId: p.category_id || null,
       isActive: p.is_active,
       isPromo,
       isAvailable,
@@ -364,12 +510,17 @@ export async function fetchProducts(options: FetchProductsOptions = {}): Promise
       unavailableReason,
       locationLat,
       locationLng,
-      sold_count: p.sold_count || 0,
+      sold_count: Number(p.sold_count || 0),
     };
   });
 
-  setCache(cacheKey, mappedProducts);
-  return mappedProducts;
+  const result = {
+    products: mappedProducts,
+    hasMore: (count != null ? offset + mappedProducts.length < count : mappedProducts.length === normalizedLimit),
+    total: count ?? null,
+  };
+  setCache(cacheKeyWithParams, result);
+  return result;
 }
 
 // Fetch single product
@@ -402,21 +553,26 @@ export async function fetchProduct(id: string): Promise<Product | null> {
     return null;
   }
 
-  const [{ data: schedule }, hasQuota] = await Promise.all([
-    supabase
-      .from('merchant_operating_hours')
-      .select('day_of_week, open_time, close_time, is_closed')
-      .eq('merchant_id', data.merchant_id)
-      .order('day_of_week', { ascending: true }),
-    checkMerchantHasActiveQuota(data.merchant_id),
-  ]);
+  // Check merchant quota
+  const hasQuota = await checkMerchantHasActiveQuota(data.merchant_id);
 
-  // Jadwal mingguan adalah sumber jam canonical; is_open tetap menjadi kill switch manual.
+  const { data: weeklySchedule, error: scheduleError } = await supabase
+    .from('merchant_operating_hours')
+    .select('day_of_week, open_time, close_time, is_closed')
+    .eq('merchant_id', data.merchant_id)
+    .order('day_of_week', { ascending: true });
+  if (scheduleError) {
+    throw new Error(`Unable to load merchant operating hours: ${scheduleError.message}`);
+  }
+
+  const isManuallyOpen = data.merchants?.is_open ?? true;
+  const openTime = data.merchants?.open_time || '08:00';
+  const closeTime = data.merchants?.close_time || '17:00';
   const isMerchantOpen = getMerchantOperatingStatus(
-    data.merchants?.is_open ?? true,
-    data.merchants?.open_time || null,
-    data.merchants?.close_time || null,
-    (schedule || []) as OperatingDaySchedule[],
+    isManuallyOpen,
+    openTime,
+    closeTime,
+    weeklySchedule as OperatingDaySchedule[] | null,
   ).isCurrentlyOpen;
   const unavailableReason = getProductUnavailableReason({
     isActive: data.is_active,
@@ -443,7 +599,9 @@ export async function fetchProduct(id: string): Promise<Product | null> {
     originalPrice: hasDiscount ? data.price : undefined,
     discountPercent: hasDiscount ? data.discount_percent : undefined,
     stock: data.stock,
-    image: productImages[data.id] || data.image_url || productKeripik,
+    // Do not show an unrelated local product photo when the merchant has not
+    // uploaded an image; the detail gallery can promote product_images instead.
+    image: productImages[data.id] || data.image_url || '/placeholder.svg',
     category: data.category as Product['category'],
     isActive: data.is_active,
     isPromo: data.is_promo,
@@ -509,8 +667,10 @@ export async function fetchVillages(): Promise<Village[]> {
   const result = (data || []).map(v => ({
     id: v.id,
     name: v.name,
+    province: v.province || '',
     district: v.district,
     regency: v.regency,
+    subdistrict: v.subdistrict || '',
     description: v.description || '',
     image: villageImages[v.id] || v.image_url || villageBojong,
     isActive: v.is_active,
@@ -523,7 +683,7 @@ export async function fetchVillages(): Promise<Village[]> {
 
 // Fetch tourism spots
 export async function fetchTourism(): Promise<Tourism[]> {
-  const cached = getCached<Tourism[]>('tourism');
+  const cached = getCached<Tourism[]>('tourism-public-v2');
   if (cached) return cached;
 
   const { data, error } = await supabase
@@ -531,31 +691,42 @@ export async function fetchTourism(): Promise<Tourism[]> {
     .select(`
       *,
       villages (
-        name
+        name,
+        contact_phone,
+        social_media
       )
-    `);
+    `)
+    .eq('is_active', true);
 
   if (error) {
     console.error('Error fetching tourism:', error);
     return [];
   }
 
-  const result = (data || []).map(t => ({
-    id: t.id,
-    villageId: t.village_id,
-    villageName: t.villages?.name || '',
-    name: t.name,
-    description: t.description || '',
-    image: villageImages[t.village_id] || t.image_url || villageBojong,
-    locationLat: Number(t.location_lat) || 0,
-    locationLng: Number(t.location_lng) || 0,
-    waLink: t.wa_link || '',
-    sosmedLink: t.sosmed_link || '',
-    facilities: t.facilities || [],
-    isActive: t.is_active,
-    viewCount: t.view_count,
-  }));
-  setCache('tourism', result);
+  const result = (data || []).map(t => {
+    const village = Array.isArray(t.villages) ? t.villages[0] : t.villages;
+    return {
+      id: t.id,
+      createdAt: t.created_at,
+      villageId: t.village_id,
+      villageName: village?.name || '',
+      name: t.name,
+      description: t.description || '',
+      image: t.image_url || villageImages[t.village_id] || villageBojong,
+      locationLat: Number(t.location_lat) || 0,
+      locationLng: Number(t.location_lng) || 0,
+      address: t.address || '',
+      googleMapsUrl: t.google_maps_url || '',
+      waLink: t.wa_link || '',
+      sosmedLink: t.sosmed_link || '',
+      villageContactPhone: village?.contact_phone || '',
+      villageSocialMedia: (village?.social_media as Record<string, string> | null) || {},
+      facilities: t.facilities || [],
+      isActive: t.is_active,
+      viewCount: t.view_count,
+    };
+  });
+  setCache('tourism-public-v2', result);
   return result;
 }
 
@@ -566,10 +737,13 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
     .select(`
       *,
       villages (
-        name
+        name,
+        contact_phone,
+        social_media
       )
     `)
     .eq('id', id)
+    .eq('is_active', true)
     .maybeSingle();
 
   if (error || !data) {
@@ -577,17 +751,23 @@ export async function fetchTourismById(id: string): Promise<Tourism | null> {
     return null;
   }
 
+  const village = Array.isArray(data.villages) ? data.villages[0] : data.villages;
   return {
     id: data.id,
+    createdAt: data.created_at,
     villageId: data.village_id,
-    villageName: data.villages?.name || '',
+    villageName: village?.name || '',
     name: data.name,
     description: data.description || '',
-    image: villageImages[data.village_id] || data.image_url || villageBojong,
+    image: data.image_url || villageImages[data.village_id] || villageBojong,
     locationLat: Number(data.location_lat) || 0,
     locationLng: Number(data.location_lng) || 0,
+    address: data.address || '',
+    googleMapsUrl: data.google_maps_url || '',
     waLink: data.wa_link || '',
     sosmedLink: data.sosmed_link || '',
+    villageContactPhone: village?.contact_phone || '',
+    villageSocialMedia: (village?.social_media as Record<string, string> | null) || {},
     facilities: data.facilities || [],
     isActive: data.is_active,
     viewCount: data.view_count,

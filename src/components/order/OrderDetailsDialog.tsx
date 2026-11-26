@@ -2,18 +2,22 @@ import {
   Dialog,
   DialogContent,
   DialogHeader,
+  DialogDescription,
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Textarea } from '@/components/ui/textarea';
+import { useQuery } from '@tanstack/react-query';
 import { formatPrice } from '@/lib/utils';
-import { User, Phone, MapPin, CreditCard, Check, X, Truck, Printer, Store, CheckCircle, Package } from 'lucide-react';
+import { User, Phone, MapPin, CreditCard, Check, X, Truck, Printer, Store, CheckCircle, Package, ImageIcon, RefreshCw, Download, Share2, Loader2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
+import { getPaymentProofSignedUrl } from '@/lib/paymentProof';
 
 interface OrderItem {
   id: string;
@@ -27,6 +31,7 @@ interface OrderRow {
   id: string;
   status: string;
   payment_status: string | null;
+  payment_proof_url?: string | null;
   payment_method?: string | null;
   delivery_type: string;
   delivery_name: string | null;
@@ -41,6 +46,8 @@ interface OrderRow {
   courier_id: string | null;
   merchants?: { name: string } | null;
   is_self_delivery?: boolean;
+  self_delivery_fee_amount?: number | null;
+  self_delivery_fee_status?: string | null;
   expedition_name?: string | null;
   tracking_number?: string | null;
   expedition_provider_id?: string | null;
@@ -62,6 +69,8 @@ interface OrderDetailsDialogProps {
   onOpenAssignCourier: (order: OrderRow) => void;
   getStatusBadge: (status: string) => React.ReactNode;
   getPaymentBadge: (paymentStatus: string | null) => React.ReactNode;
+  onVerifyPayment: (orderId: string) => Promise<boolean>;
+  onRejectPayment: (orderId: string, reason: string) => Promise<boolean>;
 }
 
 export function OrderDetailsDialog({
@@ -73,12 +82,29 @@ export function OrderDetailsDialog({
   onOpenAssignCourier,
   getStatusBadge,
   getPaymentBadge,
+  onVerifyPayment,
+  onRejectPayment,
 }: OrderDetailsDialogProps) {
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isReviewingPayment, setIsReviewingPayment] = useState(false);
+  const [isRejectingPayment, setIsRejectingPayment] = useState(false);
+  const [paymentRejectionReason, setPaymentRejectionReason] = useState('');
+  const [isDownloadingProof, setIsDownloadingProof] = useState(false);
+  const [isSharingOrder, setIsSharingOrder] = useState(false);
   const [deliveryType, setDeliveryType] = useState<"courier" | "self">("courier");
   const [trackingNumber, setTrackingNumber] = useState('');
   const [expeditionProviderId, setExpeditionProviderId] = useState('');
   const [expeditionProviders, setExpeditionProviders] = useState<ExpeditionProvider[]>([]);
+  const paymentProofQuery = useQuery<string>({
+    queryKey: ['admin-order-payment-proof', order?.id, order?.payment_proof_url],
+    queryFn: async () => {
+      const signedUrl = await getPaymentProofSignedUrl(order?.payment_proof_url);
+      if (!signedUrl) throw new Error('Bukti pembayaran tidak dapat dimuat.');
+      return signedUrl;
+    },
+    enabled: open && !!order?.payment_proof_url,
+    retry: false,
+  });
 
   useEffect(() => {
     if (!open || order?.delivery_type !== 'EXPEDITION') return;
@@ -102,7 +128,6 @@ export function OrderDetailsDialog({
       const { error } = await supabase.rpc('merchant_transition_order' as never, {
         p_order_id: order.id,
         p_to_status: 'SENT',
-        p_is_self_delivery: null,
         p_reason: JSON.stringify({
           type: 'EXPEDITION_HANDOFF',
           expedition_provider_id: provider.id,
@@ -218,7 +243,97 @@ export function OrderDetailsDialog({
     printWindow.document.close();
   };
 
-  // Custom handler for processing order and setting the self delivery flag
+  const handleDownloadPaymentProof = async () => {
+    if (!paymentProofQuery.data) return;
+    setIsDownloadingProof(true);
+    let objectUrl: string | null = null;
+    try {
+      const response = await fetch(paymentProofQuery.data);
+      if (!response.ok) throw new Error('Unduhan bukti pembayaran gagal.');
+      const blob = await response.blob();
+      const extension = blob.type === 'image/png' ? 'png' : blob.type === 'image/webp' ? 'webp' : 'jpg';
+      objectUrl = URL.createObjectURL(blob);
+      const downloadLink = document.createElement('a');
+      downloadLink.href = objectUrl;
+      downloadLink.download = `bukti-pembayaran-${order.id.slice(0, 8).toUpperCase()}.${extension}`;
+      document.body.appendChild(downloadLink);
+      downloadLink.click();
+      downloadLink.remove();
+      window.setTimeout(() => {
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      }, 1000);
+      toast.success('Bukti pembayaran berhasil diunduh');
+    } catch {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      toast.error('Gagal mengunduh bukti pembayaran. Coba lagi.');
+    } finally {
+      setIsDownloadingProof(false);
+    }
+  };
+
+  const handleShareOrder = async () => {
+    const orderNumber = order.id.slice(0, 8).toUpperCase();
+    const shareText = [
+      `Detail Pesanan #${orderNumber}`,
+      order.merchants?.name ? `Merchant: ${order.merchants.name}` : null,
+      `Status pesanan: ${order.status}`,
+      `Pembayaran: ${order.payment_method || '-'} (${order.payment_status || '-'})`,
+      '',
+      'Item pesanan:',
+      ...(orderItems.length > 0
+        ? orderItems.map((item) => `- ${item.product_name} × ${item.quantity}: ${formatPrice(item.subtotal)}`)
+        : ['- Rincian item tidak tersedia']),
+      `Subtotal produk: ${formatPrice(order.subtotal)}`,
+      `Ongkos kirim: ${formatPrice(order.shipping_cost)}`,
+      `Total: ${formatPrice(order.total)}`,
+      `Pengiriman: ${order.delivery_type === 'PICKUP' ? 'Ambil sendiri' : order.delivery_type === 'EXPEDITION' ? 'Ekspedisi' : 'Diantar'}`,
+    ].filter((line): line is string => line !== null).join('\n');
+
+    setIsSharingOrder(true);
+    try {
+      if (typeof navigator.share === 'function') {
+        await navigator.share({ title: `Detail Pesanan #${orderNumber}`, text: shareText });
+        toast.success('Detail pesanan siap dibagikan');
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareText);
+        toast.success('Detail pesanan disalin. Silakan tempel untuk membagikannya.');
+      } else {
+        throw new Error('Fitur berbagi tidak tersedia di perangkat ini.');
+      }
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      toast.error(error instanceof Error ? error.message : 'Gagal membagikan detail pesanan.');
+    } finally {
+      setIsSharingOrder(false);
+    }
+  };
+
+  const handleVerifyPayment = async () => {
+    setIsReviewingPayment(true);
+    try {
+      await onVerifyPayment(order.id);
+    } finally {
+      setIsReviewingPayment(false);
+    }
+  };
+
+  const handleRejectPayment = async () => {
+    const reason = paymentRejectionReason.trim();
+    if (reason.length < 3) return;
+    setIsReviewingPayment(true);
+    try {
+      const rejected = await onRejectPayment(order.id, reason);
+      if (rejected) {
+        setIsRejectingPayment(false);
+        setPaymentRejectionReason('');
+      }
+    } finally {
+      setIsReviewingPayment(false);
+    }
+  };
+
+  // Accept the order first, then optionally start self-delivery through the
+  // valid server state transition PROCESSED -> DELIVERING.
   const handleProcessOrder = async () => {
     try {
       setIsProcessing(true);
@@ -226,15 +341,25 @@ export function OrderDetailsDialog({
       const isPickup = order.delivery_type === 'PICKUP';
       const isExpedition = order.delivery_type === 'EXPEDITION';
       const isSelfDelivery = !isPickup && !isExpedition && deliveryType === "self";
-      const newStatus = isSelfDelivery ? "DELIVERING" : "PROCESSED";
 
-      const { error } = await supabase.rpc('merchant_transition_order' as never, {
+      const { error: processError } = await supabase.rpc('merchant_transition_order' as never, {
         p_order_id: order.id,
-        p_to_status: newStatus,
-        p_reason: isSelfDelivery ? 'Merchant memilih antar sendiri' : 'Merchant menerima pesanan',
+        p_to_status: 'PROCESSED',
+        p_reason: 'Merchant menerima pesanan',
       } as never);
 
-      if (error) throw error;
+      if (processError) throw processError;
+
+      let newStatus = 'PROCESSED';
+      if (isSelfDelivery) {
+        const { error: selfDeliveryError } = await supabase.rpc('merchant_transition_order' as never, {
+          p_order_id: order.id,
+          p_to_status: 'DELIVERING',
+          p_reason: 'Merchant memilih antar sendiri',
+        } as never);
+        if (selfDeliveryError) throw selfDeliveryError;
+        newStatus = 'DELIVERING';
+      }
       
       if (isPickup) {
         toast.success('Pesanan diproses (Pembeli akan ambil sendiri).');
@@ -288,13 +413,22 @@ export function OrderDetailsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader className="flex flex-row items-center justify-between space-y-0">
+          <DialogDescription className="sr-only">
+            Informasi pesanan, pembayaran, item, serta tindakan pengelolaan pesanan.
+          </DialogDescription>
           <DialogTitle>
             Detail Pesanan #{order.id.slice(0, 8).toUpperCase()}
           </DialogTitle>
-          <Button variant="outline" size="sm" onClick={handlePrint}>
-            <Printer className="h-4 w-4 mr-2" />
-            Cetak
-          </Button>
+          <div className="flex shrink-0 gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => void handleShareOrder()} disabled={isSharingOrder}>
+              {isSharingOrder ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Share2 className="h-4 w-4 mr-2" />}
+              Bagikan
+            </Button>
+            <Button variant="outline" size="sm" onClick={handlePrint}>
+              <Printer className="h-4 w-4 mr-2" />
+              Cetak
+            </Button>
+          </div>
         </DialogHeader>
         <div className="space-y-4 py-4 max-h-[70vh] overflow-y-auto" id="order-print-content">
           {/* Status Row */}
@@ -377,6 +511,96 @@ export function OrderDetailsDialog({
             </div>
           )}
 
+          {order.payment_proof_url && (
+            <section className="space-y-2" aria-label="Bukti Pembayaran">
+              <div className="flex items-center gap-2">
+                <ImageIcon className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                <p className="text-sm font-medium">Bukti Pembayaran</p>
+              </div>
+              {paymentProofQuery.isLoading || (paymentProofQuery.isError && paymentProofQuery.isFetching) ? (
+                <div role="status" className="flex min-h-32 items-center justify-center rounded-lg border border-dashed text-sm text-muted-foreground">
+                  Memuat bukti pembayaran...
+                </div>
+              ) : paymentProofQuery.isError ? (
+                <div role="alert" className="rounded-lg border border-destructive/25 bg-destructive/5 p-3 text-sm">
+                  <p className="text-muted-foreground">Bukti pembayaran tidak dapat dimuat. Coba lagi.</p>
+                  <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => void paymentProofQuery.refetch()}>
+                    <RefreshCw className="mr-2 h-3.5 w-3.5" aria-hidden="true" />
+                    Coba lagi
+                  </Button>
+                </div>
+              ) : paymentProofQuery.data ? (
+                <div className="space-y-1">
+                  <a href={paymentProofQuery.data} target="_blank" rel="noopener noreferrer" aria-label="Buka bukti pembayaran ukuran penuh">
+                    <img
+                      src={paymentProofQuery.data}
+                      alt="Bukti pembayaran yang diunggah pembeli"
+                      className="max-h-64 w-full cursor-zoom-in rounded-lg border border-border bg-secondary/30 object-contain"
+                    />
+                  </a>
+                  <p className="text-center text-xs text-muted-foreground">Klik gambar untuk memperbesar</p>
+                  <Button type="button" variant="outline" size="sm" className="w-full" onClick={() => void handleDownloadPaymentProof()} disabled={isDownloadingProof}>
+                    {isDownloadingProof ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}
+                    {isDownloadingProof ? 'Mengunduh bukti...' : 'Unduh bukti pembayaran'}
+                  </Button>
+                </div>
+              ) : null}
+            </section>
+          )}
+
+          {order.status === 'PENDING_PAYMENT' && order.payment_status === 'FAILED' && (
+            <div role="status" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-muted-foreground">
+              Bukti sebelumnya ditolak. Menunggu pembeli mengunggah bukti pembayaran baru.
+            </div>
+          )}
+
+          {order.status === 'PENDING_PAYMENT'
+            && order.payment_method === 'TRANSFER'
+            && !!order.payment_proof_url
+            && !['PAID', 'FAILED'].includes(order.payment_status || '') && (
+              <section className="space-y-3 rounded-lg border border-border p-4" aria-label="Tinjau pembayaran">
+                <div>
+                  <p className="text-sm font-semibold">Tinjau Pembayaran</p>
+                  <p className="text-xs text-muted-foreground">Periksa bukti transfer sebelum mengonfirmasi atau menolaknya.</p>
+                </div>
+                {isRejectingPayment ? (
+                  <div className="space-y-2">
+                    <p className="rounded-md bg-destructive/5 p-2 text-xs text-muted-foreground" role="note">
+                      Penolakan hanya menolak bukti ini. Pesanan tetap menunggu pembayaran sehingga pembeli dapat mengunggah bukti baru.
+                    </p>
+                    <Label htmlFor="payment-rejection-reason">Alasan penolakan (wajib)</Label>
+                    <Textarea
+                      id="payment-rejection-reason"
+                      value={paymentRejectionReason}
+                      onChange={(event) => setPaymentRejectionReason(event.target.value)}
+                      placeholder="Contoh: nominal transfer tidak sesuai"
+                      maxLength={1000}
+                      disabled={isReviewingPayment}
+                    />
+                    <div className="flex gap-2">
+                      <Button type="button" variant="outline" className="flex-1" onClick={() => { setIsRejectingPayment(false); setPaymentRejectionReason(''); }} disabled={isReviewingPayment}>
+                        Batal
+                      </Button>
+                      <Button type="button" variant="destructive" className="flex-1" onClick={() => void handleRejectPayment()} disabled={isReviewingPayment || paymentRejectionReason.trim().length < 3}>
+                        {isReviewingPayment ? 'Memproses...' : 'Konfirmasi Penolakan'}
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-2 sm:flex-row">
+                    <Button type="button" className="flex-1" onClick={() => void handleVerifyPayment()} disabled={isReviewingPayment}>
+                      {isReviewingPayment ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Check className="mr-2 h-4 w-4" />}
+                      Konfirmasi Pembayaran
+                    </Button>
+                    <Button type="button" variant="destructive" className="flex-1" onClick={() => setIsRejectingPayment(true)} disabled={isReviewingPayment}>
+                      <X className="mr-2 h-4 w-4" />
+                      Tolak Bukti Pembayaran
+                    </Button>
+                  </div>
+                )}
+              </section>
+            )}
+
           {/* Cost Breakdown */}
           <div className="border-t border-border pt-4 space-y-2">
             <div className="flex justify-between text-sm">
@@ -387,6 +611,7 @@ export function OrderDetailsDialog({
               <span className="text-muted-foreground">Ongkos Kirim</span>
               <span>{formatPrice(order.shipping_cost)}</span>
             </div>
+            {order.is_self_delivery && <div className="flex justify-between text-sm"><span className="text-muted-foreground">Fee admin antar sendiri</span><span>{order.self_delivery_fee_status === 'WAIVED' ? 'Gratis' : formatPrice(order.self_delivery_fee_amount || 0)}</span></div>}
             {(order.cod_service_fee ?? 0) > 0 && (
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">Biaya COD</span>
@@ -481,17 +706,13 @@ export function OrderDetailsDialog({
               </Button>
             )}
 
-            {/* Opsi standar jika bukan kirim mandiri */}
-            {order.status === 'PROCESSED' && !order.is_self_delivery && order.delivery_type !== 'EXPEDITION' && (
-              <Button 
-                className="w-full"
-                onClick={() => onUpdateStatus(order.id, 'SENT')}
-              >
-                <Truck className="h-4 w-4 mr-2" />
-                Kirim
+            {order.status === 'READY' && order.delivery_type === 'PICKUP' && (
+              <Button className="w-full bg-green-600 hover:bg-green-700" onClick={() => onUpdateStatus(order.id, 'DONE')} disabled={isProcessing}>
+                <CheckCircle className="h-4 w-4 mr-2" />
+                Tandai Sudah Diambil / Selesai
               </Button>
             )}
-
+            {/* Opsi standar jika bukan kirim mandiri */}
             {order.status === 'PROCESSED' && order.delivery_type === 'EXPEDITION' && (
               <div className="space-y-3 rounded-lg border border-border bg-muted/20 p-3">
                 <p className="text-sm font-semibold">Data Ekspedisi</p>

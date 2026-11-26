@@ -1,32 +1,29 @@
 import { useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
-import { playOrderNotificationSound, stopOrderNotificationSound, unlockOrderNotificationAudio } from '@/lib/orderNotificationSound';
+import { getUnseenPaidMerchantOrders, isMerchantOrderPaymentSuccessful, type MerchantOrderPaymentPayload } from '@/lib/merchantPaidOrderAlarm';
+import { playOrderNotificationSound, stopOrderNotificationSound } from '@/lib/orderNotificationSound';
 
 interface MerchantState {
   id: string;
   status: string | null;
 }
 
-interface OrderAlarmPayload {
-  id: string;
-  status?: string;
-  delivery_name?: string | null;
-}
-
-const PENDING_STATUSES = ['NEW', 'PENDING_CONFIRMATION'];
-
-/** Plays a short alert on any merchant route when an order starts waiting. */
+/** Plays a merchant alarm only when an order's payment has been confirmed as PAID. */
 export function useMerchantOrderAlarm(userId: string | null | undefined) {
   const merchantRef = useRef<MerchantState | null>(null);
-  const pendingOrderIds = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (!userId) return;
 
+    const paidOrderIds = new Set<string>();
     let disposed = false;
     let retryTimer: number | undefined;
+    let refreshTimer: number | undefined;
     let channel: ReturnType<typeof supabase.channel> | null = null;
+    let hasSeededPaidOrders = false;
+    let isReconcilingPaidOrders = false;
+    const alarmStartedAt = Date.now();
 
     const isMerchantActive = () => Boolean(merchantRef.current?.id) && merchantRef.current?.status === 'ACTIVE';
 
@@ -43,78 +40,92 @@ export function useMerchantOrderAlarm(userId: string | null | undefined) {
       merchantRef.current = data as MerchantState;
     };
 
-    const seedPendingOrders = async () => {
+    const announcePaidOrder = (order: MerchantOrderPaymentPayload) => {
+      if (!isMerchantActive() || !isMerchantOrderPaymentSuccessful(order) || paidOrderIds.has(order.id)) return;
+      paidOrderIds.add(order.id);
+      void playOrderNotificationSound('merchant');
+      toast.success('Pembayaran berhasil — pesanan siap diproses', {
+        description: `Pesanan dari ${order.delivery_name || 'Pelanggan'} sudah dibayar.`,
+        action: {
+          label: 'Lihat pesanan',
+          onClick: () => { window.location.assign(`/merchant/orders?orderId=${encodeURIComponent(order.id)}`); },
+        },
+      });
+    };
+
+    const seedPaidOrders = async (announceNewPayments = false) => {
       if (!isMerchantActive()) {
-        pendingOrderIds.current.clear();
         stopOrderNotificationSound('merchant');
         return;
       }
       const merchantId = merchantRef.current!.id;
       const { data, error } = await supabase
         .from('orders')
-        .select('id')
+        .select('id, payment_status, payment_paid_at, delivery_name')
         .eq('merchant_id', merchantId)
-        .in('status', PENDING_STATUSES)
-        .limit(100);
-      if (error || disposed) return;
-      pendingOrderIds.current = new Set((data || []).map((row: { id: string }) => row.id));
-      if (pendingOrderIds.current.size === 0) stopOrderNotificationSound('merchant');
-    };
-
-    const handleOrderChange = (order: OrderAlarmPayload) => {
-      if (!isMerchantActive()) return;
-      const isPending = PENDING_STATUSES.includes(order.status || '');
-      const wasPending = pendingOrderIds.current.has(order.id);
-
-      if (isPending) {
-        pendingOrderIds.current.add(order.id);
-        if (!wasPending) {
-          void playOrderNotificationSound('merchant');
-          toast.info('Pesanan baru masuk!', {
-            description: `Pesanan dari ${order.delivery_name || 'Pelanggan'}`,
-            action: {
-              label: 'Lihat',
-              onClick: () => { window.location.assign(`/merchant/orders?orderId=${order.id}`); },
-            },
-          });
-        }
+        .eq('payment_status', 'PAID')
+        .order('payment_paid_at', { ascending: false, nullsFirst: false })
+        .limit(500);
+      if (error || disposed) {
+        if (error) console.warn('[merchant-order-alarm] paid order refresh failed', error.message);
         return;
       }
 
-      pendingOrderIds.current.delete(order.id);
-      if (pendingOrderIds.current.size === 0) stopOrderNotificationSound('merchant');
+      const paidOrders = (data || []) as MerchantOrderPaymentPayload[];
+      if (hasSeededPaidOrders && announceNewPayments) {
+        getUnseenPaidMerchantOrders(paidOrders, paidOrderIds).forEach(announcePaidOrder);
+      } else if (!hasSeededPaidOrders) {
+        // Do not replay old paid orders on first mount, but do catch a payment
+        // completed while this merchant page was bootstrapping.
+        paidOrders
+          .filter((order) => Date.parse(order.payment_paid_at || '') >= alarmStartedAt)
+          .forEach(announcePaidOrder);
+      }
+      paidOrders.forEach((order) => paidOrderIds.add(order.id));
+      hasSeededPaidOrders = true;
+    };
+
+    const reconcilePaidOrders = async (announceNewPayments: boolean) => {
+      if (disposed || isReconcilingPaidOrders) return;
+      isReconcilingPaidOrders = true;
+      try {
+        await loadMerchant();
+        if (!disposed) await seedPaidOrders(announceNewPayments);
+      } finally {
+        isReconcilingPaidOrders = false;
+      }
     };
 
     const subscribe = () => {
       if (disposed || !merchantRef.current?.id) return;
       const merchantId = merchantRef.current.id;
-      const channelName = `merchant-order-alarm-${userId}-${Math.random().toString(36).slice(2)}`;
+      const channelName = `merchant-paid-order-alarm-${userId}-${Math.random().toString(36).slice(2)}`;
       channel = supabase
         .channel(channelName)
         .on('postgres_changes', {
-          event: 'INSERT', schema: 'public', table: 'orders', filter: `merchant_id=eq.${merchantId}`,
-        }, (payload) => handleOrderChange(payload.new as OrderAlarmPayload))
-        .on('postgres_changes', {
           event: 'UPDATE', schema: 'public', table: 'orders', filter: `merchant_id=eq.${merchantId}`,
-        }, (payload) => handleOrderChange(payload.new as OrderAlarmPayload))
+        }, (payload) => announcePaidOrder(payload.new as MerchantOrderPaymentPayload))
         .on('postgres_changes', {
           event: 'UPDATE', schema: 'public', table: 'merchants', filter: `user_id=eq.${userId}`,
         }, async (payload) => {
           merchantRef.current = payload.new as MerchantState;
-          if (isMerchantActive()) await seedPendingOrders();
+          if (isMerchantActive()) await seedPaidOrders(true);
           else {
-            pendingOrderIds.current.clear();
             stopOrderNotificationSound('merchant');
           }
         });
 
       channel.subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          void seedPendingOrders();
+          if (retryTimer !== undefined) window.clearTimeout(retryTimer);
+          retryTimer = undefined;
+          void reconcilePaidOrders(true);
           return;
         }
-        if (!disposed && (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
+        if (!disposed && retryTimer === undefined
+          && (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT')) {
           retryTimer = window.setTimeout(() => {
+            retryTimer = undefined;
             if (channel) void supabase.removeChannel(channel);
             channel = null;
             subscribe();
@@ -123,27 +134,37 @@ export function useMerchantOrderAlarm(userId: string | null | undefined) {
       });
     };
 
+    const reconcileWhenResumed = () => {
+      if (!disposed && navigator.onLine) void reconcilePaidOrders(true);
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') reconcileWhenResumed();
+    };
+
+    window.addEventListener('online', reconcileWhenResumed);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
     const start = async () => {
-      await loadMerchant();
-      await seedPendingOrders();
-      if (!disposed) subscribe();
+      await reconcilePaidOrders(false);
+      if (disposed) return;
+      subscribe();
+      // Reconcile the merchant's confirmed-paid inbox in case a Realtime event is missed.
+      refreshTimer = window.setInterval(() => {
+        if (navigator.onLine) void reconcilePaidOrders(true);
+      }, 15_000);
     };
     void start();
 
-    // Any interaction unlocks Web Audio before a realtime event needs to alert.
-    const unlockOnInteraction = () => unlockOrderNotificationAudio();
-    document.addEventListener('pointerdown', unlockOnInteraction, { passive: true });
-    document.addEventListener('keydown', unlockOnInteraction);
-
     return () => {
       disposed = true;
+      window.removeEventListener('online', reconcileWhenResumed);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       if (retryTimer) window.clearTimeout(retryTimer);
-      document.removeEventListener('pointerdown', unlockOnInteraction);
-      document.removeEventListener('keydown', unlockOnInteraction);
+      if (refreshTimer) window.clearInterval(refreshTimer);
       if (channel) void supabase.removeChannel(channel);
       stopOrderNotificationSound('merchant');
       merchantRef.current = null;
-      pendingOrderIds.current.clear();
+      paidOrderIds.clear();
     };
   }, [userId]);
 }

@@ -14,17 +14,19 @@ import { validateUploadFile } from '@/lib/fileValidation';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
 import { AddressSelector, AddressData, createEmptyAddressData } from '@/components/AddressSelector';
+import { restoreSignupAddress, toRegistrationAddressPrefill } from '@/lib/signupAddressMetadata';
 
 const courierSchema = z.object({
   name: z.string().min(3, 'Nama minimal 3 karakter').max(100),
-  phone: z.string().min(10, 'Nomor HP minimal 10 digit').max(15),
+  phone: z.string().regex(/^(?:\+62|62|0)8\d{8,12}$/, 'Gunakan nomor HP Indonesia yang valid, contoh 081234567890'),
   email: z.string().email('Email tidak valid').optional().or(z.literal('')),
   dateOfBirth: z.string().min(1, 'Tanggal lahir wajib diisi'),
   ktpNumber: z.string().length(16, 'Nomor KTP harus 16 digit'),
-  vehicleType: z.enum(['motor', 'mobil', 'sepeda']),
+  vehicleType: z.literal('motor'),
   vehiclePlate: z.string().optional(),
   address: z.string().min(10, 'Alamat minimal 10 karakter').max(500),
 });
+const personalSchema = courierSchema.pick({ name: true, phone: true, email: true, dateOfBirth: true, ktpNumber: true });
 
 type CourierFormData = z.infer<typeof courierSchema>;
 
@@ -39,6 +41,7 @@ export default function RegisterCourierPage() {
   const [formData, setFormData] = useState<Partial<CourierFormData>>({ vehicleType: 'motor' });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [addressData, setAddressData] = useState<AddressData>(createEmptyAddressData());
+  const addressWasCustomizedRef = useRef(false);
   const [referralCode, setReferralCode] = useState(() => searchParams.get('ref')?.trim().toUpperCase() || '');
   const [referralInfo, setReferralInfo] = useState<{ isValid: boolean; tradeGroup: string; isLoading: boolean }>({ isValid: false, tradeGroup: '', isLoading: false });
   const [matchedVillageId, setMatchedVillageId] = useState<string | null>(null);
@@ -97,6 +100,47 @@ export default function RegisterCourierPage() {
     return () => { active = false; };
   }, [addressData.villageName]);
 
+  useEffect(() => {
+    if (!user || addressWasCustomizedRef.current) return;
+    let active = true;
+    const prefillCourierAddress = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('profiles')
+          .select('province_id, province_name, city_id, city_name, district_id, district_name, village_id, village_name, address_detail, address')
+          .eq('user_id', user.id)
+          .order('updated_at', { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (error) throw error;
+        const profile = restoreSignupAddress(data, user.user_metadata);
+        const location = toRegistrationAddressPrefill(profile);
+        if (!active || addressWasCustomizedRef.current || !location) return;
+        addressWasCustomizedRef.current = true;
+        setAddressData({
+          province: location.provinceCode,
+          provinceName: location.provinceName,
+          city: location.cityCode,
+          cityName: location.cityName,
+          district: location.districtCode,
+          districtName: location.districtName,
+          village: location.villageCode,
+          villageName: location.villageName,
+          detail: location.addressDetail,
+        });
+      } catch (error) {
+        console.warn('Unable to prefill courier address from profile:', error);
+      }
+    };
+    void prefillCourierAddress();
+    return () => { active = false; };
+  }, [user]);
+
+  const handleAddressChange = (nextAddress: AddressData) => {
+    addressWasCustomizedRef.current = true;
+    setAddressData(nextAddress);
+  };
+
   const handleFileChange = (type: 'ktp' | 'photo' | 'vehicle', file: File | null) => {
     if (file) {
       const validation = validateUploadFile(file);
@@ -114,8 +158,13 @@ export default function RegisterCourierPage() {
     const newErrors: Record<string, string> = {};
     
     if (currentStep === 1) {
-      if (!formData.name || formData.name.length < 3) newErrors.name = 'Nama minimal 3 karakter';
-      if (!formData.phone || formData.phone.length < 10) newErrors.phone = 'Nomor HP minimal 10 digit';
+      const personalResult = personalSchema.safeParse(formData);
+      if (!personalResult.success) {
+        for (const issue of personalResult.error.issues) {
+          const field = String(issue.path[0]);
+          if (!newErrors[field]) newErrors[field] = issue.message;
+        }
+      }
       if (!formData.dateOfBirth) {
         newErrors.dateOfBirth = 'Tanggal lahir wajib diisi';
       } else {
@@ -126,7 +175,6 @@ export default function RegisterCourierPage() {
           newErrors.dateOfBirth = 'Pendaftar ojek harus berusia minimal 18 tahun';
         }
       }
-      if (!formData.ktpNumber || formData.ktpNumber.length !== 16) newErrors.ktpNumber = 'Nomor KTP harus 16 digit';
       if (referralCode.trim() && (!referralInfo.isValid || referralInfo.isLoading)) newErrors.referralCode = 'Kode referral tidak valid atau masih diperiksa';
     }
     
@@ -231,7 +279,8 @@ export default function RegisterCourierPage() {
         email: formData.email || user.email || null,
         date_of_birth: formData.dateOfBirth,
         ktp_number: formData.ktpNumber,
-        vehicle_type: formData.vehicleType,
+        // Pendaftaran baru saat ini hanya menerima kendaraan motor.
+        vehicle_type: 'motor',
         vehicle_plate: formData.vehiclePlate || null,
         province: addressData.provinceName,
         city: addressData.cityName,
@@ -331,7 +380,7 @@ export default function RegisterCourierPage() {
 
             <div className="space-y-2">
               <Label htmlFor="phone">Nomor HP/WhatsApp *</Label>
-              <Input id="phone" type="tel" value={formData.phone || ''} onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value }))} placeholder="Nomor telepon" />
+              <Input id="phone" type="tel" value={formData.phone || ''} onChange={(e) => setFormData(prev => ({ ...prev, phone: e.target.value.replace(/[^0-9+]/g, '').slice(0, 15) }))} placeholder="081234567890" />
               {errors.phone && <p className="text-xs text-destructive">{errors.phone}</p>}
             </div>
 
@@ -355,14 +404,13 @@ export default function RegisterCourierPage() {
 
             <div className="space-y-2">
               <Label>Jenis Kendaraan *</Label>
-              <Select value={formData.vehicleType} onValueChange={(value) => setFormData(prev => ({ ...prev, vehicleType: value as CourierFormData['vehicleType'] }))}>
-                <SelectTrigger><SelectValue placeholder="Pilih jenis kendaraan" /></SelectTrigger>
+              <Select value="motor" disabled>
+                <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="motor">Motor</SelectItem>
-                  <SelectItem value="mobil">Mobil</SelectItem>
-                  <SelectItem value="sepeda">Sepeda</SelectItem>
                 </SelectContent>
               </Select>
+              <p className="text-xs text-muted-foreground">Untuk sementara, pendaftaran ojek hanya tersedia untuk kendaraan motor.</p>
             </div>
 
             <div className="space-y-2">
@@ -387,7 +435,7 @@ export default function RegisterCourierPage() {
             <h2 className="font-semibold text-lg">Alamat Lengkap</h2>
             <AddressSelector
               value={addressData}
-              onChange={setAddressData}
+              onChange={handleAddressChange}
               showDetailInput={true}
             />
             {(errors.province || errors.city || errors.district || errors.village) && (
@@ -401,6 +449,9 @@ export default function RegisterCourierPage() {
         {step === 3 && (
           <div className="space-y-4">
             <h2 className="font-semibold text-lg">Upload Dokumen</h2>
+            <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-muted-foreground">
+              Gunakan JPG, PNG, atau WebP dengan ukuran maksimal 5 MB per file. Pastikan dokumen terbaca jelas; file akan disimpan privat.
+            </p>
             
             <FileUpload label="Foto KTP *" description="Upload foto KTP yang jelas dan terbaca" file={ktpFile} onChange={(file) => handleFileChange('ktp', file)} error={errors.ktp} />
             <FileUpload label="Foto Diri *" description="Foto wajah yang jelas, tanpa kacamata hitam" file={photoFile} onChange={(file) => handleFileChange('photo', file)} error={errors.photo} />
@@ -455,7 +506,7 @@ function FileUpload({ label, description, file, onChange, error }: {
           <label className="cursor-pointer block">
             <Upload className="h-8 w-8 mx-auto text-muted-foreground mb-2" />
             <span className="text-sm text-muted-foreground">Tap untuk upload</span>
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => onChange(e.target.files?.[0] || null)} />
+            <input type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" className="hidden" onChange={(e) => onChange(e.target.files?.[0] || null)} />
           </label>
         )}
       </div>

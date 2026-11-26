@@ -22,6 +22,7 @@ import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
 import { ProductCard } from '../components/ProductCard';
+import { ReviewImageGallery } from '@/components/reviews/ReviewImageGallery';
 import { supabase } from '../integrations/supabase/client';
 import { VerifiedBadge } from '../components/merchant/VerifiedBadge';
 import { MerchantClosedBanner, MerchantStatusBadge } from '../components/merchant/MerchantClosedBanner';
@@ -61,7 +62,6 @@ interface MerchantData {
   badge: string | null;
   business_category: string | null;
   business_description: string | null;
-  classification_price: string | null;
   province: string | null;
   city: string | null;
   district: string | null;
@@ -72,6 +72,7 @@ interface MerchantData {
   halal_certificate_url?: string | null;
   slug?: string | null;
   cover_image_url?: string | null;
+  is_bumdes?: boolean | null;
 }
 
 interface ReviewData {
@@ -79,6 +80,7 @@ interface ReviewData {
   rating: number;
   comment: string | null;
   created_at: string;
+  image_urls: string[] | null;
   buyer_id: string;
   profiles?: { full_name: string } | null;
 }
@@ -131,7 +133,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
             id, name, address, google_maps_url, location_lat, location_lng,
             phone, image_url, cover_image_url, is_open, open_time, close_time,
             rating_avg, rating_count, badge, business_category, business_description,
-            classification_price, province, city, district, subdistrict, user_id,
+            province, city, district, subdistrict, user_id, is_bumdes,
             halal_status, halal_certificate_url, slug,
             villages(name)
           `)
@@ -211,7 +213,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
             .order('created_at', { ascending: false }),
           supabase
             .from('reviews')
-            .select('id, rating, comment, created_at, buyer_id')
+            .select('id, rating, comment, created_at, buyer_id, image_urls')
             .eq('merchant_id', id)
             .eq('is_visible', true)
             .order('created_at', { ascending: false })
@@ -288,16 +290,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
     }
     loadData();
   }, [id, navigate]);
-
-  const getPriceLabel = (classification: string | null) => {
-    switch (classification) {
-      case 'UNDER_5K': return '< Rp 5.000';
-      case 'FROM_5K_TO_10K': return 'Rp 5.000 - 10.000';
-      case 'FROM_10K_TO_20K': return 'Rp 10.000 - 20.000';
-      case 'ABOVE_20K': return '> Rp 20.000';
-      default: return '-';
-    }
-  };
 
   const handleChatClick = async () => {
     if (!user) {
@@ -437,6 +429,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
                 <div className="flex-1 min-w-0">
                   <div className="flex items-start gap-2 flex-wrap">
                     <h1 className="text-xl leading-tight font-bold tracking-tight text-foreground truncate">{merchant.name}</h1>
+                    {merchant.is_bumdes && <Badge className="border-none bg-primary/10 text-[10px] font-semibold text-primary">BUMDes</Badge>}
                     {merchant.badge === 'VERIFIED' && <VerifiedBadge type="verified" size="sm" />}
                     {merchant.badge === 'POPULAR' && <VerifiedBadge type="popular" size="sm" />}
                     {merchant.badge === 'NEW' && <VerifiedBadge type="new" size="sm" />}
@@ -681,16 +674,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
                   )}
                 </div>
 
-                {merchant.classification_price && (
-                  <div className="bg-card rounded-xl p-3 border border-border">
-                    <h3 className="font-semibold text-foreground text-sm mb-1.5">Kisaran Harga</h3>
-                    <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                      <ShoppingBag className="h-3 w-3" />
-                      <span>{getPriceLabel(merchant.classification_price)}</span>
-                    </div>
-                  </div>
-                )}
-
                 {(merchantCategories.length > 0 || merchant.business_category) && (
                   <div className="bg-card rounded-xl p-3 border border-border">
                     <h3 className="font-semibold text-foreground text-sm mb-1.5">Kategori</h3>
@@ -748,6 +731,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
                       {review.comment && (
                         <p className="text-xs text-muted-foreground">{review.comment}</p>
                       )}
+                      <ReviewImageGallery imageUrls={review.image_urls} className="mt-2 flex flex-wrap gap-2" />
                     </div>
                   ))
                 ) : (

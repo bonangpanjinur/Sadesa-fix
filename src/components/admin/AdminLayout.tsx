@@ -37,7 +37,7 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
       setPendingCouriers(stats.pendingCouriers);
 
       const [merchantWithdrawals, verifikatorWithdrawals, ordersCount, refundsCount] = await Promise.all([
-        supabase.from('withdrawal_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
+        supabase.from('payout_withdrawals').select('id', { count: 'exact', head: true }).in('status', ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED']),
         supabase.from('verifikator_withdrawals').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
         supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'NEW'),
         supabase.from('refund_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
@@ -86,7 +86,7 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
 
       <div className={cn(
         'w-[min(17rem,calc(100vw-2rem))] sm:w-64 lg:w-64 flex-shrink-0 transition-transform duration-200 ease-out',
-        'fixed sm:relative inset-y-0 left-0 z-50 lg:z-0',
+        'fixed sm:relative inset-y-0 left-0 z-50 lg:z-0 h-dvh',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full sm:translate-x-0',
       )}>
         <AdminSidebar

@@ -3,6 +3,7 @@
 export interface Village {
   id: string;
   name: string;
+  category?: string | null;
   province?: string;
   district: string;
   regency: string;
@@ -83,8 +84,13 @@ export interface Product {
   stock: number;
   image: string;
   category: ProductCategory;
+  /** Stable database identity; category slug is retained for legacy display only. */
+  categoryId?: string | null;
+  /** True only when the product has an uploaded legacy or gallery photo. */
+  hasImage?: boolean;
   isActive: boolean;
   isPromo?: boolean;
+  sold_count?: number;
   // Availability fields
   isAvailable?: boolean;
   isMerchantOpen?: boolean;
@@ -111,6 +117,7 @@ export interface CartTopping {
 
 export interface Tourism {
   id: string;
+  createdAt?: string;
   villageId: string;
   villageName: string;
   name: string;
@@ -118,8 +125,12 @@ export interface Tourism {
   image: string;
   locationLat: number;
   locationLng: number;
+  address?: string | null;
+  googleMapsUrl?: string | null;
   waLink: string;
   sosmedLink?: string;
+  villageContactPhone?: string;
+  villageSocialMedia?: Record<string, string>;
   facilities: string[];
   isActive: boolean;
   viewCount?: number;

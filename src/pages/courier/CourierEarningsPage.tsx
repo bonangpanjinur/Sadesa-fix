@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { getCourierDeliveryEarningBreakdown } from '@/lib/courierDeliveryEarnings';
 
 interface EarningRecord {
   id: string;
@@ -26,6 +27,9 @@ interface EarningRecord {
   ride_request_id: string | null;
   created_at: string;
   paid_at: string | null;
+  gross: number | null;
+  platformFee: number | null;
+  net: number;
 }
 
 interface CodReconciliation { id: string; order_id: string; expected_cash: number; collected_cash: number; variance: number; status: string; notes: string | null; submitted_at: string; }
@@ -78,13 +82,29 @@ export default function CourierEarningsPage() {
         .eq('courier_id', courier.id)
         .order('created_at', { ascending: false });
 
-      const all: EarningRecord[] = earningsData || [];
+      const rawEarnings = (earningsData || []) as Array<EarningRecord & { gross?: number | null; platformFee?: number | null; net?: number }>;
+      const orderIds = rawEarnings.filter((earning) => earning.type === 'DELIVERY' && earning.order_id).map((earning) => earning.order_id as string);
+      const { data: deliveryOrders } = orderIds.length > 0
+        ? await supabase.from('orders').select('id, shipping_cost, courier_earning_estimate, courier_platform_fee' as never).in('id', orderIds)
+        : { data: [] };
+      const orderById = new Map(((deliveryOrders || []) as unknown as Array<{ id: string; shipping_cost: number | null; courier_earning_estimate: number | null; courier_platform_fee: number | null }>).map((order) => [order.id, order]));
+      const all: EarningRecord[] = rawEarnings.map((earning) => {
+        if (earning.type !== 'DELIVERY') return { ...earning, gross: null, platformFee: null, net: earning.amount };
+        const order = earning.order_id ? orderById.get(earning.order_id) : undefined;
+        const breakdown = getCourierDeliveryEarningBreakdown({
+          shippingCost: order?.shipping_cost ?? earning.amount,
+          earningEstimate: order?.courier_earning_estimate ?? earning.amount,
+          savedPlatformFee: order?.courier_platform_fee,
+          policy: null,
+        });
+        return { ...earning, gross: breakdown.gross, platformFee: breakdown.platformFee, net: breakdown.net ?? breakdown.gross };
+      });
 
       const now = new Date();
       const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       const weekStart = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
       const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-      const sum = (items: EarningRecord[]) => items.reduce((s, e) => s + e.amount, 0);
+      const sum = (items: EarningRecord[]) => items.reduce((s, e) => s + e.net, 0);
 
       return {
         earnings: all,
@@ -120,8 +140,15 @@ export default function CourierEarningsPage() {
 
   const submitCodReconciliation = async () => {
     if (!selectedCodOrder || !user) return;
+    if (!collectedCash.trim()) {
+      toast({ title: 'Jumlah tunai wajib diisi', description: 'Masukkan uang tunai yang diterima sebelum mengirim rekonsiliasi.', variant: 'destructive' });
+      return;
+    }
     const amount = Number(collectedCash);
-    if (!Number.isFinite(amount) || amount < 0) return;
+    if (!Number.isFinite(amount) || amount < 0) {
+      toast({ title: 'Jumlah tunai tidak valid', description: 'Masukkan angka nol atau lebih.', variant: 'destructive' });
+      return;
+    }
     setCodSubmitting(true);
     try {
       const { data: courier } = await supabase.from('couriers').select('id').eq('user_id', user.id).maybeSingle();
@@ -192,7 +219,7 @@ export default function CourierEarningsPage() {
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
           <Card>
-            <CardHeader><CardTitle className="text-lg">Ringkasan Pendapatan</CardTitle></CardHeader>
+            <CardHeader><CardTitle className="text-lg">Ringkasan Pendapatan Bersih</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <div className="flex justify-between items-center py-2 border-b border-border">
                 <span className="text-muted-foreground">Minggu Ini</span>
@@ -203,7 +230,7 @@ export default function CourierEarningsPage() {
                 <span className="font-bold">{formatPrice(stats.monthEarnings)}</span>
               </div>
               <div className="flex justify-between items-center py-2">
-                <span className="text-muted-foreground">Total Keseluruhan</span>
+                <span className="text-muted-foreground">Total Bersih Keseluruhan</span>
                 <span className="font-bold text-primary">{formatPrice(stats.totalEarnings)}</span>
               </div>
             </CardContent>
@@ -244,12 +271,12 @@ export default function CourierEarningsPage() {
                 : pendingEarnings.map(e => <EarningCard key={e.id} earning={e} />)}
             </TabsContent>
             <TabsContent value="cod" className="mt-4 space-y-3">
-              <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><Banknote className="h-4 w-4 text-primary" />Rekonsiliasi COD</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm text-muted-foreground">Laporkan uang tunai yang diterima dari order COD yang sudah selesai. Nilai expected dihitung server berdasarkan order.</p>{(codData?.eligibleOrders ?? []).map((order) => <div key={order.id} className="flex items-center gap-3 border rounded-lg p-3"><div className="flex-1"><p className="font-mono text-sm">#{order.id.slice(0, 8).toUpperCase()}</p><p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleDateString('id-ID')} · Expected {formatPrice(order.total + (order.shipping_cost ?? 0))}</p></div><Button size="sm" onClick={() => { setSelectedCodOrder(order); setCollectedCash(String(order.total + (order.shipping_cost ?? 0))); setCodDialogOpen(true); }}>Setorkan</Button></div>)}{(codData?.eligibleOrders ?? []).length === 0 && <p className="text-sm text-muted-foreground text-center py-4">Tidak ada order COD yang menunggu rekonsiliasi.</p>}{(codData?.records ?? []).map((record) => <div key={record.id} className="border rounded-lg p-3"><div className="flex justify-between gap-3"><div><p className="font-mono text-sm">#{record.order_id.slice(0, 8).toUpperCase()}</p><p className="text-xs text-muted-foreground">Expected {formatPrice(record.expected_cash)} · Disetor {formatPrice(record.collected_cash)}</p></div><Badge variant={record.status === 'matched' || record.status === 'approved' ? 'default' : record.status === 'shortage' ? 'destructive' : 'secondary'}>{record.status}</Badge></div>{record.variance !== 0 && <p className="text-xs text-amber-600 mt-2 flex items-center gap-1"><AlertTriangle className="h-3 w-3" />Selisih {formatPrice(Math.abs(record.variance))}</p>}</div>)}</CardContent></Card>
+              <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><Banknote className="h-4 w-4 text-primary" />Rekonsiliasi COD</CardTitle></CardHeader><CardContent className="space-y-3"><p className="text-sm text-muted-foreground">Laporkan uang tunai yang diterima dari order COD yang sudah selesai. Nilai expected dihitung server berdasarkan order.</p>{(codData?.eligibleOrders ?? []).map((order) => <div key={order.id} className="flex items-center gap-3 border rounded-lg p-3"><div className="flex-1"><p className="font-mono text-sm">#{order.id.slice(0, 8).toUpperCase()}</p><p className="text-xs text-muted-foreground">{new Date(order.created_at).toLocaleDateString('id-ID')} · Expected {formatPrice(order.total)}</p></div><Button size="sm" onClick={() => { setSelectedCodOrder(order); setCollectedCash(String(order.total)); setCodDialogOpen(true); }}>Setorkan</Button></div>)}{(codData?.eligibleOrders ?? []).length === 0 && <p className="text-sm text-muted-foreground text-center py-4">Tidak ada order COD yang menunggu rekonsiliasi.</p>}{(codData?.records ?? []).map((record) => <div key={record.id} className="border rounded-lg p-3"><div className="flex justify-between gap-3"><div><p className="font-mono text-sm">#{record.order_id.slice(0, 8).toUpperCase()}</p><p className="text-xs text-muted-foreground">Expected {formatPrice(record.expected_cash)} · Disetor {formatPrice(record.collected_cash)}</p></div><Badge variant={record.status === 'matched' || record.status === 'approved' ? 'default' : record.status === 'shortage' ? 'destructive' : 'secondary'}>{record.status}</Badge></div>{record.variance !== 0 && <p className="text-xs text-amber-600 mt-2 flex items-center gap-1"><AlertTriangle className="h-3 w-3" />Selisih {formatPrice(Math.abs(record.variance))}</p>}</div>)}</CardContent></Card>
             </TabsContent>
           </Tabs>
         </motion.div>
       </div>
-      <Dialog open={codDialogOpen} onOpenChange={setCodDialogOpen}><DialogContent><DialogHeader><DialogTitle><ClipboardCheck className="inline h-4 w-4 mr-2" />Setor COD #{selectedCodOrder?.id.slice(0, 8).toUpperCase()}</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-lg bg-muted p-3 text-sm">Expected cash: <strong>{selectedCodOrder ? formatPrice(selectedCodOrder.total + (selectedCodOrder.shipping_cost ?? 0)) : '-'}</strong></div><div><Label>Uang tunai diterima</Label><Input className="mt-1" type="number" min="0" step="1" value={collectedCash} onChange={(event) => setCollectedCash(event.target.value)} /></div><div><Label>Catatan</Label><Textarea className="mt-1" maxLength={500} value={codNotes} onChange={(event) => setCodNotes(event.target.value)} /></div></div><DialogFooter><Button variant="outline" onClick={() => setCodDialogOpen(false)}>Batal</Button><Button onClick={() => void submitCodReconciliation()} disabled={codSubmitting}>{codSubmitting ? 'Mengirim...' : 'Kirim Rekonsiliasi'}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={codDialogOpen} onOpenChange={setCodDialogOpen}><DialogContent><DialogHeader><DialogTitle><ClipboardCheck className="inline h-4 w-4 mr-2" />Setor COD #{selectedCodOrder?.id.slice(0, 8).toUpperCase()}</DialogTitle></DialogHeader><div className="space-y-3"><div className="rounded-lg bg-muted p-3 text-sm">Expected cash: <strong>{selectedCodOrder ? formatPrice(selectedCodOrder.total) : '-'}</strong></div><div><Label>Uang tunai diterima</Label><Input className="mt-1" type="number" min="0" step="1" value={collectedCash} onChange={(event) => setCollectedCash(event.target.value)} /></div><div><Label>Catatan</Label><Textarea className="mt-1" maxLength={500} value={codNotes} onChange={(event) => setCodNotes(event.target.value)} /></div></div><DialogFooter><Button variant="outline" onClick={() => setCodDialogOpen(false)}>Batal</Button><Button onClick={() => void submitCodReconciliation()} disabled={codSubmitting}>{codSubmitting ? 'Mengirim...' : 'Kirim Rekonsiliasi'}</Button></DialogFooter></DialogContent></Dialog>
     </CourierLayout>
   );
 }
@@ -274,10 +301,18 @@ function EarningCard({ earning }: { earning: EarningRecord }) {
           </Badge>
         </div>
       </div>
-      <div className="flex justify-between items-center pt-2 border-t border-border">
-        <span className="text-sm text-muted-foreground">Komisi</span>
-        <span className="font-bold text-primary">+{formatPrice(earning.amount)}</span>
-      </div>
+      {earning.type === 'DELIVERY' && earning.gross != null ? (
+        <div className="space-y-1 border-t border-border pt-2 text-sm">
+          <div className="flex justify-between gap-3"><span className="text-muted-foreground">Ongkir kurir (gross)</span><span>{formatPrice(earning.gross)}</span></div>
+          <div className="flex justify-between gap-3"><span className="text-muted-foreground">Fee platform</span><span>{earning.platformFee == null ? '—' : `−${formatPrice(earning.platformFee)}`}</span></div>
+          <div className="flex justify-between gap-3 border-t pt-1 font-bold"><span>Pendapatan bersih</span><span className="text-primary">+{formatPrice(earning.net)}</span></div>
+        </div>
+      ) : (
+        <div className="flex justify-between items-center pt-2 border-t border-border">
+          <span className="text-sm text-muted-foreground">Pendapatan</span>
+          <span className="font-bold text-primary">+{formatPrice(earning.net)}</span>
+        </div>
+      )}
     </div>
   );
 }

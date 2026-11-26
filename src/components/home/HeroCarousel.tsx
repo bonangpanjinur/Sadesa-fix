@@ -4,11 +4,8 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ChevronRight, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
 
-// Local fallback assets keep the first carousel render independent of remote image hosts.
-import heroVillage from '@/assets/hero-village.webp';
-import villageBojong from '@/assets/village-bojong.webp';
-import villageSukamaju from '@/assets/village-sukamaju.webp';
 export interface BannerSlide {
   id: string;
   title: string | null;
@@ -146,7 +143,9 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000, ariaLabel = 'Pro
             )}
             {currentSlide.image && (
               <motion.img
-                src={currentSlide.image}
+                src={optimizeSupabaseImage(currentSlide.image, 960)}
+                srcSet={getOptimizedImageSrcSet(currentSlide.image, [480, 768, 960, 1280])}
+                sizes="100vw"
                 alt={currentSlide.title || 'Banner promosi'}
                 loading="eager"
                 decoding="async"

@@ -58,26 +58,44 @@ export default function SearchResultsPage() {
         supabase.from('villages').select('id, name, district, regency, description, image_url, is_active').ilike('name', searchTerm).eq('is_active', true).limit(20),
         supabase.from('tourism').select('id, name, description, image_url, village_id, villages(name), location_lat, location_lng, wa_link, facilities, is_active, view_count').ilike('name', searchTerm).eq('is_active', true).limit(20),
       ]);
-      const merchantIds = [...new Set((productsRes.data || []).map((product) => product.merchant_id))];
-      const { data: schedules, error: schedulesError } = merchantIds.length > 0
-        ? await supabase.from('merchant_operating_hours').select('merchant_id, day_of_week, open_time, close_time, is_closed').in('merchant_id', merchantIds)
-        : { data: [], error: null };
-      if (schedulesError) throw schedulesError;
-      const scheduleByMerchant = new Map<string, OperatingDaySchedule[]>();
-      for (const schedule of schedules || []) {
-        const current = scheduleByMerchant.get(schedule.merchant_id) || [];
-        current.push({ day_of_week: schedule.day_of_week, open_time: schedule.open_time, close_time: schedule.close_time, is_closed: schedule.is_closed });
-        scheduleByMerchant.set(schedule.merchant_id, current);
+      const merchantIds = [...new Set((productsRes.data || []).map((product) => product.merchant_id).filter(Boolean))];
+      const weeklyHoursByMerchant = new Map<string, OperatingDaySchedule[]>();
+      if (merchantIds.length > 0) {
+        const { data: weeklyHours, error: weeklyHoursError } = await supabase
+          .from('merchant_operating_hours')
+          .select('merchant_id, day_of_week, open_time, close_time, is_closed')
+          .in('merchant_id', merchantIds);
+        if (weeklyHoursError) throw weeklyHoursError;
+        for (const row of weeklyHours || []) {
+          const schedule = weeklyHoursByMerchant.get(row.merchant_id) || [];
+          schedule.push({
+            day_of_week: row.day_of_week,
+            open_time: row.open_time,
+            close_time: row.close_time,
+            is_closed: row.is_closed,
+          });
+          weeklyHoursByMerchant.set(row.merchant_id, schedule);
+        }
       }
-      const products: Product[] = (productsRes.data || []).map((p: SearchProductRow) => ({
-        id: p.id, name: p.name, description: p.description || '', price: p.price, image: p.image_url || '/placeholder.svg',
-        stock: p.stock || 0, category: p.category || '', isActive: p.is_active, isPromo: p.is_promo,
-        originalPrice: p.original_price, merchantId: p.merchant_id, merchantName: (Array.isArray(p.merchants) ? p.merchants[0]?.name : p.merchants?.name) || '',
-        merchantVillage: (() => { const villages = Array.isArray(p.merchants) ? p.merchants[0]?.villages : p.merchants?.villages; return (Array.isArray(villages) ? villages[0]?.name : villages?.name) || ''; })(),
-        locationLat: Array.isArray(p.merchants) ? p.merchants[0]?.location_lat : p.merchants?.location_lat, locationLng: Array.isArray(p.merchants) ? p.merchants[0]?.location_lng : p.merchants?.location_lng,
-        isMerchantOpen: (() => { const merchant = Array.isArray(p.merchants) ? p.merchants[0] : p.merchants; return merchant ? getMerchantOperatingStatus(merchant.is_open ?? true, merchant.open_time, merchant.close_time, scheduleByMerchant.get(p.merchant_id)).isCurrentlyOpen : true; })(), isAvailable: p.is_active && p.stock > 0,
-        halal_status: Array.isArray(p.merchants) ? p.merchants[0]?.halal_status as Product['halal_status'] : p.merchants?.halal_status as Product['halal_status'],
-      }));
+      const products: Product[] = (productsRes.data || []).map((p: SearchProductRow) => {
+        const merchant = Array.isArray(p.merchants) ? p.merchants[0] : p.merchants;
+        const merchantOpen = getMerchantOperatingStatus(
+          merchant?.is_open ?? true,
+          merchant?.open_time || '08:00',
+          merchant?.close_time || '17:00',
+          weeklyHoursByMerchant.get(p.merchant_id),
+        ).isCurrentlyOpen;
+        const merchantVillage = Array.isArray(merchant?.villages) ? merchant.villages[0]?.name : merchant?.villages?.name;
+        return {
+          id: p.id, name: p.name, description: p.description || '', price: p.price, image: p.image_url || '/placeholder.svg',
+          stock: p.stock || 0, category: p.category || '', isActive: p.is_active, isPromo: p.is_promo,
+          originalPrice: p.original_price, merchantId: p.merchant_id, merchantName: merchant?.name || '',
+          merchantVillage: merchantVillage || '',
+          locationLat: merchant?.location_lat, locationLng: merchant?.location_lng,
+          isMerchantOpen: merchantOpen, isAvailable: p.is_active && (p.stock || 0) > 0 && merchantOpen,
+          halal_status: merchant?.halal_status as Product['halal_status'],
+        };
+      });
       const villages: Village[] = (villagesRes.data || []).map((v: SearchVillageRow) => ({
         id: v.id, name: v.name, district: v.district || '', regency: v.regency || '',
         description: v.description || '', image: v.image_url || '/placeholder.svg', isActive: v.is_active,

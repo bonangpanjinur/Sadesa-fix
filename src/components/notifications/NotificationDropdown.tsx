@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, CheckCheck, Package, Wallet, ShieldCheck, Info, AlertTriangle, XCircle, CheckCircle } from 'lucide-react';
+import { Bell, CheckCheck, Heart, Package, Wallet, ShieldCheck, Info, AlertTriangle, XCircle, CheckCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -16,7 +16,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatDistanceToNow } from 'date-fns';
 import { id } from 'date-fns/locale';
 import { resolveNotificationLink } from '@/lib/notificationRouting';
-import { playOrderNotificationSound, unlockOrderNotificationAudio } from '@/lib/orderNotificationSound';
+import { playOrderNotificationSound } from '@/lib/orderNotificationSound';
+import { toast } from 'sonner';
 
 interface Notification {
   id: string;
@@ -118,6 +119,12 @@ export function NotificationDropdown() {
             if (n.type === 'ride' || /ojek/i.test(n.title || '') || /ojek/i.test(n.message || '')) {
               void playOrderNotificationSound('courier');
             }
+            if (n.type === 'favorite') {
+              toast.success(n.title || 'Produk disukai', {
+                description: n.message,
+                action: n.link ? { label: 'Lihat', onClick: () => navigate(n.link as string) } : undefined,
+              });
+            }
           }
         )
         .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'notifications', filter: `user_id=eq.${userId}` },
@@ -159,19 +166,13 @@ export function NotificationDropdown() {
     };
 
     subscribe();
-    const unlockOnInteraction = () => unlockOrderNotificationAudio();
-    document.addEventListener('pointerdown', unlockOnInteraction, { once: true, passive: true });
-    document.addEventListener('keydown', unlockOnInteraction, { once: true });
-
     return () => {
       disposed = true;
       if (retryTimer) window.clearTimeout(retryTimer);
       retryTimer = undefined;
-      document.removeEventListener('pointerdown', unlockOnInteraction);
-      document.removeEventListener('keydown', unlockOnInteraction);
       if (channel) void supabase.removeChannel(channel);
     };
-  }, [userId, refreshNotifications]);
+  }, [navigate, userId, refreshNotifications]);
 
   // Realtime can be delayed or unavailable on some browsers/proxies. Refresh
   // when the dropdown opens and periodically while the user is signed in so a
@@ -199,6 +200,7 @@ export function NotificationDropdown() {
   const getIcon = (type: string) => {
     switch (type) {
       case 'order': return <Package className="h-4 w-4 text-primary" />;
+      case 'favorite': return <Heart className="h-4 w-4 text-destructive" />;
       case 'withdrawal': return <Wallet className="h-4 w-4 text-amber-500" />;
       case 'verification': return <ShieldCheck className="h-4 w-4 text-blue-500" />;
       case 'success': return <CheckCircle className="h-4 w-4 text-green-500" />;

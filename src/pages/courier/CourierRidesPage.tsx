@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { Bike, MapPin, Navigation, CheckCircle, Loader2, RefreshCw, User, MessageCircle, X, Package } from 'lucide-react';
@@ -10,10 +10,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
 import { formatPrice } from '@/lib/utils';
-import { MapContainer, TileLayer, Marker, Polyline } from 'react-leaflet';
-import L from 'leaflet';
-import 'leaflet/dist/leaflet.css';
-import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { OrderChat } from '@/components/chat/OrderChat';
 import { DeliveryOfferCard, type DeliveryOfferCardData } from '@/components/courier/DeliveryOfferCard';
@@ -23,23 +19,16 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 
-const pickupIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-green.png',
-  shadowUrl: markerShadow,
-  iconSize: [20, 33], iconAnchor: [10, 33], popupAnchor: [1, -28], shadowSize: [33, 33],
-});
-
-const destIcon = new L.Icon({
-  iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png',
-  shadowUrl: markerShadow,
-  iconSize: [20, 33], iconAnchor: [10, 33], popupAnchor: [1, -28], shadowSize: [33, 33],
-});
+const CourierRideRouteMap = lazy(() =>
+  import('@/components/courier/CourierRideRouteMap').then(({ CourierRideRouteMap: Component }) => ({ default: Component })),
+);
 
 interface RideRequest {
   id: string;
   passenger_id: string;
   status: string;
   pickup_address: string;
+  pickup_landmark: string | null;
   destination_address: string;
   pickup_lat: number;
   pickup_lng: number;
@@ -269,7 +258,39 @@ export default function CourierRidesPage() {
   const acceptRideMutation = useMutation({
     mutationFn: async (rideId: string) => {
       setAccepting(rideId);
-      const { data, error } = await supabase.rpc('accept_ride', { p_ride_id: rideId, p_courier_id: courierId! });
+      const activeCourierId = courierId;
+      const activeUserId = user?.id;
+      if (!activeCourierId || !activeUserId) throw new Error('Akun ojek tidak ditemukan. Muat ulang halaman lalu coba lagi.');
+      if (!navigator.geolocation) throw new Error('Browser tidak menyediakan GPS. Aktifkan lokasi di perangkat untuk menerima ride.');
+
+      let position: GeolocationPosition;
+      try {
+        position = await new Promise<GeolocationPosition>((resolve, reject) => {
+          navigator.geolocation.getCurrentPosition(resolve, reject, {
+            enableHighAccuracy: true,
+            timeout: 20_000,
+            maximumAge: 0,
+          });
+        });
+      } catch (error) {
+        const gpsError = error as GeolocationPositionError;
+        if (gpsError.code === gpsError.PERMISSION_DENIED) {
+          throw new Error('Izinkan akses lokasi agar server dapat memastikan posisi GPS terbaru sebelum ride diterima.');
+        }
+        if (gpsError.code === gpsError.TIMEOUT) {
+          throw new Error('GPS belum mendapatkan posisi terbaru. Coba lagi di tempat dengan sinyal lokasi yang lebih baik.');
+        }
+        throw new Error('Lokasi GPS tidak tersedia. Periksa pengaturan lokasi perangkat lalu coba lagi.');
+      }
+
+      const { error: locationError } = await supabase.from('couriers').update({
+        current_lat: position.coords.latitude,
+        current_lng: position.coords.longitude,
+        last_location_update: new Date().toISOString(),
+      }).eq('id', activeCourierId).eq('user_id', activeUserId);
+      if (locationError) throw new Error('GPS terbaru belum tersimpan. Periksa koneksi lalu coba lagi.');
+
+      const { data, error } = await supabase.rpc('accept_ride', { p_ride_id: rideId, p_courier_id: activeCourierId });
       if (error) throw error;
       return data;
     },
@@ -281,7 +302,11 @@ export default function CourierRidesPage() {
       }
       queryClient.invalidateQueries({ queryKey: ['courier-rides', courierId] });
     },
-    onError: () => toast({ title: 'Gagal menerima ride', variant: 'destructive' }),
+    onError: (error) => toast({
+      title: 'Gagal menerima ride',
+      description: error instanceof Error ? error.message : 'Pastikan GPS aktif dan coba lagi.',
+      variant: 'destructive',
+    }),
     onSettled: () => setAccepting(null),
   });
 
@@ -396,7 +421,10 @@ export default function CourierRidesPage() {
       { lat: ride.destination_lat, lng: ride.destination_lng },
       controller.signal,
     ).then((route) => {
-      if (route?.geometry?.length) { setRoadRoute(route.geometry); setRouteFallback(false); }
+      if (route?.geometry?.length) {
+        setRoadRoute(route.geometry.map(({ lat, lng }) => [lat, lng] as [number, number]));
+        setRouteFallback(false);
+      }
       else { setRoadRoute([[ride.pickup_lat, ride.pickup_lng], [ride.destination_lat, ride.destination_lng]]); setRouteFallback(true); }
     }).catch(() => { setRoadRoute([[ride.pickup_lat, ride.pickup_lng], [ride.destination_lat, ride.destination_lng]]); setRouteFallback(true); });
     return () => controller.abort();
@@ -447,6 +475,7 @@ export default function CourierRidesPage() {
                   <div>
                     <p className="text-xs text-muted-foreground">Jemput</p>
                     <p className="break-words font-medium">{activeRide.pickup_address}</p>
+                    {activeRide.pickup_landmark && <p className="mt-1 text-xs text-muted-foreground">Patokan rumah: {activeRide.pickup_landmark}</p>}
                   </div>
                 </div>
                 <div className="flex items-start gap-2 text-sm">
@@ -517,6 +546,7 @@ export default function CourierRidesPage() {
               <RefreshCw className={`h-4 w-4 ${ridesFetching ? 'animate-spin' : ''}`} />
             </Button>
           </div>
+          <p className="mb-2 text-xs text-muted-foreground">Tawaran ojek berlaku 30 detik. Saat menekan Terima, aplikasi akan meminta GPS terbaru sebelum menerima.</p>
 
           {loading ? (
             <div className="text-center py-8"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></div>
@@ -562,7 +592,12 @@ export default function CourierRidesPage() {
                       <div className="space-y-1.5 mb-3 text-sm">
                         <div className="flex items-center gap-2">
                           <div className="w-2 h-2 rounded-full bg-primary flex-shrink-0" />
-                          <span className="truncate">{ride.pickup_address}</span>
+                          <div className="min-w-0">
+                            <span className="block truncate">{ride.pickup_address}</span>
+                            {ride.pickup_landmark && (
+                              <span className="block truncate text-xs text-muted-foreground">Patokan: {ride.pickup_landmark}</span>
+                            )}
+                          </div>
                         </div>
                         <div className="flex items-center gap-2">
                           <div className="w-2 h-2 rounded-full bg-destructive flex-shrink-0" />
@@ -600,21 +635,16 @@ export default function CourierRidesPage() {
 
                     {expandedMap === ride.id && (
                       <div className="h-[150px] border-t border-border">
-                        <MapContainer
-                          center={[(ride.pickup_lat + ride.destination_lat) / 2, (ride.pickup_lng + ride.destination_lng) / 2]}
-                          zoom={13}
-                          style={{ height: '100%', width: '100%' }}
-                          zoomControl={false}
-                          dragging={false}
-                          scrollWheelZoom={false}
-                          doubleClickZoom={false}
-                          attributionControl={false}
-                        >
-                          <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
-                          <Marker position={[ride.pickup_lat, ride.pickup_lng]} icon={pickupIcon} />
-                          <Marker position={[ride.destination_lat, ride.destination_lng]} icon={destIcon} />
-                          <Polyline positions={roadRoute} pathOptions={{ color: routeFallback ? 'hsl(45,90%,45%)' : 'hsl(160,84%,39%)', weight: 3, dashArray: routeFallback ? '8, 6' : undefined, opacity: 0.8 }} />
-                        </MapContainer>
+                        <Suspense fallback={<div role="status" className="grid h-full place-items-center bg-muted/30 text-xs text-muted-foreground">Memuat peta rute…</div>}>
+                          <CourierRideRouteMap
+                            pickupLat={ride.pickup_lat}
+                            pickupLng={ride.pickup_lng}
+                            destinationLat={ride.destination_lat}
+                            destinationLng={ride.destination_lng}
+                            roadRoute={roadRoute}
+                            routeFallback={routeFallback}
+                          />
+                        </Suspense>
                       </div>
                     )}
                   </Card>

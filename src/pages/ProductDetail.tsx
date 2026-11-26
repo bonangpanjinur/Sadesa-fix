@@ -48,6 +48,7 @@ interface MerchantInfo {
   halalStatus: string | null;
   slug: string | null;
   imageUrl: string | null;
+  weeklySchedule: OperatingDaySchedule[];
 }
 
 interface ProductToppingRow {
@@ -96,12 +97,19 @@ export default function ProductDetail() {
     queryKey: ['product-merchant', product?.merchantId],
     queryFn: async () => {
       if (!product?.merchantId) return { merchant: null, hasActiveQuota: true };
-      const { data: merchantData } = await supabase
+      const { data: merchantData, error: merchantError } = await supabase
         .from('merchants')
         .select(`id, name, phone, address, image_url, rating_avg, rating_count, badge, is_open, open_time, close_time, is_verified, halal_status, slug, villages (name)`)
         .eq('id', product.merchantId)
         .maybeSingle();
+      if (merchantError) throw merchantError;
       if (!merchantData) return { merchant: null, hasActiveQuota: true };
+      const { data: weeklySchedule, error: scheduleError } = await supabase
+        .from('merchant_operating_hours')
+        .select('day_of_week, open_time, close_time, is_closed')
+        .eq('merchant_id', product.merchantId)
+        .order('day_of_week', { ascending: true });
+      if (scheduleError) throw scheduleError;
       const merchant: MerchantInfo = {
         id: merchantData.id,
         name: merchantData.name,
@@ -118,6 +126,7 @@ export default function ProductDetail() {
         halalStatus: merchantData.halal_status || null,
         slug: merchantData.slug || null,
         imageUrl: merchantData.image_url || null,
+        weeklySchedule: (weeklySchedule || []) as OperatingDaySchedule[],
       };
       const hasActiveQuota = await checkMerchantHasActiveQuota(merchantData.id);
       return { merchant, hasActiveQuota };
@@ -130,22 +139,6 @@ export default function ProductDetail() {
   const hasActiveQuota = merchantResult?.hasActiveQuota ?? true;
   const loading = productLoading;
 
-  const { data: weeklySchedule = [] } = useQuery<OperatingDaySchedule[]>({
-    queryKey: ['merchant-operating-hours', product?.merchantId],
-    queryFn: async () => {
-      if (!product?.merchantId) return [];
-      const { data, error } = await supabase
-        .from('merchant_operating_hours')
-        .select('day_of_week, open_time, close_time, is_closed')
-        .eq('merchant_id', product.merchantId)
-        .order('day_of_week', { ascending: true });
-      if (error) throw error;
-      return (data || []) as OperatingDaySchedule[];
-    },
-    enabled: !!product?.merchantId,
-    staleTime: 30_000,
-  });
-
   const { data: toppingOptions = [] } = useQuery<ProductTopping[]>({
     queryKey: ['product-toppings', product?.id],
     queryFn: async () => {
@@ -155,7 +148,15 @@ export default function ProductDetail() {
         .select('topping_product_id, products:topping_product_id(id, name, price, stock, image_url)')
         .eq('product_id', product.id)
         .order('sort_order');
-      if (error) throw error;
+      // Toppings are optional. Keep the product page usable while an older
+      // production database is waiting for the repair migration.
+      if (error) {
+        if (error.code === 'PGRST205' || error.message.includes('product_toppings')) {
+          console.warn('Product toppings are unavailable until the database migration is applied.');
+          return [];
+        }
+        throw error;
+      }
       const rows = (data || []) as unknown as ProductToppingRow[];
       return rows
         .map((row) => row.products)
@@ -174,7 +175,7 @@ export default function ProductDetail() {
 
   // Get merchant operating status
   const merchantStatus = merchant 
-    ? getMerchantOperatingStatus(merchant.isOpen, merchant.openTime, merchant.closeTime, weeklySchedule)
+    ? getMerchantOperatingStatus(merchant.isOpen, merchant.openTime, merchant.closeTime, merchant.weeklySchedule)
     : null;
   
   if (loading) {
@@ -330,9 +331,9 @@ export default function ProductDetail() {
               <div className="flex items-start gap-3">
                 <AlertTriangle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
                 <div>
-                  <p className="font-bold text-destructive text-sm">Produk Tidak Dapat Dipesan</p>
+                  <p className="font-bold text-destructive text-sm">{product.stock <= 0 ? 'Stok Produk Habis' : 'Produk Tidak Dapat Dipesan'}</p>
                   <p className="text-xs text-destructive/80 mt-1">
-                    {unavailableReason}. Silakan cari produk serupa dari toko lain.
+                    {product.stock <= 0 ? 'Stok produk ini sudah habis dan tidak dapat ditambahkan ke keranjang.' : `${unavailableReason}. Silakan cari produk serupa dari toko lain.`}
                   </p>
                 </div>
               </div>
@@ -347,7 +348,7 @@ export default function ProductDetail() {
                 openTime={merchant.openTime}
                 closeTime={merchant.closeTime}
                 merchantName={merchant.name}
-                weeklySchedule={weeklySchedule}
+                weeklySchedule={merchant.weeklySchedule}
               />
             </div>
           )}
@@ -378,7 +379,7 @@ export default function ProductDetail() {
                       openTime={merchant.openTime}
                       closeTime={merchant.closeTime}
                       hasQuota={hasActiveQuota}
-                      weeklySchedule={weeklySchedule}
+                      weeklySchedule={merchant.weeklySchedule}
                     />
                   </div>
                   <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">

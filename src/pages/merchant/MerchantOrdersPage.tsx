@@ -18,6 +18,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -121,10 +122,9 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   const { data: serverSummary } = useQuery<{ total_orders: number; new_orders: number; processed_orders: number; shipping_orders: number; completed_orders: number; total_revenue: number }>({
     queryKey: ['merchant-order-summary', merchantId],
     queryFn: async () => {
-      const { data, error } = await supabase.rpc('merchant_order_summary' as never, { p_merchant_id: merchantId } as never);
+      const { data, error } = await supabase.rpc('merchant_order_summary', { p_merchant_id: merchantId! });
       if (error) throw error;
-      const row = Array.isArray(data) ? data[0] : data;
-      return (row || { total_orders: 0, new_orders: 0, processed_orders: 0, shipping_orders: 0, completed_orders: 0, total_revenue: 0 }) as { total_orders: number; new_orders: number; processed_orders: number; shipping_orders: number; completed_orders: number; total_revenue: number };
+      return data[0] ?? { total_orders: 0, new_orders: 0, processed_orders: 0, shipping_orders: 0, completed_orders: 0, total_revenue: 0 };
     }, enabled: !!merchantId, staleTime: 30_000, retry: false,
   });
   const orderItemsErrorMessage = 'Item pesanan gagal dimuat. Periksa koneksi lalu coba lagi.';
@@ -330,6 +330,8 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     const statusMap: Record<string, { label: string; variant: 'default' | 'success' | 'warning' | 'destructive' }> = {
       'PAID': { label: 'Lunas', variant: 'success' },
       'PENDING': { label: 'Menunggu', variant: 'warning' },
+      'PENDING_TRANSFER': { label: 'Menunggu verifikasi', variant: 'warning' },
+      'FAILED': { label: 'Bukti ditolak', variant: 'destructive' },
       'UNPAID': { label: 'Belum Bayar', variant: 'destructive' },
     };
     const config = statusMap[status || 'UNPAID'] || { label: status || '-', variant: 'outline' as const };
@@ -393,12 +395,17 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
       render: (item: OrderRow) => (
         <div className="flex items-center justify-end gap-1">
           {(item.status === 'NEW' || item.status === 'PENDING_CONFIRMATION') && (
-            <Button size="sm" className="hidden lg:inline-flex" onClick={() => handleUpdateStatus(item.id, 'PROCESSED')}>
+            <Button size="sm" className="inline-flex" onClick={() => handleUpdateStatus(item.id, 'PROCESSED')}>
               <Check className="mr-1.5 h-3.5 w-3.5" />Terima
             </Button>
           )}
+          {item.status === 'PROCESSED' && (
+            <Button size="sm" variant="outline" className="inline-flex" onClick={() => viewOrderDetail(item)}>
+              <Truck className="mr-1.5 h-3.5 w-3.5" />Kirim
+            </Button>
+          )}
           {item.status === 'DELIVERING' && (
-            <Button size="sm" variant="outline" className="hidden lg:inline-flex" onClick={() => handleSelfDeliveryStatusUpdate(item.id, 'DELIVERED')}>
+            <Button size="sm" variant="outline" className="inline-flex" onClick={() => handleSelfDeliveryStatusUpdate(item.id, 'DELIVERED')}>
               <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />Sampai
             </Button>
           )}
@@ -431,10 +438,16 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             {/* Payment verification for PENDING_PAYMENT orders */}
-            {item.status === 'PENDING_PAYMENT' && item.payment_proof_url && (
+            {item.status === 'PENDING_PAYMENT' && item.payment_proof_url && item.payment_status !== 'FAILED' && (
               <DropdownMenuItem onClick={() => handleVerifyPayment(item.id)}>
                 <Check className="h-4 w-4 mr-2" />
                 Verifikasi Pembayaran
+              </DropdownMenuItem>
+            )}
+            {item.status === 'PENDING_PAYMENT' && item.payment_status === 'FAILED' && (
+              <DropdownMenuItem disabled className="text-muted-foreground">
+                <Clock className="h-4 w-4 mr-2" />
+                Menunggu Bukti Baru
               </DropdownMenuItem>
             )}
             {item.status === 'PENDING_PAYMENT' && !item.payment_proof_url && (
@@ -639,6 +652,9 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
             <DialogTitle>
               Detail Pesanan #{selectedOrder?.id.slice(0, 8).toUpperCase()}
             </DialogTitle>
+            <DialogDescription className="sr-only">
+              Status, informasi pengiriman, item, dan bukti pembayaran pesanan.
+            </DialogDescription>
           </DialogHeader>
           {selectedOrder && (
             <div className="space-y-4 py-4">
@@ -745,7 +761,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                     <MerchantCardLoading label="Memuat bukti pembayaran..." />
                   ) : paymentProofQuery.isError ? (
                     <MerchantCardError
-                      message="Bukti pembayaran gagal dimuat. Periksa koneksi lalu coba lagi."
+                      message="Bukti pembayaran tidak dapat dimuat. Coba lagi; jika tetap gagal, minta pembeli mengunggah ulang bukti pembayaran."
                       onRetry={() => void paymentProofQuery.refetch()}
                     />
                   ) : paymentProofQuery.data ? (
@@ -798,7 +814,11 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               {/* Payment Verification for PENDING_PAYMENT */}
               {selectedOrder.status === 'PENDING_PAYMENT' && (
                 <div className="space-y-3">
-                  {selectedOrder.payment_proof_url ? (
+                  {selectedOrder.payment_status === 'FAILED' ? (
+                    <div role="status" className="w-full rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-center">
+                      <p className="text-xs text-muted-foreground">Bukti pembayaran ditolak. Menunggu pembeli mengunggah bukti baru.</p>
+                    </div>
+                  ) : selectedOrder.payment_proof_url ? (
                     <Button 
                       className="w-full"
                       onClick={() => handleVerifyPayment(selectedOrder.id)}
@@ -853,7 +873,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                 selectedOrder.delivery_type === 'PICKUP' ? (
                   <Button 
                     className="w-full"
-                    onClick={() => handleUpdateStatus(selectedOrder.id, 'SENT')}
+                    onClick={() => handleUpdateStatus(selectedOrder.id, 'READY')}
                   >
                     <Package className="h-4 w-4 mr-2" />
                     Siap Diambil
@@ -956,6 +976,9 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Tolak Pesanan</DialogTitle>
+            <DialogDescription className="sr-only">
+              Isi alasan penolakan yang akan menjelaskan keputusan kepada pembeli.
+            </DialogDescription>
           </DialogHeader>
           <div className="py-4">
             <p className="text-sm text-muted-foreground mb-3">
@@ -984,6 +1007,9 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
         <DialogContent className="grid max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-4 sm:max-h-[calc(100dvh-2rem)] sm:w-full sm:p-6">
           <DialogHeader>
             <DialogTitle>Cetak Struk</DialogTitle>
+            <DialogDescription className="sr-only">
+              Pratinjau dan cetak struk untuk pesanan yang dipilih.
+            </DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto overscroll-contain py-3 sm:py-4">
             {selectedOrder && (

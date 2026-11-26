@@ -36,6 +36,7 @@ interface OrderDetail {
   delivery_lat: number | null;
   delivery_lng: number | null;
   payment_method: string | null;
+  payment_channel?: string | null;
   payment_status: string | null;
   notes: string | null;
   created_at: string;
@@ -91,7 +92,7 @@ export function OrderDetailSheet({ orderId, open, onOpenChange }: OrderDetailShe
           id, status, total, subtotal, shipping_cost, delivery_type, service_type,
           pickup_address, package_type, package_weight_kg, courier_notes,
           delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng,
-          payment_method, payment_status, notes, created_at,
+          payment_method, payment_channel, payment_status, notes, created_at,
           confirmed_at, delivered_at, merchant_id,
           merchants(name, location_lat, location_lng, user_id),
           couriers(name, phone, current_lat, current_lng, vehicle_type),
@@ -244,10 +245,10 @@ export function OrderDetailSheet({ orderId, open, onOpenChange }: OrderDetailShe
               </h4>
               <div className="flex items-center gap-2">
                 <Badge variant={order.payment_status === 'PAID' ? 'default' : 'outline'}>
-                  {order.payment_method === 'COD' ? 'Bayar di Tempat' : order.payment_method || 'Transfer'}
+                  {order.payment_method === 'COD' ? 'Bayar di Tempat' : order.payment_channel === 'QRIS_MPM_GDC' ? 'QRIS Dinamis' : 'Metode pembayaran lama'}
                 </Badge>
                 <Badge variant={order.payment_status === 'PAID' ? 'default' : 'destructive'}>
-                  {order.payment_status === 'PAID' ? 'Lunas' : 'Belum Bayar'}
+                  {order.payment_status === 'PAID' ? 'Lunas' : order.payment_status === 'FAILED' ? 'Pembayaran Gagal' : 'Belum Bayar'}
                 </Badge>
               </div>
             </div>

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Save, Store, MapPin, FileText, Loader2, CreditCard, QrCode, Bell, Shield, CheckCircle2, Link as LinkIcon, Eye, EyeOff, Navigation, Tags } from 'lucide-react';
+import { Save, Store, MapPin, FileText, Loader2, CreditCard, Bell, Shield, CheckCircle2, Link as LinkIcon, Eye, EyeOff, Navigation, Tags } from 'lucide-react';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -21,6 +21,8 @@ import { AddressDropdowns } from '@/components/admin/AddressDropdowns';
 import { MerchantLocationPicker } from '@/components/merchant/MerchantLocationPicker';
 import { fetchDistricts, fetchProvinces, fetchRegencies, fetchVillages } from '@/lib/addressApi';
 import { MerchantOperatingHoursCard } from '@/components/merchant/MerchantOperatingHoursCard';
+import { OrderAlarmSettingsControl } from '@/components/notifications/OrderAlarmSettingsControl';
+import { MerchantQrisApplicationCard } from '@/components/merchant/MerchantQrisApplicationCard';
 
 interface MerchantData {
   id: string;
@@ -42,7 +44,6 @@ interface MerchantData {
   image_url: string | null;
   cover_image_url: string | null;
   order_mode: string;
-  classification_price: string | null;
   bank_name: string | null;
   bank_account_number: string | null;
   bank_account_name: string | null;
@@ -57,13 +58,6 @@ interface MerchantData {
   slug: string | null;
 }
 
-const PRICE_CLASSIFICATIONS = [
-  { value: 'UNDER_5K', label: 'Sangat Murah (< Rp 5.000)' },
-  { value: 'FROM_5K_TO_10K', label: 'Murah (Rp 5.000 - Rp 10.000)' },
-  { value: 'FROM_10K_TO_20K', label: 'Sedang (Rp 10.000 - Rp 20.000)' },
-  { value: 'ABOVE_20K', label: 'Premium (> Rp 20.000)' },
-];
-
 export default function MerchantSettingsPage() {
   const { user } = useAuth();
   const { merchantId: guardMerchantId, loading: guardLoading } = useMerchantGuard();
@@ -76,16 +70,14 @@ export default function MerchantSettingsPage() {
     location_lat: null as number | null, location_lng: null as number | null,
     google_maps_url: '', business_category: '',
     business_description: '', open_time: '08:00', close_time: '17:00',
-    is_open: false, classification_price: '', order_mode: 'ADMIN_ASSISTED',
+    is_open: false, order_mode: 'ADMIN_ASSISTED',
     bank_name: '', bank_account_number: '', bank_account_name: '',
     payment_cod_enabled: false, payment_transfer_enabled: true,
     notification_sound_enabled: true, verifikator_code: '', slug: '',
   });
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
-  const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
-  const [savedPaymentMethods, setSavedPaymentMethods] = useState<string[] | null>(null);
 
   const { data: merchant, isLoading: fetchLoading } = useQuery<MerchantData | null>({
     queryKey: ['merchant-settings', guardMerchantId],
@@ -93,7 +85,7 @@ export default function MerchantSettingsPage() {
       if (!guardMerchantId) return null;
       const { data, error } = await supabase
         .from('merchants')
-        .select('id, name, phone, address, province, city, district, subdistrict, location_lat, location_lng, google_maps_url, business_category, business_description, open_time, close_time, is_open, image_url, cover_image_url, order_mode, classification_price, bank_name, bank_account_number, bank_account_name, qris_image_url, payment_cod_enabled, payment_transfer_enabled, notification_sound_enabled, halal_status, halal_certificate_url, ktp_url, verifikator_code, slug')
+        .select('id, name, phone, address, province, city, district, subdistrict, location_lat, location_lng, google_maps_url, business_category, business_description, open_time, close_time, is_open, image_url, cover_image_url, order_mode, bank_name, bank_account_number, bank_account_name, qris_image_url, payment_cod_enabled, payment_transfer_enabled, notification_sound_enabled, halal_status, halal_certificate_url, ktp_url, verifikator_code, slug')
         .eq('id', guardMerchantId)
         .maybeSingle();
       if (error) throw error;
@@ -141,7 +133,6 @@ export default function MerchantSettingsPage() {
       open_time: merchant.open_time?.slice(0, 5) || '08:00',
       close_time: merchant.close_time?.slice(0, 5) || '17:00',
       is_open: merchant.is_open,
-      classification_price: merchant.classification_price || '',
       order_mode: merchant.order_mode === 'SELF_MANAGED' ? 'SELF' : (merchant.order_mode || 'ADMIN_ASSISTED'),
       bank_name: merchant.bank_name || '',
       bank_account_number: merchant.bank_account_number || '',
@@ -154,7 +145,6 @@ export default function MerchantSettingsPage() {
     });
     setImageUrl(merchant.image_url);
     setCoverImageUrl(merchant.cover_image_url);
-    setQrisImageUrl(merchant.qris_image_url);
 
     let active = true;
     const resolveAddressCodes = async () => {
@@ -213,14 +203,16 @@ export default function MerchantSettingsPage() {
           payment_cod_enabled: false,
           image_url: imageUrl || null,
           cover_image_url: coverImageUrl || null,
-          qris_image_url: qrisImageUrl || null,
+          // Legacy bank transfer and static QRIS are no longer configurable here.
+          // Preserve existing values so saving unrelated settings does not erase
+          // historical payment snapshots or merchant records.
+          qris_image_url: merchant.qris_image_url,
         },
         p_category_ids: selectedCategoryIds,
       });
       if (error) throw error;
     },
     onSuccess: () => {
-      setSavedPaymentMethods(formData.payment_transfer_enabled ? ['Transfer Bank & QRIS'] : []);
       toast.success('Pengaturan toko berhasil disimpan. COD belum tersedia di marketplace.');
       queryClient.invalidateQueries({ queryKey: ['merchant-settings', guardMerchantId] });
       queryClient.invalidateQueries({ queryKey: ['merchant-profile', user?.id] });
@@ -487,7 +479,7 @@ export default function MerchantSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-5 w-5" />Pengaturan Pembayaran</CardTitle>
-            <CardDescription>Kelola rekening bank dan QRIS untuk menerima pembayaran non-tunai</CardDescription>
+            <CardDescription>Kelola aktivasi QRIS Dinamis GDC langsung dari sini.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div role="status" className="rounded-lg border border-warning/30 bg-warning/5 p-3">
@@ -496,55 +488,21 @@ export default function MerchantSettingsPage() {
                 Pembayaran tunai saat barang diterima sedang dinonaktifkan untuk marketplace. Pengaturan toko tidak dapat mengaktifkan COD; metode ini akan tetap nonaktif saat Anda menyimpan.
               </p>
             </div>
-            {savedPaymentMethods && (
-              <div role="status" className="rounded-lg border border-success/30 bg-success/5 p-3 text-sm">
-                <p className="font-medium">Metode pembayaran aktif setelah disimpan</p>
-                <p className="mt-1 text-xs text-muted-foreground">{savedPaymentMethods.length ? savedPaymentMethods.join(', ') : 'Belum ada metode pembayaran non-tunai yang dipilih.'}</p>
-                <p className="mt-1 text-xs text-muted-foreground">COD tetap nonaktif karena belum tersedia.</p>
-              </div>
-            )}
-            <div className="space-y-3">
-              {[
-                { key: 'payment_transfer_enabled', label: 'Transfer Bank & QRIS', desc: 'Terima pembayaran via transfer dan QRIS' },
-              ].map(({ key, label, desc }) => (
-                <div key={key} className="flex items-center justify-between p-3 bg-secondary/50 rounded-lg">
-                  <div>
-                    <p className="font-medium text-sm">{label}</p>
-                    <p className="text-xs text-muted-foreground">{desc}</p>
-                  </div>
-                  <Switch
-                    checked={formData[key as keyof typeof formData] as boolean}
-                    onCheckedChange={v => setFormData(p => ({ ...p, [key]: v }))}
-                  />
-                </div>
-              ))}
-            </div>
-            <div className="space-y-4 border-t pt-4">
-              <h4 className="font-medium text-sm flex items-center gap-2"><CreditCard className="h-4 w-4" />Rekening Bank</h4>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>Nama Bank</Label>
-                  <Input name="bank_name" value={formData.bank_name} onChange={handleChange} maxLength={100} placeholder="Contoh: BRI, BCA, Mandiri" />
-                </div>
-                <div className="space-y-2">
-                  <Label>Nomor Rekening</Label>
-                  <Input name="bank_account_number" value={formData.bank_account_number} onChange={handleChange} maxLength={50} inputMode="numeric" placeholder="Nomor rekening" />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>Atas Nama</Label>
-                <Input name="bank_account_name" value={formData.bank_account_name} onChange={handleChange} maxLength={150} placeholder="Nama pemilik rekening" />
-              </div>
-              {!formData.bank_name && !formData.bank_account_number && (
-                <p className="text-xs text-muted-foreground bg-muted p-2 rounded">💡 Jika tidak diisi, akan menggunakan rekening admin sebagai default</p>
-              )}
-            </div>
-            <div className="space-y-4 border-t pt-4">
-              <h4 className="font-medium text-sm flex items-center gap-2"><QrCode className="h-4 w-4" />QRIS</h4>
-              <ImageUpload value={qrisImageUrl} onChange={setQrisImageUrl} bucket="merchant-images" path={`qris/${merchant.id}`} placeholder="Upload gambar QRIS" stableFileName />
-              {!qrisImageUrl && (
-                <p className="text-xs text-muted-foreground bg-muted p-2 rounded">💡 Jika tidak diisi, akan menggunakan QRIS admin sebagai default</p>
-              )}
+            <div
+              className="border-t pt-6"
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && event.target instanceof HTMLInputElement && event.target.type !== 'file') {
+                  event.preventDefault();
+                }
+              }}
+            >
+              <MerchantQrisApplicationCard
+                merchantId={merchant.id}
+                merchantName={merchant.name}
+                bankName={merchant.bank_name}
+                accountNumber={merchant.bank_account_number}
+                accountName={merchant.bank_account_name}
+              />
             </div>
           </CardContent>
         </Card>
@@ -552,15 +510,17 @@ export default function MerchantSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><Bell className="h-5 w-5" />Notifikasi</CardTitle>
-            <CardDescription>Atur suara notifikasi pesanan masuk</CardDescription>
+            <CardDescription>Gunakan suara global admin atau atur suara khusus untuk perangkat ini.</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="flex items-center justify-between p-3 bg-secondary/50 rounded-lg">
+            <div className="flex flex-col gap-4 rounded-lg bg-secondary/50 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div>
                 <p className="font-medium text-sm">Suara Notifikasi Pesanan Baru</p>
-                <p className="text-xs text-muted-foreground">Bunyikan suara saat pesanan baru masuk</p>
+                <p className="text-xs text-muted-foreground">Pilih jenis suara dan volume, lalu uji. Pengaturan khusus hanya berlaku di perangkat ini.</p>
               </div>
-              <Switch checked={formData.notification_sound_enabled} onCheckedChange={v => setFormData(p => ({ ...p, notification_sound_enabled: v }))} />
+              <div className="flex flex-wrap items-center gap-2">
+                <OrderAlarmSettingsControl audience="merchant" />
+              </div>
             </div>
           </CardContent>
         </Card>
@@ -585,17 +545,8 @@ export default function MerchantSettingsPage() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle className="text-base">Pengaturan Harga & Pesanan</CardTitle></CardHeader>
+          <CardHeader><CardTitle className="text-base">Pengaturan Pesanan</CardTitle></CardHeader>
           <CardContent className="space-y-4">
-            <div className="space-y-2">
-              <Label>Klasifikasi Harga</Label>
-              <Select value={formData.classification_price} onValueChange={v => setFormData(p => ({ ...p, classification_price: v }))}>
-                <SelectTrigger><SelectValue placeholder="Pilih klasifikasi" /></SelectTrigger>
-                <SelectContent>
-                  {PRICE_CLASSIFICATIONS.map(cls => <SelectItem key={cls.value} value={cls.value}>{cls.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
             <div className="space-y-2">
               <Label>Mode Pesanan</Label>
               <Select value={formData.order_mode} onValueChange={v => setFormData(p => ({ ...p, order_mode: v }))}>

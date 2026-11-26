@@ -1,15 +1,41 @@
-import { ArrowLeft, Bike, Box, ChevronRight, History, MapPin } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, Bike, ChevronRight, History, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { TransportServiceCards } from '@/components/transport/TransportServiceCards';
-import { useBusinessProfile } from '@/hooks/useBusinessProfile';
+import { supabase } from '@/integrations/supabase/client';
 
 export default function TransportServicesPage() {
   const navigate = useNavigate();
-  const { profile } = useBusinessProfile();
+  const [onlineCourierCount, setOnlineCourierCount] = useState<number | null>(null);
+  const [availabilityLoading, setAvailabilityLoading] = useState(true);
+
+  useEffect(() => {
+    let disposed = false;
+
+    const loadAvailability = async () => {
+      setAvailabilityLoading(true);
+      const { count, error } = await supabase
+        .from('public_couriers')
+        .select('id', { count: 'exact', head: true })
+        .eq('is_available', true)
+        .eq('status', 'ACTIVE');
+
+      if (disposed) return;
+      setOnlineCourierCount(error ? null : count ?? 0);
+      setAvailabilityLoading(false);
+    };
+
+    void loadAvailability();
+    const refresh = window.setInterval(() => void loadAvailability(), 30000);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(refresh);
+    };
+  }, []);
 
   return (
     <div className="mobile-shell min-h-screen bg-background">
@@ -26,29 +52,25 @@ export default function TransportServicesPage() {
           </div>
         </div>
 
-        <Card className="mb-5 overflow-hidden border-0 bg-primary p-5 text-primary-foreground shadow-[var(--shadow-brand)]">
-          <div className="flex items-start gap-3">
-            <div className="rounded-xl bg-white/15 p-2.5">
-              <MapPin className="h-5 w-5" />
+        {(availabilityLoading || onlineCourierCount !== null) && (
+          <div className="mb-4 flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 px-4 py-3 dark:border-emerald-900 dark:bg-emerald-950/25">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white">
+              {availabilityLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Bike className="h-4 w-4" />}
             </div>
-            <div>
-              <h2 className="font-heading text-base font-bold">Antar dari desa, untuk Anda</h2>
-              <p className="mt-1 text-xs leading-relaxed text-primary-foreground/80">
-                Pesan ojek penumpang atau gunakan layanan Antar Barang dalam satu tempat.
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">
+                {availabilityLoading
+                  ? 'Memeriksa ojek online...'
+                  : onlineCourierCount === 0
+                    ? 'Belum ada ojek online saat ini'
+                    : `${onlineCourierCount} ojek sedang online`}
+              </p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Peta dan posisi ojek tampil setelah Anda memilih Ojek Penumpang.
               </p>
             </div>
           </div>
-        </Card>
-
-        <Card className="mb-5 border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/20">
-          <CardContent className="space-y-3 p-4 text-sm">
-            <div><p className="text-xs font-bold uppercase tracking-wide text-primary">Informasi layanan publik</p><p className="mt-1 leading-relaxed text-muted-foreground">Layanan tersedia di {profile.serviceArea}</p></div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div><p className="font-semibold">Contoh tarif</p><p className="text-muted-foreground">Ojek penumpang mulai Rp10.000. Kurir barang mulai Rp8.000. Tarif final dihitung berdasarkan jarak, jenis layanan, dan detail pesanan.</p></div>
-              <div><p className="font-semibold">Cara pemesanan</p><p className="text-muted-foreground">Pilih layanan, isi titik jemput dan tujuan, tinjau estimasi tarif, lalu konfirmasi setelah login.</p></div>
-            </div>
-          </CardContent>
-        </Card>
+        )}
 
         <TransportServiceCards />
 
@@ -58,18 +80,6 @@ export default function TransportServicesPage() {
             <span className="flex items-center gap-2"><History className="h-4 w-4 text-primary" /> Riwayat perjalanan</span>
             <ChevronRight className="h-4 w-4 text-muted-foreground" />
           </Button>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 dark:border-emerald-900 dark:bg-emerald-950/30">
-              <Bike className="mb-2 h-5 w-5 text-emerald-600" />
-              <p className="text-xs font-bold">Ojek penumpang</p>
-              <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">Estimasi tarif sebelum konfirmasi.</p>
-            </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 dark:border-amber-900 dark:bg-amber-950/30">
-              <Box className="mb-2 h-5 w-5 text-amber-600" />
-              <p className="text-xs font-bold">Kurir barang</p>
-              <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">Kurir mengambil dari pickup dan mengantar ke tujuan.</p>
-            </div>
-          </div>
         </div>
       </main>
       <BottomNav />

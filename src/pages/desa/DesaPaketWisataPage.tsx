@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Package, Plus, Edit, Trash2, Users, Clock, Star, Eye, EyeOff, DollarSign } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Package, Plus, Edit, Trash2, Users, Clock, Star, Eye, EyeOff, DollarSign, TicketCheck } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -9,9 +9,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { TourismInventoryManager } from '@/components/desa/TourismInventoryManager';
+import { TourismGroupTicketCheckIn } from '@/components/desa/TourismGroupTicketCheckIn';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -55,6 +58,7 @@ interface TourismBooking {
   notes: string | null;
   contact_name: string | null;
   contact_phone: string | null;
+  hold_expires_at: string | null;
   created_at: string;
 }
 
@@ -73,15 +77,20 @@ const BOOKING_STATUS: Record<string, { label: string; color: string }> = {
   CONFIRMED: { label: 'Dikonfirmasi', color: 'bg-emerald-100 text-emerald-700' },
   CANCELLED: { label: 'Dibatalkan', color: 'bg-red-100 text-red-700' },
   COMPLETED: { label: 'Selesai', color: 'bg-blue-100 text-blue-700' },
+  EXPIRED: { label: 'Kedaluwarsa', color: 'bg-slate-100 text-slate-700' },
 };
 
 export default function DesaPaketWisataPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<TourismPackage | null>(null);
   const [form, setForm] = useState(defaultForm);
   const [activeTab, setActiveTab] = useState('packages');
+  const [bookingChange, setBookingChange] = useState<{ booking: TourismBooking; status: string; packageName: string } | null>(null);
+  const [bookingStatusUpdating, setBookingStatusUpdating] = useState(false);
+  const bookingTabRef = useRef<HTMLButtonElement>(null);
+  const bookingActionRef = useRef<HTMLButtonElement>(null);
 
   const { data: villageId } = useQuery<string | null>({
     queryKey: ['desa-village-id', user?.id],
@@ -118,6 +127,10 @@ export default function DesaPaketWisataPage() {
     },
     enabled: !!villageId,
   });
+
+  const activePendingCount = bookings.filter(booking =>
+    booking.status === 'PENDING' && (!booking.hold_expires_at || Date.parse(booking.hold_expires_at) > Date.now()),
+  ).length;
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -176,9 +189,27 @@ export default function DesaPaketWisataPage() {
   });
 
   const updateBookingStatus = async (id: string, status: string) => {
-    await supabase.from('tourism_bookings').update({ status }).eq('id', id);
+    const { error } = await supabase.rpc('transition_tourism_booking' as never, {
+      p_booking_id: id,
+      p_next_status: status,
+    } as never);
+    if (error) throw error;
     queryClient.invalidateQueries({ queryKey: ['tourism-bookings', villageId] });
     toast.success(`Status booking diperbarui: ${BOOKING_STATUS[status]?.label}`);
+  };
+
+  const confirmBookingStatus = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    if (!bookingChange) return;
+    setBookingStatusUpdating(true);
+    try {
+      await updateBookingStatus(bookingChange.booking.id, bookingChange.status);
+      setBookingChange(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gagal memperbarui status booking');
+    } finally {
+      setBookingStatusUpdating(false);
+    }
   };
 
   const openEdit = (pkg: TourismPackage) => {
@@ -214,11 +245,14 @@ export default function DesaPaketWisataPage() {
             <TabsTrigger value="packages" className="gap-2">
               <Package className="h-4 w-4" /> Paket Wisata ({packages.length})
             </TabsTrigger>
-            <TabsTrigger value="bookings" className="gap-2">
+            <TabsTrigger ref={bookingTabRef} value="bookings" className="gap-2">
               <Users className="h-4 w-4" /> Booking Masuk
-              {bookings.filter(b => b.status === 'PENDING').length > 0 && (
-                <Badge variant="destructive" className="ml-1">{bookings.filter(b => b.status === 'PENDING').length}</Badge>
+              {activePendingCount > 0 && (
+                <Badge variant="destructive" className="ml-1">{activePendingCount}</Badge>
               )}
+            </TabsTrigger>
+            <TabsTrigger value="checkin" className="gap-2">
+              <TicketCheck className="h-4 w-4" /> Check-in tiket
             </TabsTrigger>
           </TabsList>
 
@@ -273,6 +307,7 @@ export default function DesaPaketWisataPage() {
                         <Button size="sm" variant="outline" onClick={() => openEdit(pkg)} className="flex-1">
                           <Edit className="h-3.5 w-3.5 mr-1" /> Edit
                         </Button>
+                        <TourismInventoryManager packageId={pkg.id} packageName={pkg.name} />
                         <Button size="sm" variant="ghost" className="text-destructive hover:text-destructive" onClick={() => {
                           if (confirm('Hapus paket ini?')) deleteMutation.mutate(pkg.id);
                         }}>
@@ -300,7 +335,8 @@ export default function DesaPaketWisataPage() {
             ) : (
               <div className="space-y-3">
                 {bookings.map(booking => {
-                  const statusConf = BOOKING_STATUS[booking.status] || BOOKING_STATUS.PENDING;
+                  const holdExpired = booking.status === 'PENDING' && !!booking.hold_expires_at && Date.parse(booking.hold_expires_at) <= Date.now();
+                  const statusConf = BOOKING_STATUS[holdExpired ? 'EXPIRED' : booking.status] || BOOKING_STATUS.PENDING;
                   const pkg = packages.find(p => p.id === booking.package_id);
                   return (
                     <Card key={booking.id}>
@@ -320,18 +356,18 @@ export default function DesaPaketWisataPage() {
                         </div>
                         <div className="text-right flex-shrink-0">
                           <p className="font-bold text-sm">{formatPrice(booking.total_price)}</p>
-                          {booking.status === 'PENDING' && (
+                          {booking.status === 'PENDING' && !holdExpired && (
                             <div className="flex gap-1 mt-2">
-                              <Button size="sm" className="h-7 text-xs px-3" onClick={() => updateBookingStatus(booking.id, 'CONFIRMED')}>
+                              <Button size="sm" className="h-7 text-xs px-3" onClick={(event) => { bookingActionRef.current = event.currentTarget; setBookingChange({ booking, status: 'CONFIRMED', packageName: pkg?.name || 'Paket Wisata' }); }}>
                                 Konfirmasi
                               </Button>
-                              <Button size="sm" variant="outline" className="h-7 text-xs px-3 text-destructive border-red-200" onClick={() => updateBookingStatus(booking.id, 'CANCELLED')}>
+                              <Button size="sm" variant="outline" className="h-7 text-xs px-3 text-destructive border-red-200" onClick={(event) => { bookingActionRef.current = event.currentTarget; setBookingChange({ booking, status: 'CANCELLED', packageName: pkg?.name || 'Paket Wisata' }); }}>
                                 Tolak
                               </Button>
                             </div>
                           )}
                           {booking.status === 'CONFIRMED' && (
-                            <Button size="sm" variant="outline" className="h-7 text-xs px-3 mt-2" onClick={() => updateBookingStatus(booking.id, 'COMPLETED')}>
+                            <Button size="sm" variant="outline" className="h-7 text-xs px-3 mt-2" onClick={(event) => { bookingActionRef.current = event.currentTarget; setBookingChange({ booking, status: 'COMPLETED', packageName: pkg?.name || 'Paket Wisata' }); }}>
                               Tandai Selesai
                             </Button>
                           )}
@@ -342,6 +378,10 @@ export default function DesaPaketWisataPage() {
                 })}
               </div>
             )}
+          </TabsContent>
+
+          <TabsContent value="checkin">
+            <TourismGroupTicketCheckIn canCheckIn={Boolean(villageId) || isAdmin} />
           </TabsContent>
         </Tabs>
       </div>
@@ -415,6 +455,35 @@ export default function DesaPaketWisataPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!bookingChange} onOpenChange={(open) => { if (!open && !bookingStatusUpdating) setBookingChange(null); }}>
+        <AlertDialogContent onCloseAutoFocus={(event) => {
+          const target = bookingActionRef.current?.isConnected ? bookingActionRef.current : bookingTabRef.current;
+          if (target) {
+            event.preventDefault();
+            target.focus();
+          }
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {bookingChange?.status === 'CONFIRMED' ? 'Konfirmasi booking?' : bookingChange?.status === 'CANCELLED' ? 'Tolak booking?' : 'Tandai booking selesai?'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Booking {bookingChange?.packageName} atas nama {bookingChange?.booking.contact_name || 'Pengunjung'} akan diubah menjadi {BOOKING_STATUS[bookingChange?.status || '']?.label || 'status baru'}.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bookingStatusUpdating}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmBookingStatus}
+              disabled={bookingStatusUpdating}
+              className={bookingChange?.status === 'CANCELLED' ? 'bg-destructive text-destructive-foreground hover:bg-destructive/90' : ''}
+            >
+              {bookingStatusUpdating ? 'Memproses…' : BOOKING_STATUS[bookingChange?.status || '']?.label || 'Lanjutkan'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </DesaLayout>
   );
 }

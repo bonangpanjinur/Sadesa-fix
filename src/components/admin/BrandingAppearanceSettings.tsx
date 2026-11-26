@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
-import { Save, Loader2, Image as ImageIcon, Palette, Globe, Type, Upload, CheckCircle2, Info, RefreshCw, Search, Plus, Edit2, Trash2, Eye, EyeOff, Share2, Layout, GripVertical, BarChart3 } from 'lucide-react';
+import { useQueryClient } from '@tanstack/react-query';
+import { Save, Loader2, Image as ImageIcon, Palette, Globe, Type, Upload, CheckCircle2, Info, RefreshCw, Search, Plus, Edit2, Trash2, Eye, EyeOff, Share2, Layout, GripVertical, BarChart3, FileCode2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -27,7 +28,14 @@ import {
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { ImageUpload } from '@/components/ui/ImageUpload';
+import { SvgIconUpload } from '@/components/admin/SvgIconUpload';
 import { useWhitelabel } from '@/hooks/useWhitelabel';
+import {
+  EMPTY_HOMEPAGE_SERVICE_CARD_IMAGE_OVERRIDES,
+  HOMEPAGE_SERVICE_CARDS,
+  parseHomepageServiceCardImageOverrides,
+} from '@/lib/homeServiceCards';
+import { DEFAULT_HOMEPAGE_SECTIONS } from '@/lib/homepageLayout';
 
 type JsonValue = string | number | boolean | null | { [key: string]: JsonValue } | JsonValue[];
 
@@ -122,15 +130,6 @@ const COMMON_PAGES = [
   { path: '/auth', label: 'Login' },
 ];
 
-const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
-  { id: 'hero', name: 'Hero Banner', enabled: true, order: 0 },
-  { id: 'categories', name: 'Kategori', enabled: true, order: 1 },
-  { id: 'popular_tourism', name: 'Wisata Populer', enabled: true, order: 2 },
-  { id: 'promo', name: 'Promo Spesial', enabled: true, order: 3 },
-  { id: 'recommendations', name: 'Rekomendasi Pilihan', enabled: true, order: 4 },
-  { id: 'villages', name: 'Jelajahi Desa', enabled: true, order: 5 },
-];
-
 // Categories are now loaded dynamically from the database
 
 interface BrandingAppearanceSettingsProps {
@@ -140,6 +139,7 @@ interface BrandingAppearanceSettingsProps {
 
 export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave }: BrandingAppearanceSettingsProps) {
   const { refetch: refetchWhitelabel } = useWhitelabel();
+  const queryClient = useQueryClient();
   
   // Whitelabel State
   const [siteName, setSiteName] = useState('SaDesa');
@@ -193,6 +193,7 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
   const [allCategories, setAllCategories] = useState<{id: string; name: string}[]>([]);
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [recommendationBanner, setRecommendationBanner] = useState<HomepageRecommendationBanner>(DEFAULT_RECOMMENDATION_BANNER);
+  const [homepageServiceCardImages, setHomepageServiceCardImages] = useState({ ...EMPTY_HOMEPAGE_SERVICE_CARD_IMAGE_OVERRIDES });
 
   // Loading & Saving State
   const [loading, setLoading] = useState(true);
@@ -284,10 +285,11 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
       setSeoSettings(seoData || []);
 
       // Fetch Homepage Layout and Dynamic Categories in parallel
-      const [layoutRes, categoriesRes, recommendationRes] = await Promise.all([
+      const [layoutRes, categoriesRes, recommendationRes, serviceCardImagesRes] = await Promise.all([
         supabase.from('app_settings').select('value').eq('key', 'homepage_layout').maybeSingle(),
         supabase.from('categories').select('id, name, slug').eq('is_active', true).order('sort_order'),
         supabase.from('app_settings').select('value').eq('key', 'homepage_recommendation_banner').maybeSingle(),
+        supabase.from('app_settings').select('value').eq('key', 'homepage_service_card_images').maybeSingle(),
       ]);
 
       const cats = (categoriesRes.data || []).map(c => ({ id: c.slug, name: c.name }));
@@ -307,6 +309,7 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
       if (recommendationRes.data?.value && typeof recommendationRes.data.value === 'object' && !Array.isArray(recommendationRes.data.value)) {
         setRecommendationBanner({ ...DEFAULT_RECOMMENDATION_BANNER, ...(recommendationRes.data.value as unknown as Partial<HomepageRecommendationBanner>) });
       }
+      setHomepageServiceCardImages(parseHomepageServiceCardImageOverrides(serviceCardImagesRes.data?.value));
     } catch (error) {
       console.error('Error fetching settings:', error);
       toast.error('Gagal memuat beberapa pengaturan');
@@ -530,6 +533,28 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
     } catch (error) {
       console.error('Error saving layout:', error);
       toast.error('Gagal menyimpan layout beranda');
+    } finally {
+      setSaving(null);
+    }
+  };
+
+  const handleSaveHomepageServiceCardImages = async () => {
+    setSaving('service-card-images');
+    try {
+      const { error } = await supabase.from('app_settings').upsert({
+        key: 'homepage_service_card_images',
+        category: 'layout',
+        value: homepageServiceCardImages as unknown as JsonValue,
+        description: 'Ikon untuk tiga menu utama di halaman beranda',
+        updated_at: new Date().toISOString(),
+      }, { onConflict: 'key' });
+
+      if (error) throw error;
+      await queryClient.invalidateQueries({ queryKey: ['homepage-service-card-images'] });
+      toast.success('Ikon menu utama berhasil disimpan');
+    } catch (error) {
+      console.error('Error saving homepage service card images:', error);
+      toast.error('Gagal menyimpan ikon menu utama');
     } finally {
       setSaving(null);
     }
@@ -900,6 +925,42 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
               <Button onClick={handleSaveHomepageLayout} disabled={saving === 'layout'} className="w-full">
                 {saving === 'layout' ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Save className="h-4 w-4 mr-2" />}
                 Simpan Layout
+              </Button>
+            </CardContent>
+          </Card>
+          <Card className="mt-6">
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2"><FileCode2 className="h-5 w-5" /> Ikon Menu Utama</CardTitle>
+              <CardDescription>Kelola ikon SVG yang tampil pada menu utama di beranda. File SVG dibersihkan sebelum disimpan agar aman ditampilkan sebagai gambar.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="overflow-hidden rounded-xl border">
+                <div className="hidden grid-cols-[1.4fr_1fr_1fr] gap-4 border-b bg-muted/40 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+                  <span>Menu</span><span>Ikon SVG</span><span>Status</span>
+                </div>
+                {HOMEPAGE_SERVICE_CARDS.map((card) => (
+                  <div key={card.id} className="grid gap-4 border-b p-4 last:border-b-0 md:grid-cols-[1.4fr_1fr_1fr] md:items-center">
+                    <div>
+                      <Label className="text-base">{card.title}</Label>
+                      <p className="mt-1 text-xs text-muted-foreground">Tautan: {card.href}</p>
+                    </div>
+                    <SvgIconUpload
+                      path={`homepage/service-icons/${card.id}`}
+                      value={homepageServiceCardImages[card.id]}
+                      onChange={(url) => setHomepageServiceCardImages((current) => ({ ...current, [card.id]: url }))}
+                      placeholder={`Upload SVG ${card.title}`}
+                    />
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className={`h-2.5 w-2.5 rounded-full ${homepageServiceCardImages[card.id] ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                      <span>{homepageServiceCardImages[card.id] ? 'SVG aktif' : 'Ikon bawaan'}</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-muted-foreground">Format yang diterima hanya SVG, maksimal 2 MB. Setelah upload selesai, klik tombol simpan agar ikon tampil di beranda. Jika ikon dihapus, beranda otomatis memakai ikon bawaan.</p>
+              <Button onClick={handleSaveHomepageServiceCardImages} disabled={saving === 'service-card-images'} className="w-full">
+                {saving === 'service-card-images' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
+                Simpan Ikon Menu Utama
               </Button>
             </CardContent>
           </Card>

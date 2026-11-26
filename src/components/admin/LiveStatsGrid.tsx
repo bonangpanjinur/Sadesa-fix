@@ -8,7 +8,7 @@ import {
   Clock,
   CheckCircle,
   Loader2,
-  Users
+  Wrench
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatPrice } from '@/lib/utils';
@@ -18,6 +18,7 @@ interface LiveStatsGridProps {
   stats: RealtimeStats;
   loading?: boolean;
   className?: string;
+  periodLabel?: string;
 }
 
 interface StatItemProps {
@@ -48,7 +49,7 @@ function StatItem({ label, value, subValue, icon, iconBg }: StatItemProps) {
   );
 }
 
-export function LiveStatsGrid({ stats, loading, className }: LiveStatsGridProps) {
+export function LiveStatsGrid({ stats, loading, className, periodLabel = 'Hari Ini' }: LiveStatsGridProps) {
   if (loading) {
     return (
       <div className={cn('grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4', className)}>
@@ -67,13 +68,13 @@ export function LiveStatsGrid({ stats, loading, className }: LiveStatsGridProps)
       {/* Today's Overview */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <StatItem
-          label="Pesanan Hari Ini"
+          label={`Pesanan ${periodLabel}`}
           value={stats.todayOrders}
           icon={<ShoppingBag className="h-5 w-5 text-info" />}
           iconBg="bg-info/10"
         />
         <StatItem
-          label="Pendapatan Hari Ini"
+          label={`Pendapatan ${periodLabel}`}
           value={formatPrice(stats.todayRevenue)}
           icon={<DollarSign className="h-5 w-5 text-success" />}
           iconBg="bg-success/10"
@@ -81,12 +82,12 @@ export function LiveStatsGrid({ stats, loading, className }: LiveStatsGridProps)
         <StatItem
           label="Menunggu Diproses"
           value={stats.newOrders}
-          subValue="pesanan baru"
+          subValue={`pesanan baru pada ${periodLabel.toLowerCase()}`}
           icon={<Clock className="h-5 w-5 text-warning" />}
           iconBg="bg-warning/10"
         />
         <StatItem
-          label="Selesai Hari Ini"
+          label={`Selesai ${periodLabel}`}
           value={stats.completedOrders}
           icon={<CheckCircle className="h-5 w-5 text-primary" />}
           iconBg="bg-primary/10"
@@ -94,7 +95,7 @@ export function LiveStatsGrid({ stats, loading, className }: LiveStatsGridProps)
       </div>
 
       {/* Entity Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
         <StatItem
           label="Merchant"
           value={stats.totalMerchants}
@@ -110,11 +111,25 @@ export function LiveStatsGrid({ stats, loading, className }: LiveStatsGridProps)
           iconBg="bg-success/10"
         />
         <StatItem
-          label="Desa Wisata"
-          value={stats.totalVillages}
-          subValue={`${stats.activeVillages} aktif • ${stats.pendingVillages} pending`}
+          label="Penyedia Jasa"
+          value={stats.totalServiceProviders ?? '—'}
+          subValue={stats.totalServiceProviders === null ? 'Data belum dapat dimuat' : `${stats.activeServiceProviders ?? '—'} aktif & terverifikasi · ${stats.pendingServiceProviders ?? '—'} menunggu review`}
+          icon={<Wrench className="h-5 w-5 text-info" />}
+          iconBg="bg-info/10"
+        />
+        <StatItem
+          label="Desa"
+          value={stats.totalVillages ?? '—'}
+          subValue={`${stats.activeVillages ?? '—'} aktif · ${stats.pendingVillages ?? '—'} pending`}
           icon={<MapPin className="h-5 w-5 text-primary" />}
           iconBg="bg-primary/10"
+        />
+        <StatItem
+          label="Destinasi Wisata"
+          value={stats.totalTourism ?? '—'}
+          subValue={stats.totalTourism === null ? 'Data belum dapat dimuat' : `${stats.activeTourism ?? '—'} aktif`}
+          icon={<MapPin className="h-5 w-5 text-emerald-600" />}
+          iconBg="bg-emerald-500/10"
         />
         <StatItem
           label="Produk"

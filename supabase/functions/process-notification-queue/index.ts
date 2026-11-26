@@ -14,6 +14,32 @@ const supabase = createClient(supabaseUrl, serviceRoleKey, {
   auth: { persistSession: false, autoRefreshToken: false },
 });
 
+async function recordPushDeliveryLog(entry: {
+  notification_job_id: string;
+  push_subscription_id?: string | null;
+  recipient_user_id?: string | null;
+  title: string;
+  status: "sent" | "failed" | "expired";
+  provider_status_code?: number | null;
+  error_message?: string | null;
+}) {
+  try {
+    const { error } = await supabase.from("push_delivery_logs").insert({
+      source: "queue",
+      notification_job_id: entry.notification_job_id,
+      push_subscription_id: entry.push_subscription_id ?? null,
+      recipient_user_id: entry.recipient_user_id ?? null,
+      title: entry.title.trim().slice(0, 160) || "Push notification",
+      status: entry.status,
+      provider_status_code: entry.provider_status_code ?? null,
+      error_message: entry.error_message?.slice(0, 1000) ?? null,
+    });
+    if (error) console.error("Failed to write push delivery log:", error);
+  } catch (error) {
+    console.error("Failed to write push delivery log:", error);
+  }
+}
+
 type NotificationJob = {
   id: string;
   recipient_id: string;
@@ -25,6 +51,51 @@ type NotificationJob = {
 };
 
 type ProviderResult = { providerMessageId?: string };
+
+async function isRideOfferActive(job: NotificationJob): Promise<boolean> {
+  if (job.template_key !== "new_ride_request") return true;
+
+  const data = job.payload.data;
+  const rideId = typeof data === "object" && data !== null && "ride_id" in data
+    && typeof data.ride_id === "string"
+    ? data.ride_id
+    : null;
+  const offerId = typeof data === "object" && data !== null && "offer_id" in data
+    && typeof data.offer_id === "string"
+    ? data.offer_id
+    : null;
+  if (!rideId || !job.recipient_id) return false;
+
+  const { data: courier, error: courierError } = await supabase
+    .from("couriers")
+    .select("id")
+    .eq("user_id", job.recipient_id)
+    .maybeSingle();
+  if (courierError) throw courierError;
+  if (!courier) return false;
+
+  let offerQuery = supabase
+    .from("ride_request_offers")
+    .select("id")
+    .eq("ride_id", rideId)
+    .eq("courier_id", courier.id)
+    .eq("status", "PENDING")
+    .gt("expires_at", new Date().toISOString());
+  if (offerId) offerQuery = offerQuery.eq("id", offerId);
+
+  const { data: offer, error: offerError } = await offerQuery.limit(1).maybeSingle();
+  if (offerError) throw offerError;
+  if (!offer) return false;
+
+  const { data: ride, error: rideError } = await supabase
+    .from("ride_requests")
+    .select("status, driver_id")
+    .eq("id", rideId)
+    .maybeSingle();
+  if (rideError) throw rideError;
+
+  return ride?.status === "SEARCHING" && ride.driver_id === null;
+}
 
 async function syncCampaignDelivery(job: NotificationJob, success: boolean, providerMessageId?: string, errorMessage?: string) {
   const deliveryId = typeof job.payload.delivery_id === "string" ? job.payload.delivery_id : null;
@@ -113,26 +184,58 @@ async function sendWhatsApp(job: NotificationJob): Promise<ProviderResult> {
 }
 
 async function sendPush(job: NotificationJob): Promise<ProviderResult> {
+  const title = typeof job.payload.title === "string" ? job.payload.title.trim() : "Notifikasi Baru";
+  const body = typeof job.payload.body === "string" ? job.payload.body.trim() : "Anda memiliki notifikasi baru";
   const vapidPrivateKey = Deno.env.get("VAPID_PRIVATE_KEY");
   const vapidPublicKey = Deno.env.get("VAPID_PUBLIC_KEY");
   if (!vapidPrivateKey || !vapidPublicKey) {
-    console.warn(JSON.stringify({ event: "push_skipped", reason: "VAPID keys are not configured", job_id: job.id }));
-    return {};
+    await recordPushDeliveryLog({
+      notification_job_id: job.id,
+      recipient_user_id: job.recipient_id,
+      title,
+      status: "failed",
+      error_message: "VAPID keys are not configured",
+    });
+    throw new Error("VAPID keys are not configured");
   }
 
   const recipientId = job.recipient_id;
-  if (!recipientId) throw new Error("Push recipient is missing");
+  if (!recipientId) {
+    await recordPushDeliveryLog({
+      notification_job_id: job.id,
+      title,
+      status: "failed",
+      error_message: "Push recipient is missing",
+    });
+    throw new Error("Push recipient is missing");
+  }
 
   const { data: subscriptions, error: subscriptionError } = await supabase
     .from("push_subscriptions")
     .select("id, endpoint, p256dh, auth")
     .eq("user_id", recipientId);
-  if (subscriptionError) throw subscriptionError;
-  if (!subscriptions?.length) return {};
+  if (subscriptionError) {
+    await recordPushDeliveryLog({
+      notification_job_id: job.id,
+      recipient_user_id: recipientId,
+      title,
+      status: "failed",
+      error_message: "Unable to look up push subscriptions",
+    });
+    throw subscriptionError;
+  }
+  if (!subscriptions?.length) {
+    await recordPushDeliveryLog({
+      notification_job_id: job.id,
+      recipient_user_id: recipientId,
+      title,
+      status: "failed",
+      error_message: "No active push subscriptions for recipient",
+    });
+    throw new Error("No active push subscriptions for recipient");
+  }
 
   webpush.setVapidDetails("mailto:admin@sadesa.id", vapidPublicKey, vapidPrivateKey);
-  const title = typeof job.payload.title === "string" ? job.payload.title.trim() : "Notifikasi Baru";
-  const body = typeof job.payload.body === "string" ? job.payload.body.trim() : "Anda memiliki notifikasi baru";
   const url = typeof job.payload.url === "string" && job.payload.url.startsWith("/") ? job.payload.url : "/";
   const notificationPayload = JSON.stringify({
     title: title.slice(0, 160),
@@ -151,18 +254,46 @@ async function sendPush(job: NotificationJob): Promise<ProviderResult> {
         keys: { p256dh: subscription.p256dh, auth: subscription.auth },
       }, notificationPayload);
       delivered++;
+      await recordPushDeliveryLog({
+        notification_job_id: job.id,
+        push_subscription_id: subscription.id,
+        recipient_user_id: recipientId,
+        title,
+        status: "sent",
+      });
     } catch (error) {
       const statusCode = typeof error === "object" && error !== null && "statusCode" in error
         ? Number((error as { statusCode?: unknown }).statusCode)
         : 0;
+      const errorMessage = error instanceof Error ? error.message.slice(0, 1000) : "Push provider error";
       if (statusCode === 404 || statusCode === 410) {
+        await recordPushDeliveryLog({
+          notification_job_id: job.id,
+          push_subscription_id: subscription.id,
+          recipient_user_id: recipientId,
+          title,
+          status: "expired",
+          provider_status_code: statusCode,
+          error_message: errorMessage,
+        });
         await supabase.from("push_subscriptions").delete().eq("id", subscription.id);
         continue;
       }
-      errors.push(error instanceof Error ? error.message.slice(0, 240) : "Push provider error");
+      await recordPushDeliveryLog({
+        notification_job_id: job.id,
+        push_subscription_id: subscription.id,
+        recipient_user_id: recipientId,
+        title,
+        status: "failed",
+        provider_status_code: statusCode || null,
+        error_message: errorMessage,
+      });
+      errors.push(errorMessage.slice(0, 240));
     }
   }
-  if (delivered === 0 && errors.length > 0) throw new Error(errors.join("; "));
+  if (delivered === 0) {
+    throw new Error(errors.length > 0 ? errors.join("; ") : "No active push subscriptions for recipient");
+  }
   return {};
 }
 
@@ -174,6 +305,12 @@ async function sendJob(job: NotificationJob): Promise<ProviderResult> {
 }
 
 async function processBatch() {
+  const { data: recoveredJobs, error: recoveryError } = await supabase.rpc(
+    "recover_stuck_notification_delivery_jobs",
+    { p_lease_seconds: 900 },
+  );
+  if (recoveryError) throw recoveryError;
+
   const { error: dispatchError } = await supabase.rpc("enqueue_due_crm_campaign_jobs", { p_limit: maxBatch });
   if (dispatchError) throw dispatchError;
   const { data: candidates, error: candidateError } = await supabase
@@ -188,11 +325,33 @@ async function processBatch() {
   let sent = 0;
   let failed = 0;
   let claimed = 0;
+  let cancelled = 0;
   for (const candidate of candidates ?? []) {
     const { data: job, error: claimError } = await supabase.rpc("claim_notification_delivery_job", { p_job_id: candidate.id });
     if (claimError || !job) continue;
     claimed++;
     try {
+      const notificationJob = job as NotificationJob;
+      if (!(await isRideOfferActive(notificationJob))) {
+        const { data: cancelledJob, error: cancelError } = await supabase
+          .from("notification_delivery_jobs")
+          .update({
+            status: "cancelled",
+            last_error: "Skipped because the targeted ride offer is no longer active",
+            processing_started_at: null,
+          })
+          .eq("id", notificationJob.id)
+          .eq("status", "processing")
+          .select("id")
+          .maybeSingle();
+        if (cancelError) throw cancelError;
+        if (cancelledJob) cancelled++;
+        console.info(JSON.stringify({
+          event: "notification_delivery_skipped_stale_ride_offer",
+          job_id: notificationJob.id,
+        }));
+        continue;
+      }
       if ((job as NotificationJob).channel === "whatsapp") {
         const { error: entitlementError } = await supabase.rpc("consume_whatsapp_delivery_usage", { p_job_id: job.id });
         if (entitlementError) throw entitlementError;
@@ -220,7 +379,7 @@ async function processBatch() {
       console.error(JSON.stringify({ event: "notification_delivery_failed", job_id: job.id, channel: job.channel, attempts: job.attempts, error: message }));
     }
   }
-  return { candidates: candidates?.length ?? 0, claimed, sent, failed };
+  return { candidates: candidates?.length ?? 0, claimed, sent, failed, cancelled, recovered: recoveredJobs ?? 0 };
 }
 
 Deno.serve(async (req) => {

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { 
-  ArrowLeft, Store, MapPin, Phone, Clock, Star, Package, 
+import {
+  ArrowLeft, Store, MapPin, Phone, Star, Package, 
   ShoppingCart, Check, X, Edit, MoreHorizontal, Tag, Users,
   Calendar, CreditCard, TrendingUp, Plus, Trash2, User, ImageIcon
 } from 'lucide-react';
@@ -52,8 +52,6 @@ interface MerchantDetail {
   subdistrict: string | null;
   business_category: string | null;
   business_description: string | null;
-  open_time: string | null;
-  close_time: string | null;
   image_url: string | null;
   cover_image_url: string | null;
   is_open: boolean;
@@ -76,6 +74,7 @@ interface MerchantDetail {
   villages: { name: string } | null;
   location_lat: number | null;
   location_lng: number | null;
+  is_bumdes?: boolean | null;
 }
 
 interface ProductSummary {
@@ -83,6 +82,7 @@ interface ProductSummary {
   name: string;
   price: number;
   stock: number;
+  shipping_weight_kg?: number | null;
   is_active: boolean;
   image_url: string | null;
   description?: string | null;
@@ -126,6 +126,7 @@ export default function AdminMerchantDetailPage() {
   const [addProductDialogOpen, setAddProductDialogOpen] = useState(false);
   const [editProduct, setEditProduct] = useState<AdminProductInput | null>(null);
   const [ownerProfile, setOwnerProfile] = useState<UserProfile | null>(null);
+  const [bumdesLegalName, setBumdesLegalName] = useState<string | null>(null);
   const [subscriptions, setSubscriptions] = useState<SubscriptionInfo[]>([]);
   const [stats, setStats] = useState({
     totalProducts: 0,
@@ -147,6 +148,21 @@ export default function AdminMerchantDetailPage() {
       if (merchantError) throw merchantError;
       if (!merchantData) { navigate('/admin/merchants'); return; }
       setMerchant(merchantData as MerchantDetail);
+      if (merchantData.is_bumdes === true) {
+        const { data: entity, error: entityError } = await supabase
+          .from('bumdes_entities')
+          .select('legal_name')
+          .eq('merchant_id', id)
+          .maybeSingle();
+        if (entityError) {
+          console.warn('Unable to load private BUMDes legal identity for admin review:', entityError);
+          setBumdesLegalName(null);
+        } else {
+          setBumdesLegalName(entity?.legal_name || null);
+        }
+      } else {
+        setBumdesLegalName(null);
+      }
       const { data: categoryData } = await supabase
         .from('categories')
         .select('id, name, slug, parent_id, icon, description, sort_order')
@@ -168,7 +184,7 @@ export default function AdminMerchantDetailPage() {
       // Fetch products
       const { data: productsData } = await supabase
         .from('products')
-        .select('id, name, description, price, stock, category, is_active, image_url, min_stock_alert')
+        .select('id, name, description, price, stock, shipping_weight_kg, category, is_active, image_url, min_stock_alert')
         .eq('merchant_id', id)
         .order('created_at', { ascending: false })
         .limit(10);
@@ -431,7 +447,7 @@ export default function AdminMerchantDetailPage() {
                 {getStatusBadge(merchant.status, merchant.registration_status)}
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+              <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-4">
                 <div className="flex items-center gap-2 text-sm">
                   <Phone className="h-4 w-4 text-muted-foreground" />
                   <span>{merchant.phone || '-'}</span>
@@ -439,10 +455,6 @@ export default function AdminMerchantDetailPage() {
                 <div className="flex items-center gap-2 text-sm">
                   <MapPin className="h-4 w-4 text-muted-foreground" />
                   <span className="truncate">{merchant.villages?.name || merchant.subdistrict || '-'}</span>
-                </div>
-                <div className="flex items-center gap-2 text-sm">
-                  <Clock className="h-4 w-4 text-muted-foreground" />
-                  <span>{merchant.open_time || '08:00'} - {merchant.close_time || '17:00'}</span>
                 </div>
                 <div className="flex items-center gap-2 text-sm">
                   <Star className="h-4 w-4 text-yellow-500 fill-yellow-500" />
@@ -542,6 +554,14 @@ export default function AdminMerchantDetailPage() {
                 <CardTitle className="text-base">Informasi Bisnis</CardTitle>
               </CardHeader>
               <CardContent className="space-y-4">
+                {merchant.is_bumdes && (
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-primary/5 p-3">
+                    <p className="text-sm text-muted-foreground">Identitas</p>
+                    <p className="col-span-2 text-sm font-semibold text-primary">
+                      BUMDes{bumdesLegalName ? ` · ${bumdesLegalName}` : ''}
+                    </p>
+                  </div>
+                )}
                 <div className="grid grid-cols-3 gap-1">
                   <p className="text-sm text-muted-foreground">Kategori</p>
                   <p className="text-sm font-medium col-span-2">{merchant.business_category || '-'}</p>
@@ -783,8 +803,6 @@ export default function AdminMerchantDetailPage() {
           city: merchant.city,
           district: merchant.district,
           subdistrict: merchant.subdistrict,
-          open_time: merchant.open_time,
-          close_time: merchant.close_time,
           business_category: merchant.business_category,
           business_description: merchant.business_description,
           is_open: merchant.is_open,

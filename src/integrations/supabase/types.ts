@@ -2136,6 +2136,7 @@ export type Database = {
       products: {
         Row: {
           category: string
+          category_id: string | null
           created_at: string
           description: string | null
           discount_end_date: string | null
@@ -2152,11 +2153,13 @@ export type Database = {
           price: number
           sold_count: number
           stock: number
+          shipping_weight_kg: number
           updated_at: string
           view_count: number | null
         }
         Insert: {
           category: string
+          category_id?: string | null
           created_at?: string
           description?: string | null
           discount_end_date?: string | null
@@ -2173,11 +2176,13 @@ export type Database = {
           price: number
           sold_count?: number
           stock?: number
+          shipping_weight_kg?: number
           updated_at?: string
           view_count?: number | null
         }
         Update: {
           category?: string
+          category_id?: string | null
           created_at?: string
           description?: string | null
           discount_end_date?: string | null
@@ -2194,6 +2199,7 @@ export type Database = {
           price?: number
           sold_count?: number
           stock?: number
+          shipping_weight_kg?: number
           updated_at?: string
           view_count?: number | null
         }
@@ -2390,6 +2396,60 @@ export type Database = {
           },
         ]
       }
+      push_delivery_logs: {
+        Row: {
+          created_at: string
+          error_message: string | null
+          id: string
+          notification_job_id: string | null
+          provider_status_code: number | null
+          push_subscription_id: string | null
+          recipient_user_id: string | null
+          source: string
+          status: string
+          title: string
+        }
+        Insert: {
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          notification_job_id?: string | null
+          provider_status_code?: number | null
+          push_subscription_id?: string | null
+          recipient_user_id?: string | null
+          source: string
+          status: string
+          title: string
+        }
+        Update: {
+          created_at?: string
+          error_message?: string | null
+          id?: string
+          notification_job_id?: string | null
+          provider_status_code?: number | null
+          push_subscription_id?: string | null
+          recipient_user_id?: string | null
+          source?: string
+          status?: string
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_delivery_logs_notification_job_id_fkey"
+            columns: ["notification_job_id"]
+            isOneToOne: false
+            referencedRelation: "notification_delivery_jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "push_delivery_logs_push_subscription_id_fkey"
+            columns: ["push_subscription_id"]
+            isOneToOne: false
+            referencedRelation: "push_subscriptions"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       push_subscriptions: {
         Row: {
           auth: string
@@ -2397,6 +2457,7 @@ export type Database = {
           endpoint: string
           id: string
           p256dh: string
+          timezone: string
           updated_at: string
           user_id: string
         }
@@ -2406,6 +2467,7 @@ export type Database = {
           endpoint: string
           id?: string
           p256dh: string
+          timezone?: string
           updated_at?: string
           user_id: string
         }
@@ -2415,6 +2477,7 @@ export type Database = {
           endpoint?: string
           id?: string
           p256dh?: string
+          timezone?: string
           updated_at?: string
           user_id?: string
         }
@@ -2548,20 +2611,90 @@ export type Database = {
         }
         Relationships: []
       }
+      refund_settlements: {
+        Row: {
+          amount: number
+          buyer_id: string
+          completed_at: string | null
+          created_at: string
+          id: string
+          idempotency_key: string
+          last_error: string | null
+          manual_evidence_path: string | null
+          manual_verified_at: string | null
+          manual_verified_by: string | null
+          merchant_id: string | null
+          order_id: string
+          provider: string
+          provider_amount: number | null
+          provider_reference: string | null
+          provider_status: string | null
+          refund_request_id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          amount: number
+          buyer_id: string
+          completed_at?: string
+          created_at?: string
+          id?: string
+          idempotency_key: string
+          last_error?: string | null
+          manual_evidence_path?: string | null
+          manual_verified_at?: string | null
+          manual_verified_by?: string | null
+          merchant_id?: string | null
+          order_id: string
+          provider?: string
+          provider_amount?: number | null
+          provider_reference?: string | null
+          provider_status?: string | null
+          refund_request_id: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          amount?: number
+          buyer_id?: string
+          completed_at?: string | null
+          created_at?: string
+          id?: string
+          idempotency_key?: string
+          last_error?: string | null
+          manual_evidence_path?: string | null
+          manual_verified_at?: string | null
+          manual_verified_by?: string | null
+          merchant_id?: string | null
+          order_id?: string
+          provider?: string
+          provider_amount?: number | null
+          provider_reference?: string | null
+          provider_status?: string | null
+          refund_request_id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       refund_requests: {
         Row: {
           admin_notes: string | null
           amount: number
           buyer_id: string
           created_at: string
+          dispute_status: string | null
           evidence_urls: string[] | null
           id: string
           merchant_id: string | null
+          merchant_response: string | null
           order_id: string
           processed_at: string | null
           processed_by: string | null
           reason: string
           refund_type: string | null
+          settlement_id: string | null
+          settlement_status: string | null
           status: string
           updated_at: string
         }
@@ -2570,14 +2703,18 @@ export type Database = {
           amount: number
           buyer_id: string
           created_at?: string
+          dispute_status?: string | null
           evidence_urls?: string[] | null
           id?: string
           merchant_id?: string | null
+          merchant_response?: string | null
           order_id: string
           processed_at?: string | null
           processed_by?: string | null
           reason: string
           refund_type?: string | null
+          settlement_id?: string | null
+          settlement_status?: string | null
           status?: string
           updated_at?: string
         }
@@ -2586,14 +2723,18 @@ export type Database = {
           amount?: number
           buyer_id?: string
           created_at?: string
+          dispute_status?: string | null
           evidence_urls?: string[] | null
           id?: string
           merchant_id?: string | null
+          merchant_response?: string | null
           order_id?: string
           processed_at?: string | null
           processed_by?: string | null
           reason?: string
           refund_type?: string | null
+          settlement_id?: string | null
+          settlement_status?: string | null
           status?: string
           updated_at?: string
         }
@@ -2718,6 +2859,7 @@ export type Database = {
           pickup_address: string
           pickup_lat: number
           pickup_lng: number
+          pickup_landmark: string | null
           rating: number | null
           rating_comment: string | null
           status: string
@@ -2742,6 +2884,7 @@ export type Database = {
           pickup_address?: string
           pickup_lat: number
           pickup_lng: number
+          pickup_landmark?: string | null
           rating?: number | null
           rating_comment?: string | null
           status?: string
@@ -2766,6 +2909,7 @@ export type Database = {
           pickup_address?: string
           pickup_lat?: number
           pickup_lng?: number
+          pickup_landmark?: string | null
           rating?: number | null
           rating_comment?: string | null
           status?: string
@@ -3263,6 +3407,7 @@ export type Database = {
           contact_name: string | null
           contact_phone: string | null
           created_at: string
+          village_category: string | null
           description: string | null
           district: string
           id: string
@@ -3287,6 +3432,7 @@ export type Database = {
           contact_name?: string | null
           contact_phone?: string | null
           created_at?: string
+          village_category?: string | null
           description?: string | null
           district: string
           id?: string
@@ -3311,6 +3457,7 @@ export type Database = {
           contact_name?: string | null
           contact_phone?: string | null
           created_at?: string
+          village_category?: string | null
           description?: string | null
           district?: string
           id?: string
@@ -3664,6 +3811,26 @@ export type Database = {
       }
     }
     Functions: {
+      get_push_delivery_hourly_stats: {
+        Args: { p_since: string; p_until: string }
+        Returns: { attempt_count: number; hour_bucket: string; status: string }[]
+      }
+      admin_create_merchant_atomic: {
+        Args: { p_category_ids: string[]; p_merchant: Json; p_schedule: Json }
+        Returns: string
+      }
+      create_ride_request_with_landmark: {
+        Args: {
+          p_destination_address: string
+          p_destination_lat: number
+          p_destination_lng: number
+          p_pickup_address: string
+          p_pickup_landmark: string
+          p_pickup_lat: number
+          p_pickup_lng: number
+        }
+        Returns: string
+      }
       accept_ride: {
         Args: { p_courier_id: string; p_ride_id: string }
         Returns: boolean
@@ -3707,6 +3874,15 @@ export type Database = {
         Returns: Json
       }
       cleanup_expired_chats: { Args: never; Returns: undefined }
+      complete_manual_refund_settlement: {
+        Args: {
+          p_evidence_path: string
+          p_provider_amount: number
+          p_provider_reference: string
+          p_settlement_id: string
+        }
+        Returns: Json
+      }
       create_verifikator_trade_group: {
         Args: {
           p_code: string
@@ -3754,6 +3930,13 @@ export type Database = {
         Args: { product_id: string }
         Returns: undefined
       }
+      get_merchant_product_favorite_counts: {
+        Args: { p_merchant_id: string }
+        Returns: {
+          product_id: string
+          favorite_count: number
+        }[]
+      }
       is_admin: { Args: never; Returns: boolean }
       is_admin_desa: { Args: never; Returns: boolean }
       is_chat_participant: {
@@ -3770,6 +3953,17 @@ export type Database = {
       is_order_merchant:
         | { Args: { _order_id: string }; Returns: boolean }
         | { Args: { _merchant_id: string; _user_id: string }; Returns: boolean }
+      merchant_order_summary: {
+        Args: { p_merchant_id: string }
+        Returns: {
+          completed_orders: number
+          new_orders: number
+          processed_orders: number
+          shipping_orders: number
+          total_orders: number
+          total_revenue: number
+        }[]
+      }
       is_verifikator: { Args: never; Returns: boolean }
       process_verifikator_withdrawal: {
         Args: {
@@ -3792,6 +3986,10 @@ export type Database = {
           p_user_id: string
         }
         Returns: string
+      }
+      save_merchant_operating_hours_atomic: {
+        Args: { p_merchant_id: string; p_schedule: Json }
+        Returns: undefined
       }
       update_cod_trust_score: {
         Args: { p_buyer_id: string; p_success: boolean }

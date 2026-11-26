@@ -20,6 +20,10 @@ import { formatPrice } from '@/lib/utils';
 import { useTranslation, useFormatters } from '@/lib/i18n';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';
+import { getMerchantOperatingStatus, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
+import { getCartStockDemand } from '@/lib/productAvailability';
+import { getMerchantSelectionPlan } from '@/lib/cartSelection';
+import { getCartItemKey } from '@/lib/cartItemIdentity';
 
 interface StockProductRow {
   id: string;
@@ -32,7 +36,7 @@ interface StockProductRow {
 export default function CartPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { items, selectedItems, selectedItemIds, toggleItemSelection, updateQuantity, removeFromCart, clearCart } = useCart();
+  const { items, selectedItems, selectedItemIds, toggleItemSelection, updateQuantity, syncProductStock, removeFromCart, clearCart } = useCart();
   const { t } = useTranslation();
   const { formatCurrency } = useFormatters();
   const [showClearConfirm, setShowClearConfirm] = useState(false);
@@ -43,25 +47,52 @@ export default function CartPage() {
 
   // Fetch merchant open/close statuses
   useEffect(() => {
-    const merchantNames = [...new Set(items.map(i => i.product.merchantName || 'Toko'))];
     const merchantIds = [...new Set(items.map(i => i.product.merchantId).filter(Boolean))];
     
     if (merchantIds.length === 0) return;
 
     const fetchStatuses = async () => {
-      const { data } = await supabase
-        .from('merchants')
-        .select('id, is_open')
-        .in('id', merchantIds);
-      
-      if (data) {
-        const statuses: Record<string, boolean> = {};
-        data.forEach(m => { statuses[m.id] = m.is_open; });
-        setMerchantStatuses(statuses);
+      const [{ data: merchants, error: merchantsError }, { data: weeklyHours, error: weeklyHoursError }] = await Promise.all([
+        supabase
+          .from('merchants')
+          .select('id, is_open, open_time, close_time')
+          .in('id', merchantIds),
+        supabase
+          .from('merchant_operating_hours')
+          .select('merchant_id, day_of_week, open_time, close_time, is_closed')
+          .in('merchant_id', merchantIds),
+      ]);
+
+      if (merchantsError || weeklyHoursError) {
+        console.error('Unable to refresh cart merchant operating status:', merchantsError || weeklyHoursError);
+        return;
       }
+
+      const weeklyHoursByMerchant = new Map<string, OperatingDaySchedule[]>();
+      for (const row of weeklyHours || []) {
+        const schedule = weeklyHoursByMerchant.get(row.merchant_id) || [];
+        schedule.push({
+          day_of_week: row.day_of_week,
+          open_time: row.open_time,
+          close_time: row.close_time,
+          is_closed: row.is_closed,
+        });
+        weeklyHoursByMerchant.set(row.merchant_id, schedule);
+      }
+
+      const statuses: Record<string, boolean> = {};
+      (merchants || []).forEach((merchant) => {
+        statuses[merchant.id] = getMerchantOperatingStatus(
+          merchant.is_open,
+          merchant.open_time,
+          merchant.close_time,
+          weeklyHoursByMerchant.get(merchant.id),
+        ).isCurrentlyOpen;
+      });
+      setMerchantStatuses(statuses);
     };
 
-    fetchStatuses();
+    void fetchStatuses();
   }, [items]);
 
   // Validate stock in real-time
@@ -76,21 +107,25 @@ export default function CartPage() {
         .in('id', productIds);
 
       if (products) {
+        syncProductStock(Object.fromEntries(products.map((product) => [product.id, Number(product.stock) || 0])));
         const warnings: Record<string, string> = {};
+        const demand = getCartStockDemand(items);
         products.forEach((p: StockProductRow) => {
-          const cartItem = items.find(i => i.product.id === p.id);
-          const toppingParent = items.find(i => (i.toppings || []).some(t => t.product.id === p.id));
-          const topping = toppingParent?.toppings?.find(t => t.product.id === p.id);
-          const requestedQuantity = topping ? topping.quantity * toppingParent!.quantity : cartItem?.quantity;
-          if (topping && (p.stock < (requestedQuantity || 0) || p.price !== topping.product.price)) warnings[p.id] = p.stock < (requestedQuantity || 0) ? `Stok topping ${p.name} hanya ${p.stock}` : `Harga topping berubah menjadi Rp ${p.price.toLocaleString('id-ID')}`;
-          if (!cartItem) return;
+          const requestedQuantity = demand.get(p.id) || 0;
+          const cartItems = items.filter(i => i.product.id === p.id);
+          const toppingUses = items.flatMap(i => (i.toppings || []).filter(t => t.product.id === p.id).map(t => t.product));
+          const baseItem = cartItems[0];
+          if (toppingUses.length > 0 && (p.stock < requestedQuantity || toppingUses.some(t => p.price !== t.price))) {
+            warnings[p.id] = p.stock < requestedQuantity ? `Stok ${p.name} hanya ${p.stock} (diminta ${requestedQuantity})` : `Harga topping berubah menjadi Rp ${p.price.toLocaleString('id-ID')}`;
+          }
+          if (!baseItem) return;
           if (!p.is_active) {
             warnings[p.id] = 'Produk sudah tidak tersedia';
           } else if (p.stock <= 0) {
             warnings[p.id] = 'Stok habis';
-          } else if (cartItem.quantity > p.stock) {
-            warnings[p.id] = `Sisa stok hanya ${p.stock}`;
-          } else if (p.price !== cartItem.product.price) {
+          } else if (requestedQuantity > p.stock) {
+            warnings[p.id] = `Sisa stok hanya ${p.stock} (diminta ${requestedQuantity})`;
+          } else if (p.price !== baseItem.product.price) {
             warnings[p.id] = `Harga berubah menjadi Rp ${p.price.toLocaleString('id-ID')}`;
           }
         });
@@ -99,7 +134,7 @@ export default function CartPage() {
     };
 
     validateStock();
-  }, [items]);
+  }, [items, syncProductStock]);
 
   const handleCheckout = () => {
     if (selectedItems.length === 0) {
@@ -186,7 +221,10 @@ export default function CartPage() {
           const merchantId = merchantItems[0]?.product.merchantId;
           const isOpen = merchantId ? merchantStatuses[merchantId] : undefined;
           const isClosed = isOpen === false;
-          const allMerchantItemsSelected = merchantItems.every(item => selectedItemIds.includes(item.product.id));
+          const selectionPlan = getMerchantSelectionPlan(
+            merchantItems.map(getCartItemKey),
+            selectedItemIds,
+          );
 
           return (
             <div key={merchantKey} className="mb-4">
@@ -203,16 +241,11 @@ export default function CartPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => merchantItems.forEach(item => {
-                    if (allMerchantItemsSelected) {
-                      toggleItemSelection(item.product.id);
-                    } else if (!selectedItemIds.includes(item.product.id)) {
-                      toggleItemSelection(item.product.id);
-                    }
-                  })}
+                  onClick={() => selectionPlan.productIdsToToggle.forEach(toggleItemSelection)}
+                  aria-label={`${selectionPlan.allSelected ? 'Batal pilih' : 'Pilih semua'} produk dari ${merchantName}`}
                   className="ml-auto text-xs font-medium text-primary hover:underline"
                 >
-                  {allMerchantItemsSelected ? 'Batal pilih' : 'Pilih semua'}
+                  {selectionPlan.allSelected ? 'Batal pilih' : 'Pilih semua'}
                 </button>
               </div>
 
@@ -227,7 +260,7 @@ export default function CartPage() {
               <div className="space-y-3">
                 {merchantItems.map((item, index) => (
                   <motion.div
-                    key={item.product.id}
+                    key={`${item.product.id}-${(item.toppings || []).map(topping => `${topping.product.id}:${topping.quantity}`).sort().join('|') || 'base'}-${index}`}
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     transition={{ delay: index * 0.05 }}
@@ -237,8 +270,8 @@ export default function CartPage() {
                       <input
                         type="checkbox"
                         aria-label={`Pilih ${item.product.name}`}
-                        checked={selectedItemIds.includes(item.product.id)}
-                        onChange={() => toggleItemSelection(item.product.id)}
+                        checked={selectedItemIds.includes(getCartItemKey(item))}
+                        onChange={() => toggleItemSelection(getCartItemKey(item))}
                         className="mt-1 h-5 w-5 accent-primary flex-shrink-0"
                       />
                       <img 
@@ -270,7 +303,8 @@ export default function CartPage() {
                     
                     <div className="flex justify-between items-center mt-3 pt-3 border-t border-border">
                       <button
-                        onClick={() => removeFromCart(item.product.id)}
+                        onClick={() => removeFromCart(item.product.id, item.toppings)}
+                        aria-label={`Hapus ${item.product.name} dari keranjang`}
                         className="text-destructive hover:bg-destructive/10 p-2 rounded-lg transition"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -278,7 +312,8 @@ export default function CartPage() {
                       
                       <div className="flex items-center border border-border rounded-lg">
                         <button 
-                          onClick={() => updateQuantity(item.product.id, item.quantity - 1)}
+                          onClick={() => updateQuantity(item.product.id, item.quantity - 1, item.toppings)}
+                          aria-label={`Kurangi ${item.product.name}`}
                           className="w-8 h-8 text-muted-foreground hover:text-primary transition"
                         >
                           <Minus className="h-4 w-4 mx-auto" />
@@ -287,7 +322,8 @@ export default function CartPage() {
                           {item.quantity}
                         </span>
                         <button 
-                          onClick={() => updateQuantity(item.product.id, Math.min(item.product.stock, item.quantity + 1))}
+                          onClick={() => updateQuantity(item.product.id, Math.min(item.product.stock, item.quantity + 1), item.toppings)}
+                          aria-label={`Tambah ${item.product.name}`}
                           className="w-8 h-8 text-muted-foreground hover:text-primary transition"
                           disabled={item.quantity >= item.product.stock}
                         >
@@ -305,6 +341,12 @@ export default function CartPage() {
 
       {/* Checkout Summary */}
       <div className="mobile-action-safe fixed bottom-0 left-0 right-0 mx-auto max-w-[480px] border-t border-border bg-card p-5 shadow-lg">
+        {Object.keys(stockWarnings).length > 0 && (
+          <div className="mb-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive" role="alert">
+            <AlertTriangle className="mt-0.5 h-4 w-4 flex-shrink-0" />
+            <span>Checkout diblokir. Hapus atau sesuaikan produk yang stoknya habis atau berubah.</span>
+          </div>
+        )}
         <div className="flex justify-between items-center mb-1 text-sm">
           <span className="text-muted-foreground">{t('shipping.feeLong')}</span>
           <span className="text-xs text-muted-foreground italic">{t('shipping.calculatedAtCheckout')}</span>
@@ -318,8 +360,13 @@ export default function CartPage() {
           onClick={handleCheckout}
           className="w-full shadow-brand font-bold"
           size="lg"
+          disabled={Object.keys(stockWarnings).length > 0}
         >
-          {user ? 'Lanjut ke Checkout' : 'Masuk untuk Checkout'}
+          {Object.keys(stockWarnings).length > 0
+            ? 'Periksa Stok Produk'
+            : user
+            ? 'Lanjut ke Checkout'
+            : 'Masuk untuk Checkout'}
         </Button>
       </div>
 

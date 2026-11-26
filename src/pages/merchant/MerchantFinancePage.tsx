@@ -1,362 +1,96 @@
-import { useState } from 'react';
-import { TrendingUp, TrendingDown, DollarSign, ShoppingCart, Download, BarChart2, ArrowUpRight, ArrowDownRight } from 'lucide-react';
-import { MerchantLayout } from '@/components/merchant/MerchantLayout';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LineChart, Line } from 'recharts';
-import { supabase } from '@/integrations/supabase/client';
-import { useMerchantGuard } from '@/hooks/useMerchantGuard';
-import { MerchantCardError, MerchantCardLoading } from '@/components/merchant/MerchantDataState';
+import { useMemo, useState } from 'react';
+import { ArrowDownRight, ArrowUpRight, Download, Filter, RefreshCw, Search, ShoppingCart, TrendingDown, TrendingUp, Wallet, ReceiptText } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
-import { formatPrice } from '@/lib/utils';
-import { downloadCsv } from '@/lib/csv';
-import { toast } from 'sonner';
-import { format, startOfMonth, endOfMonth, subMonths, getMonth, getYear } from 'date-fns';
+import { format, subDays } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
+import { MerchantLayout } from '@/components/merchant/MerchantLayout';
+import { MerchantCardError, MerchantCardLoading } from '@/components/merchant/MerchantDataState';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useMerchantGuard } from '@/hooks/useMerchantGuard';
+import { supabase } from '@/integrations/supabase/client';
+import { downloadCsv } from '@/lib/csv';
+import { formatPrice } from '@/lib/utils';
+import { toast } from 'sonner';
+import { MerchantFinanceTrendChart } from '@/components/merchant/MerchantFinanceTrendChart';
+import { MerchantFinanceSummaryCards } from '@/components/merchant/MerchantFinanceSummaryCards';
+import { MerchantFinanceExportActions, type FinanceExportRow } from '@/components/merchant/MerchantFinanceExportActions';
+import { MerchantTransactionReceiptButton } from '@/components/merchant/MerchantTransactionReceiptButton';
 
-interface MonthlyData {
-  month: string;
-  revenue: number;
-  orders: number;
-  platformFee: number;
-  netRevenue: number;
-}
+const DONE_STATUSES = ['DONE', 'DELIVERED', 'COMPLETED'];
+const REFUNDED_STATUSES = ['REFUNDED', 'CANCELLED', 'CANCELED', 'REJECTED'];
+const localDate = (date: Date) => format(date, 'yyyy-MM-dd');
 
-interface OrderFinance {
-  id: string;
-  total: number;
-  subtotal: number;
-  platform_fee: number;
-  shipping_cost: number;
-  voucher_discount: number;
-  status: string;
-  created_at: string;
-}
+type OrderRow = { id: string; total: number | null; subtotal: number | null; shipping_cost: number | null; status: string; payment_status: string | null; payment_method: string | null; delivery_name: string | null; created_at: string };
+type FinanceData = { orders: OrderRow[]; fee: { fee_percent: number; is_enabled: boolean } | null; wallet: { id: string; balance_rupiah: number; debt_rupiah: number; is_active: boolean } | null; ledger: Array<{ source_id: string | null; entry_type: string; amount_delta_rupiah: number; debt_delta_rupiah: number }> };
 
-const PLATFORM_FEE_PERCENT = 3;
+const amount = (value: number | null | undefined) => Number(value ?? 0);
+const statusLabel = (status: string) => ({ DONE: 'Selesai', DELIVERED: 'Terkirim', COMPLETED: 'Selesai', REFUNDED: 'Refund', CANCELLED: 'Dibatalkan', CANCELED: 'Dibatalkan', REJECTED: 'Ditolak' }[status] ?? status);
+const paymentLabel = (value: string | null) => ({ COD: 'COD', TRANSFER: 'Transfer', QRIS: 'QRIS', CASH: 'Tunai', UNPAID: 'Belum dibayar', PAID: 'Lunas' }[value ?? ''] ?? value ?? '-');
 
-function generateMonthlyData(orders: OrderFinance[], months: number): MonthlyData[] {
-  const result: MonthlyData[] = [];
-  const now = new Date();
-
-  for (let i = months - 1; i >= 0; i--) {
-    const date = subMonths(now, i);
-    const monthStart = startOfMonth(date);
-    const monthEnd = endOfMonth(date);
-
-    const monthOrders = orders.filter(o => {
-      const d = new Date(o.created_at);
-      return d >= monthStart && d <= monthEnd && ['DONE', 'DELIVERED'].includes(o.status);
-    });
-
-    const revenue = monthOrders.reduce((sum, o) => sum + (o.subtotal || o.total || 0), 0);
-    const platformFee = Math.round(revenue * PLATFORM_FEE_PERCENT / 100);
-    const netRevenue = revenue - platformFee;
-
-    result.push({
-      month: format(date, 'MMM yy', { locale: idLocale }),
-      revenue,
-      orders: monthOrders.length,
-      platformFee,
-      netRevenue,
-    });
-  }
-  return result;
+function KpiCard({ label, value, detail, icon: Icon, tone, positive }: { label: string; value: string; detail: string; icon: typeof Wallet; tone: string; positive?: boolean }) {
+  return <Card className="overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md"><CardContent className="p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-bold tracking-tight">{value}</p></div><div className={`rounded-2xl p-3 ${tone}`}><Icon className="h-5 w-5" /></div></div><div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">{positive !== undefined && (positive ? <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" /> : <ArrowDownRight className="h-3.5 w-3.5 text-red-500" />)}<span>{detail}</span></div></CardContent></Card>;
 }
 
 export default function MerchantFinancePage() {
   const { merchantId, merchantName, loading: guardLoading } = useMerchantGuard();
-  const [period, setPeriod] = useState<'3' | '6' | '12'>('6');
+  const [from, setFrom] = useState(() => localDate(subDays(new Date(), 30)));
+  const [to, setTo] = useState(() => localDate(new Date()));
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [paymentFilter, setPaymentFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
 
-  const { data: orders = [], isLoading, isFetching, isError, refetch } = useQuery<OrderFinance[]>({
-    queryKey: ['merchant-finance-orders', merchantId],
+  const query = useQuery<FinanceData>({
+    queryKey: ['merchant-finance-detail', merchantId, from, to], enabled: !!merchantId && !guardLoading && from <= to, retry: false,
     queryFn: async () => {
-      const since = subMonths(new Date(), 12);
-      const { data, error } = await supabase
-        .from('orders')
-        .select('id, total, subtotal, platform_fee, shipping_cost, voucher_discount, status, created_at')
-        .eq('merchant_id', merchantId!)
-        .gte('created_at', since.toISOString())
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      return (data || []) as OrderFinance[];
+      const start = new Date(`${from}T00:00:00`); const end = new Date(`${to}T00:00:00`); end.setDate(end.getDate() + 1);
+      const [ordersRes, feeRes, walletRes] = await Promise.all([
+        supabase.from('orders').select('id,total,subtotal,shipping_cost,status,payment_status,payment_method,delivery_name,created_at').eq('merchant_id', merchantId!).gte('created_at', start.toISOString()).lt('created_at', end.toISOString()).order('created_at', { ascending: false }),
+        supabase.from('commission_fee_settings' as never).select('fee_percent,is_enabled').eq('owner_type' as never, 'MERCHANT' as never).maybeSingle(),
+        supabase.from('commission_wallets' as never).select('id,balance_rupiah,debt_rupiah,is_active').eq('owner_type' as never, 'MERCHANT' as never).eq('merchant_id' as never, merchantId! as never).maybeSingle(),
+      ]);
+      if (ordersRes.error) throw ordersRes.error; if (feeRes.error) throw feeRes.error; if (walletRes.error) throw walletRes.error;
+      const wallet = walletRes.data as unknown as FinanceData['wallet'];
+      let ledger: FinanceData['ledger'] = [];
+      if (wallet?.id) { const { data, error } = await supabase.from('commission_wallet_ledger' as never).select('source_id,entry_type,amount_delta_rupiah,debt_delta_rupiah').eq('wallet_id' as never, wallet.id as never).gte('created_at' as never, start.toISOString() as never).lt('created_at' as never, end.toISOString() as never); if (error) throw error; ledger = (data ?? []) as unknown as FinanceData['ledger']; }
+      return { orders: (ordersRes.data ?? []) as OrderRow[], fee: feeRes.data as unknown as FinanceData['fee'], wallet, ledger };
     },
-    enabled: !!merchantId && !guardLoading,
-    staleTime: 60_000,
-    retry: false,
   });
 
-  const monthlyData = generateMonthlyData(orders, parseInt(period));
+  const data = query.data;
+  const orders = useMemo(() => data?.orders ?? [], [data?.orders]);
+  const completed = orders.filter((order) => DONE_STATUSES.includes(order.status) && order.payment_status !== 'REFUNDED');
+  const gross = completed.reduce((sum, order) => sum + amount(order.subtotal || order.total), 0);
+  const refunded = orders.filter((order) => order.payment_status === 'REFUNDED' || REFUNDED_STATUSES.includes(order.status)).reduce((sum, order) => sum + amount(order.total), 0);
+  const shipping = completed.reduce((sum, order) => sum + amount(order.shipping_cost), 0);
+  const commission = data?.ledger.filter((entry) => entry.entry_type === 'COMMISSION').reduce((sum, entry) => sum + Math.max(0, -amount(entry.amount_delta_rupiah) + amount(entry.debt_delta_rupiah)), 0) ?? (data?.fee?.is_enabled ? Math.round(gross * Number(data.fee.fee_percent) / 100) : 0);
+  const net = gross - refunded - commission;
+  const averageOrder = completed.length ? gross / completed.length : 0;
+  const visibleOrders = useMemo(() => orders.filter((order) => { const text = search.trim().toLowerCase(); return (statusFilter === 'ALL' || order.status === statusFilter) && (paymentFilter === 'ALL' || (order.payment_method ?? order.payment_status) === paymentFilter) && (!text || order.id.toLowerCase().includes(text) || (order.delivery_name ?? '').toLowerCase().includes(text)); }), [orders, paymentFilter, search, statusFilter]);
+  const orderFee = (order: OrderRow) => { const ledger = data?.ledger.find((entry) => entry.source_id === order.id && entry.entry_type === 'COMMISSION'); return ledger ? Math.max(0, -amount(ledger.amount_delta_rupiah) + amount(ledger.debt_delta_rupiah)) : (data?.fee?.is_enabled && DONE_STATUSES.includes(order.status) ? Math.round(amount(order.subtotal || order.total) * Number(data.fee.fee_percent) / 100) : 0); };
+  // orderFee is derived from the current query snapshot and intentionally stays local to this render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const exportRows = useMemo<FinanceExportRow[]>(() => visibleOrders.map((order) => { const fee = orderFee(order); return { id: order.id, date: format(new Date(order.created_at), 'yyyy-MM-dd HH:mm'), customer: order.delivery_name ?? 'Pelanggan', status: statusLabel(order.status), payment: paymentLabel(order.payment_method ?? order.payment_status), subtotal: amount(order.subtotal || order.total), shipping: amount(order.shipping_cost), total: amount(order.total), commission: fee, net: amount(order.total) - fee }; }), [visibleOrders, data?.ledger, data?.fee]);
+  const setPreset = (days: number) => { setFrom(localDate(subDays(new Date(), days - 1))); setTo(localDate(new Date())); };
+  const exportCsv = () => { downloadCsv(`laporan-keuangan-${merchantName || 'toko'}-${from}-${to}.csv`, [['ID transaksi', 'Tanggal', 'Pelanggan', 'Status', 'Pembayaran', 'Subtotal', 'Ongkir', 'Total', 'Komisi', 'Bersih'], ...visibleOrders.map((order) => { const fee = orderFee(order); return [order.id, order.created_at, order.delivery_name ?? '', statusLabel(order.status), paymentLabel(order.payment_method ?? order.payment_status), amount(order.subtotal || order.total), amount(order.shipping_cost), amount(order.total), fee, amount(order.total) - fee]; })]); toast.success('Laporan transaksi berhasil diekspor'); };
 
-  const currentMonth = monthlyData[monthlyData.length - 1] || { revenue: 0, orders: 0, platformFee: 0, netRevenue: 0, month: '' };
-  const prevMonth = monthlyData[monthlyData.length - 2] || { revenue: 0, orders: 0, platformFee: 0, netRevenue: 0, month: '' };
+  if (guardLoading || query.isLoading) return <MerchantLayout title="Laporan Keuangan"><MerchantCardLoading label="Menyiapkan dashboard keuangan..." /></MerchantLayout>;
+  if (query.isError) return <MerchantLayout title="Laporan Keuangan"><MerchantCardError message="Laporan keuangan gagal dimuat. Periksa koneksi lalu coba lagi." onRetry={() => void query.refetch()} /></MerchantLayout>;
 
-  const revenueChange = prevMonth.revenue > 0 ? ((currentMonth.revenue - prevMonth.revenue) / prevMonth.revenue) * 100 : 0;
-  const ordersChange = prevMonth.orders > 0 ? ((currentMonth.orders - prevMonth.orders) / prevMonth.orders) * 100 : 0;
-
-  const totalRevenue = monthlyData.reduce((s, m) => s + m.revenue, 0);
-  const totalNet = monthlyData.reduce((s, m) => s + m.netRevenue, 0);
-  const totalOrders = monthlyData.reduce((s, m) => s + m.orders, 0);
-  const totalFee = monthlyData.reduce((s, m) => s + m.platformFee, 0);
-
-  const handleExportCSV = () => {
-    const headers = ['Bulan', 'Omzet', 'Pesanan', 'Biaya Platform (3%)', 'Pendapatan Bersih'];
-    const rows = monthlyData.map(m => [
-      m.month,
-      m.revenue,
-      m.orders,
-      m.platformFee,
-      m.netRevenue,
-    ]);
-    downloadCsv(`laporan-keuangan-${merchantName || 'toko'}-${format(new Date(), 'yyyy-MM')}.csv`, [headers, ...rows]);
-    toast.success('Ekspor laporan berhasil dibuat');
-  };
-
-  if (guardLoading || isLoading || (isError && isFetching)) {
-    return (
-      <MerchantLayout title="Laporan Keuangan" subtitle="Rekap laba rugi toko Anda">
-        <div className="max-w-4xl py-6">
-          <MerchantCardLoading label="Memuat laporan keuangan..." />
-        </div>
-      </MerchantLayout>
-    );
-  }
-
-  if (isError) {
-    return (
-      <MerchantLayout title="Laporan Keuangan" subtitle="Rekap laba rugi toko Anda">
-        <div className="max-w-4xl py-6">
-          <MerchantCardError
-            message="Laporan keuangan gagal dimuat. Periksa koneksi lalu coba lagi."
-            onRetry={() => void refetch()}
-          />
-        </div>
-      </MerchantLayout>
-    );
-  }
-
-  return (
-    <MerchantLayout
-      title="Laporan Keuangan"
-      subtitle="Rekap omzet, biaya platform, dan pendapatan bersih"
-      actions={
-        <Button variant="outline" size="sm" onClick={handleExportCSV}>
-          <Download className="h-4 w-4 mr-2" />
-          Export CSV
-        </Button>
-      }
-    >
-      <div className="space-y-6 max-w-4xl">
-        {/* Period selector */}
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-muted-foreground font-medium">Tampilkan:</span>
-          <Select
-            value={period}
-            onValueChange={(value) => {
-              if (value === '3' || value === '6' || value === '12') setPeriod(value);
-            }}
-          >
-            <SelectTrigger className="w-36">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="3">3 Bulan</SelectItem>
-              <SelectItem value="6">6 Bulan</SelectItem>
-              <SelectItem value="12">12 Bulan</SelectItem>
-            </SelectContent>
-          </Select>
-        </div>
-
-        {monthlyData.every(month => month.orders === 0) && (
-          <div role="status" className="rounded-xl border border-dashed bg-card p-4 text-sm text-muted-foreground">
-            Belum ada pesanan selesai dalam {period} bulan terakhir.
-          </div>
-        )}
-
-        {/* Summary stats */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-muted-foreground">Total Omzet</span>
-                <DollarSign className="h-4 w-4 text-primary" />
-              </div>
-              <p className="text-xl font-bold">{formatPrice(totalRevenue)}</p>
-              <p className="text-xs text-muted-foreground mt-1">{period} bulan terakhir</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-muted-foreground">Pendapatan Bersih</span>
-                <TrendingUp className="h-4 w-4 text-emerald-500" />
-              </div>
-              <p className="text-xl font-bold text-emerald-600">{formatPrice(totalNet)}</p>
-              <p className="text-xs text-muted-foreground mt-1">Setelah biaya platform</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-muted-foreground">Total Pesanan</span>
-                <ShoppingCart className="h-4 w-4 text-blue-500" />
-              </div>
-              <p className="text-xl font-bold">{totalOrders}</p>
-              <p className="text-xs text-muted-foreground mt-1">Pesanan selesai</p>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="p-4">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-muted-foreground">Biaya Platform</span>
-                <TrendingDown className="h-4 w-4 text-red-400" />
-              </div>
-              <p className="text-xl font-bold text-red-500">{formatPrice(totalFee)}</p>
-              <p className="text-xs text-muted-foreground mt-1">{PLATFORM_FEE_PERCENT}% dari omzet</p>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* This month vs last month */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Bulan Ini vs Bulan Lalu</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Omzet Bulan Ini</p>
-                <p className="text-lg font-bold">{formatPrice(currentMonth.revenue)}</p>
-                <div className="flex items-center gap-1">
-                  {revenueChange >= 0 ? (
-                    <ArrowUpRight className="h-3 w-3 text-emerald-500" />
-                  ) : (
-                    <ArrowDownRight className="h-3 w-3 text-red-500" />
-                  )}
-                  <span className={`text-xs font-medium ${revenueChange >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                    {Math.abs(revenueChange).toFixed(1)}% vs bulan lalu
-                  </span>
-                </div>
-              </div>
-              <div className="space-y-1">
-                <p className="text-xs text-muted-foreground">Pesanan Bulan Ini</p>
-                <p className="text-lg font-bold">{currentMonth.orders} pesanan</p>
-                <div className="flex items-center gap-1">
-                  {ordersChange >= 0 ? (
-                    <ArrowUpRight className="h-3 w-3 text-emerald-500" />
-                  ) : (
-                    <ArrowDownRight className="h-3 w-3 text-red-500" />
-                  )}
-                  <span className={`text-xs font-medium ${ordersChange >= 0 ? 'text-emerald-600' : 'text-red-500'}`}>
-                    {Math.abs(ordersChange).toFixed(1)}% vs bulan lalu
-                  </span>
-                </div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        {/* Revenue chart */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <BarChart2 className="h-5 w-5" />
-              Grafik Omzet Bulanan
-            </CardTitle>
-            <CardDescription>Omzet kotor vs pendapatan bersih (setelah biaya platform)</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={monthlyData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} />
-                <Tooltip formatter={(val: number) => formatPrice(val)} />
-                <Bar dataKey="revenue" name="Omzet" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="netRevenue" name="Bersih" fill="hsl(var(--chart-2, 160 60% 45%))" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        {/* Orders trend */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2">
-              <TrendingUp className="h-5 w-5" />
-              Tren Jumlah Pesanan
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={220}>
-              <LineChart data={monthlyData} margin={{ top: 5, right: 10, left: 10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
-                <XAxis dataKey="month" tick={{ fontSize: 12 }} />
-                <YAxis tick={{ fontSize: 12 }} allowDecimals={false} />
-                <Tooltip />
-                <Line
-                  type="monotone"
-                  dataKey="orders"
-                  name="Pesanan"
-                  stroke="hsl(var(--primary))"
-                  strokeWidth={2}
-                  dot={{ r: 4 }}
-                  activeDot={{ r: 6 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
-        {/* Monthly breakdown table */}
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">Rincian Per Bulan</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="overflow-x-auto">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b">
-                    <th className="text-left py-2 font-medium text-muted-foreground">Bulan</th>
-                    <th className="text-right py-2 font-medium text-muted-foreground">Pesanan</th>
-                    <th className="text-right py-2 font-medium text-muted-foreground">Omzet</th>
-                    <th className="text-right py-2 font-medium text-muted-foreground">Biaya Platform</th>
-                    <th className="text-right py-2 font-medium text-muted-foreground">Bersih</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {monthlyData.map((row, i) => (
-                    <tr key={i} className="border-b last:border-0 hover:bg-muted/30">
-                      <td className="py-2.5 font-medium">
-                        {row.month}
-                        {i === monthlyData.length - 1 && (
-                          <Badge variant="secondary" className="ml-2 text-xs">Bulan ini</Badge>
-                        )}
-                      </td>
-                      <td className="py-2.5 text-right">{row.orders}</td>
-                      <td className="py-2.5 text-right">{formatPrice(row.revenue)}</td>
-                      <td className="py-2.5 text-right text-red-500">-{formatPrice(row.platformFee)}</td>
-                      <td className="py-2.5 text-right font-semibold text-emerald-600">{formatPrice(row.netRevenue)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr className="border-t-2 font-bold">
-                    <td className="pt-3">Total</td>
-                    <td className="pt-3 text-right">{totalOrders}</td>
-                    <td className="pt-3 text-right">{formatPrice(totalRevenue)}</td>
-                    <td className="pt-3 text-right text-red-500">-{formatPrice(totalFee)}</td>
-                    <td className="pt-3 text-right text-emerald-600">{formatPrice(totalNet)}</td>
-                  </tr>
-                </tfoot>
-              </table>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </MerchantLayout>
-  );
+  return <MerchantLayout title="Laporan Keuangan" subtitle="Pantau omzet, komisi, saldo, dan transaksi toko" actions={<><Button variant="ghost" size="sm" onClick={() => void query.refetch()} disabled={query.isFetching}><RefreshCw className={`mr-2 h-4 w-4 ${query.isFetching ? 'animate-spin' : ''}`} />Refresh</Button><Button size="sm" onClick={exportCsv} disabled={!visibleOrders.length}><Download className="mr-2 h-4 w-4" />Export laporan</Button></>}>
+    <div className="space-y-6">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-700 via-emerald-600 to-teal-700 p-6 text-white shadow-lg sm:p-8"><div className="absolute -right-16 -top-20 h-56 w-56 rounded-full bg-white/10" /><div className="absolute -bottom-24 right-20 h-44 w-44 rounded-full bg-teal-300/10" /><div className="relative flex flex-col gap-6 lg:flex-row lg:items-end lg:justify-between"><div><Badge className="border-white/20 bg-white/15 text-white hover:bg-white/20">Dashboard merchant</Badge><h2 className="mt-4 max-w-xl text-2xl font-bold tracking-tight sm:text-3xl">Ringkas performa toko dalam satu tampilan.</h2><p className="mt-2 max-w-lg text-sm leading-6 text-emerald-50">Gunakan data transaksi aktual untuk memahami pendapatan bersih dan menjaga saldo komisi tetap sehat.</p></div><div className="rounded-2xl border border-white/15 bg-white/10 p-4 backdrop-blur-sm lg:min-w-64"><p className="text-xs text-emerald-100">Pendapatan bersih periode ini</p><p className="mt-1 text-3xl font-bold">{formatPrice(net)}</p><p className="mt-2 text-xs text-emerald-100">{completed.length} pesanan selesai · rata-rata {formatPrice(averageOrder)}</p></div></div></section>
+      <Card className="border-border/70 shadow-sm"><CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-center"><div className="flex items-center gap-2 text-sm font-semibold"><Filter className="h-4 w-4 text-primary" />Periode laporan</div><div className="flex flex-wrap gap-2">{[[7, '7 hari'], [30, '30 hari'], [90, '90 hari']].map(([days, label]) => <Button key={String(days)} size="sm" variant={from === localDate(subDays(new Date(), Number(days) - 1)) ? 'default' : 'outline'} onClick={() => setPreset(Number(days))}>{label}</Button>)}</div><div className="hidden h-6 w-px bg-border lg:block" /><div className="flex flex-wrap items-center gap-2"><Input aria-label="Tanggal mulai" className="w-36" type="date" value={from} max={to} onChange={(event) => setFrom(event.target.value)} /><span className="text-sm text-muted-foreground">sampai</span><Input aria-label="Tanggal akhir" className="w-36" type="date" value={to} min={from} max={localDate(new Date())} onChange={(event) => setTo(event.target.value)} /></div><span className="text-xs text-muted-foreground lg:ml-auto">{orders.length} transaksi dalam periode</span></CardContent></Card>
+      <MerchantFinanceSummaryCards totalRevenue={gross} platformCommission={commission} netBalance={net} feeLabel={data?.fee?.is_enabled ? `Tarif dinamis ${data.fee.fee_percent}%` : 'Komisi sedang nonaktif'} />
+      <MerchantFinanceTrendChart orders={orders} />
+      <div className="flex flex-col gap-3 rounded-2xl border border-dashed bg-muted/20 p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm font-semibold">Ekspor laporan keuangan</p><p className="text-xs text-muted-foreground">Mengikuti periode dan filter tabel transaksi yang sedang aktif.</p></div><MerchantFinanceExportActions rows={exportRows} merchantName={merchantName} from={from} to={to} /></div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4"><KpiCard label="Omzet produk" value={formatPrice(gross)} detail={`${completed.length} pesanan selesai`} icon={TrendingUp} tone="bg-emerald-100 text-emerald-700" /><KpiCard label="Pendapatan bersih" value={formatPrice(net)} detail="Setelah refund dan komisi" icon={Wallet} tone="bg-violet-100 text-violet-700" positive={net >= 0} /><KpiCard label="Komisi dipotong" value={formatPrice(commission)} detail={data?.fee?.is_enabled ? `Tarif dinamis ${data.fee.fee_percent}%` : 'Komisi sedang nonaktif'} icon={ReceiptText} tone="bg-orange-100 text-orange-700" /><KpiCard label="Refund" value={formatPrice(refunded)} detail={refunded ? 'Perlu diperhatikan' : 'Tidak ada refund'} icon={TrendingDown} tone="bg-rose-100 text-rose-700" /></div>
+      <div className="grid gap-4 lg:grid-cols-[1.1fr_1.9fr]"><Card className="overflow-hidden border-emerald-200 bg-emerald-50/50 dark:border-emerald-900 dark:bg-emerald-950/20"><CardHeader><div className="flex items-center justify-between"><div><CardTitle className="text-base">Saldo komisi</CardTitle><CardDescription>Saldo otomatis untuk potongan transaksi.</CardDescription></div><div className="rounded-xl bg-emerald-100 p-2 text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300"><Wallet className="h-5 w-5" /></div></div></CardHeader><CardContent><p className="text-3xl font-bold">{formatPrice(data?.wallet?.balance_rupiah ?? 0)}</p><div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-emerald-200 pt-3 text-sm dark:border-emerald-900"><span className="text-muted-foreground">Tagihan tertunggak</span><strong className={(data?.wallet?.debt_rupiah ?? 0) > 0 ? 'text-destructive' : 'text-emerald-700'}>{formatPrice(data?.wallet?.debt_rupiah ?? 0)}</strong></div><Button variant="outline" size="sm" className="mt-4 bg-background" asChild><a href="/merchant/wallet">Kelola saldo</a></Button></CardContent></Card><Card><CardHeader><CardTitle className="text-base">Rincian pendapatan</CardTitle><CardDescription>Komponen utama pembentuk laporan periode aktif.</CardDescription></CardHeader><CardContent className="grid grid-cols-2 gap-4 sm:grid-cols-3"><div><p className="text-xs text-muted-foreground">Subtotal</p><p className="mt-1 font-semibold">{formatPrice(gross)}</p></div><div><p className="text-xs text-muted-foreground">Ongkir</p><p className="mt-1 font-semibold">{formatPrice(shipping)}</p></div><div><p className="text-xs text-muted-foreground">Rata-rata order</p><p className="mt-1 font-semibold">{formatPrice(averageOrder)}</p></div></CardContent></Card></div>
+      <Card><CardHeader className="gap-4 md:flex-row md:items-center md:justify-between"><div><CardTitle>Riwayat transaksi</CardTitle><CardDescription>Telusuri detail transaksi, status pembayaran, dan komisi per order.</CardDescription></div><Badge variant="secondary">{visibleOrders.length} ditampilkan</Badge></CardHeader><CardContent><div className="mb-5 grid gap-2 md:grid-cols-[1fr_auto_auto]"><div className="relative"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input className="pl-9" placeholder="Cari ID transaksi atau nama pelanggan" value={search} onChange={(event) => setSearch(event.target.value)} /></div><Select value={statusFilter} onValueChange={setStatusFilter}><SelectTrigger className="w-full md:w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">Semua status</SelectItem>{['DONE', 'DELIVERED', 'COMPLETED', 'REFUNDED', 'CANCELLED'].map((status) => <SelectItem key={status} value={status}>{statusLabel(status)}</SelectItem>)}</SelectContent></Select><Select value={paymentFilter} onValueChange={setPaymentFilter}><SelectTrigger className="w-full md:w-44"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="ALL">Semua pembayaran</SelectItem>{['COD', 'TRANSFER', 'QRIS', 'CASH'].map((method) => <SelectItem key={method} value={method}>{paymentLabel(method)}</SelectItem>)}</SelectContent></Select></div>{!visibleOrders.length ? <div className="rounded-2xl border border-dashed py-14 text-center"><ShoppingCart className="mx-auto mb-3 h-9 w-9 text-muted-foreground" /><p className="font-medium">Belum ada transaksi yang cocok</p><p className="mt-1 text-sm text-muted-foreground">Coba ubah periode atau filter pencarian.</p></div> : <div className="overflow-x-auto rounded-xl border"><table className="w-full min-w-[780px] text-sm"><thead className="bg-muted/40"><tr className="text-left text-xs text-muted-foreground"><th className="px-4 py-3 font-medium">Transaksi</th><th className="px-4 py-3 font-medium">Tanggal</th><th className="px-4 py-3 font-medium">Status</th><th className="px-4 py-3 font-medium">Pembayaran</th><th className="px-4 py-3 text-right font-medium">Total</th><th className="px-4 py-3 text-right font-medium">Komisi</th><th className="px-4 py-3 text-right font-medium">Bersih</th><th className="px-4 py-3 text-right font-medium">Nota</th></tr></thead><tbody>{visibleOrders.map((order) => { const fee = orderFee(order); return <tr key={order.id} className="border-t transition-colors hover:bg-muted/30"><td className="px-4 py-3"><p className="font-semibold">#{order.id.slice(0, 8).toUpperCase()}</p><p className="mt-0.5 text-xs text-muted-foreground">{order.delivery_name || 'Pelanggan'}</p></td><td className="px-4 py-3 text-xs text-muted-foreground">{format(new Date(order.created_at), 'd MMM yyyy, HH:mm', { locale: idLocale })}</td><td className="px-4 py-3"><Badge variant={REFUNDED_STATUSES.includes(order.status) ? 'destructive' : DONE_STATUSES.includes(order.status) ? 'default' : 'secondary'}>{statusLabel(order.status)}</Badge></td><td className="px-4 py-3">{paymentLabel(order.payment_method ?? order.payment_status)}</td><td className="px-4 py-3 text-right font-medium">{formatPrice(amount(order.total))}</td><td className="px-4 py-3 text-right text-orange-600">{fee ? `-${formatPrice(fee)}` : '-'}</td><td className="px-4 py-3 text-right font-semibold text-emerald-600">{formatPrice(amount(order.total) - fee)}</td><td className="px-4 py-3 text-right"><MerchantTransactionReceiptButton merchantName={merchantName} order={{ id: order.id, created_at: order.created_at, delivery_name: order.delivery_name, status: statusLabel(order.status), payment: paymentLabel(order.payment_method ?? order.payment_status), subtotal: amount(order.subtotal || order.total), shipping: amount(order.shipping_cost), total: amount(order.total), commission: fee, net: amount(order.total) - fee }} /></td></tr>; })}</tbody></table></div>}</CardContent></Card>
+      <p className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-5 text-muted-foreground">Komisi final mengikuti snapshot ledger server-side. Transaksi lama tanpa ledger ditampilkan menggunakan tarif merchant aktif sebagai estimasi.</p>
+    </div>
+  </MerchantLayout>;
 }

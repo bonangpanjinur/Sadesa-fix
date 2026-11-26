@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { Upload, Loader2, CheckCircle } from 'lucide-react';
+import { Upload, Loader2, CheckCircle, XCircle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { uploadFile, deleteFile, validateFile, compressImage } from '@/lib/storage';
@@ -7,31 +7,44 @@ import { getPaymentProofSignedUrl } from '@/lib/paymentProof';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { reportObservability } from '@/lib/observability';
+import { sha256Hex } from '@/lib/guestCheckout';
 
 interface PaymentProofUploadProps {
   orderId: string;
   currentProofUrl?: string | null;
   onUploaded: (url: string) => void;
   disabled?: boolean;
+  guestAccessToken?: string;
+  isRejected?: boolean;
 }
 
-export function PaymentProofUpload({ orderId, currentProofUrl, onUploaded, disabled = false }: PaymentProofUploadProps) {
+export function PaymentProofUpload({ orderId, currentProofUrl, onUploaded, disabled = false, guestAccessToken, isRejected = false }: PaymentProofUploadProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [proofUrl, setProofUrl] = useState<string | null>(currentProofUrl || null);
   const [displayUrl, setDisplayUrl] = useState<string | null>(null);
+  const [previewUnavailable, setPreviewUnavailable] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let active = true;
+    setPreviewUnavailable(false);
+    setDisplayUrl(null);
     if (proofUrl) {
       getPaymentProofSignedUrl(proofUrl).then((u) => {
-        if (active) setDisplayUrl(u);
+        if (active) {
+          setDisplayUrl(u);
+          setPreviewUnavailable(!u);
+        }
+      }).catch((err) => {
+        reportObservability('upload', 'payment_proof_preview_failed', 'warn', { hasOrderId: Boolean(orderId) }, err);
+        if (active) setPreviewUnavailable(true);
       });
     } else {
       setDisplayUrl(null);
+      setPreviewUnavailable(false);
     }
     return () => { active = false; };
-  }, [proofUrl]);
+  }, [orderId, proofUrl]);
 
   const handleFile = async (file: File) => {
     const error = validateFile(file, 5);
@@ -44,9 +57,10 @@ export function PaymentProofUpload({ orderId, currentProofUrl, onUploaded, disab
     setIsUploading(true);
     try {
       const compressedFile = await compressImage(file);
+      const tokenHash = guestAccessToken ? await sha256Hex(guestAccessToken) : null;
       const result = await uploadFile({
         bucket: 'payment-proofs',
-        path: `orders/${orderId}`,
+        path: tokenHash ? `orders/${orderId}/${tokenHash}` : `orders/${orderId}`,
         file: compressedFile,
       });
 
@@ -56,25 +70,39 @@ export function PaymentProofUpload({ orderId, currentProofUrl, onUploaded, disab
         return;
       }
 
-      if (result.url) {
-        // Buyer order updates are revoked; use the ownership-scoped RPC.
-        const { error: updateError } = await supabase.rpc('buyer_submit_payment_proof', {
-          p_order_id: orderId,
-          p_payment_proof_url: result.url,
-        });
-
-        if (updateError) {
-          await deleteFile('payment-proofs', result.url);
-          reportObservability('upload', 'payment_proof_order_update_failed', 'error', { hasOrderId: Boolean(orderId) }, updateError);
-          toast.error('Gagal menyimpan bukti pembayaran');
-          return;
-        }
-
-        setProofUrl(result.url);
-        onUploaded(result.url);
-        reportObservability('upload', 'payment_proof_uploaded', 'info', { hasOrderId: Boolean(orderId) });
-        toast.success('Bukti pembayaran berhasil diupload');
+      if (!result.path) {
+        const message = 'Bukti pembayaran diproses, tetapi lokasi file tidak ditemukan. Silakan coba lagi.';
+        reportObservability('upload', 'payment_proof_storage_incomplete', 'error', { hasOrderId: Boolean(orderId) });
+        toast.error(message);
+        return;
       }
+
+      // Store the bucket-relative object path. The bucket is private, so the
+      // merchant/admin must resolve it through a signed URL instead of
+      // relying on a public URL that may stop working after bucket hardening.
+      const storedProofPath = result.path;
+      const { error: updateError } = guestAccessToken
+        ? await supabase.rpc('guest_submit_payment_proof', {
+            p_order_id: orderId,
+            p_guest_access_token: guestAccessToken,
+            p_payment_proof_url: storedProofPath,
+          })
+        : await supabase.rpc('buyer_submit_payment_proof', {
+            p_order_id: orderId,
+            p_payment_proof_url: storedProofPath,
+          });
+
+      if (updateError) {
+        await deleteFile('payment-proofs', result.path);
+        reportObservability('upload', 'payment_proof_order_update_failed', 'error', { hasOrderId: Boolean(orderId) }, updateError);
+        toast.error('Gagal menyimpan bukti pembayaran');
+        return;
+      }
+
+      setProofUrl(storedProofPath);
+      onUploaded(storedProofPath);
+      reportObservability('upload', 'payment_proof_uploaded', 'info', { hasOrderId: Boolean(orderId) });
+      toast.success('Bukti pembayaran berhasil diupload');
     } catch (err) {
       reportObservability('upload', 'payment_proof_upload_failed', 'error', { hasOrderId: Boolean(orderId) }, err);
       toast.error('Gagal mengupload bukti pembayaran');
@@ -103,15 +131,17 @@ export function PaymentProofUpload({ orderId, currentProofUrl, onUploaded, disab
       {proofUrl ? (
         <div className="space-y-3">
           <div className="relative rounded-lg overflow-hidden border border-border">
-            <img
-              src={displayUrl || proofUrl}
-              alt="Bukti pembayaran"
-              className="w-full h-48 object-cover"
-            />
+            {displayUrl ? (
+              <img src={displayUrl} alt="Bukti pembayaran" className="w-full h-48 object-cover" />
+            ) : (
+              <div className="flex h-48 items-center justify-center bg-muted px-6 text-center text-sm text-muted-foreground">
+                {previewUnavailable ? 'Pratinjau bukti belum tersedia. Coba lagi.' : 'Memuat pratinjau bukti pembayaran...'}
+              </div>
+            )}
             <div className="absolute top-2 left-2">
-              <div className="flex items-center gap-1 bg-success/90 text-white px-2 py-1 rounded-full text-xs font-medium">
-                <CheckCircle className="h-3 w-3" />
-                Terupload
+              <div className={cn('flex items-center gap-1 px-2 py-1 rounded-full text-xs font-medium text-white', isRejected ? 'bg-destructive/90' : 'bg-success/90')}>
+                {isRejected ? <XCircle className="h-3 w-3" /> : <CheckCircle className="h-3 w-3" />}
+                {isRejected ? 'Ditolak — unggah ulang' : 'Terupload'}
               </div>
             </div>
           </div>

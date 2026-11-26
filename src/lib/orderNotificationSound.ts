@@ -1,3 +1,5 @@
+import { enableAudio, getAudioContext, isAudioEnabled, requestAudioPermission, subscribeAudioManager } from '@/lib/audioManager';
+
 export type OrderSoundAudience = 'merchant' | 'courier';
 export type OrderSoundPreset = 'urgent' | 'bell' | 'chime' | 'custom';
 export interface OrderSoundProfile {
@@ -45,11 +47,13 @@ const SETTINGS_KEY = 'order_notification_sound_settings';
 const LOCAL_OVERRIDE_KEY = 'order_notification_sound_override';
 let settingsCache: { value: OrderNotificationSoundSettings; expiresAt: number } | null = null;
 let activePlayback: { audience: OrderSoundAudience; stop: () => void } | null = null;
-let activeCustomAudio: { audience: OrderSoundAudience; audio: HTMLAudioElement } | null = null;
+let activeCustomAudio: { audience: OrderSoundAudience; stop: () => void } | null = null;
+let backgroundAudio: HTMLAudioElement | null = null;
+let backgroundAudioUnlocked = false;
+let backgroundAudioTimer: number | null = null;
+let activeBackgroundAudio: { audience: OrderSoundAudience; stop: () => void } | null = null;
 const soundRequestGenerations: Record<OrderSoundAudience, number> = { merchant: 0, courier: 0 };
 const pendingSoundAudiences = new Set<OrderSoundAudience>();
-let audioUnlocked = false;
-let sharedAudioContext: AudioContext | null = null;
 
 /** Stop the current short alert without changing saved settings. */
 export function stopOrderNotificationSound(audience?: OrderSoundAudience) {
@@ -63,8 +67,12 @@ export function stopOrderNotificationSound(audience?: OrderSoundAudience) {
     activePlayback = null;
   }
   if (activeCustomAudio && (!audience || activeCustomAudio.audience === audience)) {
-    activeCustomAudio.audio.pause();
+    activeCustomAudio.stop();
     activeCustomAudio = null;
+  }
+  if (activeBackgroundAudio && (!audience || activeBackgroundAudio.audience === audience)) {
+    activeBackgroundAudio.stop();
+    activeBackgroundAudio = null;
   }
 }
 
@@ -82,8 +90,10 @@ export function normalizeOrderNotificationSoundSettings(value: unknown): OrderNo
   return {
     ...DEFAULT_ORDER_SOUND_SETTINGS,
     ...input,
-    enabled: input.enabled !== false,
-    merchant_enabled: input.merchant_enabled !== false,
+    // Order audio is required for both operational audiences. The browser
+    // permission remains user-controlled, while audience enabled flags are not.
+    enabled: true,
+    merchant_enabled: true,
     courier_enabled: true,
     preset: legacyPreset,
     custom_audio_url: typeof input.custom_audio_url === 'string' ? input.custom_audio_url : '',
@@ -155,49 +165,106 @@ export function clearOrderSoundLocalOverride(audience: OrderSoundAudience) {
 
 export function resolveOrderSoundProfile(settings: OrderNotificationSoundSettings, audience: OrderSoundAudience, override = getOrderSoundLocalOverride(audience)): OrderSoundProfile {
   const profile = { ...getAudienceProfile(settings, audience), ...(override || {}) };
-  return audience === 'courier'
-    ? { ...profile, enabled: true, volume: clampNumber(profile.volume, 0.1, 1, DEFAULT_ORDER_SOUND_SETTINGS.courier_volume) }
-    : profile;
+  return {
+    ...profile,
+    enabled: true,
+    volume: clampNumber(profile.volume, 0.1, 1, audience === 'courier' ? DEFAULT_ORDER_SOUND_SETTINGS.courier_volume : DEFAULT_ORDER_SOUND_SETTINGS.merchant_volume),
+  };
 }
 
 export function shouldPlayOrderNotificationSound(settings: OrderNotificationSoundSettings, audience: OrderSoundAudience, profile: OrderSoundProfile): boolean {
-  return audience === 'courier' || (settings.enabled && profile.enabled);
-}
-
-function getAudioContext() {
-  if (sharedAudioContext && sharedAudioContext.state !== 'closed') return sharedAudioContext;
-  const AudioContextConstructor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  sharedAudioContext = AudioContextConstructor ? new AudioContextConstructor() : null;
-  return sharedAudioContext;
+  return (audience === 'merchant' || audience === 'courier') && settings.enabled && profile.enabled;
 }
 
 /** Call from a user gesture before a realtime callback needs to play audio. */
-export function unlockOrderNotificationAudio() {
-  if (typeof window === 'undefined') return;
-  audioUnlocked = true;
-  const context = getAudioContext();
-  if (!context) {
-    audioUnlocked = false;
-    return;
+export async function unlockOrderNotificationAudio(options: { playConfirmationTone?: boolean } = {}): Promise<boolean> {
+  if (typeof window === 'undefined') return false;
+  // WebAudio can be suspended when a mobile browser backgrounds the page.
+  // Keep a user-gesture-unlocked media element as a best-effort background
+  // fallback. A service worker cannot play audio itself; it uses Web Push.
+  if (!backgroundAudio) {
+    backgroundAudio = new Audio('/notification.wav');
+    backgroundAudio.preload = 'auto';
+    backgroundAudio.setAttribute('aria-hidden', 'true');
   }
-  if (context.state === 'suspended') {
-    void context.resume().then(flushPendingSoundAudiences).catch(() => { audioUnlocked = false; });
-  } else {
-    flushPendingSoundAudiences();
+  const backgroundUnlock = backgroundAudio.play().then(() => {
+    backgroundAudio?.pause();
+    if (backgroundAudio) backgroundAudio.currentTime = 0;
+    backgroundAudioUnlocked = true;
+  }).catch(() => undefined);
+  const webAudioUnlock = enableAudio(options).then(flushPendingSoundAudiences).catch(() => undefined);
+  await Promise.all([backgroundUnlock, webAudioUnlock]);
+  return isAudioEnabled() || backgroundAudioUnlocked;
+}
+
+function stopBackgroundAudioPlayback() {
+  if (backgroundAudioTimer !== null) {
+    window.clearTimeout(backgroundAudioTimer);
+    backgroundAudioTimer = null;
+  }
+  backgroundAudio?.pause();
+  if (backgroundAudio) backgroundAudio.currentTime = 0;
+}
+
+async function playBackgroundAudio(settings: OrderNotificationSoundSettings, audience: OrderSoundAudience, volume: number, customAudioUrl?: string) {
+  if (!backgroundAudioUnlocked || !backgroundAudio) return false;
+  stopBackgroundAudioPlayback();
+  backgroundAudio.src = customAudioUrl || '/notification.wav';
+  let stopped = false;
+  let resolveStop: (() => void) | null = null;
+  const playback = {
+    audience,
+    stop: () => {
+      stopped = true;
+      stopBackgroundAudioPlayback();
+      resolveStop?.();
+    },
+  };
+  activeBackgroundAudio = playback;
+  try {
+    for (let index = 0; index < settings.repeat_count && !stopped; index += 1) {
+      const audio = backgroundAudio;
+      audio.volume = Math.max(0.1, Math.min(1, volume));
+      audio.currentTime = 0;
+      await new Promise<void>((resolve) => {
+        resolveStop = resolve;
+        const onEnded = () => {
+          audio.removeEventListener('ended', onEnded);
+          resolveStop = null;
+          resolve();
+        };
+        audio.addEventListener('ended', onEnded, { once: true });
+        void audio.play().catch(() => resolve());
+      });
+      if (index < settings.repeat_count - 1 && !stopped) {
+        await new Promise<void>((resolve) => {
+          backgroundAudioTimer = window.setTimeout(() => {
+            backgroundAudioTimer = null;
+            resolve();
+          }, settings.repeat_gap_ms);
+          resolveStop = resolve;
+        });
+      }
+    }
+    return true;
+  } finally {
+    stopBackgroundAudioPlayback();
+    if (activeBackgroundAudio === playback) activeBackgroundAudio = null;
   }
 }
 
 function flushPendingSoundAudiences() {
-  if (!audioUnlocked || sharedAudioContext?.state !== 'running') return;
+  if (!isAudioEnabled() || getAudioContext()?.state !== 'running') return;
   const audiences = [...pendingSoundAudiences];
   pendingSoundAudiences.clear();
   audiences.forEach((audience) => { void playOrderNotificationSound(audience); });
 }
 
+subscribeAudioManager('statechange', flushPendingSoundAudiences);
+
 async function playPreset(preset: Exclude<OrderSoundPreset, 'custom'>, volume: number) {
   const context = getAudioContext();
-  if (!context) return;
-  if (context.state === 'suspended') await context.resume();
+  if (!context || context.state !== 'running') return;
 
   const notes = preset === 'urgent'
     ? [{ frequency: 880, at: 0 }, { frequency: 1175, at: 0.18 }, { frequency: 880, at: 0.36 }]
@@ -226,25 +293,24 @@ async function playPreset(preset: Exclude<OrderSoundPreset, 'custom'>, volume: n
 
 }
 
-async function playCustomAudio(url: string, volume: number, audience: OrderSoundAudience, onAudio?: (audio: HTMLAudioElement) => void) {
-  const audio = new Audio(url);
-  audio.preload = 'auto';
-  audio.volume = volume;
-  audio.currentTime = 0;
-  activeCustomAudio = { audience, audio };
-  onAudio?.(audio);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const finish = () => resolve();
-      const fail = () => reject(new Error('Custom notification audio failed to play'));
-      audio.addEventListener('ended', finish, { once: true });
-      audio.addEventListener('pause', finish, { once: true });
-      audio.addEventListener('error', fail, { once: true });
-      void audio.play().catch(fail);
-    });
-  } finally {
-    if (activeCustomAudio?.audio === audio) activeCustomAudio = null;
-  }
+async function playCustomAudio(url: string, volume: number, audience: OrderSoundAudience) {
+  const context = getAudioContext();
+  if (!context || context.state !== 'running') throw new Error('AudioContext is not running');
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Custom notification audio failed to load');
+  const buffer = await context.decodeAudioData(await response.arrayBuffer());
+  const source = context.createBufferSource();
+  const gain = context.createGain();
+  source.buffer = buffer;
+  gain.gain.value = Math.max(0, Math.min(1, volume));
+  source.connect(gain);
+  gain.connect(context.destination);
+  activeCustomAudio = { audience, stop: () => source.stop() };
+  await new Promise<void>((resolve) => {
+    source.addEventListener('ended', () => resolve(), { once: true });
+    source.start();
+  });
+  if (activeCustomAudio?.audience === audience) activeCustomAudio = null;
 }
 
 async function playNotificationWithSettings(settings: OrderNotificationSoundSettings, audience: OrderSoundAudience, ignoreLocalOverride = false) {
@@ -253,13 +319,11 @@ async function playNotificationWithSettings(settings: OrderNotificationSoundSett
 
   activePlayback?.stop();
   let stopped = false;
-  let currentAudio: HTMLAudioElement | null = null;
   let wakeDelay: (() => void) | null = null;
   const playback = {
     audience,
     stop: () => {
       stopped = true;
-      currentAudio?.pause();
       wakeDelay?.();
     },
   };
@@ -269,7 +333,7 @@ async function playNotificationWithSettings(settings: OrderNotificationSoundSett
     for (let index = 0; index < settings.repeat_count && !stopped; index += 1) {
       if (profile.preset === 'custom' && profile.custom_audio_url) {
         try {
-          await playCustomAudio(profile.custom_audio_url, profile.volume, audience, (audio) => { currentAudio = audio; });
+          await playCustomAudio(profile.custom_audio_url, profile.volume, audience);
         } catch {
           // A remote custom file can be blocked by mobile autoplay/CORS. Keep
           // the alarm responsive by falling back to a local Web Audio preset.
@@ -294,7 +358,7 @@ async function playNotificationWithSettings(settings: OrderNotificationSoundSett
     }
   } catch {
     // Browser autoplay policy or an unavailable custom file should not break order updates.
-    if (!stopped && sharedAudioContext?.state === 'suspended') pendingSoundAudiences.add(audience);
+    if (!stopped && getAudioContext()?.state === 'suspended') pendingSoundAudiences.add(audience);
   } finally {
     if (activePlayback === playback) activePlayback = null;
   }
@@ -302,23 +366,35 @@ async function playNotificationWithSettings(settings: OrderNotificationSoundSett
 
 export async function playOrderNotificationSound(audience: OrderSoundAudience) {
   if (typeof window === 'undefined') return;
-  if (!audioUnlocked) {
+  const settings = await fetchOrderNotificationSoundSettings();
+  const generation = soundRequestGenerations[audience];
+  const profile = resolveOrderSoundProfile(settings, audience);
+  if (soundRequestGenerations[audience] !== generation) return;
+  // Prefer a media element while hidden: mobile browsers commonly suspend
+  // WebAudio in background tabs, while an already-unlocked media element can
+  // continue. If it cannot play, continue with the normal WebAudio path.
+  if (document.hidden && await playBackgroundAudio(
+    settings,
+    audience,
+    profile.volume,
+    profile.preset === 'custom' ? profile.custom_audio_url : undefined,
+  )) return;
+  if (!isAudioEnabled()) {
     pendingSoundAudiences.add(audience);
+    requestAudioPermission();
     return;
   }
   const context = getAudioContext();
   if (!context || context.state !== 'running') {
     pendingSoundAudiences.add(audience);
+    requestAudioPermission();
     return;
   }
-  const generation = soundRequestGenerations[audience];
-  const settings = await fetchOrderNotificationSoundSettings();
-  if (soundRequestGenerations[audience] !== generation) return;
   return playNotificationWithSettings(settings, audience);
 }
 
-export function previewOrderNotificationSound(settings: OrderNotificationSoundSettings, audience: OrderSoundAudience = 'merchant') {
-  unlockOrderNotificationAudio();
+export async function previewOrderNotificationSound(settings: OrderNotificationSoundSettings, audience: OrderSoundAudience = 'merchant') {
+  await enableAudio();
   return playNotificationWithSettings(normalizeOrderNotificationSoundSettings(settings), audience, true);
 }
 

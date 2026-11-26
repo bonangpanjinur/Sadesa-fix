@@ -1,8 +1,21 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import type { AppRole } from '@/types/auth';
-import { ensureBuyerFallback, mergeCourierRole, mergeMerchantRole, shouldFetchRolesForAuthEvent } from '@/lib/authRoles';
+import { ensureBuyerFallback, joinExistingRoleLoad, mergeCourierRole, mergeMerchantRole, shouldFetchRolesForAuthEvent } from '@/lib/authRoles';
 import { normalizeEmail, signupEmailSchema } from '@/lib/emailValidation';
+import { recordAdminLoginActivity, touchAdminLoginActivity } from '@/lib/loginActivity';
+
+interface SignupAddress {
+  province: string;
+  provinceName: string;
+  city: string;
+  cityName: string;
+  district: string;
+  districtName: string;
+  village: string;
+  villageName: string;
+  detail: string;
+}
 
 const AUTH_CHANNEL_NAME = 'desamart_auth';
 const AUTH_INIT_TIMEOUT_MS = 8_000;
@@ -22,7 +35,7 @@ function withTimeout<T>(promise: PromiseLike<T>, timeoutMs: number, message: str
 interface AuthUser {
   id: string;
   email: string;
-  user_metadata?: { full_name?: string };
+  user_metadata?: Record<string, unknown> & { full_name?: string };
 }
 
 function preserveAuthUserReference(currentUser: AuthUser | null, nextUser: AuthUser | null): AuthUser | null {
@@ -45,7 +58,8 @@ interface AuthContextType {
   roles: AppRole[];
   loading: boolean;
   rolesLoading: boolean;
-  signUp: (email: string, password: string, fullName: string) => Promise<{
+  merchantRoleRecoveryLoading: boolean;
+  signUp: (email: string, password: string, fullName: string, phone: string, address: SignupAddress) => Promise<{
     data: { user: unknown; session: unknown };
     error: Error | null;
   }>;
@@ -70,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [roles, setRoles] = useState<AppRole[]>([]);
   const [loading, setLoading] = useState(true);
   const [rolesLoading, setRolesLoading] = useState(true);
+  const [merchantRoleRecoveryLoading, setMerchantRoleRecoveryLoading] = useState(false);
   const broadcastRef = useRef<BroadcastChannel | null>(null);
   const rolesRequestRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(null);
@@ -78,7 +93,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const fetchUserRoles = useCallback(async (userId: string) => {
     const inFlight = rolesInFlightRef.current.get(userId);
     if (inFlight) {
-      await inFlight;
+      await joinExistingRoleLoad(inFlight);
       return;
     }
 
@@ -86,6 +101,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     activeUserIdRef.current = userId;
     const request = (async () => {
       setRolesLoading(true);
+      setMerchantRoleRecoveryLoading(false);
       const { data, error } = await withTimeout(
         supabase
           .from('user_roles')
@@ -99,6 +115,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const userRoles = (data || []).map(r => r.role as AppRole);
 
       if (requestId !== rolesRequestRef.current || activeUserIdRef.current !== userId) return;
+      const needsMerchantRecovery = !userRoles.includes('merchant');
+      setMerchantRoleRecoveryLoading(needsMerchantRecovery);
       // The authoritative role result is enough to finish auth initialization.
       // Legacy profile recovery below may enrich this list, but must not keep
       // route guards and the whole application in a loading state.
@@ -107,17 +125,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // These checks only repair legacy accounts which were created before
       // role rows were guaranteed. They must never block authentication.
+      // Do not query both profile tables for every authenticated user. The
+      // authoritative role row is enough for normal accounts; only legacy
+      // accounts missing a role need the corresponding recovery lookup.
+      const needsCourierRecovery = !userRoles.includes('courier');
       const [merchantResult, courierResult] = await Promise.all([
-        withTimeout(
-          supabase.from('merchants').select('id').eq('user_id', userId).limit(1).maybeSingle(),
-          AUTH_ROLE_RECOVERY_TIMEOUT_MS,
-          'Timed out while checking merchant profile for role recovery',
-        ).catch((error: unknown) => ({ data: null, error })),
-        withTimeout(
-          supabase.from('couriers').select('id').eq('user_id', userId).limit(1).maybeSingle(),
-          AUTH_ROLE_RECOVERY_TIMEOUT_MS,
-          'Timed out while checking courier profile for role recovery',
-        ).catch((error: unknown) => ({ data: null, error })),
+        needsMerchantRecovery
+          ? withTimeout(
+              supabase.from('merchants').select('id').eq('user_id', userId).limit(1).maybeSingle(),
+              AUTH_ROLE_RECOVERY_TIMEOUT_MS,
+              'Timed out while checking merchant profile for role recovery',
+            ).catch((error: unknown) => ({ data: null, error }))
+          : Promise.resolve({ data: null, error: null }),
+        needsCourierRecovery
+          ? withTimeout(
+              supabase.from('couriers').select('id').eq('user_id', userId).limit(1).maybeSingle(),
+              AUTH_ROLE_RECOVERY_TIMEOUT_MS,
+              'Timed out while checking courier profile for role recovery',
+            ).catch((error: unknown) => ({ data: null, error }))
+          : Promise.resolve({ data: null, error: null }),
       ]);
       if (merchantResult.error) console.warn('Unable to check merchant profile for role recovery:', merchantResult.error);
       if (courierResult.error) console.warn('Unable to check courier profile for role recovery:', courierResult.error);
@@ -137,10 +163,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       console.warn('Unable to load user roles; using buyer fallback:', err);
       if (requestId !== rolesRequestRef.current || activeUserIdRef.current !== userId) return;
       setRoles(['buyer']);
+      // A transient user_roles failure must not send a merchant to
+      // /unauthorized before we have tried the existing profile fallback.
+      setMerchantRoleRecoveryLoading(true);
+      try {
+        const { data: merchant, error } = await withTimeout(
+          supabase.from('merchants').select('id').eq('user_id', userId).limit(1).maybeSingle(),
+          AUTH_ROLE_RECOVERY_TIMEOUT_MS,
+          'Timed out while checking merchant profile after role lookup failed',
+        );
+        if (error) throw error;
+        if (merchant && requestId === rolesRequestRef.current && activeUserIdRef.current === userId) {
+          setRoles(['merchant', 'buyer']);
+        }
+      } catch (recoveryError) {
+        console.warn('Unable to recover merchant role after role lookup failed:', recoveryError);
+      }
     } finally {
       if (rolesInFlightRef.current.get(userId) === request) rolesInFlightRef.current.delete(userId);
       if (requestId === rolesRequestRef.current && activeUserIdRef.current === userId) {
         setRolesLoading(false);
+        setMerchantRoleRecoveryLoading(false);
       }
     }
   }, []);
@@ -150,6 +193,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await fetchUserRoles(user.id);
     }
   }, [user, fetchUserRoles]);
+
+  useEffect(() => {
+    if (!user || !roles.includes('admin')) return undefined;
+    void touchAdminLoginActivity();
+    const timer = window.setInterval(() => { void touchAdminLoginActivity(); }, 5 * 60 * 1000);
+    return () => window.clearInterval(timer);
+  }, [user, roles]);
 
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
@@ -170,6 +220,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           ++rolesRequestRef.current;
           activeUserIdRef.current = null;
           setRoles([]);
+          setMerchantRoleRecoveryLoading(false);
           setRolesLoading(false);
         }
       }
@@ -200,6 +251,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       ++rolesRequestRef.current;
       activeUserIdRef.current = null;
       setRoles([]);
+      setMerchantRoleRecoveryLoading(false);
       setRolesLoading(false);
       setLoading(false);
     });
@@ -225,6 +277,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         ++rolesRequestRef.current;
         activeUserIdRef.current = null;
         setRoles([]);
+        setMerchantRoleRecoveryLoading(false);
         setLoading(false);
         setRolesLoading(false);
         // Arahkan ke halaman auth
@@ -248,7 +301,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [fetchUserRoles]);
 
-  const signUp = async (email: string, password: string, fullName: string) => {
+  const signUp = async (email: string, password: string, fullName: string, phone: string, address: SignupAddress) => {
     const emailResult = signupEmailSchema.safeParse(email);
     if (!emailResult.success) {
       return {
@@ -264,6 +317,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         emailRedirectTo: window.location.origin,
         data: {
           full_name: fullName,
+          phone: phone.trim(),
+          province_id: address.province,
+          province_name: address.provinceName,
+          city_id: address.city,
+          city_name: address.cityName,
+          district_id: address.district,
+          district_name: address.districtName,
+          village_id: address.village,
+          village_name: address.villageName,
+          address_detail: address.detail.trim() || null,
+          address: [address.detail.trim(), address.villageName, address.districtName, address.cityName, address.provinceName]
+            .filter(Boolean)
+            .join(', '),
         },
       },
     });
@@ -276,6 +342,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       password,
     });
     if (!error) {
+      void recordAdminLoginActivity();
       broadcastRef.current?.postMessage({ type: 'LOGIN' });
     }
     return { error };
@@ -311,6 +378,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         roles,
         loading,
         rolesLoading,
+        merchantRoleRecoveryLoading,
         signUp,
         signIn,
         signOut,

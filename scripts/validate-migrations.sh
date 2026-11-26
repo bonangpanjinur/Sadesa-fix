@@ -7,7 +7,7 @@ if [[ ! -d "$MIGRATIONS_DIR" ]]; then
   exit 1
 fi
 
-mapfile -t files < <(find "$MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort)
+mapfile -t files < <(find "$MIGRATIONS_DIR" -maxdepth 1 -type f -name '*.sql' -printf '%f\n' | sort -V)
 if (( ${#files[@]} == 0 )); then
   echo "No SQL migrations found" >&2
   exit 1
@@ -49,4 +49,4 @@ if (( failed != 0 )); then
   exit 1
 fi
 
-echo "Validated ${#files[@]} SQL deployment files in lexical deployment order."
+echo "Validated ${#files[@]} SQL deployment files in natural numeric deployment order."

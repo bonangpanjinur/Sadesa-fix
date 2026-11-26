@@ -13,7 +13,7 @@ import {
   Eye,
   Check,
   Calendar,
-  Map,
+  Map as MapIcon,
   Star,
   Clock
 } from 'lucide-react';
@@ -24,7 +24,9 @@ import { supabase } from '@/integrations/supabase/client';
 import { TourismCard } from '@/components/TourismCard';
 import { TourismMap } from '@/components/village/TourismMap';
 import { VerifiedBadge } from '@/components/merchant/VerifiedBadge';
+import { VillageGuides } from '@/components/village/VillageGuides';
 import type { Tourism } from '@/types';
+import { getJakartaParts, getMerchantOperatingStatus, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
 
 interface VillageData {
   id: string;
@@ -53,10 +55,13 @@ interface MerchantData {
   is_open: boolean;
   open_time: string | null;
   close_time: string | null;
+  isCurrentlyOpen: boolean;
+  todayHoursLabel: string | null;
   product_count?: number;
   is_verified?: boolean;
   badge?: string | null;
   slug?: string | null;
+  is_bumdes?: boolean | null;
 }
 
 export default function VillageDetailPage() {
@@ -68,6 +73,7 @@ export default function VillageDetailPage() {
   const [stats, setStats] = useState({ totalTourism: 0, totalMerchants: 0, totalViews: 0 });
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'tourism' | 'merchants'>('tourism');
+  const [merchantCategory, setMerchantCategory] = useState('');
 
   useEffect(() => {
     async function loadData() {
@@ -125,20 +131,29 @@ export default function VillageDetailPage() {
         // Fetch merchants with product counts - optimized query
         const { data: merchantsData } = await supabase
           .from('merchants')
-          .select('id, name, image_url, business_category, rating_avg, rating_count, is_open, open_time, close_time, is_verified, badge, slug')
+          .select('id, name, image_url, business_category, rating_avg, rating_count, is_open, open_time, close_time, is_verified, badge, slug, is_bumdes')
           .eq('village_id', actualId)
           .eq('status', 'ACTIVE')
           .eq('registration_status', 'APPROVED');
 
         // Get product counts for all merchants in one query
         const merchantIds = (merchantsData || []).map(m => m.id);
-        const { data: productCounts } = merchantIds.length > 0 
-          ? await supabase
+        const [productCountsResult, weeklyHoursResult] = merchantIds.length > 0
+          ? await Promise.all([
+              supabase
               .from('products')
               .select('merchant_id')
               .in('merchant_id', merchantIds)
-              .eq('is_active', true)
-          : { data: [] };
+              .eq('is_active', true),
+              supabase
+                .from('merchant_operating_hours')
+                .select('merchant_id, day_of_week, open_time, close_time, is_closed')
+                .in('merchant_id', merchantIds),
+            ])
+          : [{ data: [], error: null }, { data: [], error: null }];
+        if (productCountsResult.error) throw productCountsResult.error;
+        if (weeklyHoursResult.error) throw weeklyHoursResult.error;
+        const productCounts = productCountsResult.data;
 
         // Count products per merchant
         const countMap: Record<string, number> = {};
@@ -146,10 +161,42 @@ export default function VillageDetailPage() {
           countMap[p.merchant_id] = (countMap[p.merchant_id] || 0) + 1;
         });
 
-        const merchantsWithCounts: MerchantData[] = (merchantsData || []).map(merchant => ({
-          ...merchant,
-          product_count: countMap[merchant.id] || 0
-        }));
+        const weeklyHoursByMerchant = new Map<string, OperatingDaySchedule[]>();
+        (weeklyHoursResult.data || []).forEach((row) => {
+          const schedule = weeklyHoursByMerchant.get(row.merchant_id) || [];
+          schedule.push({
+            day_of_week: row.day_of_week,
+            open_time: row.open_time,
+            close_time: row.close_time,
+            is_closed: row.is_closed,
+          });
+          weeklyHoursByMerchant.set(row.merchant_id, schedule);
+        });
+        const todayIndex = getJakartaParts().dayOfWeek;
+        const merchantsWithCounts: MerchantData[] = (merchantsData || []).map(merchant => {
+          const weeklySchedule = weeklyHoursByMerchant.get(merchant.id) || [];
+          const todaySchedule = weeklySchedule.find((day) => day.day_of_week === todayIndex);
+          const todayHoursLabel = todaySchedule
+            ? todaySchedule.is_closed
+              ? 'Tutup hari ini'
+              : `${todaySchedule.open_time?.slice(0, 5)}-${todaySchedule.close_time?.slice(0, 5)}`
+            : weeklySchedule.length === 0 && merchant.open_time && merchant.close_time
+              ? `${merchant.open_time.slice(0, 5)}-${merchant.close_time.slice(0, 5)}`
+              : weeklySchedule.length > 0
+                ? 'Jadwal belum tersedia'
+                : null;
+          return {
+            ...merchant,
+            isCurrentlyOpen: getMerchantOperatingStatus(
+              merchant.is_open,
+              merchant.open_time,
+              merchant.close_time,
+              weeklySchedule,
+            ).isCurrentlyOpen,
+            todayHoursLabel,
+            product_count: countMap[merchant.id] || 0,
+          };
+        });
         setMerchants(merchantsWithCounts);
 
         // Stats
@@ -167,6 +214,11 @@ export default function VillageDetailPage() {
     }
     loadData();
   }, [id]);
+
+  const merchantCategories = Array.from(new Set(merchants.map((merchant) => merchant.business_category).filter((category): category is string => Boolean(category))));
+  const visibleMerchants = merchantCategory
+    ? merchants.filter((merchant) => merchant.business_category === merchantCategory)
+    : merchants;
 
   if (loading) {
     return (
@@ -318,10 +370,15 @@ export default function VillageDetailPage() {
           )}
 
           {/* Village Location & Tourism Map */}
+          <div className="mb-4">
+            <VillageGuides villageId={village.id} />
+          </div>
+
+          {/* Village Location & Tourism Map */}
           <div className="bg-card rounded-2xl p-4 shadow-sm border border-border mb-4">
             <h3 className="font-semibold text-foreground mb-3 flex items-center justify-between">
               <div className="flex items-center gap-2">
-                <Map className="h-4 w-4 text-primary" />
+                <MapIcon className="h-4 w-4 text-primary" />
                 Lokasi Desa & Wisata
               </div>
               {village.location_lat && village.location_lng && (
@@ -367,7 +424,7 @@ export default function VillageDetailPage() {
               className="flex-1"
             >
               <Store className="h-4 w-4 mr-2" />
-              Toko ({merchants.length})
+              BUMDes & Produk Desa ({merchants.length})
             </Button>
           </div>
 
@@ -388,9 +445,19 @@ export default function VillageDetailPage() {
 
           {activeTab === 'merchants' && (
             <div className="space-y-3 pb-6">
-              {merchants.length > 0 ? (
-                merchants.map(merchant => (
-                  <Link key={merchant.id} to={`/merchant/${merchant.slug || merchant.id}`}>
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
+                <h2 className="font-semibold text-foreground">Belanja Produk Lokal Desa</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Temukan kerajinan, oleh-oleh, makanan khas, hasil bumi, dan produk lainnya dari toko serta pelaku usaha desa. Buka toko untuk melihat katalog produknya.</p>
+              </div>
+              {merchantCategories.length > 0 && (
+                <div className="flex flex-wrap gap-2" aria-label="Filter kategori usaha">
+                  <Button size="sm" variant={!merchantCategory ? 'default' : 'outline'} onClick={() => setMerchantCategory('')}>Semua</Button>
+                  {merchantCategories.map((category) => <Button key={category} size="sm" variant={merchantCategory === category ? 'default' : 'outline'} onClick={() => setMerchantCategory(category)}>{category}</Button>)}
+                </div>
+              )}
+              {visibleMerchants.length > 0 ? (
+                visibleMerchants.map(merchant => (
+                  <Link key={merchant.id} to={`/s/${encodeURIComponent(merchant.slug || merchant.id)}`}>
                     <Card className="overflow-hidden hover:shadow-md transition-shadow">
                       <CardContent className="p-3">
                         <div className="flex gap-3">
@@ -405,15 +472,16 @@ export default function VillageDetailPage() {
                             <div className="flex items-start justify-between gap-2">
                               <div className="flex items-center gap-1.5">
                                 <h3 className="font-semibold text-foreground truncate">{merchant.name}</h3>
+                                {merchant.is_bumdes && <Badge className="border-none bg-primary/10 text-[10px] text-primary">BUMDes</Badge>}
                                 {merchant.is_verified && (
                                   <VerifiedBadge type="verified" size="sm" showLabel={false} />
                                 )}
                               </div>
                               <Badge 
-                                variant={merchant.is_open ? 'default' : 'secondary'} 
+                                variant={merchant.isCurrentlyOpen ? 'default' : 'secondary'} 
                                 className="text-xs flex-shrink-0"
                               >
-                                {merchant.is_open ? 'Buka' : 'Tutup'}
+                                {merchant.isCurrentlyOpen ? 'Buka' : 'Tutup'}
                               </Badge>
                             </div>
                             {merchant.business_category && (
@@ -430,10 +498,10 @@ export default function VillageDetailPage() {
                               <div className="text-xs text-muted-foreground">
                                 {merchant.product_count} produk
                               </div>
-                              {merchant.open_time && merchant.close_time && (
+                              {merchant.todayHoursLabel && (
                                 <div className="flex items-center gap-1 text-xs text-muted-foreground">
                                   <Clock className="h-3 w-3" />
-                                  <span>{merchant.open_time}-{merchant.close_time}</span>
+                                  <span>{merchant.todayHoursLabel}</span>
                                 </div>
                               )}
                             </div>

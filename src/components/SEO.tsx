@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { trackVisitorRoute } from '@/lib/pageViewTracker';
 
 const MANAGED_META_NAMES = ['google-site-verification', 'msvalidate.01'];
 const MANAGED_ELEMENT_IDS = ['sadesa-ga4-script', 'sadesa-ga4-config', 'sadesa-gtm-script', 'sadesa-global-schema'];
@@ -88,6 +89,11 @@ function updatePageView(path: string) {
 
 export const SEO = () => {
   const location = useLocation();
+  const isTourismDetailRoute = /^\/tourism\/[^/]+\/?$/.test(location.pathname);
+
+  useEffect(() => {
+    void trackVisitorRoute(location.pathname, document.title);
+  }, [location.pathname]);
 
   useEffect(() => {
     let cancelled = false;
@@ -149,6 +155,13 @@ export const SEO = () => {
           } catch {
             console.warn('Invalid global SEO schema JSON was ignored.');
           }
+        }
+
+        // Tourism detail metadata is generated from the loaded public record by
+        // TourismDetail. Do not replace it with the site's generic defaults.
+        if (isTourismDetailRoute) {
+          updatePageView(location.pathname);
+          return;
         }
 
         const globalMeta = {
@@ -224,7 +237,7 @@ export const SEO = () => {
     return () => {
       cancelled = true;
     };
-  }, [location.pathname]);
+  }, [isTourismDetailRoute, location.pathname]);
 
   return null;
 };

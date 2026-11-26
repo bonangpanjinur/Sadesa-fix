@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ensureBuyerFallback, mergeCourierRole, mergeMerchantRole, shouldFetchRolesForAuthEvent } from './authRoles';
-import { getRedirectPathForRoles } from '@/types/auth';
+import { ensureBuyerFallback, joinExistingRoleLoad, mergeCourierRole, mergeMerchantRole, shouldFetchRolesForAuthEvent } from './authRoles';
+import { canAccessPath, getRedirectPathForRoles } from '@/types/auth';
 
 describe('frontend role recovery', () => {
   it('adds merchant capability when the user owns a merchant profile', () => {
@@ -36,6 +36,18 @@ describe('frontend role recovery', () => {
     expect(getRedirectPathForRoles(['courier', 'buyer'])).toBe('/courier');
   });
 
+  it('routes super admins to order management without granting other admin routes', () => {
+    expect(getRedirectPathForRoles(['super_admin', 'buyer'])).toBe('/admin/orders');
+    expect(canAccessPath(['super_admin'], '/admin/orders')).toBe(true);
+    expect(canAccessPath(['super_admin'], '/admin/users')).toBe(false);
+    expect(canAccessPath(['merchant'], '/admin/orders')).toBe(false);
+    expect(canAccessPath(['buyer'], '/admin/orders')).toBe(false);
+  });
+
+  it('keeps the profile alias available to authenticated buyers', () => {
+    expect(canAccessPath(['buyer'], '/profile')).toBe(true);
+  });
+
   it('skips redundant role recovery when the same user only refreshes an access token', () => {
     expect(shouldFetchRolesForAuthEvent('TOKEN_REFRESHED', 'user-1', 'user-1')).toBe(false);
   });
@@ -48,5 +60,9 @@ describe('frontend role recovery', () => {
 
   it('does not load roles when an auth event has no session user', () => {
     expect(shouldFetchRolesForAuthEvent('SIGNED_OUT', 'user-1', null)).toBe(false);
+  });
+
+  it('does not rethrow a shared role-load failure to concurrent auth callers', async () => {
+    await expect(joinExistingRoleLoad(Promise.reject(new Error('role timeout')))).resolves.toBeUndefined();
   });
 });

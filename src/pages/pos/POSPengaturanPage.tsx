@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { POSLayout } from '@/components/pos/POSLayout';
 import { usePOS } from '@/contexts/POSContext';
 import { supabase } from '@/integrations/supabase/client';
@@ -9,21 +9,22 @@ import { Textarea } from '@/components/ui/textarea';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Building2, Store, Plus, Pencil, Phone, MapPin, Printer, Wifi, Bluetooth, Usb, CheckCircle2, XCircle, TestTube2, Copy, RefreshCw } from 'lucide-react';
+import { Building2, Store, Plus, Pencil, Phone, MapPin, Printer, Wifi, Bluetooth, Usb, CheckCircle2, XCircle, TestTube2, Copy, RefreshCw, Info } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCallback } from 'react';
 import {
-  getPrinterSettings, savePrinterSettings, DEFAULT_SETTINGS,
+  getPrinterSettings, savePrinterSettings, getPrinterScope, DEFAULT_SETTINGS,
   USBPrinter, BluetoothPrinter, WiFiPrinter, getUniversalPrinter,
 } from '@/lib/thermalPrinter';
 import type { PrinterSettings, ConnectionType } from '@/lib/thermalPrinter';
 import { printBridgeClient } from '@/lib/printBridgeClient';
 import { flushReceiptOutbox, getPendingReceiptCount } from '@/lib/printOutbox';
-import { testPrintViaAndroidService } from '@/lib/androidPrintService';
+import { isAndroidPrintServiceSupported, testPrintViaAndroidService } from '@/lib/androidPrintService';
 
 interface Outlet {
   id: string;
@@ -34,7 +35,7 @@ interface Outlet {
 }
 
 export default function POSPengaturanPage() {
-  const { tenant, outlets, refetchTenant, refetchOutlets } = usePOS();
+  const { tenant, outlets, activeOutlet, refetchTenant, refetchOutlets } = usePOS();
   const { user } = useAuth();
   const [tenantForm, setTenantForm] = useState({
     name: '', phone: '', address: '', receipt_header: '', receipt_footer: '', timezone: 'Asia/Jakarta', currency: 'IDR',
@@ -45,11 +46,16 @@ export default function POSPengaturanPage() {
   const [brandDialogOpen, setBrandDialogOpen] = useState(false);
   const [brandName, setBrandName] = useState('');
   const [brands, setBrands] = useState<{ id: string; name: string }[]>([]);
+  const [brandToDelete, setBrandToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deletingBrand, setDeletingBrand] = useState(false);
+  const addBrandButtonRef = useRef<HTMLButtonElement>(null);
+  const deleteBrandTriggerRef = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [isNewTenant, setIsNewTenant] = useState(false);
 
   // ── Printer Settings ──────────────────────────────────────
   const [printerSettings, setPrinterSettings] = useState<PrinterSettings>(() => getPrinterSettings());
+  const printerScope = tenant && activeOutlet ? getPrinterScope(tenant.id, activeOutlet.id) : undefined;
   const [printerStatus, setPrinterStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
   const [printerMsg, setPrinterMsg] = useState('');
   const [testingPrint, setTestingPrint] = useState(false);
@@ -65,7 +71,7 @@ export default function POSPengaturanPage() {
   };
 
   const savePrinter = () => {
-    savePrinterSettings(printerSettings);
+    savePrinterSettings(printerSettings, printerScope);
     toast.success('Pengaturan printer tersimpan');
   };
 
@@ -81,7 +87,7 @@ export default function POSPengaturanPage() {
     try {
       const connected = await uniPrinter.usb.connect(printerSettings.baudRate);
       if (!connected) throw new Error('Pemilihan printer dibatalkan.');
-      savePrinterSettings(printerSettings);
+      savePrinterSettings(printerSettings, printerScope);
       setPrinterStatus('connected');
       setPrinterMsg('Printer USB terhubung langsung ke tablet');
       toast.success('Printer USB siap digunakan dari tablet');
@@ -128,7 +134,7 @@ export default function POSPengaturanPage() {
       const printers = await getBridgePrinters();
       const printer = printers.find(item => item.type === 'tcp' && item.host === printerSettings.wifiIp && Number(item.port || 9100) === printerSettings.wifiPort);
       if (!printer) throw new Error('Printer WiFi/LAN belum dikonfigurasi di Print Bridge.');
-      const job = await printBridgeClient.testPrint();
+      const job = await printBridgeClient.testPrint(printerScope);
       const finalJob = job.status === 'printed' || job.status === 'failed'
         ? job
         : await printBridgeClient.waitForJob(job.jobId);
@@ -144,29 +150,29 @@ export default function POSPengaturanPage() {
   };
 
   const doTestPrint = async () => {
-    savePrinterSettings(printerSettings);
+    savePrinterSettings(printerSettings, printerScope);
     setTestingPrint(true);
     try {
       if (printerSettings.connectionType === 'android_bluetooth') {
         await testPrintViaAndroidService();
         toast.success('Perintah test print dikirim ke ESC/POS Bluetooth Print Service');
-        setPrinterStatus('connected');
-        setPrinterMsg('Perintah cetak dikirim ke aplikasi Android');
+        setPrinterStatus('idle');
+        setPrinterMsg('Perintah dikirim ke aplikasi Android. Periksa kertas secara fisik.');
         return;
       }
       const nativeSelected = printerSettings.connectionType === 'usb' || printerSettings.connectionType === 'bluetooth';
       if (nativeSelected && uniPrinter.connected) {
         try {
-          await uniPrinter.testPrint();
+          await uniPrinter.testPrint(printerScope);
         } catch (nativeError) {
-          const job = await printBridgeClient.testPrint();
+          const job = await printBridgeClient.testPrint(printerScope);
           const finalJob = job.status === 'printed' || job.status === 'failed'
             ? job
             : await printBridgeClient.waitForJob(job.jobId);
           if (finalJob.status === 'failed') throw new Error(`${nativeError instanceof Error ? nativeError.message : 'Koneksi native gagal'}; ${finalJob.error || 'Print Bridge gagal'}`);
         }
       } else {
-        const job = await printBridgeClient.testPrint();
+        const job = await printBridgeClient.testPrint(printerScope);
         const finalJob = job.status === 'printed' || job.status === 'failed'
           ? job
           : await printBridgeClient.waitForJob(job.jobId);
@@ -187,8 +193,12 @@ export default function POSPengaturanPage() {
   const retryPrintJobs = async () => {
     setFlushingPrintJobs(true);
     try {
-      const result = await flushReceiptOutbox();
-      setPendingPrintJobs(getPendingReceiptCount());
+      const result = await flushReceiptOutbox(candidate => {
+        if (!printerScope) return false;
+        return candidate.receipt.printerScope?.tenantId === printerScope.tenantId
+          && candidate.receipt.printerScope?.outletId === printerScope.outletId;
+      });
+      setPendingPrintJobs(getPendingReceiptCount(printerScope));
       if (result.failed > 0) toast.error('Sebagian job masih gagal; periksa koneksi printer.');
       else toast.success(result.printed > 0 ? `${result.printed} job berhasil dicetak.` : 'Tidak ada job yang dapat dicetak.');
     } catch (err: unknown) {
@@ -208,6 +218,16 @@ export default function POSPengaturanPage() {
       : printerSettings.connectionType === 'android_bluetooth'
         ? 'Aplikasi Android Bluetooth'
         : 'Bluetooth';
+
+  useEffect(() => {
+    if (tenant && activeOutlet) {
+      const scope = getPrinterScope(tenant.id, activeOutlet.id);
+      setPrinterSettings(getPrinterSettings(scope));
+      setPendingPrintJobs(getPendingReceiptCount(scope));
+      setPrinterStatus('idle');
+      setPrinterMsg('');
+    }
+  }, [tenant, activeOutlet]);
 
   useEffect(() => {
     if (tenant) {
@@ -328,8 +348,24 @@ export default function POSPengaturanPage() {
   };
 
   const deleteBrand = async (id: string) => {
-    await supabase.from('pos_brands' as never).delete().eq('id', id);
-    fetchBrands();
+    const { error } = await supabase.from('pos_brands' as never).delete().eq('id', id);
+    if (error) throw error;
+    await fetchBrands();
+    toast.success('Brand dihapus');
+  };
+
+  const confirmDeleteBrand = async (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    if (!brandToDelete) return;
+    setDeletingBrand(true);
+    try {
+      await deleteBrand(brandToDelete.id);
+      setBrandToDelete(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gagal menghapus brand');
+    } finally {
+      setDeletingBrand(false);
+    }
   };
 
   return (
@@ -461,7 +497,7 @@ export default function POSPengaturanPage() {
                   <CardTitle className="text-base">Manajemen Brand</CardTitle>
                   <CardDescription>Brand/merek produk yang dijual di toko.</CardDescription>
                 </div>
-                <Button size="sm" variant="outline" onClick={() => setBrandDialogOpen(true)} disabled={!tenant}>
+                <Button ref={addBrandButtonRef} size="sm" variant="outline" onClick={() => setBrandDialogOpen(true)} disabled={!tenant}>
                   <Plus className="h-4 w-4 mr-1" />Tambah Brand
                 </Button>
               </div>
@@ -474,7 +510,18 @@ export default function POSPengaturanPage() {
                   {brands.map(b => (
                     <div key={b.id} className="flex items-center gap-1.5 px-3 py-1.5 bg-muted rounded-full text-sm">
                       <span>{b.name}</span>
-                      <button onClick={() => deleteBrand(b.id)} className="text-muted-foreground hover:text-destructive ml-1">×</button>
+                      <button
+                        type="button"
+                        aria-label={`Hapus brand ${b.name}`}
+                        title={`Hapus brand ${b.name}`}
+                        onClick={(event) => {
+                          deleteBrandTriggerRef.current = event.currentTarget;
+                          setBrandToDelete(b);
+                        }}
+                        className="ml-1 inline-flex min-h-8 min-w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <span aria-hidden="true">×</span>
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -554,7 +601,7 @@ export default function POSPengaturanPage() {
                   </div>
                 </div>
                 <p className="rounded-lg border border-emerald-200 bg-white/80 px-3 py-2 text-xs">
-                  <strong>Yang sedang dipilih:</strong> {selectedConnectionLabel}. Jika menggunakan komputer kasir tetap, WiFi/LAN biasanya paling stabil.
+                  <strong>Scope konfigurasi:</strong> {tenant?.name || 'Tenant'} · {activeOutlet?.name || 'Outlet belum dipilih'}. <strong>Koneksi:</strong> {selectedConnectionLabel}. Jika menggunakan komputer kasir tetap, WiFi/LAN biasanya paling stabil.
                 </p>
               </CardContent>
             </Card>
@@ -565,6 +612,51 @@ export default function POSPengaturanPage() {
                 <Button variant="outline" size="sm" onClick={() => void retryPrintJobs()} disabled={flushingPrintJobs || pendingPrintJobs === 0}><RefreshCw className="mr-2 h-4 w-4" />{flushingPrintJobs ? 'Memproses...' : 'Coba ulang antrean'}</Button>
               </CardContent>
             </Card>
+
+            <Card className="border-sky-200 bg-sky-50/70 shadow-sm">
+              <CardHeader className="pb-3">
+                <CardTitle className="flex items-center gap-2 text-base text-sky-950">
+                  <Info className="h-4 w-4 text-sky-700" />
+                  Cara menggunakan pengaturan print
+                </CardTitle>
+                <CardDescription className="text-sky-900/75">
+                  Pengaturan di bawah ini berlaku untuk perangkat kasir yang sedang dipakai pada outlet aktif.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-3 text-sm text-sky-950 md:grid-cols-2">
+                <div className="rounded-lg border border-sky-200 bg-white/80 p-3">
+                  <p className="font-semibold">1. Pastikan scope sudah benar</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Cek label <strong>Scope konfigurasi</strong> di atas: {tenant?.name || 'tenant'} · {activeOutlet?.name || 'outlet belum dipilih'}. Jika berganti outlet, pilih outlet terlebih dahulu lalu simpan pengaturan printer untuk outlet tersebut.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-sky-200 bg-white/80 p-3">
+                  <p className="font-semibold">2. Simpan lalu lakukan Test Print</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Pilih koneksi, isi detail yang diminta, aktifkan <strong>Auto Print</strong> bila struk ingin langsung dicetak setelah pembayaran, lalu tekan <strong>Simpan Pengaturan Printer</strong> dan <strong>Test Print</strong>.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-sky-200 bg-white/80 p-3">
+                  <p className="font-semibold">3. Pilih cara koneksi sesuai perangkat</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    USB/Bluetooth membutuhkan izin browser dan tombol hubungkan. WiFi/LAN membutuhkan Print Bridge yang aktif pada komputer kasir dan IP/port yang benar. Android Bluetooth membutuhkan aplikasi Print Service di tablet Android.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-sky-200 bg-white/80 p-3">
+                  <p className="font-semibold">4. Jika print gagal</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Struk tidak hilang: job disimpan di <strong>Antrean print</strong>. Perbaiki koneksi atau nyalakan printer, lalu tekan <strong>Coba ulang antrean</strong>. Hanya antrean tenant/outlet aktif yang diproses.
+                  </p>
+                </div>
+                <div className="rounded-lg border border-sky-200 bg-white/80 p-3 md:col-span-2">
+                  <p className="font-semibold">Cetak ulang transaksi</p>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Untuk mencetak ulang tanpa membuat transaksi baru, buka menu <strong>Transaksi</strong>, lihat detail transaksi, lalu tekan <strong>Cetak Ulang</strong>. Sistem membuat percobaan print baru untuk transaksi yang sama dan tetap mencatatnya sebagai reprint.
+                  </p>
+                </div>
+              </CardContent>
+            </Card>
+
             <div className={`flex items-center gap-2.5 px-4 py-3 rounded-lg border text-sm font-medium
               ${printerStatus === 'connected' ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
               : printerStatus === 'error' ? 'bg-red-50 border-red-300 text-red-800'
@@ -677,6 +769,24 @@ export default function POSPengaturanPage() {
                     <p className="text-xs text-blue-600 mt-1">✓ Install dan pilih printer sekali di aplikasi ESC/POS Bluetooth Print Service.</p>
                   </div>
                 </button>
+
+                {printerSettings.connectionType === 'android_bluetooth' && (
+                  <div className="rounded-xl border-2 border-sky-300 bg-sky-50 p-4 text-sm text-sky-950">
+                    <p className="font-semibold">Panduan Android + aplikasi pihak ketiga</p>
+                    <ol className="mt-2 list-decimal space-y-1.5 pl-5 text-xs leading-relaxed text-sky-900">
+                      <li>Instal aplikasi <strong>ESCPOS Bluetooth Print Service</strong> dari Looped Labs di tablet Android.</li>
+                      <li>Aktifkan Bluetooth, pasangkan printer di pengaturan Android, lalu buka aplikasi tersebut.</li>
+                      <li>Di aplikasi pihak ketiga, pilih printer, ukuran kertas, tipe printer ESC/POS, dan jalankan test print dari aplikasinya.</li>
+                      <li>Kembali ke SaDesa melalui Chrome Android, pastikan outlet aktif benar, lalu tekan <strong>Simpan Pengaturan Printer</strong>.</li>
+                      <li>Tekan <strong>Test Print</strong>. SaDesa membuka app link <code className="rounded bg-white px-1">print://</code>; aplikasi pihak ketiga menerima HTML dan mengirimkannya ke printer.</li>
+                    </ol>
+                    <div className="mt-3 space-y-1 border-t border-sky-200 pt-2 text-xs text-sky-800">
+                      <p><strong>Syarat:</strong> tablet Android, HTTPS, aplikasi versi yang mendukung app links (minimal 2.1.6; parameter jumlah salinan memerlukan 2.3.2+), dan printer Bluetooth ESC/POS.</p>
+                      <p><strong>Penting:</strong> status “perintah dikirim” bukan bukti kertas sudah keluar. Periksa kertas dan lakukan test print fisik. Bila tidak ada respons, buka kembali aplikasi pihak ketiga dan pastikan printer yang dipilih benar.</p>
+                      {!isAndroidPrintServiceSupported() && <p className="font-semibold text-amber-700">Perangkat ini bukan Android; mode ini hanya dapat dites dari tablet Android.</p>}
+                    </div>
+                  </div>
+                )}
               </CardContent>
             </Card>
 
@@ -929,6 +1039,33 @@ export default function POSPengaturanPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={!!brandToDelete} onOpenChange={(open) => { if (!open && !deletingBrand) setBrandToDelete(null); }}>
+        <AlertDialogContent onCloseAutoFocus={(event) => {
+          const target = deleteBrandTriggerRef.current?.isConnected ? deleteBrandTriggerRef.current : addBrandButtonRef.current;
+          if (target) {
+            event.preventDefault();
+            target.focus();
+          }
+        }}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Hapus brand?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Brand “{brandToDelete?.name}” akan dihapus dari daftar. Produk yang sudah ada tidak dihapus.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingBrand}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={confirmDeleteBrand}
+              disabled={deletingBrand}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deletingBrand ? 'Menghapus…' : 'Hapus brand'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </POSLayout>
   );
 }
