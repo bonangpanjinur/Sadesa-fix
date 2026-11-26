@@ -50,6 +50,7 @@ Menyediakan pengajuan toko BUMDes yang terhubung ke satu desa dan satu record Me
 - Pada pendaftaran merchant yang ada, sediakan pilihan “Toko BUMDes”; minta nama legal dan desa yang memang dikelola akun admin desa. Kirim pengajuan dengan fungsi database khusus, bukan direct insert/update dari browser.
 - Tambah halaman publik `/bumdes` yang hanya menampilkan merchant BUMDes berstatus aktif dan disetujui, menyediakan pencarian sederhana, dan membuka canonical storefront `/s/:slug`.
 - Tampilkan badge BUMDes pada direktori toko dan storefront merchant; tampilkan cerita publik dari `merchants.business_description`. Tambah pintasan direktori dari halaman `/shops` dan daftar toko pada profil desa.
+- Rancangan penempatan publik memakai tiga lapis discovery: profil desa menjadi hub utama yang menampilkan pemandu lokal, kanal BUMDes, peta, wisata, lalu tab UMKM/pedagang kecil; detail wisata menampilkan pemandu dan kanal BUMDes dalam konteks kunjungan; direktori `/bumdes` menjadi pintu masuk khusus untuk kanal kolektif. BUMDes tidak dicampur sebagai pengganti daftar UMKM, dan tidak dibuatkan checkout baru.
 - Tidak menambah checkout atau payment gateway baru. Order tetap satu merchant per checkout. QRIS Dinamis hanya tersedia setelah admin mengaktifkan aplikasi dan mapping GDC untuk merchant BUMDes melalui alur merchant QRIS yang sama.
 
 ## Struktur proyek utama

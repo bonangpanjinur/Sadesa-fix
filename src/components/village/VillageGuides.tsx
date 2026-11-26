@@ -41,9 +41,14 @@ export function VillageGuides({ villageId, compact = false }: { villageId: strin
 
   return (
     <section className="rounded-2xl border border-border bg-card p-4 shadow-sm" aria-labelledby="village-guides-heading">
-      <div className="mb-3 flex items-center gap-2">
-        <UserRound className="h-4 w-4 text-primary" />
-        <h2 id="village-guides-heading" className="font-semibold">Pemandu Wisata Desa</h2>
+      <div className="mb-3">
+        <div className="flex items-center gap-2">
+          <UserRound className="h-4 w-4 text-primary" />
+          <h2 id="village-guides-heading" className="font-semibold">Pemandu Wisata Desa</h2>
+        </div>
+        <p className="mt-1 text-sm leading-5 text-muted-foreground">
+          Temukan pemandu lokal untuk membantu kunjungan. Layanan ini menjadi ruang usaha warga yang melengkapi toko BUMDes dan UMKM desa.
+        </p>
       </div>
       {isLoading ? <p className="text-sm text-muted-foreground">Memuat daftar pemandu…</p> : (
         <div className={compact ? 'space-y-2' : 'grid gap-3 sm:grid-cols-2'}>
