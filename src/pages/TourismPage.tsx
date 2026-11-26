@@ -168,6 +168,35 @@ export default function TourismPage() {
               </Button>
             </div>
 
+            <div className="flex items-center gap-1.5 overflow-x-auto pt-1" aria-label="Filter cepat destinasi">
+              <span className="shrink-0 pr-0.5 text-[10px] font-bold text-[#718077]">Cepat:</span>
+              <button
+                type="button"
+                aria-pressed={sortMode === 'popular'}
+                onClick={() => { setSortMode('popular'); setRadius('all'); }}
+                className={cn('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition', sortMode === 'popular' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+              >
+                Terpopuler
+              </button>
+              <button
+                type="button"
+                aria-pressed={sortMode === 'nearest'}
+                disabled={!hasGpsLocation}
+                onClick={() => { setSortMode('nearest'); setRadius('all'); }}
+                className={cn('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45', sortMode === 'nearest' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+              >
+                Terdekat
+              </button>
+              <button
+                type="button"
+                aria-pressed={sortMode === 'newest'}
+                onClick={() => { setSortMode('newest'); setRadius('all'); }}
+                className={cn('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition', sortMode === 'newest' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+              >
+                Terbaru
+              </button>
+            </div>
+
             {filtersOpen && (
               <div id="tourism-filters" className="mt-2 space-y-2 border-t border-[#eff3ee] pt-2">
                 <div className="grid grid-cols-2 gap-2">
