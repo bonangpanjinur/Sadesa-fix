@@ -667,8 +667,10 @@ export async function fetchVillages(): Promise<Village[]> {
   const result = (data || []).map(v => ({
     id: v.id,
     name: v.name,
+    province: v.province || '',
     district: v.district,
     regency: v.regency,
+    subdistrict: v.subdistrict || '',
     description: v.description || '',
     image: villageImages[v.id] || v.image_url || villageBojong,
     isActive: v.is_active,
