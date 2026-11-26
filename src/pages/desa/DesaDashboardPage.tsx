@@ -9,6 +9,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { useQuery } from '@tanstack/react-query';
+import { TourismMap } from '@/components/village/TourismMap';
+import type { Tourism } from '@/types';
 
 interface VillageData {
   id: string;
@@ -16,6 +18,8 @@ interface VillageData {
   district: string;
   regency: string;
   registration_status: string;
+  location_lat: number | null;
+  location_lng: number | null;
 }
 
 interface TourismItem {
@@ -24,6 +28,12 @@ interface TourismItem {
   is_active: boolean;
   view_count: number;
   facilities: string[] | null;
+  location_lat: number | null;
+  location_lng: number | null;
+  description: string | null;
+  image_url: string | null;
+  wa_link: string | null;
+  sosmed_link: string | null;
 }
 
 interface MerchantItem {
@@ -50,7 +60,7 @@ export default function DesaDashboardPage() {
     queryFn: async () => {
       const { data: userVillage } = await supabase
         .from('user_villages')
-        .select('village_id, villages(id, name, district, regency, registration_status)')
+        .select('village_id, villages(id, name, district, regency, registration_status, location_lat, location_lng)')
         .eq('user_id', user!.id)
         .maybeSingle();
 
@@ -58,7 +68,7 @@ export default function DesaDashboardPage() {
       if (!village) return { village: null, tourism: [], merchants: [] };
 
       const [tourismRes, merchantsRes] = await Promise.all([
-        supabase.from('tourism').select('id, name, is_active, view_count, facilities').eq('village_id', village.id),
+        supabase.from('tourism').select('id, name, is_active, view_count, facilities, location_lat, location_lng, description, image_url, wa_link, sosmed_link').eq('village_id', village.id),
         supabase.from('merchants').select('id, name, status, registration_status, business_category, phone').eq('village_id', village.id),
       ]);
 
@@ -75,6 +85,21 @@ export default function DesaDashboardPage() {
   const village = data?.village ?? null;
   const tourism = data?.tourism ?? [];
   const merchants = data?.merchants ?? [];
+  const mapTourism: Tourism[] = tourism.map(item => ({
+    id: item.id,
+    villageId: village?.id || '',
+    villageName: village?.name || '',
+    name: item.name,
+    description: item.description || '',
+    image: item.image_url || '/placeholder.svg',
+    locationLat: Number(item.location_lat) || 0,
+    locationLng: Number(item.location_lng) || 0,
+    waLink: item.wa_link || '',
+    sosmedLink: item.sosmed_link || undefined,
+    facilities: item.facilities || [],
+    isActive: item.is_active,
+    viewCount: item.view_count || 0,
+  }));
 
   const stats = {
     totalTourism: tourism.length,
@@ -135,11 +160,17 @@ export default function DesaDashboardPage() {
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <StatsCard title="Total Wisata" value={stats.totalTourism} icon={<Mountain className="h-5 w-5" />} description={`${stats.activeTourism} aktif`} />
-        <StatsCard title="Total Pedagang" value={stats.totalMerchants} icon={<Store className="h-5 w-5" />} />
+        <button type="button" className="text-left" onClick={() => navigate('/desa/bumdes')} aria-label="Buka modul BUMDes">
+          <StatsCard title="Total Pedagang" value={stats.totalMerchants} icon={<Store className="h-5 w-5" />} description="Buka modul BUMDes" />
+        </button>
         <StatsCard title="Total Views" value={stats.totalViews} icon={<Eye className="h-5 w-5" />} />
       </div>
 
       <div className="grid grid-cols-2 gap-4 mb-8">
+        <Button variant="outline" className="h-auto py-4 flex flex-col items-center gap-2" onClick={() => navigate('/desa/bumdes')}>
+          <Store className="h-6 w-6" />
+          <span>Kelola BUMDes</span>
+        </Button>
         <Button variant="outline" className="h-auto py-4 flex flex-col items-center gap-2" onClick={() => navigate('/desa/tourism')}>
           <Mountain className="h-6 w-6" />
           <span>Kelola Wisata</span>
@@ -149,6 +180,25 @@ export default function DesaDashboardPage() {
           <span>Ekspor Data Wisata</span>
         </Button>
       </div>
+
+      <Card className="mb-6">
+        <CardHeader className="flex flex-row items-center justify-between space-y-0">
+          <CardTitle className="text-lg">Peta Interaktif {village.name}</CardTitle>
+          <Button variant="outline" size="sm" onClick={() => navigate('/desa/peta')}>Buka Peta Lengkap</Button>
+        </CardHeader>
+        <CardContent>
+          <TourismMap
+            tourismSpots={mapTourism}
+            villageCenter={village.location_lat != null && village.location_lng != null
+              ? { name: village.name, lat: Number(village.location_lat), lng: Number(village.location_lng) }
+              : null}
+            height="320px"
+          />
+          {!(village.location_lat && village.location_lng) && (
+            <p className="mt-2 text-xs text-muted-foreground">Tambahkan koordinat pusat desa di profil desa agar peta menampilkan lokasinya. Batas administrasi poligon belum tersedia pada data desa.</p>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

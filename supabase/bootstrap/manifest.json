@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 367,
-  "bundle_count": 161,
+  "migration_count": 399,
+  "bundle_count": 193,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1467,12 +1467,28 @@
       "bytes": 20414
     },
     {
+      "file": "156_20261123170000_service_offerings_and_pricing.sql",
+      "source_files": [
+        "156_20261123170000_service_offerings_and_pricing.sql"
+      ],
+      "sha256": "7902869f99b14c1879738fbdd7fc5dd4ae896e9edf22df2c358d431697a259b2",
+      "bytes": 9894
+    },
+    {
       "file": "156_20261123195000_tourism_secure_booking_create.sql",
       "source_files": [
         "156_20261123195000_tourism_secure_booking_create.sql"
       ],
       "sha256": "6847e97746a52b1cb27dd74396cad6bc1d84e88397fd46a4100077ee5f373911",
       "bytes": 5793
+    },
+    {
+      "file": "157_20261123180000_service_unit_quotes_and_invoice.sql",
+      "source_files": [
+        "157_20261123180000_service_unit_quotes_and_invoice.sql"
+      ],
+      "sha256": "391ffdc2612e7bd80cf6900a1c8857c2ed58cf22e2fbc1c2f1573b094dfaf117",
+      "bytes": 6888
     },
     {
       "file": "157_20261123210000_tourism_dated_inventory.sql",
@@ -1483,6 +1499,14 @@
       "bytes": 14767
     },
     {
+      "file": "158_20261123190000_service_provider_archive_offering.sql",
+      "source_files": [
+        "158_20261123190000_service_provider_archive_offering.sql"
+      ],
+      "sha256": "b17b22bb1db4a733297a5d1c968643b496d18d576767286f219c01382393adc1",
+      "bytes": 1332
+    },
+    {
       "file": "158_20261123220000_gdc_tourism_sandbox_payments.sql",
       "source_files": [
         "158_20261123220000_gdc_tourism_sandbox_payments.sql"
@@ -1491,12 +1515,244 @@
       "bytes": 14747
     },
     {
+      "file": "159_20261123193000_service_unit_request_and_quote_expiry.sql",
+      "source_files": [
+        "159_20261123193000_service_unit_request_and_quote_expiry.sql"
+      ],
+      "sha256": "8df38edcc721f476d07d3f4b395b78607e16f78a68f11cf1be80746e5993738f",
+      "bytes": 15524
+    },
+    {
       "file": "159_20261124053000_tourism_group_tickets_checkin.sql",
       "source_files": [
         "159_20261124053000_tourism_group_tickets_checkin.sql"
       ],
       "sha256": "63e62ce1273a44d4bad00e60168bdf3651844390db6c4cefef41c4acac0b4284",
       "bytes": 8917
+    },
+    {
+      "file": "160_20261123200000_service_provider_payout_controls.sql",
+      "source_files": [
+        "160_20261123200000_service_provider_payout_controls.sql"
+      ],
+      "sha256": "75678f2d71267c18ce29c512487ea57ebcb5c0db90dc89927dc0281eb31d3a82",
+      "bytes": 34485
+    },
+    {
+      "file": "160_20261124070000_repair_payout_earning_commission_basis.sql",
+      "source_files": [
+        "160_20261124070000_repair_payout_earning_commission_basis.sql"
+      ],
+      "sha256": "147a6e432dd473a62b828ec889b83ed49e617a897e324b4df2ffc46105149582",
+      "bytes": 5067
+    },
+    {
+      "file": "161_20261124071000_fix_payout_paid_hold_release.sql",
+      "source_files": [
+        "161_20261124071000_fix_payout_paid_hold_release.sql"
+      ],
+      "sha256": "ea3287e8fe24fc211c0411bff4debbefb5184d56e0a7e12f397dff7f4a42ff87",
+      "bytes": 5488
+    },
+    {
+      "file": "162_20261124080000_gdc_payout_transfer_adapter.sql",
+      "source_files": [
+        "162_20261124080000_gdc_payout_transfer_adapter.sql"
+      ],
+      "sha256": "ae5bf96eac4c1241b3ec74811c5c273c57b16f1e6e6c996eea53f517c3dd5cf9",
+      "bytes": 12115
+    },
+    {
+      "file": "163_20261124090000_service_marketplace_phase1_hardening.sql",
+      "source_files": [
+        "163_20261124090000_service_marketplace_phase1_hardening.sql"
+      ],
+      "sha256": "d9babceb69757e011119ff128b3e9100b7fb7f10a37258690b90c4142c42ba97",
+      "bytes": 18965
+    },
+    {
+      "file": "164_20261124093000_service_marketplace_phase2_transitions.sql",
+      "source_files": [
+        "164_20261124093000_service_marketplace_phase2_transitions.sql"
+      ],
+      "sha256": "e7ae99bd00124601946795358cba06f39cc442b3e43fece32d8fde3e6810b9c5",
+      "bytes": 2440
+    },
+    {
+      "file": "165_20261124100000_service_pricing_units_cleanup.sql",
+      "source_files": [
+        "165_20261124100000_service_pricing_units_cleanup.sql"
+      ],
+      "sha256": "a89c23618cc9fc16c4bd43e6d15761e2b68792c100b6cbe7f8888662923e8126",
+      "bytes": 4939
+    },
+    {
+      "file": "166_20261124102000_service_payout_methods_rpc_repair.sql",
+      "source_files": [
+        "166_20261124102000_service_payout_methods_rpc_repair.sql"
+      ],
+      "sha256": "442e575f12dff6a1e68b3f4d5eb79360a260302bade0e7656363360520435fb9",
+      "bytes": 1477
+    },
+    {
+      "file": "167_20261124102500_service_payout_tables_repair.sql",
+      "source_files": [
+        "167_20261124102500_service_payout_tables_repair.sql"
+      ],
+      "sha256": "139447fe118bbf34aef3bfe2e9db1ff1ed18aca6eeff1ceb80ab1971f496aa65",
+      "bytes": 3114
+    },
+    {
+      "file": "168_20261124102800_service_payout_timestamps_repair.sql",
+      "source_files": [
+        "168_20261124102800_service_payout_timestamps_repair.sql"
+      ],
+      "sha256": "37e4d6d9b19740f2999c786eaec86ee749b7fc0d49d57501247965db10f9509b",
+      "bytes": 464
+    },
+    {
+      "file": "169_20261124104800_service_provider_status_management.sql",
+      "source_files": [
+        "169_20261124104800_service_provider_status_management.sql"
+      ],
+      "sha256": "351bfb271ad357e7f054c55a0ab88fa6292117e631ded721ec2e8aa5195a7a97",
+      "bytes": 2321
+    },
+    {
+      "file": "170_20261124110000_provider_and_tourism_locations.sql",
+      "source_files": [
+        "170_20261124110000_provider_and_tourism_locations.sql"
+      ],
+      "sha256": "e0ccb9addf86d6019a1d444adcf247521db94c73362bdbba5772b42eddc806fe",
+      "bytes": 5236
+    },
+    {
+      "file": "171_20261124173000_dynamic_service_provider_requirements.sql",
+      "source_files": [
+        "171_20261124173000_dynamic_service_provider_requirements.sql"
+      ],
+      "sha256": "393c92fc5ec9f60b8721ee7ff13ec6e838f436f63d742296796b71f8a7a183b4",
+      "bytes": 11571
+    },
+    {
+      "file": "172_20261124175000_provider_requirement_reviews.sql",
+      "source_files": [
+        "172_20261124175000_provider_requirement_reviews.sql"
+      ],
+      "sha256": "1261a97b13adee049406f76a1cf93e35e068b7326abca0df2d3fc521d5909c8a",
+      "bytes": 4705
+    },
+    {
+      "file": "173_20261124180000_provider_eligibility_and_ktp_validation.sql",
+      "source_files": [
+        "173_20261124180000_provider_eligibility_and_ktp_validation.sql"
+      ],
+      "sha256": "8e2ed9936904d8461e541547d143a2c8a1345c694bf328658b29ab204281773d",
+      "bytes": 5960
+    },
+    {
+      "file": "174_20261124193000_service_qris_mpm_payments.sql",
+      "source_files": [
+        "174_20261124193000_service_qris_mpm_payments.sql"
+      ],
+      "sha256": "c3d38ea78727250c6029e4930d875ae099f410a0dc70cdf07840a15c8e3565cf",
+      "bytes": 9655
+    },
+    {
+      "file": "175_20261124210000_service_sprint1_security_hardening.sql",
+      "source_files": [
+        "175_20261124210000_service_sprint1_security_hardening.sql"
+      ],
+      "sha256": "cd17e7f5e41f51d9298d8bb3e0d060048b2da0d046607ffc40eaf71105fc11c1",
+      "bytes": 20477
+    },
+    {
+      "file": "176_20261124220000_service_sprint3_privacy_onboarding_admin.sql",
+      "source_files": [
+        "176_20261124220000_service_sprint3_privacy_onboarding_admin.sql"
+      ],
+      "sha256": "5ead11b08fadbc8e7e811fbe9171ef52564803bc9b95ff8ed96d956fd2f36fa8",
+      "bytes": 21919
+    },
+    {
+      "file": "177_20261124223000_service_document_integrity_inventory.sql",
+      "source_files": [
+        "177_20261124223000_service_document_integrity_inventory.sql"
+      ],
+      "sha256": "49a508c051cd8709b80253eae29e7f8d646904e90f44fa4028c0f0d704077c0d",
+      "bytes": 5772
+    },
+    {
+      "file": "178_20261124230000_service_exception_queue_operations.sql",
+      "source_files": [
+        "178_20261124230000_service_exception_queue_operations.sql"
+      ],
+      "sha256": "8201e31b2cdaeefc0dcf5b2ef56b668dd2a5b7be7ec5de7414d9862ac89aca24",
+      "bytes": 3492
+    },
+    {
+      "file": "179_20261124234000_service_operations_snapshot_admin.sql",
+      "source_files": [
+        "179_20261124234000_service_operations_snapshot_admin.sql"
+      ],
+      "sha256": "9083c6773817eca17f5944dc06434ecc03e1f2c322d849a4c84f47fbb3cdaa93",
+      "bytes": 14317
+    },
+    {
+      "file": "180_20261125005500_service_operations_audit_actions.sql",
+      "source_files": [
+        "180_20261125005500_service_operations_audit_actions.sql"
+      ],
+      "sha256": "6c3cef16b288ed63ffecf32864726d0f07617448b1cdd28c056a588cf85f37ce",
+      "bytes": 16940
+    },
+    {
+      "file": "181_20261125070000_qris_financial_mapping_and_balance.sql",
+      "source_files": [
+        "181_20261125070000_qris_financial_mapping_and_balance.sql"
+      ],
+      "sha256": "744dc012c9a03ba71c8021197b1c7c5e561ade5ebae306d334a2d2ad2c070f72",
+      "bytes": 12704
+    },
+    {
+      "file": "182_20261125080000_merchant_alerts_after_payment_success.sql",
+      "source_files": [
+        "182_20261125080000_merchant_alerts_after_payment_success.sql"
+      ],
+      "sha256": "ddeb24a6b3e2beac3a449a1893556a2d55c5fdafc0e4080befceea568e8bcae3",
+      "bytes": 1542
+    },
+    {
+      "file": "183_20261125123000_village_category.sql",
+      "source_files": [
+        "183_20261125123000_village_category.sql"
+      ],
+      "sha256": "e3d3dd2e6d56a5c60cf62863351adb6d8be28ae5572f7f0f7f471a3c7c38ffbb",
+      "bytes": 509
+    },
+    {
+      "file": "184_20261125140000_service_provider_directory_active_approval.sql",
+      "source_files": [
+        "184_20261125140000_service_provider_directory_active_approval.sql"
+      ],
+      "sha256": "cc96f157a90ed3b96255e928e7f7b3e62ff0760c9cc6c66016c95f68e112c32b",
+      "bytes": 704
+    },
+    {
+      "file": "185_20261126070000_bumdes_store_onboarding.sql",
+      "source_files": [
+        "185_20261126070000_bumdes_store_onboarding.sql"
+      ],
+      "sha256": "d372d6e26fb4b0602c00410b94a507dfcee7d5c1359183affd08add7fe82f915",
+      "bytes": 7562
+    },
+    {
+      "file": "186_20261126080000_bumdes_admin_operations.sql",
+      "source_files": [
+        "186_20261126080000_bumdes_admin_operations.sql"
+      ],
+      "sha256": "048b1c0d55692f966103f94e9983b82b022e5ccb7a047ea3b0a897b929a3926d",
+      "bytes": 3910
     }
   ]
 }

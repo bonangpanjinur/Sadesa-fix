@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { User, Plus, Edit, Trash2, Phone, Star, Calendar, CheckCircle, XCircle } from 'lucide-react';
+import { User, Plus, Edit, Trash2, Phone, CheckCircle, XCircle, Upload, Loader2 } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,6 +15,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { formatPrice } from '@/lib/utils';
+import { validateUploadFile } from '@/lib/fileValidation';
 
 interface Guide {
   id: string;
@@ -40,6 +41,28 @@ export default function DesaPemanduPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState<Guide | null>(null);
   const [form, setForm] = useState(defaultForm);
+  const [photoUploading, setPhotoUploading] = useState(false);
+
+  const handlePhotoUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file || !villageId) return;
+    const validation = validateUploadFile(file);
+    if (!validation.valid) { toast.error('error' in validation ? validation.error : 'File tidak valid'); return; }
+    setPhotoUploading(true);
+    try {
+      const path = `tourism-guides/${villageId}/${crypto.randomUUID()}.${validation.extension}`;
+      const { error } = await supabase.storage.from('merchant-gallery').upload(path, file, { upsert: true });
+      if (error) throw error;
+      const { data } = supabase.storage.from('merchant-gallery').getPublicUrl(path);
+      setForm(previous => ({ ...previous, photo_url: data.publicUrl }));
+      toast.success('Foto pemandu berhasil diunggah');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gagal mengunggah foto pemandu');
+    } finally {
+      setPhotoUploading(false);
+    }
+  };
 
   const { data: villageId } = useQuery<string | null>({
     queryKey: ['desa-village-id', user?.id],
@@ -245,8 +268,16 @@ export default function DesaPemanduPage() {
               <Input value={form.languages} onChange={e => setForm(p => ({ ...p, languages: e.target.value }))} placeholder="Indonesia, Jawa, Inggris" />
             </div>
             <div className="space-y-2">
-              <Label>URL Foto</Label>
-              <Input value={form.photo_url} onChange={e => setForm(p => ({ ...p, photo_url: e.target.value }))} placeholder="https://..." />
+              <Label>Foto Pemandu</Label>
+              <div className="flex items-center gap-3">
+                {form.photo_url && <Avatar className="h-14 w-14"><AvatarImage src={form.photo_url} alt="Foto pemandu" /><AvatarFallback><User className="h-5 w-5" /></AvatarFallback></Avatar>}
+                <label className="inline-flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 text-sm hover:bg-muted">
+                  {photoUploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+                  {photoUploading ? 'Mengunggah…' : form.photo_url ? 'Ganti Foto' : 'Upload Foto'}
+                  <input type="file" accept="image/jpeg,image/png,image/webp" className="sr-only" onChange={handlePhotoUpload} disabled={photoUploading} />
+                </label>
+                <span className="text-xs text-muted-foreground">JPG, PNG, WebP · maks. 5 MB</span>
+              </div>
             </div>
             <div className="space-y-2">
               <Label>Bio / Pengalaman</Label>

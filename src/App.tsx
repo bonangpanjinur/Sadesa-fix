@@ -69,6 +69,7 @@ const UnauthorizedPage = lazy(() => import("./pages/UnauthorizedPage"));
 const VillageDetailPage = lazy(() => import("./pages/VillageDetailPage"));
 const MerchantSlugResolver = lazy(() => import("./pages/MerchantSlugResolver"));
 const ShopsPage = lazy(() => import("./pages/ShopsPage"));
+const BumdesDirectoryPage = lazy(() => import("./pages/BumdesDirectoryPage"));
 const InstallPage = lazy(() => import("./pages/InstallPage"));
 const HelpPage = lazy(() => import("./pages/HelpPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
@@ -88,6 +89,7 @@ const AdminChatPage = lazy(() => import("./pages/admin/AdminChatPage"));
 const AdminSettingsPage = lazy(() => import("./pages/admin/AdminSettingsPage"));
 const AdminMerchantDetailPage = lazy(() => import("./pages/admin/AdminMerchantDetailPage"));
 const AdminMerchantsPage = lazy(() => import("./pages/admin/AdminMerchantsPage"));
+const AdminServiceProvidersPage = lazy(() => import("./pages/admin/AdminServiceProvidersPage"));
 const AdminQrisApplicationsPage = lazy(() => import("./pages/admin/AdminQrisApplicationsPage"));
 const AdminVillagesPage = lazy(() => import("./pages/admin/AdminVillagesPage"));
 const AdminVillageDetailPage = lazy(() => import("./pages/admin/AdminVillageDetailPage"));
@@ -116,12 +118,16 @@ const AdminVerifikatorCommissionsPage = lazy(() => import("./pages/admin/AdminVe
 const AdminVerifierCommercePage = lazy(() => import("./pages/admin/AdminVerifierCommercePage"));
 const AdminFinancePage = lazy(() => import("./pages/admin/AdminFinancePage"));
 const AdminServicesPage = lazy(() => import("./pages/admin/AdminServicesPage"));
+const AdminServiceOperationsPage = lazy(() => import("./pages/admin/AdminServiceOperationsPage"));
 const AdminBannersPage = lazy(() => import("./pages/admin/AdminBannersPage"));
 const AdminBroadcastPage = lazy(() => import("./pages/admin/AdminBroadcastPage"));
 const AdminRolesPage = lazy(() => import("./pages/admin/AdminRolesPage"));
 const AdminVerifikatorTeamsPage = lazy(() => import("./pages/admin/AdminVerifikatorTeamsPage"));
 const AdminBackupPage = lazy(() => import("./pages/admin/AdminBackupPage"));
 const AdminCategoriesPage = lazy(() => import("./pages/admin/AdminCategoriesPage"));
+const AdminServiceCategoriesPage = lazy(() => import("./pages/admin/AdminServiceCategoriesPage"));
+const AdminServiceRequirementsPage = lazy(() => import("./pages/admin/AdminServiceRequirementsPage"));
+const AdminServiceCatalogDashboardPage = lazy(() => import("./pages/admin/AdminServiceCatalogDashboardPage"));
 const AdminVerifikatorWithdrawalsPage = lazy(() => import("./pages/admin/AdminVerifikatorWithdrawalsPage"));
 const AdminPOSPage = lazy(() => import("./pages/admin/AdminPOSPage"));
 const AdminRidesPage = lazy(() => import("./pages/admin/AdminRidesPage"));
@@ -145,8 +151,14 @@ const AdminSEOPage = lazy(() => import("./pages/admin/AdminSEOPage"));
 const AdminExpeditionProvidersPage = lazy(() => import("./pages/admin/AdminExpeditionProvidersPage"));
 const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
+const ServiceOfferingDetailsPage = lazy(() => import("./pages/ServiceOfferingDetailsPage"));
 const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
+const ServiceProviderPayoutPage = lazy(() => import("./pages/ServiceProviderPayoutPage"));
+const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
+const ServiceProviderRegistrationPage = lazy(() => import("./pages/ServiceProviderRegistrationPage"));
+const AdminServiceOfferingsPage = lazy(() => import("./pages/admin/AdminServiceOfferingsPage"));
+const ServiceProviderDetailPage = lazy(() => import("./pages/ServiceProviderDetailPage"));
 
 // Courier Pages
 const CourierHistoryPage = lazy(() => import("./pages/courier/CourierHistoryPage"));
@@ -204,6 +216,7 @@ const MerchantInsightPage = lazy(() => import("./pages/merchant/MerchantInsightP
 const MerchantIklanPage = lazy(() => import("./pages/merchant/MerchantIklanPage"));
 const MerchantGalleryPage = lazy(() => import("./pages/merchant/MerchantGalleryPage"));
 const MerchantFinancePage = lazy(() => import("./pages/merchant/MerchantFinancePage"));
+const MerchantFinancialStatementPage = lazy(() => import("./pages/merchant/MerchantFinancialStatementPage"));
 const MerchantStockPage = lazy(() => import("./pages/merchant/MerchantStockPage"));
 const MerchantBundlePage = lazy(() => import("./pages/merchant/MerchantBundlePage"));
 const MerchantPreOrderPage = lazy(() => import("./pages/merchant/MerchantPreOrderPage"));
@@ -274,6 +287,7 @@ function LegacyPOSRedirect() {
 
 // Desa Pages
 const DesaDashboardPage = lazy(() => import("./pages/desa/DesaDashboardPage"));
+const DesaBumdesPage = lazy(() => import("./pages/desa/DesaBumdesPage"));
 const DesaChatPage = lazy(() => import("./pages/desa/DesaChatPage"));
 const DesaMerchantPage = lazy(() => import("./pages/desa/DesaMerchantPage"));
 const DesaTourismPage = lazy(() => import("./pages/desa/DesaTourismPage"));
@@ -550,6 +564,7 @@ const App = () => (
               <Route path="/village/:id" element={<VillageDetailPage />} />
               <Route path="/merchant/:slugOrId" element={<MerchantSlugResolver />} />
               <Route path="/shops" element={<ShopsPage />} />
+              <Route path="/bumdes" element={<BumdesDirectoryPage />} />
               <Route path="/search" element={<SearchResultsPage />} />
               <Route path="/auth" element={<AuthPage />} />
               {/* T-04: Redirect alias URL login yang umum */}
@@ -583,7 +598,17 @@ const App = () => (
               <Route path="/file-handler" element={<PwaFileHandlerPage />} />
               <Route path="/protocol-handler" element={<PwaProtocolHandlerPage />} />
               <Route path="/services" element={<ServicesPage />} />
+              <Route path="/services/provider/register" element={<ServiceProviderRegistrationPage />} />
+              <Route path="/services/:listingId" element={<ServiceOfferingDetailsPage />} />
               <Route path="/services/requests" element={<ServiceRequestsPage />} />
+              <Route path="/services/provider/payout" element={
+                <ProtectedRoute allowedRoles={['service_provider']}>
+                  <ServiceProviderPayoutPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/services/provider-listings" element={<ServiceProviderListingsPage />} />
+              <Route path="/admin/services/offerings" element={<AdminServiceOfferingsPage />} />
+              <Route path="/services/providers/:profileId" element={<ServiceProviderDetailPage />} />
               <Route path="/services/provider-history" element={
                 <ProtectedRoute allowedRoles={['service_provider']}>
                   <ServiceProviderHistoryPage />
@@ -804,6 +829,11 @@ const App = () => (
                     <AdminMerchantsPage />
                   </ProtectedRoute>
                 } />
+                <Route path="/admin/service-providers" element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <AdminServiceProvidersPage />
+                  </ProtectedRoute>
+                } />
                 <Route path="/admin/qris-applications" element={
                   <ProtectedRoute allowedRoles={['admin']}>
                     <AdminQrisApplicationsPage />
@@ -952,6 +982,26 @@ const App = () => (
               <Route path="/admin/services" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminServicesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/operations" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceOperationsPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/categories" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceCategoriesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/catalog" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceCatalogDashboardPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/requirements" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceRequirementsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/banners" element={
@@ -1218,6 +1268,11 @@ const App = () => (
                   <MerchantFinancePage />
                 </ProtectedRoute>
               } />
+              <Route path="/merchant/financial-statement" element={
+                <ProtectedRoute allowedRoles={['merchant']}>
+                  <MerchantFinancialStatementPage />
+                </ProtectedRoute>
+              } />
               <Route path="/merchant/stock" element={
                 <ProtectedRoute>
                   <MerchantStockPage />
@@ -1319,10 +1374,15 @@ const App = () => (
                 </ProtectedRoute>
               } />
 
-              {/* Admin Desa routes - only tourism, no merchants */}
+              {/* Admin Desa routes - BUMDes reuses the merchant data model in the desa workspace */}
               <Route path="/desa" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaDashboardPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
                 </ProtectedRoute>
               } />
               <Route path="/desa/chat" element={
