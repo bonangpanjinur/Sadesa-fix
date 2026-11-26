@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 401,
-  "bundle_count": 195,
+  "migration_count": 402,
+  "bundle_count": 196,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1769,6 +1769,14 @@
       ],
       "sha256": "9b0036130b6acae539ada3a2b9439f1f4a29caa4e7c98f18d3499a8c934b4c81",
       "bytes": 10923
+    },
+    {
+      "file": "189_20261126180000_service_paid_review_reconciliation_cases.sql",
+      "source_files": [
+        "189_20261126180000_service_paid_review_reconciliation_cases.sql"
+      ],
+      "sha256": "9f6252f6a0d1b43bc77f0cb771a2b9f2269a24130fc8b0e2b16cb6d220d7fc46",
+      "bytes": 8018
     }
   ]
 }

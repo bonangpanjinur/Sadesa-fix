@@ -3,18 +3,20 @@
 **Repository:** `bonangpanjinur/Sadesa-fix`
 **Baseline Sprint 1:** commit `70ebced4326b8061d2d97a128e107f6bb25730f8`
 **Status Sprint 1:** selesai dan sudah dipush ke branch `main`
-**Status dokumen:** rencana kerja read-only; belum ada perubahan kode dari dokumen ini.
+**Status dokumen:** rencana kerja dan ringkasan status code-level; diperbarui 26 November 2026. Ringkasan ini tidak menyatakan staging, production, backup/restore, alert, load test, atau pilot telah lulus.
 
 ## Ringkasan status
 
 | Sprint | Fokus | Status |
 |---|---|---|
-| Sprint 1 | Trusted-boundary document validation, approval review, cancel-vs-settlement QRIS | **Selesai** |
-| Sprint 2 | Integration test database, RLS, state machine, webhook, payout | **Belum dikerjakan** |
-| Sprint 3 | Privacy dokumen, onboarding consistency, admin queue, payout status | **Belum dikerjakan** |
-| Sprint 4 | Production readiness, staging validation, E2E, load test, pilot | **Belum dikerjakan** |
+| Sprint 1 | Trusted-boundary document validation, approval review, cancel-vs-settlement QRIS | **Code-level tersedia**; runtime deployment belum dibuktikan |
+| Sprint 2 | Integration test database, RLS, state machine, webhook, payout | **Implementasi/security scaffold dan test tersedia; acceptance runtime/staging belum terbukti** |
+| Sprint 3 | Privacy dokumen, onboarding consistency, admin queue, payout status | **Implementasi code-level sebagian besar tersedia; lifecycle inventory dan validasi role/runtime masih terbuka** |
+| Sprint 4 | Production readiness, staging validation, E2E, load test, pilot | **Fase 0–3 tersedia pada level kode; tooling Fase 4 ada, tetapi runtime BLOCKED / NOT RUN; Fase 5–6 belum dibuktikan** |
 
-> Sprint 1 sudah menambahkan migration `175_20261124210000_service_sprint1_security_hardening.sql`, contract test, canonical document path, dan refund/reconciliation queue untuk late QRIS settlement. Migration belum diterapkan ke staging atau production pada saat dokumen ini dibuat.
+> Status di atas membedakan implementasi lokal dari bukti runtime. Migration dan contract test tidak membuktikan bahwa migration sudah terpasang, RLS/role bekerja di Supabase, worker terjadwal, atau telemetry/alert terkirim. Sprint 4 acceptance tetap terbuka sampai staging, E2E/load, backup/restore, alert/on-call, dan pilot memiliki evidence yang disetujui. Telemetry yang belum tersedia harus tetap `NULL`/`NOT_INSTRUMENTED`, bukan dilaporkan sebagai nol.
+
+Perubahan code-level pada working tree per 26 November menambahkan migration `189_20261126180000_service_paid_review_reconciliation_cases.sql` agar settlement QRIS yang masuk `PAID_REVIEW` juga tercatat di antrean rekonsiliasi, serta memperketat assertion verifier deployment dan menghapus opsi bypass validator. Perubahan ini belum diterapkan ke staging/production; skrip production saat ini tetap terbatas pada migration `180`, sehingga migration `189` memerlukan jalur deployment/rehearsal tersendiri yang disetujui. Perubahan ini juga tidak menutup blocker owner/SLA maupun acceptance runtime.
 
 ---
 

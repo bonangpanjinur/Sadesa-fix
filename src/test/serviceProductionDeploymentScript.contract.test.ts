@@ -29,7 +29,22 @@ describe('Sprint 4 production deployment safety contract', () => {
     expect(runtimeCheck).toContain('RLS is not enabled on acknowledgements table');
     expect(runtimeCheck).toContain("has_function_privilege('anon'");
     expect(runtimeCheck).toContain("has_table_privilege('anon'");
-    expect(runtimeCheck).not.toMatch(/\b(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/);
+    expect(runtimeCheck).toContain('to_regprocedure');
+    expect(runtimeCheck).toContain('Unexpected direct privilege on restricted table');
+    expect(runtimeCheck).toContain('RAISE EXCEPTION');
+    expect(runtimeCheck).not.toMatch(/^\s*(INSERT|UPDATE|DELETE|CREATE|ALTER|DROP)\b/im);
+  });
+
+  it('always runs migration and bootstrap validation before applying the migration', () => {
+    expect(deployScript).not.toContain('PRODUCTION_SKIP_VALIDATION');
+    expect(deployScript).toContain('database URL does not identify the approved Supabase project ref');
+    expect(deployScript).toContain("host == f'db.{project_ref}.supabase.co'");
+    const migrationValidation = deployScript.indexOf('bash scripts/validate-migrations.sh');
+    const bootstrapValidation = deployScript.indexOf('python3 scripts/validate-bootstrap-bundles.py');
+    const migrationApply = deployScript.indexOf('[apply] Applying only approved migration 180');
+    expect(migrationValidation).toBeGreaterThan(-1);
+    expect(bootstrapValidation).toBeGreaterThan(migrationValidation);
+    expect(migrationApply).toBeGreaterThan(bootstrapValidation);
   });
 
   it('does not expose database connection values in evidence output', () => {

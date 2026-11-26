@@ -30,7 +30,6 @@ Required environment (values are never printed):
 Optional:
   PRODUCTION_DEPLOY_LOG_DIR        Directory for redacted deployment evidence.
   PRODUCTION_DEPLOY_LOCK_FILE      Lock path preventing concurrent deploys.
-  PRODUCTION_SKIP_VALIDATION       Set true only when validation was run in the same approved change.
 EOF
 }
 
@@ -52,6 +51,21 @@ if [[ "${1:-}" == "-h" || "${1:-}" == "--help" ]]; then usage; exit 0; fi
 [[ "$PRODUCTION_BACKUP_VERIFIED" == "true" ]] || { echo "Refusing deployment: backup/recovery verification is required." >&2; exit 2; }
 [[ "$PRODUCTION_TARGET_CONFIRMATION" == "$EXPECTED_APPROVAL" ]] || { echo "Refusing deployment: production target confirmation does not match." >&2; exit 2; }
 [[ -s "$PRODUCTION_RECOVERY_PLAN" ]] || { echo "Refusing deployment: recovery plan is missing or empty." >&2; exit 2; }
+
+python3 - "$SUPABASE_PRODUCTION_DB_URL" "$SUPABASE_PRODUCTION_PROJECT_REF" <<'PY'
+import sys
+from urllib.parse import unquote, urlparse
+
+parsed = urlparse(sys.argv[1])
+project_ref = sys.argv[2]
+host = (parsed.hostname or '').lower()
+username = unquote(parsed.username or '')
+direct_host = host == f'db.{project_ref}.supabase.co'
+pooler_host = host.endswith('.pooler.supabase.com') and username.endswith(f'.{project_ref}')
+if not (direct_host or pooler_host):
+    print('Refusing deployment: database URL does not identify the approved Supabase project ref.', file=sys.stderr)
+    raise SystemExit(2)
+PY
 
 for command in git sha256sum python3 flock; do
   command -v "$command" >/dev/null 2>&1 || { echo "Missing required command: $command" >&2; exit 127; }
@@ -81,11 +95,9 @@ exec 9>"$LOCK_FILE"
 flock -n 9 || { echo "Another production deployment is running." >&2; exit 2; }
 exec > >(tee -a "$LOG_FILE") 2>&1
 
-if [[ "${PRODUCTION_SKIP_VALIDATION:-false}" != "true" ]]; then
-  echo "[preflight] Validating migration and bootstrap integrity"
-  bash scripts/validate-migrations.sh
-  python3 scripts/validate-bootstrap-bundles.py
-fi
+echo "[preflight] Validating migration and bootstrap integrity"
+bash scripts/validate-migrations.sh
+python3 scripts/validate-bootstrap-bundles.py
 
 echo "[preflight] Production target verified for project ref ${SUPABASE_PRODUCTION_PROJECT_REF}"
 echo "[preflight] Release ${PRODUCTION_RELEASE_SHA}; migration checksum ${actual_checksum}; change ${PRODUCTION_CHANGE_ID}"

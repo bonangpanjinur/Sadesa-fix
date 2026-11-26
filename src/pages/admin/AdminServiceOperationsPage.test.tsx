@@ -84,6 +84,7 @@ describe('AdminServiceOperationsPage', () => {
     const range = await screen.findByRole('combobox', { name: 'Window snapshot operasi' });
     range.focus();
     expect(range).toHaveFocus();
+    expect(screen.getByRole('link', { name: 'Buka antrean pembayaran' })).toHaveAttribute('href', '/admin/services?tab=exceptions&status=ALL');
     expect(screen.getByRole('link', { name: 'Buka inventory dokumen' })).toHaveAttribute('href', '/admin/services?tab=documents');
     expect(screen.getByRole('link', { name: 'Buka semua payment exception' })).toHaveAttribute('href', '/admin/services?tab=exceptions&status=ALL');
   });

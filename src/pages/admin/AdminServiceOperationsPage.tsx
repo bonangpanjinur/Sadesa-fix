@@ -38,7 +38,7 @@ type MetricDefinition = {
 };
 
 const METRICS: MetricDefinition[] = [
-  { key: 'paid_review', title: 'Payment review', description: 'Pembayaran yang masih berstatus PAID_REVIEW.', queueHref: '/admin/services?tab=proofs', queueLabel: 'Buka antrean pembayaran' },
+  { key: 'paid_review', title: 'Payment review', description: 'Pembayaran yang masih berstatus PAID_REVIEW.', queueHref: '/admin/services?tab=exceptions&status=ALL', queueLabel: 'Buka antrean pembayaran' },
   { key: 'refund_overdue', title: 'Refund & SLA', description: 'Kasus REFUND_REQUIRED, REFUND_PROCESSING, dan REFUND_FAILED.', queueHref: '/admin/services?tab=exceptions', queueLabel: 'Buka exception pembayaran' },
   { key: 'webhook_failures', title: 'Webhook failure', description: 'Kegagalan callback pada window terpilih.' },
   { key: 'webhook_duplicates', title: 'Webhook duplicate', description: 'Callback duplikat pada window terpilih.' },
