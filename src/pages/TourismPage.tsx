@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { ArrowUpDown, List, Map as MapIcon, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronsUpDown, List, Map as MapIcon, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { TourismCardCompact } from '@/components/explore/TourismCardCompact';
@@ -12,6 +12,9 @@ import { calculateDistance, useUserLocation } from '@/hooks/useUserLocation';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { filterTourismByLocation, getTourismLocationOptions, type TourismLocationSelection } from '@/lib/tourismLocationFilters';
 import type { Tourism, Village } from '@/types';
 
 type SortMode = 'nearest' | 'popular' | 'newest';
@@ -24,9 +27,90 @@ function hasTourismCoordinates(tourism: Tourism) {
     && (tourism.locationLat !== 0 || tourism.locationLng !== 0);
 }
 
+interface LocationComboboxProps {
+  label: string;
+  placeholder: string;
+  searchPlaceholder: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  displayValue?: string;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}
+
+function LocationCombobox({
+  label,
+  placeholder,
+  searchPlaceholder,
+  value,
+  displayValue,
+  options,
+  disabled = false,
+  onChange,
+}: LocationComboboxProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="outline"
+          role="combobox"
+          aria-label={label}
+          aria-expanded={open}
+          disabled={disabled}
+          className="h-9 w-full justify-between gap-1.5 rounded-lg border-[#e4eae2] bg-white px-2.5 text-left text-xs font-medium text-[#425349]"
+        >
+          <span className="truncate">{displayValue || value || placeholder}</span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-[#75857a]" aria-hidden="true" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-[var(--radix-popover-trigger-width)] p-0">
+        <Command>
+          <CommandInput placeholder={searchPlaceholder} />
+          <CommandList>
+            <CommandEmpty>{options.length ? `${label} tidak ditemukan.` : `Belum ada pilihan ${label.toLocaleLowerCase('id')}.`}</CommandEmpty>
+            <CommandGroup>
+              <CommandItem
+                value="semua"
+                keywords={[placeholder]}
+                onSelect={() => {
+                  onChange('');
+                  setOpen(false);
+                }}
+              >
+                <Check className={cn('mr-2 h-4 w-4', value ? 'opacity-0' : 'opacity-100')} aria-hidden="true" />
+                {placeholder}
+              </CommandItem>
+              {options.map((option) => (
+                <CommandItem
+                  key={option.value}
+                  value={option.value}
+                  keywords={option.label === option.value ? undefined : [option.label]}
+                  onSelect={() => {
+                    onChange(option.value);
+                    setOpen(false);
+                  }}
+                >
+                  <Check className={cn('mr-2 h-4 w-4', value === option.value ? 'opacity-100' : 'opacity-0')} aria-hidden="true" />
+                  <span className="truncate">{option.label}</span>
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function TourismPage() {
   const { location: userLocation } = useUserLocation();
   const [search, setSearch] = useState('');
+  const [selectedProvince, setSelectedProvince] = useState('');
+  const [selectedRegency, setSelectedRegency] = useState('');
+  const [selectedDistrict, setSelectedDistrict] = useState('');
   const [selectedVillage, setSelectedVillage] = useState('all');
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
   const [sortMode, setSortMode] = useState<SortMode>(() => (
@@ -50,6 +134,16 @@ export default function TourismPage() {
   });
 
   const loading = tourismLoading || villagesLoading;
+  const locationSelection = useMemo<TourismLocationSelection>(() => ({
+    province: selectedProvince,
+    regency: selectedRegency,
+    district: selectedDistrict,
+    villageId: selectedVillage === 'all' ? '' : selectedVillage,
+  }), [selectedProvince, selectedRegency, selectedDistrict, selectedVillage]);
+  const locationOptions = useMemo(
+    () => getTourismLocationOptions(villages, tourismSpots, locationSelection),
+    [villages, tourismSpots, locationSelection],
+  );
   const allFacilities = useMemo(() => {
     const facilities = new Set<string>();
     tourismSpots.forEach((tourism) => tourism.facilities?.forEach((facility) => facilities.add(facility)));
@@ -67,7 +161,7 @@ export default function TourismPage() {
         || tourism.villageName.toLocaleLowerCase('id').includes(query)
       ));
     }
-    if (selectedVillage !== 'all') result = result.filter((tourism) => tourism.villageId === selectedVillage);
+    result = filterTourismByLocation(result, villages, locationSelection);
     if (selectedFacilities.length > 0) {
       result = result.filter((tourism) => selectedFacilities.every((facility) => tourism.facilities?.includes(facility)));
     }
@@ -93,7 +187,7 @@ export default function TourismPage() {
       result = [...result].sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
     }
     return result;
-  }, [tourismSpots, search, selectedVillage, selectedFacilities, sortMode, userLocation, radius, hasGpsLocation]);
+  }, [tourismSpots, villages, search, locationSelection, selectedFacilities, sortMode, userLocation, radius, hasGpsLocation]);
 
   const selectedVillageData = villages.find((village) => village.id === selectedVillage);
   const villageCenter = selectedVillageData
@@ -110,10 +204,13 @@ export default function TourismPage() {
     }
     : null;
 
-  const hasActiveFilters = Boolean(search.trim() || selectedVillage !== 'all' || selectedFacilities.length || radius !== 'all');
-  const activeFilterCount = Number(selectedVillage !== 'all') + Number(radius !== 'all') + selectedFacilities.length;
+  const hasActiveFilters = Boolean(search.trim() || selectedProvince || selectedRegency || selectedDistrict || selectedVillage !== 'all' || selectedFacilities.length || radius !== 'all');
+  const activeFilterCount = Number(Boolean(selectedProvince)) + Number(Boolean(selectedRegency)) + Number(Boolean(selectedDistrict)) + Number(selectedVillage !== 'all') + Number(radius !== 'all') + selectedFacilities.length;
   const clearFilters = () => {
     setSearch('');
+    setSelectedProvince('');
+    setSelectedRegency('');
+    setSelectedDistrict('');
     setSelectedVillage('all');
     setSelectedFacilities([]);
     setRadius('all');
@@ -203,20 +300,93 @@ export default function TourismPage() {
 
             {filtersOpen && (
               <div id="tourism-filters" className="mt-2 space-y-2 border-t border-[#eff3ee] pt-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <Select value={selectedVillage} onValueChange={setSelectedVillage}>
-                    <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs"><MapPin className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Semua desa" /></SelectTrigger>
-                    <SelectContent><SelectItem value="all">Semua desa</SelectItem>{villages.map((village) => <SelectItem key={village.id} value={village.id}>{village.name}</SelectItem>)}</SelectContent>
-                  </Select>
-                  <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
-                    <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs"><ArrowUpDown className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Urutkan" /></SelectTrigger>
-                    <SelectContent>{hasGpsLocation && <SelectItem value="nearest">Terdekat</SelectItem>}<SelectItem value="popular">Terpopuler</SelectItem><SelectItem value="newest">Terbaru</SelectItem></SelectContent>
-                  </Select>
+                <div className="space-y-2.5">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-[#718077]">Lokasi</p>
+                    <p className="mt-0.5 text-[10px] text-[#87938a]">Pilih provinsi atau langsung cari kabupaten/kota; kecamatan dan desa mempersempit hasil.</p>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Provinsi</p>
+                      <LocationCombobox
+                        label="Provinsi"
+                        placeholder="Semua provinsi"
+                        searchPlaceholder="Cari provinsi..."
+                        value={selectedProvince}
+                        options={locationOptions.provinces.map((value) => ({ value, label: value }))}
+                        disabled={loading || locationOptions.provinces.length === 0}
+                        onChange={(value) => {
+                          if (value !== selectedProvince) {
+                            setSelectedProvince(value);
+                            setSelectedRegency('');
+                            setSelectedDistrict('');
+                            setSelectedVillage('all');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Kabupaten / Kota</p>
+                      <LocationCombobox
+                        label="Kabupaten/kota"
+                        placeholder="Semua kabupaten/kota"
+                        searchPlaceholder="Cari kabupaten/kota..."
+                        value={selectedRegency}
+                        displayValue={locationOptions.regencies.find((option) => option.value === selectedRegency)?.label}
+                        options={locationOptions.regencies}
+                        disabled={loading || locationOptions.regencies.length === 0}
+                        onChange={(value) => {
+                          if (value !== selectedRegency) {
+                            setSelectedRegency(value);
+                            setSelectedDistrict('');
+                            setSelectedVillage('all');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Kecamatan</p>
+                      <LocationCombobox
+                        label="Kecamatan"
+                        placeholder="Semua kecamatan"
+                        searchPlaceholder="Cari kecamatan..."
+                        value={selectedDistrict}
+                        displayValue={locationOptions.districts.find((option) => option.value === selectedDistrict)?.label}
+                        options={locationOptions.districts}
+                        disabled={loading || !selectedRegency || locationOptions.districts.length === 0}
+                        onChange={(value) => {
+                          if (value !== selectedDistrict) {
+                            setSelectedDistrict(value);
+                            setSelectedVillage('all');
+                          }
+                        }}
+                      />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <p className="text-[9px] font-semibold text-[#718077]">Desa</p>
+                      <LocationCombobox
+                        label="Desa"
+                        placeholder="Semua desa"
+                        searchPlaceholder="Cari desa..."
+                        value={selectedVillage === 'all' ? '' : selectedVillage}
+                        displayValue={villages.find((village) => village.id === selectedVillage)?.name || ''}
+                        options={locationOptions.villages.map((village) => ({ value: village.id, label: village.name }))}
+                        disabled={loading || !selectedDistrict || locationOptions.villages.length === 0}
+                        onChange={(value) => setSelectedVillage(value || 'all')}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Select value={sortMode} onValueChange={(value) => setSortMode(value as SortMode)}>
+                      <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs"><ArrowUpDown className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Urutkan" /></SelectTrigger>
+                      <SelectContent>{hasGpsLocation && <SelectItem value="nearest">Terdekat</SelectItem>}<SelectItem value="popular">Terpopuler</SelectItem><SelectItem value="newest">Terbaru</SelectItem></SelectContent>
+                    </Select>
+                    <Select value={radius} onValueChange={(value) => setRadius(value as Radius)} disabled={!hasGpsLocation}>
+                      <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs disabled:opacity-60"><MapPin className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Semua jarak" /></SelectTrigger>
+                      <SelectContent><SelectItem value="all">Semua jarak</SelectItem><SelectItem value="1">Dalam 1 km</SelectItem><SelectItem value="3">Dalam 3 km</SelectItem><SelectItem value="5">Dalam 5 km</SelectItem><SelectItem value="10">Dalam 10 km</SelectItem></SelectContent>
+                    </Select>
+                  </div>
                 </div>
-                <Select value={radius} onValueChange={(value) => setRadius(value as Radius)} disabled={!hasGpsLocation}>
-                  <SelectTrigger className="h-9 rounded-lg border-[#e4eae2] bg-white text-xs disabled:opacity-60"><MapPin className="mr-1.5 h-3.5 w-3.5 text-[#0b7549]" aria-hidden="true" /><SelectValue placeholder="Semua jarak" /></SelectTrigger>
-                  <SelectContent><SelectItem value="all">Semua jarak</SelectItem><SelectItem value="1">Dalam 1 km</SelectItem><SelectItem value="3">Dalam 3 km</SelectItem><SelectItem value="5">Dalam 5 km</SelectItem><SelectItem value="10">Dalam 10 km</SelectItem></SelectContent>
-                </Select>
                 {!hasGpsLocation && <p className="text-[10px] text-[#78867c]">Aktifkan lokasi untuk memakai filter jarak.</p>}
                 {allFacilities.length > 0 && (
                   <div>
