@@ -14,7 +14,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { formatPrice } from '@/lib/utils';
 import { getAdminDesaBumdesNextOrderStatus } from '@/lib/bumdesOperations';
 
-type BumdesSection = 'overview' | 'orders' | 'products' | 'stores';
+type BumdesSection = 'overview' | 'orders' | 'products' | 'stores' | 'transactions' | 'reports';
 interface VillageInfo { village_id: string; village_name: string }
 interface Summary {
   stores_total: number;
@@ -50,6 +50,8 @@ const sectionFromPath = (pathname: string): BumdesSection => {
   if (pathname.endsWith('/orders')) return 'orders';
   if (pathname.endsWith('/products')) return 'products';
   if (pathname.endsWith('/stores')) return 'stores';
+  if (pathname.endsWith('/transactions')) return 'transactions';
+  if (pathname.endsWith('/reports')) return 'reports';
   return 'overview';
 };
 const orderStatusLabel: Record<string, string> = {
@@ -233,8 +235,10 @@ export default function DesaBumdesPage() {
     { title: 'Pesanan', href: '/desa/bumdes/orders', value: 'orders' },
     { title: 'Produk', href: '/desa/bumdes/products', value: 'products' },
     { title: 'Toko & Pedagang', href: '/desa/bumdes/stores', value: 'stores' },
+    { title: 'Transaksi', href: '/desa/bumdes/transactions', value: 'transactions' },
+    { title: 'Laporan', href: '/desa/bumdes/reports', value: 'reports' },
   ];
-  const title = section === 'orders' ? 'Pesanan BUMDes' : section === 'products' ? 'Produk BUMDes' : section === 'stores' ? 'Toko & Pedagang BUMDes' : 'BUMDes';
+  const title = section === 'orders' ? 'Pesanan BUMDes' : section === 'products' ? 'Produk BUMDes' : section === 'stores' ? 'Toko & Pedagang BUMDes' : section === 'transactions' ? 'Transaksi BUMDes' : section === 'reports' ? 'Laporan BUMDes' : 'BUMDes';
 
   if (villageQuery.isLoading) return <DesaLayout title={title} subtitle="Memuat konteks desa"><div className="flex justify-center py-16"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div></DesaLayout>;
   if (villageQuery.isError) return <DesaLayout title={title}><ErrorPanel message="Data desa gagal dimuat. Silakan coba lagi." onRetry={() => void villageQuery.refetch()} /></DesaLayout>;
@@ -302,7 +306,7 @@ function Overview({ summary, loading, error, onRetry }: { summary?: Summary; loa
     { label: 'Produk aktif', value: summary?.products_active ?? 0, detail: `${summary?.products_total ?? 0} produk`, icon: Package },
     { label: 'Total pesanan', value: summary?.orders_total ?? 0, detail: `${summary?.orders_new ?? 0} pesanan baru`, icon: Receipt },
     { label: 'Sedang diproses', value: summary?.orders_processing ?? 0, detail: 'Menunggu penyelesaian toko', icon: Building2 },
-    { label: 'Pesanan selesai', value: summary?.orders_completed ?? 0, detail: `Penjualan selesai ${formatPrice(summary?.revenue_completed ?? 0)}`, icon: CheckCircle2 },
+    { label: 'Pesanan selesai', value: summary?.orders_completed ?? 0, detail: `Nilai order selesai tercatat ${formatPrice(summary?.revenue_completed ?? 0)} · bukan pendapatan/settlement`, icon: CheckCircle2 },
     { label: 'Pesanan dibatalkan', value: summary?.orders_cancelled ?? 0, detail: 'Tidak termasuk penjualan selesai', icon: AlertCircle },
   ];
   return <>
