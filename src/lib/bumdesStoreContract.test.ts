@@ -16,10 +16,9 @@ describe('BUMDes database security contract', () => {
     expect(migration).toContain("public.has_role(auth.uid(), 'admin_desa')");
   });
 
-  it('creates a BUMDes only through the existing atomic merchant registration contract', () => {
+  it('keeps the foundational merchant marker protected for the parent migration', () => {
     expect(migration).toContain('public.register_merchant_atomic(');
     expect(migration).toContain('INSERT INTO public.bumdes_entities');
-    expect(migration).toContain('SET is_bumdes = true');
     expect(migration).toContain('CREATE TRIGGER guard_merchant_bumdes_marker');
     expect(migration).toContain('BEFORE INSERT OR UPDATE OF is_bumdes, village_id');
     expect(migration).toContain("TG_OP = 'INSERT'");

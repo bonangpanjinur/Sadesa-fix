@@ -11,7 +11,7 @@ describe('BUMDes Sprint 2 security contracts', () => {
   it('scopes BUMDes operations to the authenticated admin desa village', () => {
     expect(migration).toContain("uv.user_id = auth.uid()");
     expect(migration).toContain("uv.role = 'admin_desa'");
-    expect(migration).toContain('m.is_bumdes IS TRUE');
+    expect(migration).toContain('m.bumdes_id IS NOT NULL');
     expect(migration).toContain('can_manage_bumdes_merchant(merchant_id)');
   });
 
@@ -27,5 +27,7 @@ describe('BUMDes Sprint 2 security contracts', () => {
     expect(productsPanel).toContain(".update(payload)");
     expect(productsPanel).toContain(".delete()");
     expect(productsPanel).toContain('is_active: !p.is_active');
+    expect(productsPanel).toContain(".not('bumdes_id', 'is', null)");
+    expect(ordersPanel).toContain(".not('bumdes_id', 'is', null)");
   });
 });

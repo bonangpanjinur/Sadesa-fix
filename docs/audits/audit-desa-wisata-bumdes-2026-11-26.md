@@ -48,3 +48,7 @@ Audit dilakukan pada branch `desa-wisata` terhadap jalur menu Admin Desa, route 
 - Migration: `supabase/bootstrap/185_20261126070000_bumdes_store_onboarding.sql`, `186_20261126080000_bumdes_admin_operations.sql`
 - UI: `src/pages/RegisterMerchantPage.tsx`, `src/pages/desa/DesaBumdesPage.tsx`, panel operasi desa
 - Kontrak: `src/lib/bumdesStoreContract.test.ts`
+
+## Revisi arsitektur setelah klarifikasi kebutuhan
+
+Model awal yang memakai merchant sebagai pasangan satu-banding-satu BUMDes tidak dipakai sebagai alur final. Migration `187_20261126190000_bumdes_parent_and_store_flow.sql` mengubah `bumdes_entities` menjadi parent legal; kolom `merchants.bumdes_id` memungkinkan satu BUMDes memiliki banyak toko/unit usaha. Registrasi BUMDes hanya tersedia pada dashboard Admin Desa melalui `register_bumdes_atomic`. Form merchant umum tidak lagi menampilkan opsi BUMDes, sedangkan pembuatan toko dari dashboard memakai form merchant existing melalui `register_bumdes_store_atomic` dan tetap divalidasi server-side terhadap parent BUMDes serta assignment desa.

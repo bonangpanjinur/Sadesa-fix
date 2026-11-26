@@ -16,7 +16,13 @@ AS $$
       WHERE m.id = p_merchant_id
         AND uv.user_id = auth.uid()
         AND uv.role = 'admin_desa'
-        AND m.is_bumdes IS TRUE
+        AND m.bumdes_id IS NOT NULL
+        AND EXISTS (
+          SELECT 1
+          FROM public.bumdes_entities AS entity
+          WHERE entity.id = m.bumdes_id
+            AND entity.status = 'APPROVED'
+        )
     );
 $$;
 

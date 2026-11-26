@@ -67,9 +67,10 @@
 - [x] Admin desa dapat menempel tautan Google Maps lengkap untuk mengisi koordinat, melihat pin destinasi pada peta, dan memilih titik manual bila short link tidak membawa koordinat; titik valid wajib tersimpan bersama tautannya.
 
 
-## Toko BUMDes — implementasi MVP
-- [x] **Data dan keamanan BUMDes:** relasi BUMDes satu-ke-satu, nama legal privat, default flag `false`, RPC transaksional, assignment Admin Desa, RLS legal, dan proteksi flag pada INSERT/UPDATE sudah tersedia di migration bootstrap; deployment database masih menunggu staging terotorisasi.
-- [x] **Pendaftaran dan otorisasi pengelola MVP:** form merchant kini memiliki pilihan toko BUMDes, nama legal badan usaha, pilihan desa dari assignment Admin Desa, dan memanggil RPC BUMDes atomic; akses operasi tetap village-scoped dan delegasi multi-pengelola belum dibuka.
-- [x] **Direktori dan etalase publik:** `/bumdes` memfilter merchant `is_bumdes=true`, `ACTIVE`, dan `APPROVED`, menyediakan pencarian merchant/desa, dan memakai canonical storefront; route manifest telah disinkronkan.
+## BUMDes sebagai parent toko/unit usaha
+- [x] **Model data dan keamanan:** `bumdes_entities` menjadi entitas induk legal privat; satu BUMDes dapat memiliki banyak merchant melalui `merchants.bumdes_id`; flag `is_bumdes` hanya menjadi penanda turunan yang dijaga trigger; deployment database masih menunggu staging terotorisasi.
+- [x] **Pendaftaran dari dashboard:** BUMDes hanya didaftarkan melalui RPC `register_bumdes_atomic` dari dashboard Admin Desa. Form merchant umum tidak lagi memiliki checkbox/nama legal BUMDes.
+- [x] **Pembuatan toko BUMDes:** dashboard menyediakan tambah toko/unit usaha melalui alur merchant existing dengan `bumdes_id`; toko memakai katalog, produk, pesanan, checkout, QRIS, dan laporan merchant existing.
+- [x] **Direktori dan etalase publik:** `/bumdes` tetap hanya menampilkan toko BUMDes berstatus `ACTIVE` dan `APPROVED`, dengan route manifest tersinkronkan.
 - [ ] **Kategori dan pembayaran:** gunakan `categories` sebagai sumber admin untuk katalog produk; seed “Oleh-oleh Desa” secara idempoten hanya bila belum ada dan tetap gunakan kategori existing untuk kerajinan, makanan tradisional/khas, dan hasil tani. Jangan membuat checkout/payment gateway baru: keranjang tetap satu merchant, `/checkout` membuat order marketplace, dan `/payment/:orderId` memakai GDC QRIS MPM setelah aplikasi, MID/account mapping, dan aktivasi merchant disetujui admin.
 - [ ] **Kontrak dan rollout:** kontrak akses, privasi legal, flag anti-bypass, filter direktori, canonical link, dan reuse checkout/QRIS perlu dilengkapi dengan test komponen serta smoke test staging. Validasi repository dan diff dilakukan sebelum push; migration hanya disiapkan di repo dan deployment/eksekusi Supabase membutuhkan proses staging terotorisasi.
