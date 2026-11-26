@@ -3,7 +3,9 @@ export type CsvCell = string | number | boolean | null | undefined;
 /** Escape a cell according to RFC 4180 and preserve spreadsheet-safe text. */
 export function escapeCsvCell(value: CsvCell): string {
   const text = value === null || value === undefined ? '' : String(value);
-  const safeText = /^[=+\-@]/.test(text) ? `'${text}` : text;
+  // Spreadsheet applications may trim leading whitespace/control characters
+  // before interpreting a formula. Prefix the full cell before quoting it.
+  const safeText = /^[\s\uFEFF]*[=+\-@]/u.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safeText) ? `"${safeText.replace(/"/g, '""')}"` : safeText;
 }
 

@@ -83,6 +83,7 @@ interface Category {
 interface MerchantProductsWorkspaceProps {
   embedded?: boolean;
   merchantIdOverride?: string;
+  isBumdesOperator?: boolean;
 }
 
 const defaultForm: ProductForm = {
@@ -90,7 +91,7 @@ const defaultForm: ProductForm = {
 };
 
 
-export function MerchantProductsWorkspace({ embedded = false, merchantIdOverride }: MerchantProductsWorkspaceProps) {
+export function MerchantProductsWorkspace({ embedded = false, merchantIdOverride, isBumdesOperator = false }: MerchantProductsWorkspaceProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { merchantId: guardMerchantId, loading: guardLoading } = useMerchantGuard();
@@ -288,7 +289,7 @@ export function MerchantProductsWorkspace({ embedded = false, merchantIdOverride
         name: parsed.data.name,
         description: parsed.data.description || null,
         price: parsed.data.price,
-        stock: parsed.data.stock,
+        stock: isBumdesOperator && !editingProduct ? 0 : parsed.data.stock,
         shipping_weight_kg: shippingWeightKg,
         category: parsed.data.category,
         category_id: selectedProductCategory?.id || null,
@@ -689,7 +690,8 @@ export function MerchantProductsWorkspace({ embedded = false, merchantIdOverride
                 </div>
                 <div className="space-y-2">
                   <Label>Stok</Label>
-                   <Input type="number" min={0} max={1000000} step={1} value={form.stock} disabled={Boolean(editingProduct?.pos_linked)} onChange={e => { setForm(p => ({ ...p, stock: e.target.value })); setFormErrors(p => ({ ...p, stock: '' })); }} placeholder="0" aria-invalid={Boolean(formErrors.stock)} aria-describedby={formErrors.stock ? 'prod-stock-error' : undefined} />
+                   <Input type="number" min={0} max={1000000} step={1} value={form.stock} disabled={isBumdesOperator || Boolean(editingProduct?.pos_linked)} onChange={e => { setForm(p => ({ ...p, stock: e.target.value })); setFormErrors(p => ({ ...p, stock: '' })); }} placeholder="0" aria-invalid={Boolean(formErrors.stock)} aria-describedby={formErrors.stock ? 'prod-stock-error' : undefined} />
+                   {isBumdesOperator && <p className="text-xs text-muted-foreground">Stok dikelola dari workspace Stok agar setiap perubahan tercatat.</p>}
                    {editingProduct?.pos_linked && <p className="text-xs text-muted-foreground">Stok dikelola dari outlet POS.</p>}
                   {formErrors.stock && <p id="prod-stock-error" role="alert" className="text-xs text-destructive">{formErrors.stock}</p>}
                 </div>

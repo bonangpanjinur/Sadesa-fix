@@ -29,6 +29,8 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [API autentikasi](api/api-authentication.md)
 - [API marketplace jasa, escrow, dan sengketa](api/api-service-escrow-disputes.md)
 - [Wallet komisi — ringkasan fitur dan dokumentasi API](api/wallet-komisi-api.md)
+- [Verifikasi fondasi BUMDes — Fase 0, 27 November 2026](implementation/phase-0-bumdes-foundation-2026-11-27.md)
+- [Implementasi kontrol stok BUMDes — Fase 1, 27 November 2026](implementation/phase-1-bumdes-stock-2026-11-27.md)
 - [Pentest transaksi end-to-end](pentest/pentest-transaksi-e2e-2026-09-11.md)
 - [Laporan pengujian E2E](testing/e2e-full-test-report-2026-09-11.md)
 - [Audit kesiapan API payment gateway Xendit — 15 Oktober 2026](audits/audit-kesiapan-payment-gateway-xendit-2026-10-15.md)

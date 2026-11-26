@@ -145,14 +145,12 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
           name: parsed.data.name,
           description: parsed.data.description || null,
           price: parsed.data.price,
-          stock: parsed.data.stock,
           category: parsed.data.category,
           category_id: categories.find((category) => category.slug === parsed.data.category)?.id || null,
           is_active: form.is_active,
           is_promo: form.is_promo,
           discount_percent: parsed.data.discount_percent ?? null,
           discount_end_date: form.discount_end_date ? new Date(form.discount_end_date).toISOString() : null,
-          min_stock_alert: parsed.data.min_stock_alert,
           updated_at: new Date().toISOString(),
         })
         .eq('id', productId);
@@ -322,12 +320,10 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
                     max={1000000}
                     step={1}
                     value={form.stock}
-                    onChange={(e) => { setForm(prev => ({ ...prev, stock: e.target.value })); setFormErrors(prev => ({ ...prev, stock: '' })); }}
-                    placeholder="100"
-                    aria-invalid={Boolean(formErrors.stock)}
-                    aria-describedby={formErrors.stock ? 'detail-product-stock-error' : undefined}
+                    readOnly
+                    aria-label="Stok saat ini (diubah melalui Manajemen Stok)"
                   />
-                  {formErrors.stock && <p id="detail-product-stock-error" role="alert" className="text-xs text-destructive">{formErrors.stock}</p>}
+                  <p className="text-xs text-muted-foreground">Perubahan stok dilakukan melalui Manajemen Stok agar tercatat di riwayat.</p>
                 </div>
               </div>
 
@@ -431,7 +427,8 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
                   <Input
                     type="number"
                     value={form.stock}
-                    onChange={(e) => setForm(prev => ({ ...prev, stock: e.target.value }))}
+                    readOnly
+                    aria-label="Stok saat ini (diubah melalui Manajemen Stok)"
                   />
                 </div>
                 <div className="space-y-2">
@@ -439,10 +436,11 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
                   <Input
                     type="number"
                     value={form.min_stock_alert}
-                    onChange={(e) => setForm(prev => ({ ...prev, min_stock_alert: e.target.value }))}
+                    readOnly
+                    aria-label="Ambang stok (diubah melalui Manajemen Stok)"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Dapatkan notifikasi saat stok di bawah angka ini
+                    Ambang dan notifikasi diubah melalui Manajemen Stok agar tercatat di riwayat.
                   </p>
                 </div>
               </div>

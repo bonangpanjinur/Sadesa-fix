@@ -1,12 +1,13 @@
 import { useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowRight, ClipboardList, Loader2, Package, Store } from 'lucide-react';
+import { ArrowRight, ClipboardList, Loader2, Package, Store, Archive } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { MerchantProductsWorkspace } from '@/pages/merchant/MerchantProductsPage';
 import { MerchantOrdersWorkspace } from '@/pages/merchant/MerchantOrdersPage';
+import { MerchantStockWorkspace } from '@/pages/merchant/MerchantStockPage';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -78,8 +79,9 @@ function BumdesAdminOverview({ merchant }: { merchant: BumdesMerchant }) {
           <Badge variant={merchant.is_open ? 'default' : 'outline'}>{merchant.is_open ? 'Toko buka' : 'Toko tutup'}</Badge>
         </div>
       </div>
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 md:grid-cols-3">
         <Card><CardHeader><CardTitle className="flex items-center gap-2"><Package className="h-5 w-5 text-primary" />Produk</CardTitle><CardDescription>{metrics.activeProducts} dari {metrics.products} produk aktif</CardDescription></CardHeader><CardContent><Button asChild><Link to="/bumdes/admin/products">Kelola produk <ArrowRight className="ml-2 h-4 w-4" /></Link></Button></CardContent></Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Archive className="h-5 w-5 text-primary" />Stok</CardTitle><CardDescription>Penyesuaian atomik, ambang peringatan, dan histori perubahan</CardDescription></CardHeader><CardContent><Button asChild><Link to="/bumdes/admin/stock">Kelola stok <ArrowRight className="ml-2 h-4 w-4" /></Link></Button></CardContent></Card>
         <Card><CardHeader><CardTitle className="flex items-center gap-2"><ClipboardList className="h-5 w-5 text-primary" />Pesanan</CardTitle><CardDescription>{metrics.newOrders} pesanan baru dari {metrics.orders} total pesanan</CardDescription></CardHeader><CardContent><Button asChild><Link to="/bumdes/admin/orders">Kelola pesanan <ArrowRight className="ml-2 h-4 w-4" /></Link></Button></CardContent></Card>
       </div>
     </MerchantLayout>
@@ -90,7 +92,8 @@ export default function BumdesAdminPage() {
   const { merchant, isLoading } = useBumdesMerchant();
   const location = useLocation();
   if (isLoading || !merchant) return <div className="flex min-h-[50vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin" /></div>;
-  if (location.pathname.endsWith('/products')) return <MerchantProductsWorkspace embedded merchantIdOverride={merchant.id} />;
+  if (location.pathname.endsWith('/products')) return <MerchantProductsWorkspace embedded merchantIdOverride={merchant.id} isBumdesOperator />;
   if (location.pathname.endsWith('/orders')) return <MerchantLayout title="Pesanan BUMDes" subtitle={merchant.name}><MerchantOrdersWorkspace embedded merchantIdOverride={merchant.id} /></MerchantLayout>;
+  if (location.pathname.endsWith('/stock')) return <MerchantStockWorkspace merchantId={merchant.id} merchantName={merchant.name} />;
   return <BumdesAdminOverview merchant={merchant} />;
 }

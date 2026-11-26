@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Package, AlertTriangle, History, Download, Plus, Minus, Edit2, TrendingDown, TrendingUp, RefreshCw } from 'lucide-react';
+import { Package, AlertTriangle, History, Download, Edit2, TrendingDown, TrendingUp, RefreshCw } from 'lucide-react';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -20,15 +20,17 @@ import { format } from 'date-fns';
 import { downloadCsv } from '@/lib/csv';
 import { id as idLocale } from 'date-fns/locale';
 import { MerchantCardError } from '@/components/merchant/MerchantDataState';
+import { bumdesStockExportRows, effectiveStockThreshold, stockState } from '@/lib/bumdesStock';
 
 interface Product {
   id: string;
   name: string;
   stock: number;
-  low_stock_threshold: number;
-  min_stock_alert: number;
+  low_stock_threshold: number | null;
+  min_stock_alert: number | null;
   image_url: string | null;
   is_active: boolean;
+  pos_linked?: boolean;
 }
 
 interface StockHistoryItem {
@@ -44,8 +46,18 @@ interface StockHistoryItem {
 }
 
 export default function MerchantStockPage() {
-  const navigate = useNavigate();
   const { merchantId, merchantName, loading: guardLoading } = useMerchantGuard();
+  if (guardLoading) {
+    return <MerchantLayout title="Manajemen Stok" subtitle="Kelola dan pantau stok produk Anda"><div className="flex items-center justify-center py-20"><div className="animate-spin rounded-full h-10 w-10 border-2 border-primary border-t-transparent" /></div></MerchantLayout>;
+  }
+  if (!merchantId) {
+    return <MerchantLayout title="Manajemen Stok" subtitle="Kelola dan pantau stok produk Anda"><MerchantCardError message="Akun ini belum terhubung ke toko aktif." /></MerchantLayout>;
+  }
+  return <MerchantStockWorkspace merchantId={merchantId} merchantName={merchantName || 'toko'} />;
+}
+
+export function MerchantStockWorkspace({ merchantId, merchantName }: { merchantId: string; merchantName: string }) {
+  const navigate = useNavigate();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [adjustDialog, setAdjustDialog] = useState<Product | null>(null);
@@ -56,7 +68,7 @@ export default function MerchantStockPage() {
   const [thresholdValue, setThresholdValue] = useState('');
   const [activeStockTab, setActiveStockTab] = useState('products');
 
-  const { data: activeMerchantPOSTenant, isLoading: posLoading } = useQuery<{ id: string } | null>({
+  const posTenantQuery = useQuery<{ id: string } | null>({
     queryKey: ['merchant-active-pos-tenant', merchantId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -68,26 +80,41 @@ export default function MerchantStockPage() {
       if (error) throw error;
       return data as unknown as { id: string } | null;
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: Boolean(merchantId),
   });
+  const activeMerchantPOSTenant = posTenantQuery.data;
+  const posLoading = posTenantQuery.isLoading;
   const merchantUsesPOS = Boolean(activeMerchantPOSTenant);
 
   useEffect(() => {
     if (!posLoading && merchantUsesPOS) navigate('/merchant/pos/stok', { replace: true });
   }, [navigate, merchantUsesPOS, posLoading]);
 
-  const { data: products = [], isLoading: productsLoading } = useQuery<Product[]>({
+  const productsQuery = useQuery<Product[]>({
     queryKey: ['merchant-stock-products', merchantId],
     queryFn: async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('products')
         .select('id, name, stock, low_stock_threshold, min_stock_alert, image_url, is_active')
         .eq('merchant_id', merchantId!)
         .order('name');
-      return (data || []) as Product[];
+      if (error) throw error;
+      const rows = (data || []) as Product[];
+      if (!rows.length) return rows;
+      const { data: posProducts, error: posError } = await supabase
+        .from('pos_products' as never)
+        .select('merchant_product_id')
+        .in('merchant_product_id', rows.map((product) => product.id));
+      if (posError) throw posError;
+      const linkedIds = new Set(((posProducts || []) as unknown as Array<{ merchant_product_id: string | null }>)
+        .map((row) => row.merchant_product_id)
+        .filter((id): id is string => Boolean(id)));
+      return rows.map((product) => ({ ...product, pos_linked: linkedIds.has(product.id) }));
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: Boolean(merchantId),
   });
+  const products = productsQuery.data ?? [];
+  const productsLoading = productsQuery.isLoading;
 
   const historyQuery = useQuery<StockHistoryItem[]>({
     queryKey: ['merchant-stock-history', merchantId],
@@ -108,21 +135,20 @@ export default function MerchantStockPage() {
         product_name: Array.isArray(relatedProduct) ? relatedProduct[0]?.name || 'Produk' : relatedProduct?.name || 'Produk',
       }));
     },
-    enabled: !!merchantId && !guardLoading && activeStockTab === 'history',
+    enabled: Boolean(merchantId) && activeStockTab === 'history',
     staleTime: 30_000,
   });
   const history = historyQuery.data ?? [];
 
-  const lowStockProducts = products.filter(p => {
-    const threshold = p.low_stock_threshold || p.min_stock_alert || 5;
-    return p.stock <= threshold && p.is_active;
-  });
+  const outOfStockProducts = products.filter((p) => p.stock <= 0 && p.is_active);
+  const lowStockProducts = products.filter((p) => p.stock > 0 && p.is_active
+    && stockState(p.stock, effectiveStockThreshold(p)) === 'low');
 
   const adjustMutation = useMutation({
     mutationFn: async () => {
       if (!adjustDialog || !merchantId || !user) throw new Error('Data tidak valid');
-      const qty = parseInt(adjustQty);
-      if (isNaN(qty) || qty < 0) throw new Error('Jumlah tidak valid');
+      const qty = Number(adjustQty);
+      if (!Number.isInteger(qty) || qty < 0 || qty > 1_000_000) throw new Error('Jumlah harus bilangan bulat 0 sampai 1.000.000');
       const { error } = await supabase.rpc('merchant_adjust_stock_atomic' as never, {
         p_product_id: adjustDialog.id, p_merchant_id: merchantId, p_type: adjustType, p_quantity: qty, p_note: adjustNote.trim() || null,
       } as never);
@@ -142,35 +168,32 @@ export default function MerchantStockPage() {
   const thresholdMutation = useMutation({
     mutationFn: async () => {
       if (!thresholdDialog) return;
-      const val = parseInt(thresholdValue);
-      if (isNaN(val) || val < 0) throw new Error('Nilai tidak valid');
-      const { error } = await supabase
-        .from('products')
-        .update({ low_stock_threshold: val, min_stock_alert: val })
-        .eq('id', thresholdDialog.id);
+      const val = Number(thresholdValue);
+      if (!Number.isInteger(val) || val < 0 || val > 1_000_000) throw new Error('Ambang harus bilangan bulat 0 sampai 1.000.000');
+      const { error } = await supabase.rpc('merchant_set_stock_threshold_atomic' as never, {
+        p_product_id: thresholdDialog.id,
+        p_merchant_id: merchantId,
+        p_threshold: val,
+        p_note: 'Perubahan ambang melalui workspace stok',
+      } as never);
       if (error) throw error;
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['merchant-stock-products', merchantId] });
+      queryClient.invalidateQueries({ queryKey: ['merchant-stock-threshold-history', merchantId] });
       toast.success('Ambang batas stok disimpan');
       setThresholdDialog(null);
       setThresholdValue('');
     },
-    onError: () => toast.error('Gagal menyimpan ambang batas'),
+    onError: (err: unknown) => toast.error(err instanceof Error ? err.message : 'Gagal menyimpan ambang batas'),
   });
 
   const handleExportCSV = () => {
-    const headers = ['Produk', 'Stok Saat Ini', 'Ambang Batas', 'Status'];
-    const rows = products.map(p => {
-      const threshold = p.low_stock_threshold || p.min_stock_alert || 5;
-      const status = p.stock <= threshold ? 'Menipis' : 'Aman';
-      return [p.name, p.stock, threshold, status];
-    });
-    downloadCsv(`laporan-stok-${merchantName || 'toko'}-${format(new Date(), 'yyyy-MM-dd')}.csv`, [headers, ...rows]);
+    downloadCsv(`laporan-stok-${merchantName || 'toko'}-${format(new Date(), 'yyyy-MM-dd')}.csv`, bumdesStockExportRows(products));
     toast.success('Ekspor stok berhasil dibuat');
   };
 
-  if (guardLoading || posLoading || merchantUsesPOS) {
+  if (posLoading || merchantUsesPOS) {
     return (
       <MerchantLayout title="Manajemen Stok" subtitle="Kelola dan pantau stok produk Anda">
         <div className="flex items-center justify-center py-20">
@@ -180,12 +203,16 @@ export default function MerchantStockPage() {
     );
   }
 
+  if (posTenantQuery.isError) {
+    return <MerchantLayout title="Manajemen Stok" subtitle="Pantau dan sesuaikan stok produk"><MerchantCardError message="Status integrasi POS gagal diperiksa. Demi keamanan, perubahan stok dinonaktifkan sementara." onRetry={() => void posTenantQuery.refetch()} /></MerchantLayout>;
+  }
+
   return (
     <MerchantLayout
       title="Manajemen Stok"
       subtitle="Pantau, sesuaikan, dan ekspor laporan stok produk"
       actions={
-        <Button variant="outline" size="sm" onClick={handleExportCSV}>
+        <Button variant="outline" size="sm" onClick={handleExportCSV} disabled={productsLoading || productsQuery.isError}>
           <Download className="h-4 w-4 mr-2" />
           Export CSV
         </Button>
@@ -193,17 +220,19 @@ export default function MerchantStockPage() {
     >
       <div className="space-y-6 max-w-4xl">
         {/* Low stock alert banner */}
-        {lowStockProducts.length > 0 && (
+        {(lowStockProducts.length > 0 || outOfStockProducts.length > 0) && (
           <Card className="border-orange-200 bg-orange-50">
             <CardContent className="p-4 flex items-start gap-3">
               <AlertTriangle className="h-5 w-5 text-orange-500 flex-shrink-0 mt-0.5" />
               <div>
                 <p className="font-medium text-orange-800">
-                  {lowStockProducts.length} produk stok menipis!
+                  {outOfStockProducts.length > 0 && `${outOfStockProducts.length} habis`}
+                  {outOfStockProducts.length > 0 && lowStockProducts.length > 0 ? ' · ' : ''}
+                  {lowStockProducts.length > 0 && `${lowStockProducts.length} menipis`}
                 </p>
                 <p className="text-sm text-orange-600 mt-0.5">
-                  {lowStockProducts.slice(0, 3).map(p => p.name).join(', ')}
-                  {lowStockProducts.length > 3 && `, +${lowStockProducts.length - 3} lainnya`}
+                  {[...outOfStockProducts, ...lowStockProducts].slice(0, 3).map(p => p.name).join(', ')}
+                  {outOfStockProducts.length + lowStockProducts.length > 3 && `, +${outOfStockProducts.length + lowStockProducts.length - 3} lainnya`}
                 </p>
               </div>
             </CardContent>
@@ -215,8 +244,8 @@ export default function MerchantStockPage() {
             <TabsTrigger value="products" className="gap-2">
               <Package className="h-4 w-4" />
               Semua Produk
-              {lowStockProducts.length > 0 && (
-                <Badge variant="destructive" className="ml-1">{lowStockProducts.length}</Badge>
+              {lowStockProducts.length + outOfStockProducts.length > 0 && (
+                <Badge variant="destructive" className="ml-1">{lowStockProducts.length + outOfStockProducts.length}</Badge>
               )}
             </TabsTrigger>
             <TabsTrigger value="history" className="gap-2">
@@ -231,11 +260,15 @@ export default function MerchantStockPage() {
               <div className="space-y-3">
                 {[1,2,3].map(i => <div key={i} className="h-20 bg-muted rounded-xl animate-pulse" />)}
               </div>
+            ) : productsQuery.isError ? (
+              <MerchantCardError message="Daftar stok gagal dimuat. Periksa koneksi lalu coba lagi." onRetry={() => void productsQuery.refetch()} />
             ) : (
               <div className="space-y-3">
                 {products.map(product => {
-                  const threshold = product.low_stock_threshold || product.min_stock_alert || 5;
-                  const isLow = product.stock <= threshold;
+                  const threshold = effectiveStockThreshold(product);
+                  const state = stockState(product.stock, threshold);
+                  const isOut = state === 'out';
+                  const isLow = state === 'low';
                   return (
                     <Card key={product.id} className={isLow ? 'border-orange-200' : ''}>
                       <CardContent className="p-4 flex items-center gap-3">
@@ -251,25 +284,28 @@ export default function MerchantStockPage() {
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2">
                             <p className="font-medium text-sm truncate">{product.name}</p>
-                            {isLow && (
-                              <Badge variant="destructive" className="text-xs flex-shrink-0">Menipis</Badge>
+                            {product.pos_linked && <Badge variant="outline" className="text-xs flex-shrink-0">POS</Badge>}
+                            {(isLow || isOut) && (
+                              <Badge variant="destructive" className="text-xs flex-shrink-0">{isOut ? 'Habis' : 'Menipis'}</Badge>
                             )}
                           </div>
                           <div className="flex items-center gap-3 mt-1">
-                            <span className={`text-sm font-bold ${isLow ? 'text-orange-600' : 'text-foreground'}`}>
+                            <span className={`text-sm font-bold ${isOut ? 'text-destructive' : isLow ? 'text-orange-600' : 'text-foreground'}`}>
                               {product.stock} unit
                             </span>
                             <button
                               onClick={() => { setThresholdDialog(product); setThresholdValue(String(threshold)); }}
+                              disabled={product.pos_linked}
                               className="text-xs text-muted-foreground hover:text-primary transition-colors"
                             >
-                              Batas: {threshold} unit
+                              {product.pos_linked ? 'Stok diatur POS' : `Batas: ${threshold} unit`}
                             </button>
                           </div>
                         </div>
                         <Button
                           size="sm"
-                          variant={isLow ? 'default' : 'outline'}
+                          variant={isLow || isOut ? 'default' : 'outline'}
+                          disabled={product.pos_linked}
                           onClick={() => { setAdjustDialog(product); setAdjustType('in'); setAdjustQty(''); setAdjustNote(''); }}
                         >
                           <Edit2 className="h-3.5 w-3.5 mr-1" />

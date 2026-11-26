@@ -570,6 +570,7 @@ const App = () => (
               <Route path="/bumdes/admin" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
               <Route path="/bumdes/admin/products" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
               <Route path="/bumdes/admin/orders" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
+              <Route path="/bumdes/admin/stock" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
               <Route path="/search" element={<SearchResultsPage />} />
               <Route path="/auth" element={<AuthPage />} />
               {/* T-04: Redirect alias URL login yang umum */}
