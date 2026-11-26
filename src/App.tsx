@@ -584,7 +584,7 @@ const App = () => (
                 </ProtectedRoute>
               } />
               <Route path="/register/merchant" element={
-                <ProtectedRoute exclusiveRegistration>
+                <ProtectedRoute exclusiveRegistration allowBumdesStoreRegistration>
                   <RegisterMerchantPage />
                 </ProtectedRoute>
               } />

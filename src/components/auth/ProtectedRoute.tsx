@@ -12,6 +12,7 @@ interface ProtectedRouteProps {
   allowedRoles?: AppRole[];
   redirectTo?: string;
   exclusiveRegistration?: boolean;
+  allowBumdesStoreRegistration?: boolean;
 }
 
 export function ProtectedRoute({ 
@@ -19,6 +20,7 @@ export function ProtectedRoute({
   allowedRoles,
   redirectTo = '/auth',
   exclusiveRegistration = false,
+  allowBumdesStoreRegistration = false,
 }: ProtectedRouteProps) {
   const { user, loading: authLoading } = useAuth();
   const { roles, loading: rolesLoading, merchantRoleRecoveryLoading, hasAnyRole } = useUserRoles();
@@ -36,6 +38,10 @@ export function ProtectedRoute({
   const routeRequiredRoles = requiredRoles
     ?? (isCourierWorkspaceRoute ? ['courier'] : undefined);
   const registeredBusinessRole = roles.find((role) => ['merchant', 'courier', 'service_provider'].includes(role));
+  const isAuthorizedBumdesStoreRegistration = allowBumdesStoreRegistration
+    && location.pathname === '/register/merchant'
+    && Boolean(new URLSearchParams(location.search).get('bumdes_id')?.trim())
+    && hasAnyRole(['admin', 'admin_desa']);
   const [merchantAccessLoading, setMerchantAccessLoading] = useState(false);
   const [merchantAccessAllowed, setMerchantAccessAllowed] = useState(true);
   const [addressStatus, setAddressStatus] = useState<'checking' | 'complete' | 'incomplete' | 'error'>('checking');
@@ -126,7 +132,7 @@ export function ProtectedRoute({
     return <Navigate to="/account?completeAddress=1" state={{ from: location, reason: 'profile_address_required' }} replace />;
   }
 
-  if (exclusiveRegistration && registeredBusinessRole) {
+  if (exclusiveRegistration && registeredBusinessRole && !isAuthorizedBumdesStoreRegistration) {
     const destination = registeredBusinessRole === 'merchant'
       ? '/merchant'
       : registeredBusinessRole === 'courier'
