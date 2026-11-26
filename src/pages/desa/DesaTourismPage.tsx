@@ -18,6 +18,7 @@ import { ImageUpload } from '@/components/ui/ImageUpload';
 import { TourismFilters, TourismFilterOptions } from '@/components/desa/TourismFilters';
 import { TourismLocationPickerMap } from '@/components/maps/TourismLocationPickerMap';
 import { getGoogleMapsCoordinates, isValidGoogleMapsUrl } from '@/lib/googleMapsLocation';
+import { tourismCoordinatesMatch } from '@/lib/tourismLocationPersistence';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
@@ -208,12 +209,26 @@ export default function DesaTourismPage() {
         village_id: villageId,
       };
 
+      let persistedCoordinates: { location_lat: number | string | null; location_lng: number | string | null } | null = null;
       if (editingTourism) {
-        const { error } = await supabase.from('tourism').update(tourismData).eq('id', editingTourism.id);
+        const { data, error } = await supabase.from('tourism')
+          .update(tourismData)
+          .eq('id', editingTourism.id)
+          .select('location_lat, location_lng')
+          .single();
         if (error) throw error;
+        persistedCoordinates = data;
       } else {
-        const { error } = await supabase.from('tourism').insert(tourismData);
+        const { data, error } = await supabase.from('tourism')
+          .insert(tourismData)
+          .select('location_lat, location_lng')
+          .single();
         if (error) throw error;
+        persistedCoordinates = data;
+      }
+
+      if (!tourismCoordinatesMatch(selectedLocation, persistedCoordinates)) {
+        throw new Error('Koordinat tidak tersimpan di database. Perlu terapkan migrasi 187 pada database aplikasi, lalu coba lagi.');
       }
     },
     onSuccess: () => {
