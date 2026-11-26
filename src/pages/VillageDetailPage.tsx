@@ -15,7 +15,11 @@ import {
   Calendar,
   Map as MapIcon,
   Star,
-  Clock
+  Clock,
+  ShoppingBag,
+  Package,
+  Sparkles,
+  ChevronRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -44,6 +48,7 @@ interface VillageData {
   registered_at: string | null;
   location_lat?: number | null;
   location_lng?: number | null;
+  village_category?: string | null;
 }
 
 interface MerchantData {
@@ -65,15 +70,41 @@ interface MerchantData {
   is_bumdes?: boolean | null;
 }
 
+interface VillageProduct {
+  id: string;
+  name: string;
+  description: string | null;
+  price: number;
+  image_url: string | null;
+  stock: number;
+  merchant_id: string;
+  merchant_name: string;
+  merchant_slug: string | null;
+  is_bumdes: boolean;
+}
+
+interface TourismPackage {
+  id: string;
+  name: string;
+  description: string | null;
+  image_url: string | null;
+  price: number;
+  duration_days: number;
+  min_persons: number;
+  max_persons: number;
+}
+
 export default function VillageDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [village, setVillage] = useState<VillageData | null>(null);
   const [tourisms, setTourisms] = useState<Tourism[]>([]);
   const [merchants, setMerchants] = useState<MerchantData[]>([]);
-  const [stats, setStats] = useState({ totalTourism: 0, totalMerchants: 0, totalViews: 0 });
+  const [products, setProducts] = useState<VillageProduct[]>([]);
+  const [packages, setPackages] = useState<TourismPackage[]>([]);
+  const [stats, setStats] = useState({ totalTourism: 0, totalMerchants: 0, totalProducts: 0, totalPackages: 0, totalViews: 0 });
   const [loading, setLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'tourism' | 'merchants'>('tourism');
+  const [activeTab, setActiveTab] = useState<'tourism' | 'products' | 'merchants'>('tourism');
   const [merchantCategory, setMerchantCategory] = useState('');
 
   useEffect(() => {
@@ -200,10 +231,53 @@ export default function VillageDetailPage() {
         });
         setMerchants(merchantsWithCounts);
 
+        const [productsResult, packagesResult] = await Promise.all([
+              merchantIds.length > 0
+                ? supabase
+                .from('products')
+                .select('id, name, description, price, image_url, stock, merchant_id, merchants(name, slug, is_bumdes)')
+                .in('merchant_id', merchantIds)
+                .eq('is_active', true)
+                .order('created_at', { ascending: false })
+                .limit(12)
+                : Promise.resolve({ data: [], error: null }),
+              supabase
+                .from('tourism_packages')
+                .select('id, name, description, image_url, price, duration_days, min_persons, max_persons')
+                .eq('village_id', actualId)
+                .eq('is_active', true)
+                .order('created_at', { ascending: false })
+                .limit(6),
+            ]);
+        if (productsResult.error) throw productsResult.error;
+        if (packagesResult.error) throw packagesResult.error;
+        const mappedProducts: VillageProduct[] = ((productsResult.data || []) as unknown as Array<{
+          id: string; name: string; description: string | null; price: number; image_url: string | null;
+          stock: number; merchant_id: string; merchants: { name?: string; slug?: string | null; is_bumdes?: boolean | null } | Array<{ name?: string; slug?: string | null; is_bumdes?: boolean | null }> | null;
+        }>).map((product) => {
+          const merchant = Array.isArray(product.merchants) ? product.merchants[0] : product.merchants;
+          return {
+            id: product.id,
+            name: product.name,
+            description: product.description,
+            price: Number(product.price) || 0,
+            image_url: product.image_url,
+            stock: product.stock,
+            merchant_id: product.merchant_id,
+            merchant_name: merchant?.name || 'Toko desa',
+            merchant_slug: merchant?.slug || null,
+            is_bumdes: merchant?.is_bumdes === true,
+          };
+        });
+        setProducts(mappedProducts);
+        setPackages((packagesResult.data || []) as unknown as TourismPackage[]);
+
         // Stats
         setStats({
           totalTourism: mappedTourism.length,
           totalMerchants: merchantsWithCounts.filter((merchant) => !merchant.is_bumdes).length,
+          totalProducts: mappedProducts.length,
+          totalPackages: packagesResult.data?.length || 0,
           totalViews: mappedTourism.reduce((sum, t) => sum + (t.viewCount || 0), 0),
         });
 
@@ -299,7 +373,7 @@ export default function VillageDetailPage() {
             </div>
 
             {/* Stats */}
-            <div className="flex gap-4 mt-4 pt-4 border-t border-border">
+            <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-border sm:grid-cols-5">
               <div className="flex items-center gap-2">
                 <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
                   <Mountain className="h-4 w-4 text-primary" />
@@ -316,6 +390,24 @@ export default function VillageDetailPage() {
                 <div>
                   <p className="font-bold text-foreground">{stats.totalMerchants}</p>
                   <p className="text-xs text-muted-foreground">UMKM</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center">
+                  <ShoppingBag className="h-4 w-4 text-primary" />
+                </div>
+                <div>
+                  <p className="font-bold text-foreground">{stats.totalProducts}</p>
+                  <p className="text-xs text-muted-foreground">Produk</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-full bg-secondary flex items-center justify-center">
+                  <Package className="h-4 w-4 text-muted-foreground" />
+                </div>
+                <div>
+                  <p className="font-bold text-foreground">{stats.totalPackages}</p>
+                  <p className="text-xs text-muted-foreground">Paket wisata</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -339,6 +431,24 @@ export default function VillageDetailPage() {
               </p>
             </div>
           )}
+
+          <div className="mb-4 rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/10 via-card to-card p-4 shadow-sm">
+            <div className="flex items-start gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/15 text-primary"><Sparkles className="h-5 w-5" /></div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary">Potensi Desa</p>
+                <h2 className="mt-1 text-lg font-bold text-foreground">Kenali yang bisa kamu temukan di {village.name}</h2>
+                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{village.village_category ? `Desa dengan karakter ${village.village_category.toLowerCase()} yang menawarkan pengalaman, produk, dan layanan lokal.` : 'Jelajahi wisata, produk lokal, UMKM, dan layanan warga dalam satu profil desa.'}</p>
+              </div>
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              {village.village_category && <Badge variant="secondary">{village.village_category}</Badge>}
+              <Badge variant="outline">{stats.totalTourism} destinasi</Badge>
+              <Badge variant="outline">{stats.totalProducts} produk lokal</Badge>
+              <Badge variant="outline">{stats.totalMerchants} UMKM</Badge>
+              {stats.totalPackages > 0 && <Badge variant="outline">{stats.totalPackages} paket pengalaman</Badge>}
+            </div>
+          </div>
 
           {/* Contact Info */}
           {(village.contact_name || village.contact_phone || village.contact_email) && (
@@ -412,7 +522,7 @@ export default function VillageDetailPage() {
           </div>
 
           {/* Tabs */}
-          <div className="sticky top-0 z-20 -mx-1 flex gap-2 bg-background/95 px-1 py-2 backdrop-blur-sm mb-2">
+          <div className="sticky top-0 z-20 -mx-1 grid grid-cols-3 gap-2 bg-background/95 px-1 py-2 backdrop-blur-sm mb-2">
             <Button
               variant={activeTab === 'tourism' ? 'default' : 'outline'}
               size="sm"
@@ -421,6 +531,14 @@ export default function VillageDetailPage() {
             >
               <Mountain className="h-4 w-4 mr-2" />
               Wisata ({stats.totalTourism})
+            </Button>
+            <Button
+              variant={activeTab === 'products' ? 'default' : 'outline'}
+              size="sm"
+              onClick={() => setActiveTab('products')}
+            >
+              <ShoppingBag className="h-4 w-4 mr-2" />
+              Produk ({stats.totalProducts})
             </Button>
             <Button
               variant={activeTab === 'merchants' ? 'default' : 'outline'}
@@ -436,6 +554,33 @@ export default function VillageDetailPage() {
           {/* Content based on tab */}
           {activeTab === 'tourism' && (
             <div className="space-y-3 pb-6">
+              {packages.length > 0 && (
+                <div className="rounded-2xl border border-[#d9e9f1] bg-[#f5fbfd] p-4">
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="font-semibold text-foreground">Paket pengalaman desa</h2>
+                      <p className="mt-1 text-xs text-muted-foreground">Wisata dan aktivitas lokal yang bisa direncanakan sekaligus.</p>
+                    </div>
+                    <Package className="h-5 w-5 text-[#08788b]" />
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {packages.map((item) => (
+                      <Card key={item.id} className="overflow-hidden border-[#d9e9f1] bg-white">
+                        <CardContent className="flex gap-3 p-3">
+                          <div className="h-16 w-16 shrink-0 overflow-hidden rounded-lg bg-muted">
+                            <img src={item.image_url || '/placeholder.svg'} alt={item.name} className="h-full w-full object-cover" />
+                          </div>
+                          <div className="min-w-0">
+                            <h3 className="truncate text-sm font-semibold">{item.name}</h3>
+                            <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{item.description || 'Pengalaman lokal yang dirancang oleh pengelola desa.'}</p>
+                            <p className="mt-2 text-xs font-bold text-[#08788b]">Rp {Number(item.price).toLocaleString('id-ID')} · {item.duration_days} hari</p>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                </div>
+              )}
               {tourisms.length > 0 ? (
                 tourisms.map(tourism => (
                   <TourismCard key={tourism.id} tourism={tourism} />
@@ -444,6 +589,43 @@ export default function VillageDetailPage() {
                 <div className="text-center py-8 text-muted-foreground">
                   Belum ada wisata terdaftar
                 </div>
+              )}
+            </div>
+          )}
+
+          {activeTab === 'products' && (
+            <div className="space-y-3 pb-6">
+              <div className="rounded-xl border border-primary/20 bg-primary/5 p-4">
+                <h2 className="font-semibold text-foreground">Produk desa</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Temukan produk unggulan BUMDes dan UMKM lokal. Kanal BUMDes ditampilkan sebagai etalase kolektif, sementara produk warga tetap punya ruangnya sendiri.</p>
+              </div>
+              {products.length > 0 ? (
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {products.map((product) => (
+                    <Link key={product.id} to={`/product/${product.id}`} className="group">
+                      <Card className="h-full overflow-hidden transition-shadow hover:shadow-md">
+                        <CardContent className="flex gap-3 p-3">
+                          <div className="h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-muted">
+                            <img src={product.image_url || '/placeholder.svg'} alt={product.name} className="h-full w-full object-cover transition-transform group-hover:scale-105" />
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <h3 className="line-clamp-2 text-sm font-semibold text-foreground">{product.name}</h3>
+                              <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+                            </div>
+                            <p className="mt-1 line-clamp-1 text-xs text-muted-foreground">{product.merchant_name}</p>
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                              <span className="text-sm font-bold text-primary">Rp {product.price.toLocaleString('id-ID')}</span>
+                              {product.is_bumdes && <Badge className="border-none bg-primary/10 text-[10px] text-primary">BUMDes</Badge>}
+                            </div>
+                          </div>
+                        </CardContent>
+                      </Card>
+                    </Link>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed p-8 text-center text-sm text-muted-foreground">Belum ada produk publik dari desa ini.</div>
               )}
             </div>
           )}
