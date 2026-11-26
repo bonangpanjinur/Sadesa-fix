@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
 import { ArrowUpDown, List, Map as MapIcon, MapPin, Search, SlidersHorizontal, X } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
@@ -174,26 +175,29 @@ export default function TourismPage() {
                 type="button"
                 aria-pressed={sortMode === 'popular'}
                 onClick={() => { setSortMode('popular'); setRadius('all'); }}
-                className={cn('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition', sortMode === 'popular' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+                className={cn('relative shrink-0 overflow-hidden rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-[border-color,color,transform] duration-200 active:scale-95', sortMode === 'popular' ? 'border-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
               >
-                Terpopuler
+                {sortMode === 'popular' && <motion.span layoutId="tourism-quick-filter-active" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute inset-0 rounded-full bg-[#0b7549]" />}
+                <span className="relative z-10">Terpopuler</span>
               </button>
               <button
                 type="button"
                 aria-pressed={sortMode === 'nearest'}
                 disabled={!hasGpsLocation}
                 onClick={() => { setSortMode('nearest'); setRadius('all'); }}
-                className={cn('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-45', sortMode === 'nearest' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+                className={cn('relative shrink-0 overflow-hidden rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-[border-color,color,transform] duration-200 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45', sortMode === 'nearest' ? 'border-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
               >
-                Terdekat
+                {sortMode === 'nearest' && <motion.span layoutId="tourism-quick-filter-active" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute inset-0 rounded-full bg-[#0b7549]" />}
+                <span className="relative z-10">Terdekat</span>
               </button>
               <button
                 type="button"
                 aria-pressed={sortMode === 'newest'}
                 onClick={() => { setSortMode('newest'); setRadius('all'); }}
-                className={cn('shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition', sortMode === 'newest' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
+                className={cn('relative shrink-0 overflow-hidden rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-[border-color,color,transform] duration-200 active:scale-95', sortMode === 'newest' ? 'border-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0] hover:text-[#0b7549]')}
               >
-                Terbaru
+                {sortMode === 'newest' && <motion.span layoutId="tourism-quick-filter-active" transition={{ type: 'spring', stiffness: 420, damping: 32 }} className="absolute inset-0 rounded-full bg-[#0b7549]" />}
+                <span className="relative z-10">Terbaru</span>
               </button>
             </div>
 
