@@ -80,12 +80,17 @@ interface Category {
   icon: string | null;
 }
 
+interface MerchantProductsWorkspaceProps {
+  embedded?: boolean;
+  merchantIdOverride?: string;
+}
+
 const defaultForm: ProductForm = {
   name: '', description: '', price: '', stock: '0', shipping_weight_kg: '1', category: '', image_url: null, is_active: true, is_promo: false,
 };
 
 
-export default function MerchantProductsPage() {
+export function MerchantProductsWorkspace({ embedded = false, merchantIdOverride }: MerchantProductsWorkspaceProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { merchantId: guardMerchantId, loading: guardLoading } = useMerchantGuard();
@@ -100,7 +105,7 @@ export default function MerchantProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const merchantId = guardMerchantId;
+  const merchantId = merchantIdOverride ?? guardMerchantId;
 
   // Fetch categories
   const { data: categories = [] } = useQuery<Category[]>({
@@ -151,7 +156,7 @@ export default function MerchantProductsPage() {
         promo: promoRes.count || 0,
       };
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
     staleTime: 60_000,
   });
 
@@ -214,7 +219,7 @@ export default function MerchantProductsPage() {
         total: count || 0,
       };
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
     staleTime: 60_000,
   });
 
@@ -237,14 +242,14 @@ export default function MerchantProductsPage() {
         .filter((row) => !row.image_url?.trim() && !galleryProductIds.has(row.id))
         .map((row) => ({ id: row.id, name: row.name }));
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
     staleTime: 60_000,
   });
 
   const products = productsPage.rows;
   const totalProducts = productsPage.total;
   const totalPages = Math.max(1, Math.ceil(totalProducts / PAGE_SIZE));
-  const loading = guardLoading || productsLoading;
+  const loading = (!merchantIdOverride && guardLoading) || productsLoading;
 
   useEffect(() => {
     setCurrentPage((page) => Math.min(page, totalPages));
@@ -481,8 +486,9 @@ export default function MerchantProductsPage() {
     setFormErrors(previous => ({ ...previous, category: '' }));
   };
 
-  return (
-    <MerchantLayout title="Katalog Produk" subtitle="Sumber katalog untuk marketplace dan POS">
+  const content = (
+    <>
+      <MerchantLayout title="Katalog Produk" subtitle="Sumber katalog untuk marketplace dan POS">
       <div className="mb-4 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <Package className="h-5 w-5 text-primary" />
@@ -728,6 +734,12 @@ export default function MerchantProductsPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </MerchantLayout>
+      </MerchantLayout>
+    </>
   );
+  return embedded ? content : content;
+}
+
+export default function MerchantProductsPage() {
+  return <MerchantProductsWorkspace />;
 }

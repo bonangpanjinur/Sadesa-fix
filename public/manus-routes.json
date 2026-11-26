@@ -1015,6 +1015,18 @@
     {
       "path": "/services/provider/register",
       "title": "Daftar Penyedia Jasa"
+    },
+    {
+      "path": "/bumdes/admin",
+      "title": "Admin BUMDes"
+    },
+    {
+      "path": "/bumdes/admin/products",
+      "title": "Produk BUMDes"
+    },
+    {
+      "path": "/bumdes/admin/orders",
+      "title": "Pesanan BUMDes"
     }
   ]
 }

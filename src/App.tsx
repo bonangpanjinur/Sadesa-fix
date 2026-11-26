@@ -70,6 +70,7 @@ const VillageDetailPage = lazy(() => import("./pages/VillageDetailPage"));
 const MerchantSlugResolver = lazy(() => import("./pages/MerchantSlugResolver"));
 const ShopsPage = lazy(() => import("./pages/ShopsPage"));
 const BumdesDirectoryPage = lazy(() => import("./pages/BumdesDirectoryPage"));
+const BumdesAdminPage = lazy(() => import("./pages/bumdes/BumdesAdminPage"));
 const InstallPage = lazy(() => import("./pages/InstallPage"));
 const HelpPage = lazy(() => import("./pages/HelpPage"));
 const AboutPage = lazy(() => import("./pages/AboutPage"));
@@ -566,6 +567,9 @@ const App = () => (
               <Route path="/merchant/:slugOrId" element={<MerchantSlugResolver />} />
               <Route path="/shops" element={<ShopsPage />} />
               <Route path="/bumdes" element={<BumdesDirectoryPage />} />
+              <Route path="/bumdes/admin" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
+              <Route path="/bumdes/admin/products" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
+              <Route path="/bumdes/admin/orders" element={<ProtectedRoute><BumdesAdminPage /></ProtectedRoute>} />
               <Route path="/search" element={<SearchResultsPage />} />
               <Route path="/auth" element={<AuthPage />} />
               {/* T-04: Redirect alias URL login yang umum */}
