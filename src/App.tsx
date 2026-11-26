@@ -289,6 +289,7 @@ function LegacyPOSRedirect() {
 const DesaDashboardPage = lazy(() => import("./pages/desa/DesaDashboardPage"));
 const DesaChatPage = lazy(() => import("./pages/desa/DesaChatPage"));
 const DesaMerchantPage = lazy(() => import("./pages/desa/DesaMerchantPage"));
+const DesaBumdesPage = lazy(() => import("./pages/desa/DesaBumdesPage"));
 const DesaTourismPage = lazy(() => import("./pages/desa/DesaTourismPage"));
 const DesaEkonomiPage = lazy(() => import("./pages/desa/DesaEkonomiPage"));
 const DesaEventPage = lazy(() => import("./pages/desa/DesaEventPage"));
@@ -1422,6 +1423,26 @@ const App = () => (
               <Route path="/desa/donasi" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaDonasiPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/orders" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/products" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/stores" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPage />
                 </ProtectedRoute>
               } />
               {/* P1.4: Verifikasi merchant oleh admin desa */}
