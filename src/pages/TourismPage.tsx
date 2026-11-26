@@ -303,7 +303,7 @@ export default function TourismPage() {
                 <div className="space-y-2.5">
                   <div>
                     <p className="text-[10px] font-bold uppercase tracking-wide text-[#718077]">Lokasi</p>
-                    <p className="mt-0.5 text-[10px] text-[#87938a]">Pilih provinsi, lalu persempit ke kabupaten/kota dan kecamatan.</p>
+                    <p className="mt-0.5 text-[10px] text-[#87938a]">Pilih provinsi atau langsung cari kabupaten/kota; kecamatan dan desa mempersempit hasil.</p>
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div className="min-w-0 space-y-1">
@@ -332,8 +332,9 @@ export default function TourismPage() {
                         placeholder="Semua kabupaten/kota"
                         searchPlaceholder="Cari kabupaten/kota..."
                         value={selectedRegency}
-                        options={locationOptions.regencies.map((value) => ({ value, label: value }))}
-                        disabled={loading || !selectedProvince || locationOptions.regencies.length === 0}
+                        displayValue={locationOptions.regencies.find((option) => option.value === selectedRegency)?.label}
+                        options={locationOptions.regencies}
+                        disabled={loading || locationOptions.regencies.length === 0}
                         onChange={(value) => {
                           if (value !== selectedRegency) {
                             setSelectedRegency(value);
@@ -350,7 +351,8 @@ export default function TourismPage() {
                         placeholder="Semua kecamatan"
                         searchPlaceholder="Cari kecamatan..."
                         value={selectedDistrict}
-                        options={locationOptions.districts.map((value) => ({ value, label: value }))}
+                        displayValue={locationOptions.districts.find((option) => option.value === selectedDistrict)?.label}
+                        options={locationOptions.districts}
                         disabled={loading || !selectedRegency || locationOptions.districts.length === 0}
                         onChange={(value) => {
                           if (value !== selectedDistrict) {
