@@ -43,6 +43,7 @@ describe('Sprint 5 rental and schedule safety contract', () => {
     expect(implementationPlan).toContain('Booking hold dengan expiry');
     expect(implementationPlan).toContain('Deposit terpisah dari harga jasa');
     expect(implementationPlan).toContain('Foto/kondisi saat handover');
+    expect(implementationPlan).toContain('`returned_at`, kondisi akhir, dan bukti return');
     expect(implementationPlan).toContain('Perhitungan late fee server-side');
     expect(implementationPlan).toContain('Release/refund deposit');
     expect(implementationPlan).toContain('Cancellation dan no-show policy');
