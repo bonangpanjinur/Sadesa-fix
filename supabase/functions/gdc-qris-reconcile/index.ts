@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
+import { reconcileMarketplacePayment } from "../_shared/gdcMarketplaceSettlement.ts";
 
 const QUERY_PATH = "/v1.0/qr/qr-mpm-query";
 type Payment = {
@@ -68,51 +69,40 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
     }
     throw error;
   }
-  if (queried.latestTransactionStatus === "00") {
-    const paidAmount = amount(queried.amount);
-    if (!queried.amount || (queried.amount as { currency?: unknown }).currency !== "IDR" || paidAmount !== Math.round(Number(payment.amount) * 100)) {
-      const { error: markerError } = await admin.from("gdc_qris_mpm_payments")
-        .update({ error_code: RECONCILIATION_MISMATCH_FLAG, updated_at: new Date().toISOString() })
-        .eq("order_id", payment.order_id).in("status", ["PENDING", "EXPIRED"]);
-      if (markerError) throw markerError;
-      throw new Error("GDC amount mismatch");
-    }
-    const { error: settleError } = await admin.rpc("settle_gdc_qris_mpm_payment", {
-      p_order_id: payment.order_id,
-      p_partner_reference_no: payment.partner_reference_no,
-      p_reference_no: payment.reference_no,
-      p_external_id: payment.provider_external_id,
-      p_currency: "IDR",
-      p_paid_amount: Number(payment.amount),
-      p_paid_at: typeof queried.paidTime === "string" ? queried.paidTime : null,
-    });
-    if (!settleError) {
-      const settledAt = new Date().toISOString();
-      await recordGdcSettlementAudit(admin, { orderId: payment.order_id, paymentId: payment.id, partnerReferenceNo: payment.partner_reference_no, referenceNo: payment.reference_no, externalId: payment.provider_external_id, requestedAmount: Number(payment.amount), providerAmount: paidAmount! / 100, currency: "IDR", responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: typeof queried.paidTime === "string" ? queried.paidTime : null, settledAt, source: "reconcile", result: "SETTLED" });
-      const { data: event, error: eventError } = await admin.from("financial_transaction_events")
-        .select("id").eq("source_table", "gdc_qris_mpm_payments").eq("source_id", payment.id)
+  const outcome = await reconcileMarketplacePayment(payment, queried, {
+    settle: async (params) => admin.rpc("settle_gdc_qris_mpm_payment", params),
+    markForReview: async (row, errorCode) => {
+      const values: Record<string, unknown> = { error_code: errorCode, updated_at: new Date().toISOString() };
+      if (errorCode === PAID_AFTER_EXPIRY_FLAG) values.provider_response_code = "00";
+      const update = admin.from("gdc_qris_mpm_payments").update(values).eq("order_id", row.order_id);
+      const { error } = errorCode === PAID_AFTER_EXPIRY_FLAG
+        ? await update.eq("status", "EXPIRED")
+        : await update.in("status", ["PENDING", "EXPIRED"]);
+      if (error) throw error;
+    },
+    markFailed: async (row) => {
+      const { error } = await admin.from("gdc_qris_mpm_payments")
+        .update({ status: "FAILED", provider_response_code: "06", updated_at: new Date().toISOString() })
+        .eq("order_id", row.order_id).eq("status", "PENDING");
+      if (error) throw error;
+    },
+    findSettledFinancialEvent: async (paymentId) => {
+      const { data: event, error } = await admin.from("financial_transaction_events")
+        .select("id").eq("source_table", "gdc_qris_mpm_payments").eq("source_id", paymentId)
         .eq("event_status", "SETTLED").limit(1).maybeSingle();
-      if (eventError) throw eventError;
-      if (event?.id) {
-        const { error: creditError } = await admin.rpc("post_qris_merchant_credit", { p_event_id: event.id });
-        if (creditError) throw creditError;
-      }
-      return "settled";
-    }
-    await recordGdcSettlementAudit(admin, { orderId: payment.order_id, paymentId: payment.id, partnerReferenceNo: payment.partner_reference_no, referenceNo: payment.reference_no, externalId: payment.provider_external_id, requestedAmount: Number(payment.amount), providerAmount: paidAmount! / 100, currency: "IDR", responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: typeof queried.paidTime === "string" ? queried.paidTime : null, source: "reconcile", result: "FAILED", errorCode: "SETTLEMENT_REJECTED" });
-    // 22023 = order no longer eligible (cancelled/expired/refunded) while the provider reports money received.
-    if (payment.status === "EXPIRED" && settleError.code === "22023") {
-      await admin.from("gdc_qris_mpm_payments").update({ error_code: PAID_AFTER_EXPIRY_FLAG, provider_response_code: "00", updated_at: new Date().toISOString() }).eq("order_id", payment.order_id).eq("status", "EXPIRED");
-      console.error("GDC payment received after order became ineligible; manual refund review required", { orderId: payment.order_id });
-      return "flagged";
-    }
-    throw settleError;
+      if (error) throw error;
+      return event?.id || null;
+    },
+    postMerchantCredit: async (eventId) => {
+      const { error } = await admin.rpc("post_qris_merchant_credit", { p_event_id: eventId });
+      if (error) throw error;
+    },
+    recordAudit: (event) => recordGdcSettlementAudit(admin, event),
+  });
+  if (outcome === "flagged") {
+    console.error("GDC payment received after order became ineligible; manual refund review required", { orderId: payment.order_id });
   }
-  if (queried.latestTransactionStatus === "06" && payment.status === "PENDING") {
-    await admin.from("gdc_qris_mpm_payments").update({ status: "FAILED", provider_response_code: "06", updated_at: new Date().toISOString() }).eq("order_id", payment.order_id).eq("status", "PENDING");
-    return "failed";
-  }
-  return "pending";
+  return outcome;
 }
 
 async function reconcileServiceOne(admin: ReturnType<typeof createClient>, payment: ServicePayment): Promise<Outcome> {

@@ -6,6 +6,7 @@ const worker = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-
 const checkout = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const shared = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
 const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
+const settlementRuntime = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcMarketplaceSettlement.ts'), 'utf8');
 const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/147_20261121112000_gdc_qris_mpm_worker_schedule.sql'), 'utf8');
 const settlementMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/149_20261121123000_gdc_qris_mpm_settlement_lifecycle.sql'), 'utf8');
 const webhookMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/199_20261127203000_gdc_qris_mpm_webhook.sql'), 'utf8');
@@ -20,10 +21,11 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('queries GDC in bounded batches and settles through the canonical RPC', () => {
     expect(worker).toContain('QUERY_PATH = "/v1.0/qr/qr-mpm-query"');
     expect(worker).toContain('.limit(20)');
-    expect(worker).toContain('settle_gdc_qris_mpm_payment');
-    expect(worker).toContain('p_external_id: payment.provider_external_id');
+    expect(worker).toContain('admin.rpc("settle_gdc_qris_mpm_payment", params)');
+    expect(worker).toContain('reconcileMarketplacePayment(payment, queried');
+    expect(settlementRuntime).toContain('p_external_id: payment.provider_external_id');
     expect(worker).toContain('provider_external_id, reference_no');
-    expect(worker).toContain('p_currency: "IDR"');
+    expect(settlementRuntime).toContain('p_currency: "IDR"');
     expect(worker).toContain('setTimeout(resolve, 100)');
   });
 
@@ -73,7 +75,7 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).toContain('.eq("status", "EXPIRED")');
     expect(worker).toContain('LATE_PAYMENT_WINDOW_HOURS = 24');
     expect(worker).toContain('PAID_AFTER_EXPIRY_NEEDS_REVIEW');
-    expect(worker).toContain('settleError.code === "22023"');
+    expect(settlementRuntime).toContain('settleError.code === "22023"');
     // A late payment must never be settled outside the canonical RPC.
     expect(worker).not.toMatch(/orders["']\)\.update\(\{[^}]*payment_status/);
   });
@@ -81,10 +83,10 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('marks provider identity and amount mismatches for review without forcing settlement', () => {
     expect(worker).toContain('GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW');
     expect(worker).toContain('.in("status", ["PENDING", "EXPIRED"])');
-    expect(worker).toContain('GDC amount mismatch');
+    expect(settlementRuntime).toContain('GDC amount mismatch');
     expect(worker).toContain('GDC service payment amount mismatch');
     expect(worker).toContain('p_currency: "IDR"');
-    expect(worker).toContain('if (!settleError)');
+    expect(settlementRuntime).toContain('if (!settleError)');
     expect(worker).not.toContain('status: "NEEDS_REVIEW"');
   });
 

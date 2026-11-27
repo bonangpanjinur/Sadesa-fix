@@ -243,7 +243,7 @@ Catat minimal:
 
 ### P2.2 Tambahkan metric operasional
 
-**Status source:** tabel `gdc_qris_reconcile_runs` menyimpan outcome, duration, counts, dan kategori error worker; response worker membedakan `OK`, `PARTIAL`, dan `FAILED`. Metric notification queue, dashboard admin, alert delivery, serta bukti scheduler runtime masih belum tersedia.
+**Status source dan tes:** tabel `gdc_qris_reconcile_runs` menyimpan outcome, duration, counts, dan kategori error worker; response worker membedakan `OK`, `PARTIAL`, dan `FAILED`. Jalur pemrosesan settlement marketplace sekarang punya enam skenario runtime lokal/mock tanpa koneksi provider/database. Metric notification queue, dashboard admin, alert delivery, serta bukti scheduler runtime masih belum tersedia.
 
 Metric yang disarankan:
 
@@ -402,7 +402,8 @@ Minta dokumentasi resmi berikut:
 1. [x] Tambahkan tabel audit settlement dan pencatatan source-level untuk polling, reconcile, serta webhook handler; migration diterapkan ke production dan ACL append-only diverifikasi read-only.
 2. [ ] Tambahkan metric worker dan notification queue (metric reconcile worker sudah ditambahkan; queue masih terbuka).
 3. [ ] Tambahkan dashboard/alert admin.
-4. [ ] Uji simulasi provider timeout dan worker failure.
+4. [x] Uji jalur settlement runtime lokal/mock untuk sukses, amount/currency mismatch, order expired yang ditolak RPC, error RPC, provider failed/pending, dan event kredit yang tidak ada (tanpa jaringan atau DB nyata).
+5. [ ] Uji provider timeout, worker failure, serta settlement end-to-end pada staging terpisah; runtime production tidak diuji.
 
 ### Fase 5 — Webhook resmi GDC
 

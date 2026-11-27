@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/200_20261127210000_gdc_qris_mpm_observability.sql'), 'utf8');
 const worker = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-reconcile/index.ts'), 'utf8');
+const settlementRuntime = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcMarketplaceSettlement.ts'), 'utf8');
 const audit = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcAudit.ts'), 'utf8');
 const polling = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
@@ -30,7 +31,7 @@ describe('GDC QRIS observability contract', () => {
     expect(audit).not.toContain('JSON.stringify');
     expect(worker).toContain('recordGdcSettlementAudit');
     expect(polling).toContain("source: 'polling'");
-    expect(worker).toContain('source: "reconcile"');
+    expect(settlementRuntime).toContain('source: "reconcile"');
     expect(webhook).toContain('source: "webhook"');
     expect(webhook).toContain('recordGdcSettlementAudit');
     expect(worker).toContain('gdc_qris_reconcile_runs');
