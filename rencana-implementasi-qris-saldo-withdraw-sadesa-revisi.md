@@ -2,7 +2,7 @@
 
 **Status dokumen:** Fase 0–8 selesai pada level source/contract/operational-readiness sesuai scope implementasi; validasi runtime GDC sandbox/staging, scheduler monitoring, dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/Sadesa-fix`
-**Branch/commit audit:** `main` / `0de10dcb`
+**Branch/commit audit:** `main` / `2908bd13`
 **Tanggal audit:** 27 November 2026
 
 **Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk lifecycle withdrawal yang terhubung ke submit/reconcile GDC. Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk fallback rekonsiliasi Transaction History List/Detail. Fase 8 — **OPERATIONAL READINESS SOURCE/CONTRACT SELESAI; AKTIVASI BELUM** untuk runbook activation, monitoring queue, dan prosedur `NEEDS_REVIEW`. Runtime provider/staging, scheduler monitoring, dan seluruh activation gate tetap belum dijalankan.
@@ -259,7 +259,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Fase 5: `gdcBalanceInquiry.contract.test.ts` dan `gdcBankCatalog.contract.test.ts` — **2 file, 7/7 test lulus**.
 - Fase 6: `gdcPayoutAdapter.contract.test.ts`, `gdcPayoutSandbox.test.ts`, `payoutOperationsSafetyMigration.contract.test.ts`, dan `payoutUiMigration.contract.test.ts` — **4 file, 35/35 test lulus**.
 - Fase 7: `gdcPayoutHistory.contract.test.ts` — **1 file, 4/4 test lulus**.
-- Total validasi terpisah Fase 5–7 — **7 file, 46/46 test lulus**. Working tree bersih dan `HEAD` sama dengan `origin/main` pada `2c96fc39`.
+- Total validasi terpisah Fase 5–7 — **7 file, 46/46 test lulus**. Working tree bersih dan `HEAD` sama dengan `origin/main` pada `2c96fc39` sebelum artefak Fase 8 ditambahkan.
 - Validasi ini membuktikan kontrak source/migration/UI dan helper lokal. Uji runtime terhadap endpoint provider GDC sandbox/staging, credential, signature, response nyata, serta activation gate belum dilakukan.
 
 ### Fase 8 — Production activation dan monitoring — **OPERATIONAL READINESS SOURCE/CONTRACT SELESAI; AKTIVASI BELUM**
@@ -281,7 +281,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Runbook `docs/operations/gdc-payout-activation-runbook.md` ditambahkan dengan urutan gate bertahap, checklist evidence, indikator monitoring, query agregat admin/DBA, prosedur `NEEDS_REVIEW`, rollback, dan stop conditions.
 - Runbook secara eksplisit melarang automatic resubmit, credit ledger QRIS kedua, bypass database guard, dan pembukaan seluruh gate sekaligus.
 - Contract test `src/test/payoutPhase8Activation.contract.test.ts` memastikan tiga gate database default `false`, submit membutuhkan `GDC_PAYOUT_SUBMIT_ENABLED=true`, live production membutuhkan `GDC_PAYOUT_LIVE_APPROVED=true`, serta monitoring/runbook mencakup mismatch, unresolved status, reconciliation age, dan safe review flow.
-- Contract test Fase 8 lulus **4/4**. Tidak ada gate, credential, scheduler, alert channel, atau provider runtime yang diaktifkan oleh perubahan ini.
+- Contract test Fase 8 lulus **4/4**; regression suite gabungan Fase 5–8 lulus **8 file, 50/50 test**. Production build lulus; lint lulus tanpa error dengan 4 warning Fast Refresh lama pada artifact mockup. Tidak ada gate, credential, scheduler, alert channel, atau provider runtime yang diaktifkan oleh perubahan ini.
 - Production activation tetap tertunda sampai evidence sandbox/staging, konfigurasi environment, approval Finance, scheduler/alert channel, dan owner on-call tersedia.
 
 ## 5. Komponen yang tidak boleh dibuat ulang
