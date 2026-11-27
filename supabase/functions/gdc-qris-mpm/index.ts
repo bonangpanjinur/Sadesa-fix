@@ -18,6 +18,7 @@ const corsHeaders = {
   "Vary": "Origin",
 };
 interface PaymentRow {
+  id: string;
   order_id: string;
   merchant_id: string;
   partner_reference_no: string;
@@ -491,6 +492,7 @@ async function processRequest(req: Request): Promise<Response> {
         console.error('GDC payment amount mismatch', { orderId: order.id, hasAmount: paidAmount !== null });
         return json({ error: 'Nominal pembayaran tidak cocok. Status memerlukan pemeriksaan admin.' }, 409, req);
       }
+      const queriedAt = new Date().toISOString();
       const { data: settled, error: settleError } = await admin.rpc('settle_gdc_qris_mpm_payment', {
         p_order_id: order.id,
         p_partner_reference_no: existingPayment.partner_reference_no,
@@ -500,6 +502,7 @@ async function processRequest(req: Request): Promise<Response> {
         p_paid_amount: paidAmount,
         p_paid_at: queried.paidTime || null,
       });
+      await recordGdcSettlementAudit(admin, { orderId: order.id, paymentId: existingPayment.id || null, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: Number(existingPayment.amount), providerAmount: paidAmount, currency: 'IDR', responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime || null, queriedAt, settledAt: settleError ? null : new Date().toISOString(), source: 'polling', result: settleError ? 'FAILED' : settled?.duplicate ? 'DUPLICATE' : 'SETTLED', errorCode: settleError ? 'SETTLEMENT_REJECTED' : null });
       if (settleError) {
         console.error('GDC payment settlement failed', { code: settleError.code || null, orderId: order.id });
         return json({ error: 'Pembayaran terdeteksi tetapi belum dapat direkonsiliasi. Hubungi admin.' }, 503, req);

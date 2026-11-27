@@ -39,7 +39,7 @@ Status item lanjutan berdasarkan source dan contract test repository:
 - [x] Menambahkan countdown dan state pembayaran yang lebih jelas pada halaman pembayaran.
 - [x] Menampilkan waktu pembayaran pada seluruh halaman order buyer dan merchant.
 - [x] Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi serta peringatan agar tidak membayar ulang.
-- [ ] Menambahkan audit log settlement marketplace yang lengkap sesuai field P2.1.
+- [x] Menambahkan audit log settlement marketplace sesuai field P2.1 pada jalur polling, reconcile, dan webhook handler (source-level; belum diverifikasi di runtime).
 - [ ] Mengintegrasikan webhook resmi GDC; handler legacy tetap disabled sampai kontrak callback resmi diverifikasi.
 
 > Status di atas adalah status code-level. Migration, scheduler, credential provider, transaksi sandbox, dan UAT staging/production belum dianggap selesai hanya karena source dan test repository tersedia.
@@ -213,6 +213,8 @@ Status pembayaran yang disarankan:
 
 ### P2.1 Tambahkan audit log settlement
 
+**Status source (27 November 2026):** migration `200_20261127210000_gdc_qris_mpm_observability.sql` menambahkan audit append-only dengan field di bawah; polling, reconcile, dan handler webhook menulis hasil settlement melalui helper dengan error code allow-list. Belum diterapkan/diuji di project remote.
+
 Catat minimal:
 
 - `order_id`;
@@ -240,6 +242,8 @@ Catat minimal:
 - Gunakan retention policy sesuai kebutuhan operasional.
 
 ### P2.2 Tambahkan metric operasional
+
+**Status source:** tabel `gdc_qris_reconcile_runs` menyimpan outcome, duration, counts, dan kategori error worker; response worker membedakan `OK`, `PARTIAL`, dan `FAILED`. Metric notification queue, dashboard admin, alert delivery, serta bukti scheduler runtime masih belum tersedia.
 
 Metric yang disarankan:
 
@@ -395,10 +399,10 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 4 — Observability
 
-1. Tambahkan audit log settlement.
-2. Tambahkan metric worker dan notification queue.
-3. Tambahkan dashboard/alert admin.
-4. Uji simulasi provider timeout dan worker failure.
+1. [x] Tambahkan tabel audit settlement dan pencatatan source-level untuk polling, reconcile, serta webhook handler (migration belum diterapkan).
+2. [ ] Tambahkan metric worker dan notification queue (metric reconcile worker sudah ditambahkan; queue masih terbuka).
+3. [ ] Tambahkan dashboard/alert admin.
+4. [ ] Uji simulasi provider timeout dan worker failure.
 
 ### Fase 5 — Webhook resmi GDC
 
@@ -427,8 +431,8 @@ Sebuah perubahan dianggap selesai apabila:
 - [x] Duplicate settlement tidak mengubah hasil menjadi tidak konsisten.
 - [x] Amount mismatch ditolak dan dicatat sebagai mismatch untuk review.
 - [x] Payment after expiry ditolak dan dicatat untuk review.
-- [ ] Worker rekonsiliasi memiliki log dan monitoring.
-- [ ] Audit log tidak menyimpan secret provider.
+- [ ] Worker rekonsiliasi memiliki log dan monitoring runtime (source-level run metrics tersedia; scheduler/alert remote belum diverifikasi).
+- [x] Audit log tidak menyimpan secret provider pada source/schema contract (runtime belum diverifikasi).
 - [x] Semua test terkait yang dijalankan untuk perubahan ini lulus.
 - [x] Build production lulus.
 - [x] Bootstrap dan migration validation lulus.

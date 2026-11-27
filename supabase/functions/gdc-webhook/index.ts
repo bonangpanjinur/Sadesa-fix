@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
+import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -175,15 +176,18 @@ async function handle(req: Request): Promise<Response> {
       return reply(SUCCESS_CODE, "Successful");
     }
 
-    const { error: settlementError } = await admin.rpc("settle_gdc_qris_mpm_payment", {
+    const queriedAt = new Date().toISOString();
+    const providerAmount = paidAmountMinor! / 100;
+    const { data: settlementResult, error: settlementError } = await admin.rpc("settle_gdc_qris_mpm_payment", {
       p_order_id: payment.order_id,
       p_partner_reference_no: payment.partner_reference_no,
       p_reference_no: payment.reference_no,
       p_external_id: payment.provider_external_id,
       p_currency: payment.currency,
-      p_paid_amount: paidAmountMinor! / 100,
+      p_paid_amount: providerAmount,
       p_paid_at: callback.additionalInfo.paymentDate,
     });
+    await recordGdcSettlementAudit(admin, { orderId: payment.order_id, paymentId: payment.id, partnerReferenceNo: payment.partner_reference_no, referenceNo: payment.reference_no, externalId: payment.provider_external_id, requestedAmount: Number(payment.amount), providerAmount, currency: payment.currency, responseCode: null, transactionStatus: callback.latestTransactionStatus, providerPaidAt: callback.additionalInfo.paymentDate, queriedAt, settledAt: settlementError ? null : new Date().toISOString(), source: "webhook", result: settlementError ? "FAILED" : settlementResult?.duplicate ? "DUPLICATE" : "SETTLED", errorCode: settlementError ? "SETTLEMENT_REJECTED" : null });
     if (settlementError) throw settlementError;
     await postMerchantCredit(admin, payment.id);
     await setEventStatus(admin, webhookEvent!.id, "SETTLED");
