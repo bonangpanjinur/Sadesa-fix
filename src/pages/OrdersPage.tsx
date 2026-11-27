@@ -286,6 +286,7 @@ const OrdersPage = () => {
   const [ratingOrder, setRatingOrder] = useState<{ id: string; orderNumber: string; courierId: string; courierName: string } | null>(null);
   const [recentlyPaidOrderIds, setRecentlyPaidOrderIds] = useState<Set<string>>(() => new Set());
   const recentlyPaidTimers = useRef<Map<string, number>>(new Map());
+  const [buyerRealtimeStatus, setBuyerRealtimeStatus] = useState<'connecting' | 'live' | 'reconnecting' | 'offline'>('connecting');
   const navigate = useNavigate();
   const { orderId: orderIdFromPath } = useParams<{ orderId: string }>();
   const reorder = useReorder();
@@ -436,9 +437,26 @@ const OrdersPage = () => {
           } : prev);
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setBuyerRealtimeStatus('live');
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setBuyerRealtimeStatus('reconnecting');
+        } else if (status === 'CLOSED') {
+          setBuyerRealtimeStatus('offline');
+        }
+      });
     return () => { supabase.removeChannel(channel); };
   }, [user, queryClient, highlightRecentlyPaid]);
+
+  // Keep the order list fresh when realtime is reconnecting or unavailable.
+  useEffect(() => {
+    if (!user || buyerRealtimeStatus === 'live') return;
+    const fallbackInterval = window.setInterval(() => {
+      void refetch();
+    }, 15_000);
+    return () => window.clearInterval(fallbackInterval);
+  }, [buyerRealtimeStatus, refetch, user]);
 
   // Keep ride entries in the combined order history fresh while a ride is active.
   useEffect(() => {
@@ -554,6 +572,11 @@ const OrdersPage = () => {
             {activeOrderCount > 0 && (
               <p className="text-xs text-muted-foreground">
                 {activeOrderCount} pesanan aktif
+              </p>
+            )}
+            {buyerRealtimeStatus !== 'live' && (
+              <p className="text-[11px] text-amber-700" role="status">
+                {buyerRealtimeStatus === 'offline' ? 'Realtime terputus' : 'Menyambungkan realtime'}; daftar diperbarui otomatis.
               </p>
             )}
           </div>

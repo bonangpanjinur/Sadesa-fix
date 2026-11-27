@@ -64,14 +64,14 @@ export function useRealtimeOrders({
   useEffect(() => { onNewOrderRef.current = onNewOrder; }, [onNewOrder]);
   useEffect(() => { onOrderUpdateRef.current = onOrderUpdate; }, [onOrderUpdate]);
 
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async (showLoading = true) => {
     if (!merchantId) {
       setLoading(false);
       return;
     }
 
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const { data, error } = await supabase
         .from('orders')
         .select('id, buyer_id, status, payment_status, payment_method, payment_paid_at, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
@@ -89,13 +89,24 @@ export function useRealtimeOrders({
       console.error('Error fetching orders:', error);
       toast.error('Gagal memuat pesanan');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, [merchantId]);
 
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  // Realtime is an acceleration path, not the only source of freshness. When
+  // the channel is reconnecting/offline, refresh silently so payment changes
+  // and newly paid orders still appear without a manual reload.
+  useEffect(() => {
+    if (!merchantId || realtimeStatus === 'live') return;
+    const fallbackInterval = window.setInterval(() => {
+      void fetchOrders(false);
+    }, 15_000);
+    return () => window.clearInterval(fallbackInterval);
+  }, [fetchOrders, merchantId, realtimeStatus]);
 
   const loadMore = useCallback(async () => {
     if (!merchantId || loadingMore || !hasMore || orders.length === 0) return;
@@ -172,7 +183,15 @@ export function useRealtimeOrders({
           onOrderUpdateRef.current?.(updatedOrder, previousOrder);
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setRealtimeStatus('live');
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setRealtimeStatus('reconnecting');
+        } else if (status === 'CLOSED') {
+          setRealtimeStatus('offline');
+        }
+      });
 
     return () => {
       supabase.removeChannel(channel);
