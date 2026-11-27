@@ -1,11 +1,11 @@
 # Rencana Implementasi Revisi QRIS, Saldo Merchant, Komisi, dan Withdrawal Sadesa
 
-**Status dokumen:** Fase 0 selesai; Fase 1 implementasi gap QRIS selesai pada level source/contract test; Fase 2 read-only financial statement selesai pada level source/contract test; runtime staging dan aktivasi gate belum dilakukan
+**Status dokumen:** Fase 0–5 selesai pada level source/contract test sesuai scope implementasi; validasi runtime GDC sandbox/staging, Fase 6 end-to-end, dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/work-sadesa-fix`  
-**Branch/commit audit:** `main` / `1d0fcc4f`
+**Branch/commit audit:** `main` / `f8d5a560a94c39002a0f6426d409d21c7d0d572c`
 **Tanggal audit:** 27 November 2026
 
-**Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Fase 1 — **IMPLEMENTASI GAP SELESAI** pada 27 November 2026 untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** pada 27 November 2026 untuk rekonsiliasi statement read-only dan pagination. Runtime provider/staging belum dijalankan dan semua activation gate tetap tertutup.
+**Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Runtime provider/staging, Fase 6, dan seluruh activation gate tetap belum dijalankan.
 
 **Ringkasan status fase:**
 
@@ -14,9 +14,9 @@
 - Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: read-only financial statement dan rekonsiliasi QRIS.
 - Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: komisi admin dinamis dan earning pilot siap diaudit; activation gate tetap tertutup.
 - Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: Balance Inquiry GDC read-only pada boundary admin; runtime provider belum dijalankan.
-- Fase 5 — **BELUM DIMULAI**: Bank Account Inquiry dan kontrak bank code.
-- Fase 6 — **BELUM DIMULAI**: withdrawal sandbox dengan Transfer Bank.
-- Fase 7 — **BELUM DIMULAI**: Transaction History List/Detail untuk rekonsiliasi provider.
+- Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: Bank Account Inquiry, kontrak bank code, dan daftar bank dinamis dari endpoint `/v1.0/bank/list` GDC; runtime sandbox belum dijalankan.
+- Fase 6 — **BELUM DIMULAI / BELUM DIVALIDASI**: withdrawal sandbox end-to-end dengan Transfer Bank; adapter dan guard source sudah tersedia dari pekerjaan sebelumnya, tetapi belum ada simulasi/runtime provider yang membuktikan acceptance criteria.
+- Fase 7 — **IMPLEMENTASI SOURCE TERSEDIA, VALIDASI BELUM**: Transaction History List/Detail sudah ada pada adapter payout untuk rekonsiliasi; kontrak provider dan runtime belum dibuktikan di sandbox.
 - Fase 8 — **BELUM DIMULAI**: production activation dan monitoring.
 
 ## 1. Kesimpulan audit
@@ -41,13 +41,13 @@ Fondasi payout sudah cukup lengkap, tetapi masih fail-closed. Database gate `ear
 | Riwayat transaksi merchant | **Ada fondasi read-only** | `get_my_financial_transactions`, `MerchantFinancialStatementPage.tsx` | Lengkapi filter, pagination, label, dan keterhubungan dengan event settlement bila diperlukan; jangan membuat RPC riwayat kedua. |
 | Komisi admin dinamis | **Sudah ada secara database** | `payout_commission_settings`, `payout_active_commission_rate()`, `payout_credit_ledger_entry()` | Gunakan migration final 160 sebagai kontrak. Rate harus disnapshot ke ledger dan tidak berubah untuk transaksi historis. |
 | Credit merchant dari QRIS | **Ada, perlu dibuktikan pada alur settlement aktual** | `post_qris_merchant_credit()`, `gdc-qris-reconcile` | Pastikan worker memanggil bridge yang sama setelah event `SETTLED`; jangan menambah trigger credit kedua. |
-| Balance Inquiry GDC | **Belum terlihat sebagai alur operasional terintegrasi untuk dashboard** | Adapter `_shared/gdcSnap.ts` sudah ada | Tambahkan sebagai operasi read-only pada adapter/Edge Function yang sesuai, bukan sebagai saldo merchant. Hasil hanya untuk monitoring account GDC dan health check. |
-| Bank Account Inquiry | **Sudah ada di `gdc-payout`** | `gdc-payout` action `inquire`, endpoint `/v1.0/emoney/bank-account-inquiry` | Pertahankan. Perbaiki input bank agar selalu menjadi bank code tiga digit yang server-authoritative. |
-| Bank name-to-code mapping | **Belum konsisten** | `WithdrawalManager.tsx` masih mengirim label seperti `BCA`; adapter mengharuskan kode seperti `014` | Jadikan value UI berupa kode dan label hanya tampilan, atau gunakan mapping terpusat yang dipakai server. Jangan mengirim nama bank ke Transfer Bank. |
-| Transfer Bank | **Sudah ada tetapi gated** | `gdc-payout` action `submit`, endpoint `/v1.0/emoney/transfer-bank` | Pertahankan one-attempt claim, inquiry sebelum transfer, fail-closed gate, dan larangan retry otomatis pada hasil ambigu. |
-| Transaction History List/Detail | **Sudah ada untuk rekonsiliasi payout** | `gdc-payout`, endpoint history list/detail | Jangan membuat adapter kedua. Perluas penggunaan hanya jika audit membuktikan history provider diperlukan untuk rekonsiliasi QRIS; bedakan history QRIS dari history withdrawal. |
+| Balance Inquiry GDC | **Sudah tersedia pada source/contract; runtime belum** | Adapter `_shared/gdcSnap.ts` dan action `balance` pada `gdc-payout` | Tetap read-only untuk monitoring account GDC, bukan saldo merchant. Validasi provider ditunda ke staging/sandbox. |
+| Bank Account Inquiry | **Implementasi source/contract selesai; runtime belum** | `gdc-payout` action `inquire`, endpoint `/v1.0/emoney/bank-account-inquiry` | Kode bank tiga digit divalidasi terhadap daftar bank dinamis GDC sebelum inquiry. |
+| Bank list dan bank code | **Implementasi source/contract selesai; tidak ada katalog/tabel bank lokal** | GDC `GET /v1.0/bank/list`, `gdcGet`, `normalizeGdcBankOptions()` | UI mengambil daftar bank dari GDC; hanya kode tiga digit dan nama non-kosong yang ditampilkan. Kode tetap dikirim sebagai `beneficiaryBankCode`. |
+| Transfer Bank | **Adapter source tersedia tetapi gated; sandbox belum divalidasi** | `gdc-payout` action `submit`, endpoint `/v1.0/emoney/transfer-bank` | Pertahankan one-attempt claim, inquiry sebelum transfer, fail-closed gate, dan larangan retry otomatis pada hasil ambigu. |
+| Transaction History List/Detail | **Implementasi source tersedia; validasi provider belum** | `gdc-payout`, endpoint history list/detail | Jangan membuat adapter kedua. Bedakan history QRIS dari history withdrawal dan verifikasi field di sandbox sebelum aktivasi. |
 | Withdrawal RPC contract | **Sudah ada dengan kontrak enam argumen final** | `create_payout_withdrawal(..., p_idempotency_key)` pada migration 155/yang paling akhir | Cocokkan frontend dengan signature canonical. Jangan menghidupkan overload lima argumen lama. |
-| Withdrawal UI | **Sudah ada tetapi belum siap provider transfer langsung** | `WithdrawalManager.tsx` | Pertahankan summary dan riwayat. Tambahkan inquiry confirmation dan status reconciliation hanya setelah gate sandbox siap. |
+| Withdrawal UI | **Implementasi source/contract Fase 5 selesai; transfer sandbox belum dijalankan** | `WithdrawalManager.tsx`, `AdminWithdrawalsPage.tsx` | Summary/riwayat berasal dari ledger internal; pilihan bank dinamis dari GDC; submit provider tetap menunggu gate dan validasi sandbox. |
 | Activation controls | **Ada dan default tertutup** | `payout_operations_settings`, environment gates di `gdc-payout` | Buka bertahap setelah evidence staging. Tidak boleh dibuka hanya karena UI sudah tersedia. |
 
 ## 3. Alur QRIS existing yang harus dipertahankan
@@ -180,14 +180,14 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** response sukses `2001100` tervalidasi; currency dan nominal diperiksa; kegagalan/timeout fail-closed; saldo merchant UI tetap berasal dari `payout_ledger`/RPC internal. Terpenuhi pada level source/contract; verifikasi runtime provider ditunda ke staging/production activation plan.
 
-### Fase 5 — Bank Account Inquiry dan kontrak bank code — **BELUM DIMULAI**
+### Fase 5 — Bank Account Inquiry dan kontrak bank code — **IMPLEMENTASI SOURCE/CONTRACT SELESAI; RUNTIME BELUM**
 
 **Tujuan:** memastikan rekening tujuan benar sebelum withdrawal diproses.
 
 **Pekerjaan:**
 
 - Ubah pilihan bank pada `WithdrawalManager.tsx` agar value yang dikirim adalah bank code tiga digit, sedangkan label tetap nama bank.
-- Audit apakah sudah ada katalog bank canonical di repository. Jika tidak ada, gunakan mapping versioned yang dipakai konsisten oleh UI dan server, bukan input nama bebas.
+- Jangan membuat tabel/katalog bank lokal. Ambil daftar bank secara dinamis dari endpoint resmi GDC `/v1.0/bank/list`.
 - Pastikan `gdc-payout` tetap menolak provider yang bukan kode tiga digit.
 - Tambahkan langkah inquiry sebelum withdrawal berstatus siap transfer, lalu tampilkan nama rekening hasil GDC untuk dikonfirmasi merchant/admin.
 - Cocokkan nama hasil inquiry dengan destination name secara normalisasi yang sama dengan adapter.
@@ -196,7 +196,16 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** BCA, BNI, dan bank lain mengirim kode yang benar; inquiry sukses hanya jika account number, bank code, dan nama beneficiary tervalidasi; input nama bank lama tidak dapat lolos ke provider.
 
-### Fase 6 — Withdrawal sandbox dengan Transfer Bank — **BELUM DIMULAI**
+**Hasil pelaksanaan Fase 5 (implementasi source dan contract):**
+
+- `WithdrawalManager.tsx` tidak lagi memakai `GDC_BANKS` atau katalog bank hardcoded. UI memanggil action `bank_list` pada `gdc-payout` dan menampilkan hasil normalisasi GDC.
+- `gdc-payout` memanggil `GET /v1.0/bank/list` dengan signed GET SNAP, memvalidasi response code `200B000`, dan hanya menerima item dengan kode tiga digit serta nama non-kosong.
+- Bank Account Inquiry memvalidasi `destination_provider` terhadap daftar bank GDC terbaru sebelum mengirim `beneficiaryBankCode`; inquiry tetap memeriksa account number, bank code, dan beneficiary name.
+- Katalog server hardcoded `supabase/functions/_shared/gdcBankCatalog.ts` dihapus. Tidak ada tabel daftar bank baru yang dibuat.
+- Contract test dynamic bank list, adapter payout, dan UI lulus **19/19**; production build lulus; lint lulus dengan 4 warning Fast Refresh lama pada artifact mockup.
+- Runtime credential/provider GDC sandbox belum tersedia untuk pengujian langsung; Fase 5 dinyatakan selesai hanya pada level source/contract, bukan sebagai aktivasi payout.
+
+### Fase 6 — Withdrawal sandbox dengan Transfer Bank — **BELUM SELESAI / BELUM DIVALIDASI**
 
 **Tujuan:** menguji payout end-to-end tanpa membuka transfer produksi.
 
@@ -213,7 +222,9 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** nominal di-hold saat request; tidak ada submit tanpa inquiry; timeout menjadi `NEEDS_REVIEW`, bukan retry otomatis; status `PAID` hanya boleh setelah rekonsiliasi sukses; saldo dan hold konsisten setelah sukses/gagal.
 
-### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider — **BELUM DIMULAI**
+**Status:** adapter, RPC guard, attempt satu-kali, dan fail-closed settlement sudah tersedia di source dari pekerjaan sebelumnya, tetapi belum ada pengujian runtime/simulasi provider yang membuktikan seluruh skenario Fase 6. Tidak ada perubahan Fase 6 baru yang dikerjakan pada pembaruan dokumen ini.
+
+### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider — **IMPLEMENTASI SOURCE TERSEDIA; VALIDASI BELUM**
 
 **Tujuan:** menjadikan history provider sebagai fallback rekonsiliasi, bukan sebagai sumber saldo merchant.
 
