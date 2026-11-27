@@ -26,6 +26,7 @@ import { SplashScreen } from "@/components/SplashScreen";
 import { AudioPermissionModal } from "@/components/audio/AudioPermissionModal";
 import { POSProvider } from "./contexts/POSContext";
 import { POSAccessRoute } from "@/components/pos/posPermissions";
+import { MerchantQrisApplicationAccessGate } from '@/components/merchant/MerchantQrisApplicationAccessGate';
 import { logUnhandledErrors, reportObservability } from '@/lib/observability';
 import { getRedirectPathForRoles } from '@/types/auth';
 import { supabase } from '@/integrations/supabase/client';
@@ -547,6 +548,7 @@ const App = () => (
                 <UpdatePrompt />
               <Suspense fallback={<PageLoading />}>
               <RouteTransition>
+              <MerchantQrisApplicationAccessGate>
               <Routes>
               {/* Public routes */}
               <Route path="/" element={<HomeRoute />} />
@@ -1571,6 +1573,7 @@ const App = () => (
               {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
               <Route path="*" element={<NotFound />} />
               </Routes>
+              </MerchantQrisApplicationAccessGate>
               </RouteTransition>
                 </Suspense>
             <FeatureTour />

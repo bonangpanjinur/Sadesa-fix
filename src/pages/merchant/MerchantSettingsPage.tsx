@@ -23,6 +23,7 @@ import { fetchDistricts, fetchProvinces, fetchRegencies, fetchVillages } from '@
 import { MerchantOperatingHoursCard } from '@/components/merchant/MerchantOperatingHoursCard';
 import { OrderAlarmSettingsControl } from '@/components/notifications/OrderAlarmSettingsControl';
 import { MerchantQrisApplicationCard } from '@/components/merchant/MerchantQrisApplicationCard';
+import { useMerchantQrisApplicationAccess } from '@/components/merchant/MerchantQrisApplicationAccessGate';
 
 interface MerchantData {
   id: string;
@@ -60,6 +61,7 @@ interface MerchantData {
 
 export default function MerchantSettingsPage() {
   const { user } = useAuth();
+  const { isApplicationRequired } = useMerchantQrisApplicationAccess();
   const { merchantId: guardMerchantId, loading: guardLoading } = useMerchantGuard();
   const { data: categories = [], isLoading: categoriesLoading } = useAdminCategories();
   const queryClient = useQueryClient();
@@ -528,7 +530,11 @@ export default function MerchantSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><Store className="h-5 w-5" />Status Toko</CardTitle>
-            <CardDescription>Kontrol apakah toko tampil sebagai buka bagi pelanggan.</CardDescription>
+            <CardDescription>
+              {isApplicationRequired
+                ? 'Ajukan QRIS Dinamis terlebih dahulu sebelum membuka toko untuk pelanggan.'
+                : 'Kontrol apakah toko tampil sebagai buka bagi pelanggan.'}
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="flex items-center justify-between p-3 bg-secondary/50 rounded-lg">
@@ -539,7 +545,12 @@ export default function MerchantSettingsPage() {
                   <p className="text-xs text-muted-foreground">Pelanggan akan melihat status ini di halaman toko.</p>
                 </div>
               </div>
-              <Switch checked={formData.is_open} onCheckedChange={v => setFormData(p => ({ ...p, is_open: v }))} />
+              <Switch
+                checked={formData.is_open}
+                disabled={isApplicationRequired && !formData.is_open}
+                onCheckedChange={v => setFormData(p => ({ ...p, is_open: v }))}
+                aria-label="Status buka toko"
+              />
             </div>
           </CardContent>
         </Card>

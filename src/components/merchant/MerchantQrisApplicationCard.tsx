@@ -3,6 +3,7 @@ import { CheckCircle2, Clock3, FileImage, Loader2, QrCode, X } from 'lucide-reac
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
+import { useMerchantQrisApplicationAccess } from '@/components/merchant/MerchantQrisApplicationAccessGate';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -28,6 +29,7 @@ const statusLabels: Record<Status,string> = {
 
 export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName, accountNumber, accountName }: { merchantId: string; merchantName: string; bankName: string | null; accountNumber: string | null; accountName: string | null }) {
   const { user } = useAuth();
+  const { refreshAccess } = useMerchantQrisApplicationAccess();
   const [application, setApplication] = useState<Application | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -134,6 +136,7 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName
         : await db.from('qris_applications').insert(payload).select('*').single();
       if (error) throw error;
       setApplication(data as Application);
+      void refreshAccess();
       setFiles({});
       toast.success('Pengajuan QRIS Dinamis GDC berhasil dikirim. Admin akan memverifikasi data Anda.');
     } catch (error) {
