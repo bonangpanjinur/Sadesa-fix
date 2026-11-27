@@ -15,6 +15,7 @@ import {
   Trash2,
   ListChecks,
   Download,
+  Printer,
 } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
@@ -435,6 +436,93 @@ export default function AdminOrdersPage() {
     };
   }, [orders]);
 
+  const dateFilteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      const orderDate = getAdminOrderLocalDate(order.created_at);
+      return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
+    });
+  }, [orders, dateFrom, dateTo]);
+
+  const visibleFilteredOrders = filteredOrders ?? dateFilteredOrders;
+  const selectedDeletableOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+  const selectedVisibleOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id));
+  const selectedOrdersForExport = orders.filter((order) => selectedOrderIds.has(order.id));
+  const printSelectedShippingLabels = () => {
+    if (selectedOrdersForExport.length === 0) {
+      toast.info('Pilih minimal satu pesanan untuk dicetak');
+      return;
+    }
+
+    const escapeHtml = (value: unknown) => String(value ?? '-')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+    const deliveryTypeLabels: Record<string, string> = {
+      PICKUP: 'Ambil sendiri',
+      INTERNAL: 'Diantar',
+      EXPEDITION: 'Ekspedisi',
+    };
+    const labels = selectedOrdersForExport.map((order) => `
+      <section class="label">
+        <div class="brand">SADESA <span>LABEL PENGIRIMAN</span></div>
+        <div class="label-header">
+          <div><small>Nomor Pesanan</small><strong>#${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong></div>
+          <div class="type">${escapeHtml(deliveryTypeLabels[order.delivery_type] || order.delivery_type)}</div>
+        </div>
+        <div class="rule"></div>
+        <div class="section-title">PENERIMA</div>
+        <div class="recipient">${escapeHtml(order.delivery_name || 'Pelanggan')}</div>
+        <div class="phone">${escapeHtml(order.delivery_phone || 'Nomor telepon tidak tersedia')}</div>
+        <div class="address">${escapeHtml(order.delivery_address || 'Alamat tidak tersedia')}</div>
+        ${order.delivery_lat && order.delivery_lng ? `<div class="coordinates">Lokasi: ${escapeHtml(order.delivery_lat)}, ${escapeHtml(order.delivery_lng)}</div>` : ''}
+        <div class="rule"></div>
+        <div class="section-title">PENGIRIM</div>
+        <div class="merchant">${escapeHtml(order.merchants?.name || 'Merchant SaDesa')}</div>
+        <div class="meta"><span>Pembayaran</span><strong>${escapeHtml(order.payment_status || '-')}</strong></div>
+        <div class="meta"><span>Total</span><strong>${escapeHtml(formatPrice(order.total))}</strong></div>
+        ${order.notes ? `<div class="notes"><strong>Catatan:</strong> ${escapeHtml(order.notes)}</div>` : ''}
+        <div class="footer">Dibuat ${escapeHtml(new Date(order.created_at).toLocaleString('id-ID'))}</div>
+      </section>
+    `).join('');
+    const printWindow = window.open('', '_blank', 'noopener,noreferrer');
+    if (!printWindow) {
+      toast.error('Jendela cetak diblokir browser. Izinkan pop-up untuk melanjutkan.');
+      return;
+    }
+    printWindow.document.write(`<!doctype html><html><head><meta charset="UTF-8"><title>Label Pengiriman SaDesa</title><style>
+      @page { size: 100mm 150mm; margin: 0; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; background: #e5e7eb; font-family: Arial, sans-serif; color: #111827; }
+      .label { width: 100mm; min-height: 150mm; padding: 8mm; margin: 0 auto 8mm; background: #fff; page-break-after: always; }
+      .label:last-child { page-break-after: auto; }
+      .brand { font-size: 18px; font-weight: 800; letter-spacing: .08em; }
+      .brand span { display: block; margin-top: 1mm; font-size: 9px; letter-spacing: .12em; color: #6b7280; }
+      .label-header { display: flex; align-items: end; justify-content: space-between; gap: 5mm; margin-top: 7mm; }
+      .label-header small, .section-title { display: block; font-size: 9px; font-weight: 700; letter-spacing: .12em; color: #6b7280; }
+      .label-header strong { display: block; margin-top: 1mm; font-size: 20px; letter-spacing: .04em; }
+      .type { border: 1px solid #111827; border-radius: 4px; padding: 2mm; font-size: 10px; font-weight: 700; text-align: center; }
+      .rule { height: 1px; margin: 5mm 0; background: #d1d5db; }
+      .section-title { margin-bottom: 2mm; }
+      .recipient, .merchant { font-size: 16px; font-weight: 700; }
+      .phone, .address, .coordinates { margin-top: 1.5mm; font-size: 12px; line-height: 1.4; }
+      .address { min-height: 14mm; white-space: pre-wrap; }
+      .coordinates { font-size: 9px; color: #6b7280; }
+      .meta { display: flex; justify-content: space-between; gap: 5mm; margin-top: 3mm; font-size: 11px; }
+      .meta span { color: #6b7280; }
+      .notes { margin-top: 5mm; padding: 3mm; border: 1px dashed #9ca3af; font-size: 10px; line-height: 1.4; }
+      .footer { margin-top: 8mm; font-size: 9px; color: #6b7280; text-align: center; }
+      @media print { html, body { background: #fff; } .label { margin: 0; } }
+    </style></head><body>${labels}<script>window.addEventListener('load', function(){ window.print(); }); window.addEventListener('afterprint', function(){ window.close(); });</script></body></html>`);
+    printWindow.document.close();
+    toast.success(`${selectedOrdersForExport.length} label pengiriman siap dicetak`);
+  };
+  const allVisibleSelected = visibleFilteredOrders.length > 0 && visibleFilteredOrders.every((order) => selectedOrderIds.has(order.id));
+  const handleFilteredOrdersChange = useCallback((data: OrderRow[]) => {
+    setFilteredOrders((current) => current && current.length === data.length && current.every((order, index) => order.id === data[index]?.id) ? current : data);
+  }, []);
+
   const columns = [
     {
       key: 'id',
@@ -646,21 +734,7 @@ export default function AdminOrdersPage() {
     },
   ];
 
-  const dateFilteredOrders = useMemo(() => {
-    return orders.filter((order) => {
-      const orderDate = getAdminOrderLocalDate(order.created_at);
-      return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
-    });
-  }, [orders, dateFrom, dateTo]);
 
-  const visibleFilteredOrders = filteredOrders ?? dateFilteredOrders;
-  const selectedDeletableOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
-  const selectedVisibleOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id));
-  const selectedOrdersForExport = orders.filter((order) => selectedOrderIds.has(order.id));
-  const allVisibleSelected = visibleFilteredOrders.length > 0 && visibleFilteredOrders.every((order) => selectedOrderIds.has(order.id));
-  const handleFilteredOrdersChange = useCallback((data: OrderRow[]) => {
-    setFilteredOrders((current) => current && current.length === data.length && current.every((order, index) => order.id === data[index]?.id) ? current : data);
-  }, []);
 
   return (
     <AdminLayout title="Manajemen Pesanan" subtitle="Pantau dan kelola semua transaksi masuk">
@@ -857,6 +931,17 @@ export default function AdminOrdersPage() {
                 >
                   <Download className="mr-2 h-4 w-4" />
                   Excel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={printSelectedShippingLabels}
+                  disabled={selectedOrdersForExport.length === 0}
+                  title="Cetak label pengiriman pesanan terpilih"
+                >
+                  <Printer className="mr-2 h-4 w-4" />
+                  Cetak Label
                 </Button>
               </div>
             </div>
