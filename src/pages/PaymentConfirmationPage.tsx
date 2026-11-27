@@ -20,6 +20,7 @@ interface OrderInfo {
   total: number;
   payment_method: string;
   payment_status: string;
+  payment_paid_at?: string | null;
   payment_channel?: string | null;
   merchant_id: string;
   created_at: string;
@@ -46,6 +47,8 @@ export default function PaymentConfirmationPage() {
   const [gdcPayment, setGdcPayment] = useState<GdcQrisMpmPayment | null>(null);
   const [gdcLoading, setGdcLoading] = useState(false);
   const [gdcError, setGdcError] = useState<string | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [hasCheckedGdcStatus, setHasCheckedGdcStatus] = useState(false);
   const autoCreateAttemptedForRef = useRef<string | null>(null);
 
   const downloadGdcQris = useCallback(() => {
@@ -100,7 +103,7 @@ export default function PaymentConfirmationPage() {
       } else if (user) {
         const result = await supabase
           .from('orders')
-          .select('id, total, payment_method, payment_status, payment_channel, merchant_id, created_at, confirmation_deadline, payment_destination_snapshot' as never)
+          .select('id, total, payment_method, payment_status, payment_paid_at, payment_channel, merchant_id, created_at, confirmation_deadline, payment_destination_snapshot' as never)
           .eq('id', orderId)
           .eq('buyer_id', user.id)
           .maybeSingle();
@@ -145,6 +148,8 @@ export default function PaymentConfirmationPage() {
     try {
       const payment = await queryGdcQrisMpmStatus(orderId);
       setGdcPayment(payment);
+      setHasCheckedGdcStatus(true);
+      setLastCheckedAt(new Date().toISOString());
       await loadOrderAndPaymentInfo(false);
       toast({ title: 'Status pembayaran diperbarui' });
     } catch (err) {
@@ -215,6 +220,8 @@ export default function PaymentConfirmationPage() {
         const payment = await queryGdcQrisMpmStatus(orderId);
         if (cancelled) return;
         setGdcPayment(payment);
+        setHasCheckedGdcStatus(true);
+        setLastCheckedAt(new Date().toISOString());
         await loadOrderAndPaymentInfo(false);
         if (payment.status === 'PAID' || payment.status === 'FAILED' || payment.status === 'EXPIRED') return;
       } catch (error) {
@@ -277,7 +284,8 @@ export default function PaymentConfirmationPage() {
   const isPaymentRejected = paymentStatus === 'FAILED' || paymentStatus === 'REJECTED';
   const isPaymentExpired = paymentStatus === 'EXPIRED' || gdcPayment?.status === 'EXPIRED'
     || Boolean(order.confirmation_deadline && Date.parse(order.confirmation_deadline) <= Date.now() && !isPaymentComplete);
-  const statusLabel = isPaymentComplete ? 'Pembayaran Diterima' : isPaymentExpired ? 'Pembayaran Kedaluwarsa' : isPaymentRejected ? 'Pembayaran Gagal' : 'Menunggu Pembayaran';
+  const isPaymentVerificationPending = isGdcMpmPayment && hasCheckedGdcStatus && gdcPayment?.status === 'PENDING';
+  const statusLabel = isPaymentComplete ? 'Pembayaran Diterima' : isPaymentExpired ? 'Pembayaran Kedaluwarsa' : isPaymentRejected ? 'Pembayaran Gagal' : isPaymentVerificationPending ? 'Sedang Diverifikasi' : 'Menunggu Pembayaran';
 
   return (
     <div className="mobile-shell bg-secondary flex flex-col min-h-screen">
@@ -319,6 +327,16 @@ export default function PaymentConfirmationPage() {
                   </Button>
                 </div>
               </div>
+              {isPaymentComplete && order.payment_paid_at && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  Diterima pada {new Date(order.payment_paid_at).toLocaleString('id-ID')}
+                </p>
+              )}
+              {lastCheckedAt && !isPaymentComplete && (
+                <p className="mt-2 text-xs text-muted-foreground" role="status">
+                  Terakhir diperiksa pada {new Date(lastCheckedAt).toLocaleString('id-ID')}
+                </p>
+              )}
             </CardContent>
           </Card>
         </motion.div>
@@ -342,6 +360,18 @@ export default function PaymentConfirmationPage() {
               <div>
                 <p className="font-bold">Batas pembayaran telah berakhir</p>
                 <p className="mt-1">Pesanan ini tidak lagi menerima pembayaran. Silakan buat pesanan baru atau hubungi penjual.</p>
+              </div>
+            </CardContent>
+          </Card>
+        )}
+
+        {isPaymentVerificationPending && !isPaymentExpired && (
+          <Card className="border-amber-200 bg-amber-50/70">
+            <CardContent className="flex items-start gap-3 p-4 text-sm text-amber-950" role="status">
+              <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
+              <div>
+                <p className="font-bold">Pembayaran sedang diverifikasi</p>
+                <p className="mt-1">Jika Anda sudah membayar, jangan melakukan pembayaran ulang. Status akan diperbarui otomatis setelah konfirmasi GDC.</p>
               </div>
             </CardContent>
           </Card>

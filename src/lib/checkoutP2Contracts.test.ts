@@ -53,6 +53,15 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(paymentPage).not.toContain('PaymentProofUpload');
   });
 
+  it('shows authoritative payment time and verification-safe pending state', () => {
+    expect(paymentPage).toContain('payment_paid_at');
+    expect(paymentPage).toContain('lastCheckedAt');
+    expect(paymentPage).toContain('Terakhir diperiksa pada');
+    expect(paymentPage).toContain('Sedang Diverifikasi');
+    expect(paymentPage).toContain('jangan melakukan pembayaran ulang');
+    expect(paymentPage).toContain('setHasCheckedGdcStatus(true)');
+  });
+
   it('clears purchased cart lines before redirecting to a successful online invoice', () => {
     const invoiceRedirect = checkout.indexOf('window.location.href = invoice.invoice_url;');
     const cartClear = checkout.lastIndexOf('selectedItems.forEach(item =>', invoiceRedirect);
