@@ -31,16 +31,18 @@ Perbaikan berikut sudah diterapkan:
 - Shortcut DANA, ShopeePay, GoPay, OVO, dan LinkAja tetap disembunyikan sampai deep link resmi tersedia.
 - Guest checkout tetap tidak menggunakan QRIS Dinamis GDC karena function GDC membutuhkan sesi login.
 
-Perbaikan berikut belum dilakukan dan menjadi isi rencana ini:
+Status item lanjutan berdasarkan source dan contract test repository:
 
-- Menghindari notifikasi ganda.
-- Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
-- Menambahkan deduplication key untuk push notification.
-- Menambahkan countdown dan state pembayaran yang lebih jelas.
-- Menampilkan waktu pembayaran pada halaman order.
-- Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi.
-- Menambahkan audit log settlement yang lengkap.
-- Mengintegrasikan webhook resmi GDC jika kontrak signature sudah tersedia.
+- [ ] Menghindari notifikasi ganda secara deterministik untuk settlement marketplace.
+- [ ] Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
+- [ ] Menambahkan deduplication key khusus untuk push notification pembayaran.
+- [x] Menambahkan countdown dan state pembayaran yang lebih jelas pada halaman pembayaran.
+- [ ] Menampilkan waktu pembayaran pada seluruh halaman order buyer dan merchant.
+- [x] Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi serta peringatan agar tidak membayar ulang.
+- [ ] Menambahkan audit log settlement marketplace yang lengkap sesuai field P2.1.
+- [ ] Mengintegrasikan webhook resmi GDC; handler legacy tetap disabled sampai kontrak callback resmi diverifikasi.
+
+> Status di atas adalah status code-level. Migration, scheduler, credential provider, transaksi sandbox, dan UAT staging/production belum dianggap selesai hanya karena source dan test repository tersedia.
 
 ## 3. Prinsip Teknis
 
@@ -377,11 +379,11 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 2 — UX pembayaran
 
-1. Tambahkan countdown.
-2. Tambahkan last checked timestamp.
-3. Tambahkan pending verification state.
-4. Tambahkan waktu `payment_paid_at`.
-5. Tambahkan warning jangan membayar ulang.
+1. [x] Tambahkan countdown.
+2. [x] Tambahkan last checked timestamp pada halaman pembayaran.
+3. [x] Tambahkan pending verification state.
+4. [x] Tambahkan waktu `payment_paid_at` pada halaman pembayaran dari data server.
+5. [x] Tambahkan warning jangan membayar ulang dan guard terminal ketika provider sudah `PAID`.
 
 ### Fase 3 — Halaman order
 
@@ -410,27 +412,29 @@ Minta dokumentasi resmi berikut:
 
 Sebuah perubahan dianggap selesai apabila:
 
-- [ ] Pembayaran sukses mengubah `orders.payment_status` menjadi `PAID`.
-- [ ] `payment_paid_at` terisi dari waktu provider atau waktu server yang tervalidasi.
+- [x] Pembayaran sukses mengubah `orders.payment_status` menjadi `PAID` melalui settlement server-side.
+- [x] `payment_paid_at` terisi dari waktu provider atau waktu server yang tervalidasi.
 - [ ] Buyer menerima satu notifikasi pembayaran.
 - [ ] Merchant menerima satu notifikasi pembayaran.
 - [ ] Push notification tidak menggagalkan settlement.
 - [ ] Retry tidak menghasilkan notifikasi ganda.
-- [ ] Halaman pembayaran berubah tanpa refresh manual.
-- [ ] Daftar order buyer berubah tanpa refresh manual.
-- [ ] Daftar order merchant berubah tanpa refresh manual.
-- [ ] User melihat pesan jelas ketika pembayaran masih diverifikasi.
-- [ ] User melihat countdown dan status expired.
-- [ ] User diperingatkan untuk tidak membayar ulang ketika status belum final.
-- [ ] Duplicate settlement tidak mengubah hasil menjadi tidak konsisten.
-- [ ] Amount mismatch ditolak dan tercatat.
-- [ ] Payment after expiry ditolak dan tercatat.
+- [x] Halaman pembayaran berubah tanpa refresh manual melalui realtime dan polling fallback.
+- [x] Daftar order buyer berubah tanpa refresh manual melalui realtime update.
+- [x] Daftar order merchant berubah tanpa refresh manual melalui realtime update dan refetch.
+- [x] User melihat pesan jelas ketika pembayaran masih diverifikasi.
+- [x] User melihat countdown dan status expired.
+- [x] User diperingatkan untuk tidak membayar ulang ketika status belum final.
+- [x] Duplicate settlement tidak mengubah hasil menjadi tidak konsisten.
+- [x] Amount mismatch ditolak dan dicatat sebagai mismatch untuk review.
+- [x] Payment after expiry ditolak dan dicatat untuk review.
 - [ ] Worker rekonsiliasi memiliki log dan monitoring.
 - [ ] Audit log tidak menyimpan secret provider.
-- [ ] Semua test terkait lulus.
-- [ ] Build production lulus.
-- [ ] Bootstrap dan migration validation lulus.
-- [ ] Perubahan dicommit dan dipush ke `main`.
+- [x] Semua test terkait yang dijalankan untuk perubahan ini lulus.
+- [x] Build production lulus.
+- [x] Bootstrap dan migration validation lulus.
+- [x] Perubahan dokumentasi ini sudah dicommit dan dipush ke `main`.
+
+> Checklist ini membedakan bukti source/test repository dari verifikasi runtime. Item notifikasi, monitoring, audit log, dan UAT staging/production tetap terbuka sampai ada bukti implementasi dan/atau observability yang sesuai.
 
 ## 8. Risiko dan Mitigasi
 
