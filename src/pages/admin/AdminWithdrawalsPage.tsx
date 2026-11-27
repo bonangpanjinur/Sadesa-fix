@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Check, X, Eye, Loader2, Building, RefreshCw, Play, CircleDollarSign } from 'lucide-react';
+import { Check, X, Eye, Loader2, Building, RefreshCw, Play, CircleDollarSign, SearchCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
@@ -72,6 +72,7 @@ export default function AdminWithdrawalsPage() {
   const [adminNote, setAdminNote] = useState('');
   const [transferReference, setTransferReference] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchWithdrawals = useCallback(async () => {
@@ -136,6 +137,28 @@ export default function AdminWithdrawalsPage() {
     setTransferReference('');
   };
 
+  const inquireDestination = async (withdrawal: PayoutWithdrawal) => {
+    setInquiringId(withdrawal.id);
+    try {
+      const { data, error } = await supabase.functions.invoke<{
+        status?: string;
+        beneficiary_name?: string;
+        bank_code?: string;
+        bank_name?: string | null;
+        error?: string;
+      }>('gdc-payout', { body: { action: 'inquire', withdrawal_id: withdrawal.id } });
+      if (error) throw error;
+      if (data?.status !== 'INQUIRY_CONFIRMED' || !data.beneficiary_name || !data.bank_code) {
+        throw new Error(data?.error || 'Rekening tujuan belum dapat dikonfirmasi GDC.');
+      }
+      toast({ title: 'Inquiry berhasil', description: `Rekening terdaftar atas nama ${data.beneficiary_name}.` });
+    } catch (error) {
+      toast({ title: 'Inquiry gagal', description: error instanceof Error ? error.message : 'Rekening tujuan belum dapat dikonfirmasi GDC.', variant: 'destructive' });
+    } finally {
+      setInquiringId(null);
+    }
+  };
+
   const filteredWithdrawals = withdrawals.filter((withdrawal) => {
     const needle = search.toLowerCase();
     return !needle || withdrawal.merchant?.name.toLowerCase().includes(needle) || withdrawal.destination_name.toLowerCase().includes(needle) || withdrawal.destination_provider.toLowerCase().includes(needle) || withdrawal.destination_account.toLowerCase().includes(needle);
@@ -169,6 +192,7 @@ export default function AdminWithdrawalsPage() {
               <TableCell><div className="flex justify-end gap-1">
                 <Button variant="ghost" size="icon" onClick={() => { setSelectedWithdrawal(withdrawal); setShowDetailDialog(true); }} aria-label="Lihat detail"><Eye className="h-4 w-4" /></Button>
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
+                {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
                 {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
                 {withdrawal.status === 'PROCESSING' && <Button variant="outline" size="sm" className="text-success" onClick={() => openActionDialog(withdrawal, 'PAID')}><CircleDollarSign className="mr-1 h-3 w-3" />Tandai dibayar</Button>}
                 {withdrawal.status === 'FAILED' && <Button variant="outline" size="sm" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Coba lagi</Button>}

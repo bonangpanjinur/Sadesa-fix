@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 const migration = read('supabase/bootstrap/162_20261124080000_gdc_payout_transfer_adapter.sql');
 const adapter = read('supabase/functions/gdc-payout/index.ts');
 const shared = read('supabase/functions/_shared/gdcSnap.ts');
+const bankCatalog = read('supabase/functions/_shared/gdcBankCatalog.ts');
 
 describe('GDC payout adapter contract', () => {
   it('uses only the documented bank inquiry, bank transfer, and transaction history endpoints', () => {
@@ -56,6 +57,22 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('detail.type !== "WITHDRAWAL"');
     expect(adapter).toContain('detail.amount?.currency !== "IDR"');
     expect(adapter).toContain('referenceNo ? "UNVERIFIED" : "PENDING"');
+  });
+
+  it('uses the versioned bank catalog and rejects labels or arbitrary three-digit values', () => {
+    expect(adapter).toContain('isSupportedGdcBankCode');
+    expect(adapter).toContain('supported three-digit bank code');
+    expect(bankCatalog).toContain('"014"');
+    expect(bankCatalog).toContain('"009"');
+    expect(bankCatalog).toContain('"002"');
+    expect(bankCatalog).not.toContain('BCA:');
+  });
+
+  it('confirms the beneficiary before any transfer submission', () => {
+    expect(adapter).toContain('input.action === "inquire"');
+    expect(adapter).toContain('beneficiaryAccountName');
+    expect(adapter).toContain('normalizeName(confirmed.beneficiaryAccountName || "")');
+    expect(adapter.indexOf('await inquiry(withdrawal)')).toBeLessThan(adapter.indexOf('API.transferBank'));
   });
 
   it('posts hold release and withdrawal debit idempotently in the settlement transaction', () => {

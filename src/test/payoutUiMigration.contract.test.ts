@@ -20,6 +20,19 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).not.toContain('create_merchant_withdrawal');
   });
 
+  it('renders bank labels while submitting canonical three-digit provider codes', () => {
+    expect(merchantWithdrawal).toContain('GDC_BANKS');
+    expect(merchantWithdrawal).toContain('value={bank.code}');
+    expect(merchantWithdrawal).toContain('bank.name');
+    expect(merchantWithdrawal).not.toContain("const BANKS = ['BCA'");
+  });
+
+  it('exposes the existing GDC inquiry action before admin processing', () => {
+    expect(adminWithdrawal).toContain("'gdc-payout'");
+    expect(adminWithdrawal).toContain("action: 'inquire'");
+    expect(adminWithdrawal).toContain('INQUIRY_CONFIRMED');
+  });
+
   it('uses the payout status machine for admin processing', () => {
     expect(adminWithdrawal).toContain("supabase.from('payout_withdrawals')");
     expect(adminWithdrawal).toContain("supabase.rpc('process_payout_withdrawal'");

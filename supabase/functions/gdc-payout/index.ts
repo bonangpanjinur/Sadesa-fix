@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { isSupportedGdcBankCode } from "../_shared/gdcBankCatalog.ts";
 import { boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
 
 const API = {
@@ -140,7 +141,6 @@ async function balanceInquiry(): Promise<{ accountNo: string; balanceType: strin
 function normalizeName(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleUpperCase("id-ID");
 }
-function isBankCode(value: string): boolean { return /^\d{3}$/.test(value.trim()); }
 async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawal | null> {
   const { data, error } = await admin.from("payout_withdrawals")
     .select("id,status,destination_type,destination_provider,destination_account,destination_name,transfer_amount_rupiah")
@@ -151,8 +151,8 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   const account = sourceAccountConfig();
   const bankCode = withdrawal.destination_provider.trim();
-  if (withdrawal.destination_type !== "BANK" || !isBankCode(bankCode)) {
-    throw new Error("Payout destination must contain a verified three-digit bank code");
+  if (withdrawal.destination_type !== "BANK" || !isSupportedGdcBankCode(bankCode)) {
+    throw new Error("Payout destination must contain a supported three-digit bank code");
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
     partnerReferenceNo: crypto.randomUUID(),
