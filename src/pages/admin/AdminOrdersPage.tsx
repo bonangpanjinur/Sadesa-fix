@@ -105,6 +105,16 @@ const ADMIN_CANCEL_REASONS = [
 
 const ADMIN_DELETABLE_ORDER_STATUSES = ['CANCELED', 'CANCELLED'] as const;
 
+function getAdminOrderDeleteErrorMessage(error: unknown) {
+  const details = error as { code?: string; message?: string } | null;
+  if (details?.code === '23503' || details?.message?.toLowerCase().includes('referensi keuangan')) {
+    return 'Pesanan tidak dapat dihapus permanen karena sudah memiliki referensi keuangan. Histori transaksi harus dipertahankan untuk rekonsiliasi.';
+  }
+  if (details?.code === '42501') return 'Anda tidak memiliki izin untuk menghapus pesanan ini.';
+  if (details?.code === 'P0002') return 'Pesanan tidak ditemukan atau statusnya sudah berubah.';
+  return details?.message || (error instanceof Error ? error.message : 'Gagal menghapus pesanan');
+}
+
 export default function AdminOrdersPage() {
   const queryClient = useQueryClient();
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
@@ -227,7 +237,7 @@ export default function AdminOrdersPage() {
       await fetchOrders();
     } catch (error) {
       console.error('Admin canceled order deletion failed:', error);
-      toast.error(error instanceof Error ? error.message : 'Gagal menghapus pesanan dibatalkan');
+      toast.error(getAdminOrderDeleteErrorMessage(error));
     } finally {
       setDeleteSubmitting(false);
     }
@@ -244,14 +254,23 @@ export default function AdminOrdersPage() {
     const results = await Promise.allSettled(
       selectedOrders.map((order) => supabase.rpc('admin_delete_canceled_order' as never, { p_order_id: order.id } as never)),
     );
-    const failedCount = results.filter((result) => result.status === 'rejected' || result.value.error).length;
+    const failedResults = results.filter((result) => result.status === 'rejected' || result.value.error);
+    const failedCount = failedResults.length;
     const deletedCount = selectedOrders.length - failedCount;
 
     setBulkDeleteSubmitting(false);
     setBulkDeleteDialogOpen(false);
     setSelectedOrderIds(new Set());
     if (deletedCount > 0) toast.success(`${deletedCount} pesanan berhasil dihapus permanen`);
-    if (failedCount > 0) toast.error(`${failedCount} pesanan gagal dihapus. Periksa status atau permission database.`);
+    if (failedCount > 0) {
+      const hasFinancialReference = failedResults.some((result) => {
+        const error = result.status === 'rejected' ? result.reason : result.value.error;
+        return (error as { code?: string } | null)?.code === '23503';
+      });
+      toast.error(hasFinancialReference
+        ? `${failedCount} pesanan tidak dihapus karena memiliki referensi keuangan. Histori transaksi tetap dipertahankan.`
+        : `${failedCount} pesanan gagal dihapus. Periksa status atau permission database.`);
+    }
     await fetchOrders();
   };
 
@@ -1076,7 +1095,7 @@ export default function AdminOrdersPage() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               Pesanan <strong>#{pendingDeleteOrder?.id.slice(0, 8).toUpperCase()}</strong> akan dihapus permanen dari database.
-              Aksi ini hanya tersedia untuk pesanan berstatus <strong>Dibatalkan</strong> dan tidak dapat dibatalkan kembali.
+              Aksi ini hanya tersedia untuk pesanan berstatus <strong>Dibatalkan</strong> dan tidak dapat dibatalkan kembali. Jika pesanan memiliki referensi keuangan, database akan menolak penghapusan agar histori transaksi tetap aman.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -1137,7 +1156,7 @@ export default function AdminOrdersPage() {
               Hapus {selectedDeletableOrders.length} pesanan sekaligus?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              Pesanan yang dipilih akan dihapus permanen dari database. Aksi ini tidak dapat dibatalkan dan hanya berlaku untuk pesanan berstatus <strong>Dibatalkan</strong>.
+              Pesanan yang dipilih akan dihapus permanen dari database. Aksi ini tidak dapat dibatalkan dan hanya berlaku untuk pesanan berstatus <strong>Dibatalkan</strong>. Pesanan yang sudah memiliki referensi keuangan akan dilewati dan dilaporkan sebagai gagal.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
