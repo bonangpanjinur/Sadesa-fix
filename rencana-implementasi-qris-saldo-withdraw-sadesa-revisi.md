@@ -1,0 +1,270 @@
+# Rencana Implementasi Revisi QRIS, Saldo Merchant, Komisi, dan Withdrawal Sadesa
+
+**Status dokumen:** Fase 0 selesai; belum ada perubahan source code atau database  
+**Repository yang diaudit:** `/home/ubuntu/work-sadesa-fix`  
+**Branch/commit audit:** `main` / `6a0ee2395584111f1d50ba7e16832a1952589159`  
+**Tanggal audit:** 27 November 2026
+
+**Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Contract freeze, contract tests, validasi bootstrap, dan rekonsiliasi provenance deployment telah dilakukan secara read-only. Fase 1 belum dimulai.
+
+## 1. Kesimpulan audit
+
+QRIS MPM Generator sudah berjalan pada alur checkout Sadesa. Pekerjaan berikutnya **bukan membuat QRIS MPM Generate baru**. `CheckoutPage.tsx` sudah mengirim `p_payment_channel: 'QRIS_MPM_GDC'` ke RPC `create_marketplace_checkout`, membatasi satu merchant dalam satu checkout, dan mengarahkan pembeli ke halaman pembayaran. `PaymentConfirmationPage.tsx` kemudian memanggil fungsi QRIS untuk membuat atau mengambil QR, melakukan Query Payment berkala, dan membaca status pembayaran dari order.
+
+Komponen server QRIS juga sudah tersedia. `gdc-qris-mpm` menangani action `create` dan `status`, sedangkan `_shared/gdcSnap.ts` menangani Access Token B2B, RSA signature, HMAC signature, cache token, dan request HTTPS ke GDC. Worker `gdc-qris-reconcile` sudah menjadi tempat rekonsiliasi status QRIS dan settlement. Komponen-komponen tersebut harus dipakai sebagai jalur canonical.
+
+Fondasi saldo internal juga sudah ada. `financial_transaction_events` mencatat event finansial QRIS, `post_qris_merchant_credit` menjembatani event settlement ke `payout_ledger`, dan RPC `get_my_financial_balance` serta `get_my_financial_transactions` dipakai oleh halaman statement merchant. Dengan demikian, Balance Inquiry GDC tidak boleh diperlakukan sebagai saldo merchant Sadesa. Balance Inquiry GDC adalah saldo account perusahaan/provider di GDC; saldo merchant berasal dari ledger internal Sadesa.
+
+Fondasi payout sudah cukup lengkap, tetapi masih fail-closed. Database gate `earning_credit_enabled`, `withdrawal_requests_enabled`, dan `gdc_payout_enabled` default-nya tertutup. Adapter `gdc-payout` sudah memiliki Bank Account Inquiry, Transfer Bank, Transaction History List/Detail untuk rekonsiliasi transfer, serta status `NEEDS_REVIEW` untuk hasil provider yang ambigu. Aktivasi bertahap dan perbaikan kontrak harus dilakukan sebelum produksi.
+
+## 2. Matriks kondisi repository
+
+| Area | Kondisi audit | Komponen canonical | Keputusan implementasi |
+|---|---|---|---|
+| QRIS MPM Generate marketplace | **Sudah ada dan aktif di jalur checkout** | `CheckoutPage.tsx`, RPC `create_marketplace_checkout`, `gdc-qris-mpm` action `create` | Jangan dibuat ulang. Hanya uji regression dan sambungkan hasil settlement ke ledger yang sudah ada. |
+| QRIS MPM Query Payment | **Sudah ada** | `gdc-qris-mpm` action `status`, `gdcQrisMpmApi.ts`, polling di `PaymentConfirmationPage.tsx` | Jangan membuat Edge Function/RPC baru. Periksa retry, expiry, rate limit, dan handoff ke worker. |
+| QRIS settlement/reconciliation | **Sudah ada, perlu validasi integrasi end-to-end** | `gdc-qris-reconcile`, migration QRIS 149, settlement/credit RPC | Pastikan status PAID yang tervalidasi menghasilkan event finansial dan credit ledger tepat satu kali. |
+| Financial event QRIS | **Sudah ada** | `financial_transaction_events`, trigger `capture_qris_financial_event()` | Jangan membuat tabel event baru. Perbaiki hanya jika hasil audit menemukan mismatch kolom/status atau event belum dipanggil oleh settlement aktual. |
+| Saldo merchant internal | **Sudah ada** | `payout_ledger`, `get_my_financial_balance`, `get_my_payout_summary` | Gunakan sebagai sumber saldo merchant. Jangan mengganti dengan Balance Inquiry GDC. |
+| Riwayat transaksi merchant | **Ada fondasi read-only** | `get_my_financial_transactions`, `MerchantFinancialStatementPage.tsx` | Lengkapi filter, pagination, label, dan keterhubungan dengan event settlement bila diperlukan; jangan membuat RPC riwayat kedua. |
+| Komisi admin dinamis | **Sudah ada secara database** | `payout_commission_settings`, `payout_active_commission_rate()`, `payout_credit_ledger_entry()` | Gunakan migration final 160 sebagai kontrak. Rate harus disnapshot ke ledger dan tidak berubah untuk transaksi historis. |
+| Credit merchant dari QRIS | **Ada, perlu dibuktikan pada alur settlement aktual** | `post_qris_merchant_credit()`, `gdc-qris-reconcile` | Pastikan worker memanggil bridge yang sama setelah event `SETTLED`; jangan menambah trigger credit kedua. |
+| Balance Inquiry GDC | **Belum terlihat sebagai alur operasional terintegrasi untuk dashboard** | Adapter `_shared/gdcSnap.ts` sudah ada | Tambahkan sebagai operasi read-only pada adapter/Edge Function yang sesuai, bukan sebagai saldo merchant. Hasil hanya untuk monitoring account GDC dan health check. |
+| Bank Account Inquiry | **Sudah ada di `gdc-payout`** | `gdc-payout` action `inquire`, endpoint `/v1.0/emoney/bank-account-inquiry` | Pertahankan. Perbaiki input bank agar selalu menjadi bank code tiga digit yang server-authoritative. |
+| Bank name-to-code mapping | **Belum konsisten** | `WithdrawalManager.tsx` masih mengirim label seperti `BCA`; adapter mengharuskan kode seperti `014` | Jadikan value UI berupa kode dan label hanya tampilan, atau gunakan mapping terpusat yang dipakai server. Jangan mengirim nama bank ke Transfer Bank. |
+| Transfer Bank | **Sudah ada tetapi gated** | `gdc-payout` action `submit`, endpoint `/v1.0/emoney/transfer-bank` | Pertahankan one-attempt claim, inquiry sebelum transfer, fail-closed gate, dan larangan retry otomatis pada hasil ambigu. |
+| Transaction History List/Detail | **Sudah ada untuk rekonsiliasi payout** | `gdc-payout`, endpoint history list/detail | Jangan membuat adapter kedua. Perluas penggunaan hanya jika audit membuktikan history provider diperlukan untuk rekonsiliasi QRIS; bedakan history QRIS dari history withdrawal. |
+| Withdrawal RPC contract | **Sudah ada dengan kontrak enam argumen final** | `create_payout_withdrawal(..., p_idempotency_key)` pada migration 155/yang paling akhir | Cocokkan frontend dengan signature canonical. Jangan menghidupkan overload lima argumen lama. |
+| Withdrawal UI | **Sudah ada tetapi belum siap provider transfer langsung** | `WithdrawalManager.tsx` | Pertahankan summary dan riwayat. Tambahkan inquiry confirmation dan status reconciliation hanya setelah gate sandbox siap. |
+| Activation controls | **Ada dan default tertutup** | `payout_operations_settings`, environment gates di `gdc-payout` | Buka bertahap setelah evidence staging. Tidak boleh dibuka hanya karena UI sudah tersedia. |
+
+## 3. Alur QRIS existing yang harus dipertahankan
+
+Alur canonical marketplace saat ini adalah:
+
+1. Pembeli memilih item dari satu merchant. `CheckoutPage.tsx` menolak cart lintas merchant.
+2. Client memanggil RPC `create_marketplace_checkout` dengan `p_payment_channel = 'QRIS_MPM_GDC'` dan `p_payment_method = 'TRANSFER'`.
+3. Wrapper pada migration `150_20261121174000_qris_checkout_channel_binding.sql` memvalidasi channel, mengatur transaction-local configuration, lalu memanggil `create_marketplace_checkout_core`. Wrapper ini menetapkan deadline pembayaran tanpa menggandakan pembuatan order.
+4. Pembeli diarahkan ke `PaymentConfirmationPage.tsx`.
+5. Halaman tersebut memanggil `gdc-qris-mpm` action `create`. Edge Function membuat atau mengembalikan QR yang idempotent untuk order yang sama.
+6. Saat pembayaran menunggu, halaman melakukan Query Payment dengan interval lima detik dan worker rekonsiliasi tetap menjadi sumber pemrosesan settlement yang tahan terhadap pembeli menutup halaman.
+7. Setelah status provider tervalidasi, settlement existing memperbarui payment/order dan menghasilkan financial event melalui mapping QRIS yang sudah ada.
+8. `post_qris_merchant_credit()` meneruskan event settlement ke `payout_ledger` secara idempotent. Setelah gate earning dibuka, `payout_credit_ledger_entry()` membuat credit gross dan debit commission dengan rate yang disnapshot.
+9. Saldo dan statement merchant dibaca dari RPC yang sudah tersedia, bukan dari QR response atau Balance Inquiry GDC.
+
+Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkout baru, tabel payment QRIS baru, trigger settlement kedua, atau polling flow baru yang bersaing dengan flow ini.
+
+## 4. Fase implementasi berdasarkan gap nyata
+
+### Fase 0 — Contract freeze dan inventory canonical — **SELESAI**
+
+**Tujuan:** memastikan tim bekerja pada kontrak terakhir, bukan definisi historis yang tertimpa migration berikutnya.
+
+**Pekerjaan:**
+
+- Jadikan `manifest.json` dan urutan bootstrap sebagai daftar migration yang dijalankan.
+- Tandai definisi final untuk `create_marketplace_checkout`, `create_payout_withdrawal`, `payout_credit_ledger_entry`, `get_my_financial_balance`, `get_my_financial_transactions`, dan RPC settlement.
+- Pastikan hanya signature enam argumen `create_payout_withdrawal` yang diberi akses ke `authenticated`, termasuk `p_idempotency_key`.
+- Audit deployment database aktual terhadap repository. Periksa apakah migration terbaru benar-benar sudah diterapkan.
+- Jalankan contract tests yang sudah ada untuk checkout, QRIS, ledger, payout, RLS, dan security boundary.
+
+**File yang dipakai:** `supabase/bootstrap/manifest.json`, migration 150, 155, 160, 162, 181, test contract yang sudah ada.
+
+**Acceptance criteria:** tidak ada overload aktif yang membingungkan frontend; semua test contract lolos; deployment checksum/urutan migration terdokumentasi; belum ada perubahan bisnis atau pembukaan gate.
+
+**Hasil pelaksanaan Fase 0:**
+
+- Working tree source tetap bersih dan tidak ada migration, RPC, Edge Function, atau gate yang diubah.
+- Contract test QRIS, checkout, payout, ledger, dan security lulus: 8 test file dan 55 test berhasil.
+- `validate:migrations` dan `validate:db-bootstrap` lulus. Manifest repository memuat 408 source migration dalam 202 bundle; source migration 181 tercatat tepat satu kali dengan checksum yang sesuai.
+- Database Supabase aktif memiliki signature checkout QRIS delapan argumen dengan `p_payment_channel`, signature withdrawal enam argumen dengan `p_idempotency_key`, serta overload withdrawal lima argumen tidak executable untuk `authenticated`.
+- Database memiliki tabel, RPC, dan trigger financial mapping dari migration 181, termasuk `financial_transaction_events`, `get_my_financial_balance`, `get_my_financial_transactions`, `post_qris_merchant_credit`, dan trigger capture QRIS.
+- Provenance mismatch terjelaskan: deployment memakai `supabase/bootstrap` yang dijalankan langsung melalui `psql`, sehingga objek bootstrap tidak otomatis masuk ke `supabase_migrations.schema_migrations`. Migration 181 tidak di-replay dan tidak ditambahkan manual ke tracking table.
+- Semua activation gate tetap tertutup: `earning_credit_enabled = false`, `withdrawal_requests_enabled = false`, dan `gdc_payout_enabled = false`.
+
+**Catatan blocker sebelum Fase 1:** validasi keseluruhan project masih menemukan tiga error TypeScript yang tidak terkait langsung dengan QRIS/payout. Error tersebut belum diperbaiki agar scope Fase 0 tidak melebar. Fase 1 hanya boleh dimulai setelah target environment dan evidence staging ditetapkan.
+
+### Fase 1 — Regression QRIS checkout dan settlement, tanpa membuat QRIS baru
+
+**Tujuan:** membuktikan bahwa QRIS MPM Generate yang sudah ada benar-benar menghasilkan financial event dan credit path yang konsisten.
+
+**Pekerjaan:**
+
+- Uji satu order merchant dengan nominal, currency, expiry, partner reference, external ID, dan reference provider yang valid.
+- Uji create berulang pada order yang sama untuk memastikan tidak membuat payment/provider request duplikat.
+- Uji Query Payment untuk `PENDING`, `PAID`, `FAILED`, dan expiry.
+- Uji worker ketika halaman pembayaran ditutup sebelum Query Payment selesai.
+- Uji amount mismatch, reference mismatch, late payment, provider failure, dan retry worker.
+- Pastikan hanya satu `financial_transaction_events` berstatus settlement yang valid dan hanya satu rangkaian ledger credit/commission yang tercatat.
+
+**File yang dipakai:** `CheckoutPage.tsx`, `PaymentConfirmationPage.tsx`, `gdcQrisMpmApi.ts`, `gdc-qris-mpm/index.ts`, `gdc-qris-reconcile/index.ts`, migration 149 dan 181.
+
+**Acceptance criteria:** checkout, Generate, Query, settlement, financial event, dan ledger dapat ditelusuri memakai satu order/reference; replay worker tidak menggandakan saldo; tidak ada generator atau tabel baru.
+
+### Fase 2 — Read-only financial statement dan rekonsiliasi QRIS
+
+**Tujuan:** membuat statement merchant dapat dipercaya sebelum saldo bisa ditarik.
+
+**Pekerjaan:**
+
+- Cocokkan `gross_settled`, `pending_review`, `available`, `held`, dan `paid_out` dengan ledger serta financial event.
+- Pastikan event `REVIEW` tidak masuk saldo withdrawable.
+- Pastikan statement hanya mengembalikan owner dari session merchant yang sedang login.
+- Tambahkan pagination/filter UI bila dibutuhkan, dengan tetap memakai `get_my_financial_transactions(p_limit, p_offset)`.
+- Verifikasi bahwa Transaction History List provider tidak dianggap sebagai saldo langsung. Jika history provider dibutuhkan untuk QRIS reconciliation, extend worker/adapter existing dan simpan hasil pada struktur existing; jangan membuat tabel history merchant baru.
+
+**File yang dipakai:** `MerchantFinancialStatementPage.tsx`, `181_...qris_financial_mapping_and_balance.sql`, `gdc-qris-reconcile`, `gdcSnap.ts`.
+
+**Acceptance criteria:** saldo statement sama dengan perhitungan ledger; event pending/review tidak dapat ditarik; merchant A tidak bisa membaca event merchant B; pagination tidak melampaui limit RPC.
+
+### Fase 3 — Komisi admin dinamis dan earning pilot
+
+**Tujuan:** mengaktifkan earning hanya setelah perhitungan gross, komisi, dan net terbukti.
+
+**Pekerjaan:**
+
+- Konfirmasi admin dapat mengatur `rate_percent` dan `effective_from` tanpa mengubah historical ledger.
+- Gunakan migration final 160 sebagai basis: satu credit gross dan satu commission debit negatif untuk owner yang sama.
+- Uji rate 0%, rate normal, perubahan rate antar tanggal, pembulatan rupiah, dan rate batas 100%.
+- Pastikan `post_qris_merchant_credit()` hanya memanggil `payout_credit_ledger_entry()` satu kali secara idempotent.
+- Aktifkan `earning_credit_enabled` hanya untuk pilot terkontrol setelah evidence Fase 1–2.
+
+**File yang dipakai:** `160_...repair_payout_earning_commission_basis.sql`, `payout_commission_settings`, `payout_credit_ledger_entry`, `post_qris_merchant_credit`, dashboard/admin setting yang sudah ada.
+
+**Acceptance criteria:** rate yang dipakai tersimpan di `payout_ledger.rate_percent` dan `calculation`; saldo owner = gross credit - commission debit; replay settlement tidak menambah earning; transaksi historis tidak berubah saat rate baru dibuat.
+
+### Fase 4 — Balance Inquiry GDC sebagai monitoring provider
+
+**Tujuan:** menambahkan observabilitas saldo account GDC tanpa mencampurnya dengan saldo merchant.
+
+**Pekerjaan:**
+
+- Implementasikan Balance Inquiry pada adapter GDC existing dengan Access Token B2B dan signing yang sama.
+- Letakkan operasi pada Edge Function existing yang memiliki boundary admin/server, atau gunakan worker/operation existing yang paling sesuai; jangan membuat Edge Function provider kedua hanya untuk satu endpoint.
+- Batasi akses ke admin/service role dan jangan mengembalikan credential atau raw response sensitif ke merchant.
+- Simpan hasil monitoring hanya jika repository sudah memiliki tempat canonical untuk health/operation log. Bila belum, gunakan response read-only tanpa membuat tabel baru pada fase ini.
+- Dokumentasikan bahwa provider balance dipakai untuk rekonsiliasi operasional, bukan untuk `available_rupiah` merchant.
+
+**File yang dipakai:** `_shared/gdcSnap.ts`, Edge Function existing yang dipilih setelah inventory, test adapter GDC.
+
+**Acceptance criteria:** response sukses `2001100` tervalidasi; currency dan nominal diperiksa; kegagalan/timeout fail-closed; saldo merchant UI tetap berasal dari `payout_ledger`/RPC internal.
+
+### Fase 5 — Bank Account Inquiry dan kontrak bank code
+
+**Tujuan:** memastikan rekening tujuan benar sebelum withdrawal diproses.
+
+**Pekerjaan:**
+
+- Ubah pilihan bank pada `WithdrawalManager.tsx` agar value yang dikirim adalah bank code tiga digit, sedangkan label tetap nama bank.
+- Audit apakah sudah ada katalog bank canonical di repository. Jika tidak ada, gunakan mapping versioned yang dipakai konsisten oleh UI dan server, bukan input nama bebas.
+- Pastikan `gdc-payout` tetap menolak provider yang bukan kode tiga digit.
+- Tambahkan langkah inquiry sebelum withdrawal berstatus siap transfer, lalu tampilkan nama rekening hasil GDC untuk dikonfirmasi merchant/admin.
+- Cocokkan nama hasil inquiry dengan destination name secara normalisasi yang sama dengan adapter.
+
+**File yang dipakai:** `WithdrawalManager.tsx`, `gdc-payout/index.ts`, `162_...gdc_payout_transfer_adapter.sql`.
+
+**Acceptance criteria:** BCA, BNI, dan bank lain mengirim kode yang benar; inquiry sukses hanya jika account number, bank code, dan nama beneficiary tervalidasi; input nama bank lama tidak dapat lolos ke provider.
+
+### Fase 6 — Withdrawal sandbox dengan Transfer Bank
+
+**Tujuan:** menguji payout end-to-end tanpa membuka transfer produksi.
+
+**Pekerjaan:**
+
+- Pastikan request merchant memakai kontrak RPC enam argumen dengan `p_idempotency_key`.
+- Pastikan request membuat hold pada ledger dan tidak dapat menghabiskan saldo yang sama dua kali.
+- Admin memproses lifecycle yang sudah tersedia: `PENDING` → `APPROVED` → `PROCESSING`.
+- `gdc-payout` melakukan inquiry ulang tepat sebelum submit.
+- `gdc_payout_claim_transfer()` membuat satu attempt saja; Transfer Bank dikirim satu kali untuk partner reference yang sama.
+- Simulasikan response sukses, pending, failed, timeout, response tidak lengkap, amount mismatch, dan reference mismatch.
+
+**File yang dipakai:** `WithdrawalManager.tsx`, `create_payout_withdrawal`, `process_payout_withdrawal`, `gdc-payout/index.ts`, migration 155 dan 162.
+
+**Acceptance criteria:** nominal di-hold saat request; tidak ada submit tanpa inquiry; timeout menjadi `NEEDS_REVIEW`, bukan retry otomatis; status `PAID` hanya boleh setelah rekonsiliasi sukses; saldo dan hold konsisten setelah sukses/gagal.
+
+### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider
+
+**Tujuan:** menjadikan history provider sebagai fallback rekonsiliasi, bukan sebagai sumber saldo merchant.
+
+**Pekerjaan:**
+
+- Pertahankan adapter history list/detail yang sudah ada di `gdc-payout`.
+- Gunakan partner reference, provider reference, tanggal, tipe transaksi, nominal, dan status sebagai kunci pencarian yang ketat.
+- Batasi jendela tanggal dan jumlah halaman seperti implementasi existing; jangan melakukan pencarian tanpa batas.
+- Bedakan transaksi withdrawal dari transaksi pembayaran QRIS. Jangan menggabungkan keduanya ke satu saldo tanpa mapping business source yang eksplisit.
+- Untuk QRIS, gunakan Query Payment sebagai jalur normal dan Transaction History sebagai fallback/reconciliation ketika query tidak cukup, setelah kontrak GDC dan mapping field diverifikasi di sandbox.
+
+**Acceptance criteria:** setiap hasil history yang diterima cocok pada reference, tipe, nominal, currency, dan status; hasil ambigu masuk review; tidak ada automatic resubmit transfer; history tidak menciptakan credit ledger kedua.
+
+### Fase 8 — Production activation dan monitoring
+
+**Tujuan:** membuka layanan secara bertahap setelah staging evidence lengkap.
+
+**Pekerjaan:**
+
+- Review evidence seluruh fase oleh admin/finance.
+- Aktifkan earning lebih dahulu, lalu withdrawal request, kemudian GDC payout submission.
+- Pastikan base URL, credential, origin, dan environment flag production benar.
+- Tetapkan dashboard untuk pending review, amount mismatch, reference mismatch, provider timeout, unresolved attempt, dan reconciliation age.
+- Siapkan runbook untuk `NEEDS_REVIEW`: larangan retry, pencarian history, keputusan manual, dan eskalasi provider.
+
+**Acceptance criteria:** tidak ada gate produksi yang aktif tanpa bukti sandbox/staging; production submission tetap diblokir jika `GDC_PAYOUT_LIVE_APPROVED` belum eksplisit; setiap payout memiliki partner reference, attempt, hasil inquiry, dan hasil rekonsiliasi yang dapat diaudit.
+
+## 5. Komponen yang tidak boleh dibuat ulang
+
+Komponen berikut ditetapkan sebagai canonical dan tidak boleh diduplikasi:
+
+- `src/pages/CheckoutPage.tsx` sebagai entry point checkout marketplace.
+- `src/pages/PaymentConfirmationPage.tsx` sebagai UI QRIS/payment confirmation.
+- `src/lib/gdcQrisMpmApi.ts` sebagai client frontend QRIS.
+- `supabase/functions/gdc-qris-mpm/index.ts` sebagai Edge Function Generate/Query QRIS MPM.
+- `supabase/functions/_shared/gdcSnap.ts` sebagai adapter Access Token B2B dan request signing GDC.
+- `supabase/functions/gdc-qris-reconcile/index.ts` sebagai worker settlement/reconciliation QRIS.
+- `gdc_qris_mpm_payments` sebagai tabel payment QRIS marketplace.
+- `financial_transaction_events` sebagai mapping event finansial QRIS.
+- `payout_ledger` sebagai ledger saldo internal merchant/courier.
+- `payout_withdrawals`, `payout_withdrawal_events`, dan `gdc_payout_transfer_attempts` sebagai lifecycle withdrawal dan attempt provider.
+- `create_marketplace_checkout`, `post_qris_merchant_credit`, `get_my_financial_balance`, `get_my_financial_transactions`, `get_my_payout_summary`, dan `create_payout_withdrawal` sebagai RPC canonical yang sudah tersedia.
+- `supabase/functions/gdc-payout/index.ts` sebagai adapter inquiry, transfer, history, dan reconciliation payout.
+
+Migration baru hanya boleh dibuat jika audit menemukan perubahan kontrak yang benar-benar diperlukan. Migration tersebut harus forward-only, memakai nama/kontrak canonical terakhir, dan tidak mendefinisikan ulang fungsi lama dengan signature ambigu.
+
+## 6. Urutan activation gates
+
+Urutan pembukaan fitur yang disarankan adalah:
+
+1. **Read-only audit:** seluruh gate earning, withdrawal, dan GDC payout tetap `false`. Checkout QRIS dan statement boleh diuji.
+2. **Read-only reconciliation:** worker boleh membaca Query/History dan membuat hasil review internal, tetapi belum membuat saldo withdrawable baru jika evidence belum disetujui.
+3. **Earning pilot:** buka `earning_credit_enabled` untuk merchant pilot. Validasi gross, commission, net, idempotency, dan statement.
+4. **Withdrawal request pilot:** buka `withdrawal_requests_enabled`. Merchant dapat membuat request dan hold internal; transfer provider masih belum otomatis.
+5. **Bank inquiry sandbox:** uji mapping bank code dan nama beneficiary pada environment sandbox.
+6. **GDC payout sandbox:** buka `gdc_payout_enabled` dan environment submit sandbox. Uji Transfer Bank serta semua status ambiguity.
+7. **Controlled production:** earning dan withdrawal dibuka terbatas, dengan monitoring manual dan runbook review.
+8. **Production payout:** hanya setelah `GDC_PAYOUT_SUBMIT_ENABLED=true`, `gdc_payout_enabled=true`, base URL/credential production benar, dan `GDC_PAYOUT_LIVE_APPROVED=true` melalui persetujuan eksplisit.
+
+Tidak ada fase yang boleh mengaktifkan semua gate sekaligus. `NEEDS_REVIEW` harus diperlakukan sebagai status final sementara yang memblokir resubmit sampai rekonsiliasi atau keputusan manual selesai.
+
+## 7. Prioritas pemeriksaan sebelum implementasi dimulai
+
+Prioritas pertama adalah memastikan database deployment memakai signature final `create_payout_withdrawal` yang menerima `p_idempotency_key` dan tidak mengekspos overload lama. Prioritas kedua adalah memperbaiki mismatch bank name-to-code pada UI sebelum sandbox payout, karena adapter saat ini memang fail-closed untuk provider yang bukan tiga digit.
+
+Prioritas ketiga adalah membuktikan bahwa worker QRIS existing memanggil financial event dan merchant credit tepat satu kali setelah settlement. Prioritas keempat adalah memisahkan secara eksplisit tiga konsep saldo: saldo provider GDC dari Balance Inquiry, saldo internal merchant dari `payout_ledger`, dan event/history provider untuk rekonsiliasi.
+
+Sebelum semua bukti tersebut tersedia, jangan mengubah source code, membuat migration baru, membuka gate payout, atau menganggap QRIS checkout perlu dibangun ulang.
+
+## Referensi repository dan dokumentasi
+
+- [CheckoutPage.tsx](/home/ubuntu/work-sadesa-fix/src/pages/CheckoutPage.tsx)
+- [PaymentConfirmationPage.tsx](/home/ubuntu/work-sadesa-fix/src/pages/PaymentConfirmationPage.tsx)
+- [gdcQrisMpmApi.ts](/home/ubuntu/work-sadesa-fix/src/lib/gdcQrisMpmApi.ts)
+- [gdc-qris-mpm Edge Function](/home/ubuntu/work-sadesa-fix/supabase/functions/gdc-qris-mpm/index.ts)
+- [gdc-qris-reconcile worker](/home/ubuntu/work-sadesa-fix/supabase/functions/gdc-qris-reconcile/index.ts)
+- [gdcSnap adapter](/home/ubuntu/work-sadesa-fix/supabase/functions/_shared/gdcSnap.ts)
+- [gdc-payout Edge Function](/home/ubuntu/work-sadesa-fix/supabase/functions/gdc-payout/index.ts)
+- [Migration 150 — QRIS checkout channel binding](/home/ubuntu/work-sadesa-fix/supabase/bootstrap/150_20261121174000_qris_checkout_channel_binding.sql)
+- [Migration 155 — payout safety gates](/home/ubuntu/work-sadesa-fix/supabase/bootstrap/155_20261123160000_payout_operations_safety_gates.sql)
+- [Migration 160 — final commission basis](/home/ubuntu/work-sadesa-fix/supabase/bootstrap/160_20261124070000_repair_payout_earning_commission_basis.sql)
+- [Migration 162 — GDC payout transfer adapter](/home/ubuntu/work-sadesa-fix/supabase/bootstrap/162_20261124080000_gdc_payout_transfer_adapter.sql)
+- [Migration 181 — QRIS financial mapping and balance](/home/ubuntu/work-sadesa-fix/supabase/bootstrap/181_20261125070000_qris_financial_mapping_and_balance.sql)
+- [Laporan riset Neo/GDC dan mapping awal](/home/ubuntu/neo-gdc-sadesa-mapping.md)
+- [Dokumentasi Neo/GDC] (https://neo-docs.gdc.co.id/documentation)
