@@ -13,7 +13,8 @@ import {
   Check,
   BarChart3,
   Trash2,
-  ListChecks
+  ListChecks,
+  Download,
 } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
@@ -655,6 +656,7 @@ export default function AdminOrdersPage() {
   const visibleFilteredOrders = filteredOrders ?? dateFilteredOrders;
   const selectedDeletableOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
   const selectedVisibleOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id));
+  const selectedOrdersForExport = orders.filter((order) => selectedOrderIds.has(order.id));
   const allVisibleSelected = visibleFilteredOrders.length > 0 && visibleFilteredOrders.every((order) => selectedOrderIds.has(order.id));
   const handleFilteredOrdersChange = useCallback((data: OrderRow[]) => {
     setFilteredOrders((current) => current && current.length === data.length && current.every((order, index) => order.id === data[index]?.id) ? current : data);
@@ -833,6 +835,28 @@ export default function AdminOrdersPage() {
                 >
                   <Trash2 className="mr-2 h-4 w-4" />
                   Hapus {selectedDeletableOrders.length}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExport(selectedOrdersForExport)}
+                  disabled={selectedOrdersForExport.length === 0}
+                  title="Export pesanan terpilih ke CSV"
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  CSV
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExportExcel(selectedOrdersForExport)}
+                  disabled={selectedOrdersForExport.length === 0}
+                  title="Export pesanan terpilih ke Excel"
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  Excel
                 </Button>
               </div>
             </div>
