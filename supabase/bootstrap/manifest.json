@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 408,
-  "bundle_count": 202,
+  "migration_count": 409,
+  "bundle_count": 203,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1825,6 +1825,14 @@
       ],
       "sha256": "95b441cc5942c71f3a270b66e3d7a3fbfca634273a1a63a7b0b0da0e9286b355",
       "bytes": 10416
+    },
+    {
+      "file": "196_20261127143000_qris_financial_statement_phase2.sql",
+      "source_files": [
+        "196_20261127143000_qris_financial_statement_phase2.sql"
+      ],
+      "sha256": "dfa95ed65299d9ce21fb06c3b16003b68eff5a540bd1aa15628a1027b7661f5e",
+      "bytes": 2471
     }
   ]
 }

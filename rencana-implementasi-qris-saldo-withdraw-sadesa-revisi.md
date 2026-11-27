@@ -1,17 +1,17 @@
 # Rencana Implementasi Revisi QRIS, Saldo Merchant, Komisi, dan Withdrawal Sadesa
 
-**Status dokumen:** Fase 0 selesai; Fase 1 implementasi gap QRIS selesai pada level source/contract test; runtime staging dan aktivasi gate belum dilakukan
+**Status dokumen:** Fase 0 selesai; Fase 1 implementasi gap QRIS selesai pada level source/contract test; Fase 2 read-only financial statement selesai pada level source/contract test; runtime staging dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/work-sadesa-fix`  
-**Branch/commit audit:** `main` / `6a0ee2395584111f1d50ba7e16832a1952589159`  
+**Branch/commit audit:** `main` / `1d0fcc4f`
 **Tanggal audit:** 27 November 2026
 
-**Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Fase 1 — **IMPLEMENTASI GAP SELESAI** pada 27 November 2026 untuk jalur settled event ke merchant credit; runtime provider/staging belum dijalankan dan semua activation gate tetap tertutup.
+**Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Fase 1 — **IMPLEMENTASI GAP SELESAI** pada 27 November 2026 untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** pada 27 November 2026 untuk rekonsiliasi statement read-only dan pagination. Runtime provider/staging belum dijalankan dan semua activation gate tetap tertutup.
 
 **Ringkasan status fase:**
 
 - Fase 0 — **SELESAI**: contract freeze, audit provenance deployment, contract tests, dan validasi bootstrap.
 - Fase 1 — **SELESAI untuk implementasi source/contract**: bridge settled QRIS event ke merchant credit telah diperbaiki dan diuji; runtime GDC/staging masih belum dijalankan.
-- Fase 2 — **BELUM DIMULAI**: read-only financial statement dan rekonsiliasi QRIS.
+- Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: read-only financial statement dan rekonsiliasi QRIS.
 - Fase 3 — **BELUM DIMULAI**: komisi admin dinamis dan earning pilot.
 - Fase 4 — **BELUM DIMULAI**: Balance Inquiry GDC sebagai monitoring provider.
 - Fase 5 — **BELUM DIMULAI**: Bank Account Inquiry dan kontrak bank code.
@@ -122,7 +122,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Full repository test belum seluruhnya lulus karena satu test existing di `src/lib/serviceSprint4PaidReviewCaseContract.test.ts` gagal terhadap migration service yang sudah ada: regex test mendeteksi kata `transfer` pada isi migration. Hasil full run: 278 file lulus, 1 file gagal, 1.255 test lulus, 27 skipped. Kegagalan ini tidak menyentuh file atau kontrak QRIS yang diubah dan tidak diperbaiki agar scope Fase 1 tidak melebar.
 - Runtime GDC/staging belum dijalankan. Pembuktian end-to-end provider, replay worker, dan validasi ledger aktual tetap menjadi evidence sebelum Fase 2/aktivasi earning.
 
-### Fase 2 — Read-only financial statement dan rekonsiliasi QRIS — **BELUM DIMULAI**
+### Fase 2 — Read-only financial statement dan rekonsiliasi QRIS — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**
 
 **Tujuan:** membuat statement merchant dapat dipercaya sebelum saldo bisa ditarik.
 
@@ -137,6 +137,15 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 **File yang dipakai:** `MerchantFinancialStatementPage.tsx`, `181_...qris_financial_mapping_and_balance.sql`, `gdc-qris-reconcile`, `gdcSnap.ts`.
 
 **Acceptance criteria:** saldo statement sama dengan perhitungan ledger; event pending/review tidak dapat ditarik; merchant A tidak bisa membaca event merchant B; pagination tidak melampaui limit RPC.
+
+**Hasil pelaksanaan Fase 2 (implementasi source dan contract):**
+
+- Pull pertama dari `bonangpanjinur/Sadesa-fix` berhasil pada `main` commit `1d0fcc4f`; working tree bersih sebelum perubahan fase 2.
+- Ditemukan mismatch pada `get_my_financial_balance()`: `gross_settled` menjumlahkan `net_amount`. Migration forward-only `196_20261127143000_qris_financial_statement_phase2.sql` memperbaikinya menjadi `gross_amount` untuk event `SETTLED`, sementara `REVIEW` tetap hanya masuk `pending_review` dan tidak masuk `available_rupiah`.
+- Isolasi owner tetap memakai `payout_owner_for_session()` dan query transaksi canonical `get_my_financial_transactions(p_limit, p_offset)`; tidak ada tabel atau RPC riwayat baru.
+- `MerchantFinancialStatementPage.tsx` sekarang memakai pagination server-side berbasis sentinel row (`PAGE_SIZE + 1`), tanpa count RPC baru atau pengambilan tak terbatas, serta menandai event `REVIEW` sebagai tidak dapat ditarik.
+- Regression contract fase 2, QRIS financial mapping, dan JWT/RLS boundary lulus: 3 test file, 16 test. Production build lulus. Bootstrap validator lulus dengan 409 migration dalam 203 bundle; migration validator lulus dengan warning duplicate timestamp historis yang sudah ada. Lint lulus dengan 4 warning Fast Refresh pada artifact mockup yang tidak terkait perubahan ini.
+- Runtime GDC/staging belum dijalankan. Tidak ada activation gate earning, withdrawal, atau GDC payout yang dibuka.
 
 ### Fase 3 — Komisi admin dinamis dan earning pilot — **BELUM DIMULAI**
 
