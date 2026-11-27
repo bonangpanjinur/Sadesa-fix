@@ -174,6 +174,30 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     expect(screen.getByRole('button', { name: 'Unduh QRIS' })).toBeInTheDocument();
   });
 
+  it('keeps payment in verification when status query fails and retries status only', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'persisted-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+    mocks.queryGdcPayment.mockRejectedValue(new Error('Layanan GDC timeout'));
+
+    render(<PaymentConfirmationPage />);
+
+    await waitFor(() => expect(screen.getByText(/Scan kode QRIS di atas/)).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Cek Status Pembayaran' }));
+
+    await waitFor(() => expect(screen.getByText('Pembayaran sedang diverifikasi')).toBeInTheDocument());
+    expect(screen.getByText(/jangan melakukan pembayaran ulang/i)).toBeInTheDocument();
+    expect(mocks.createGdcPayment).toHaveBeenCalledTimes(1);
+    expect(mocks.queryGdcPayment).toHaveBeenCalledWith('order-1');
+  });
+
   it('shows the expiry message and hides the QR when the dynamic QR deadline has passed', async () => {
     mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
     mocks.orderConfirmationDeadline = '2026-01-01T00:00:00.000Z';

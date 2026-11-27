@@ -47,6 +47,7 @@ export default function PaymentConfirmationPage() {
   const [gdcPayment, setGdcPayment] = useState<GdcQrisMpmPayment | null>(null);
   const [gdcLoading, setGdcLoading] = useState(false);
   const [gdcError, setGdcError] = useState<string | null>(null);
+  const [statusCheckError, setStatusCheckError] = useState<string | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
   const [hasCheckedGdcStatus, setHasCheckedGdcStatus] = useState(false);
   const autoCreateAttemptedForRef = useRef<string | null>(null);
@@ -130,6 +131,7 @@ export default function PaymentConfirmationPage() {
     if (!orderId) return;
     setGdcLoading(true);
     setGdcError(null);
+    setStatusCheckError(null);
     try {
       const payment = await createOrGetGdcQrisMpm(orderId);
       setGdcPayment(payment);
@@ -145,17 +147,20 @@ export default function PaymentConfirmationPage() {
   const handleCheckGdcStatus = async () => {
     if (!orderId) return;
     setGdcLoading(true);
+    setHasCheckedGdcStatus(true);
+    setLastCheckedAt(new Date().toISOString());
     try {
       const payment = await queryGdcQrisMpmStatus(orderId);
       setGdcPayment(payment);
-      setHasCheckedGdcStatus(true);
-      setLastCheckedAt(new Date().toISOString());
+      setStatusCheckError(null);
       await loadOrderAndPaymentInfo(false);
       toast({ title: 'Status pembayaran diperbarui' });
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'Status pembayaran belum dapat diperiksa.';
+      setStatusCheckError(message);
       toast({
         title: 'Gagal mengecek status',
-        description: err instanceof Error ? err.message : 'Terjadi kesalahan',
+        description: 'Pembayaran tetap menunggu verifikasi. Jangan melakukan pembayaran ulang.',
         variant: 'destructive',
       });
     } finally {
@@ -222,9 +227,15 @@ export default function PaymentConfirmationPage() {
         setGdcPayment(payment);
         setHasCheckedGdcStatus(true);
         setLastCheckedAt(new Date().toISOString());
+        setStatusCheckError(null);
         await loadOrderAndPaymentInfo(false);
         if (payment.status === 'PAID' || payment.status === 'FAILED' || payment.status === 'EXPIRED') return;
       } catch (error) {
+        if (!cancelled) {
+          setHasCheckedGdcStatus(true);
+          setLastCheckedAt(new Date().toISOString());
+          setStatusCheckError(error instanceof Error ? error.message : 'Status pembayaran belum dapat diperiksa.');
+        }
         console.warn('Polling status QRIS GDC gagal:', error instanceof Error ? error.message : 'unknown');
       }
       if (!cancelled) timeout = window.setTimeout(() => void poll(), pollDelay);
@@ -284,9 +295,9 @@ export default function PaymentConfirmationPage() {
     || gdcPayment?.status === 'PAID';
   const isPaymentRejected = paymentStatus === 'FAILED' || paymentStatus === 'REJECTED';
   const isPaymentExpired = paymentStatus === 'EXPIRED' || gdcPayment?.status === 'EXPIRED'
-    || Boolean(order.confirmation_deadline && Date.parse(order.confirmation_deadline) <= Date.now() && !isPaymentComplete);
-  const isPaymentVerificationPending = isGdcMpmPayment && hasCheckedGdcStatus && gdcPayment?.status === 'PENDING';
-  const statusLabel = isPaymentComplete ? 'Pembayaran Diterima' : isPaymentExpired ? 'Pembayaran Kedaluwarsa' : isPaymentRejected ? 'Pembayaran Gagal' : isPaymentVerificationPending ? 'Sedang Diverifikasi' : 'Menunggu Pembayaran';
+    || Boolean(order.confirmation_deadline && Date.parse(order.confirmation_deadline) <= Date.now() && !isPaymentComplete && !hasCheckedGdcStatus);
+  const isPaymentVerificationPending = isGdcMpmPayment && (Boolean(statusCheckError) || (hasCheckedGdcStatus && gdcPayment?.status === 'PENDING'));
+  const statusLabel = isPaymentComplete ? 'Pembayaran Diterima' : isPaymentVerificationPending ? 'Sedang Diverifikasi' : isPaymentExpired ? 'Pembayaran Kedaluwarsa' : isPaymentRejected ? 'Pembayaran Gagal' : 'Menunggu Pembayaran';
 
   return (
     <div className="mobile-shell bg-secondary flex flex-col min-h-screen">
@@ -366,13 +377,13 @@ export default function PaymentConfirmationPage() {
           </Card>
         )}
 
-        {isPaymentVerificationPending && !isPaymentExpired && (
+        {isPaymentVerificationPending && !isPaymentComplete && (
           <Card className="border-amber-200 bg-amber-50/70">
             <CardContent className="flex items-start gap-3 p-4 text-sm text-amber-950" role="status">
               <Clock className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
               <div>
                 <p className="font-bold">Pembayaran sedang diverifikasi</p>
-                <p className="mt-1">Jika Anda sudah membayar, jangan melakukan pembayaran ulang. Status akan diperbarui otomatis setelah konfirmasi GDC.</p>
+                <p className="mt-1">{statusCheckError ? 'Status dari GDC belum dapat dipastikan. ' : ''}Jika Anda sudah membayar, jangan melakukan pembayaran ulang. Cek status kembali nanti; status akan diperbarui otomatis setelah konfirmasi GDC.</p>
               </div>
             </CardContent>
           </Card>
