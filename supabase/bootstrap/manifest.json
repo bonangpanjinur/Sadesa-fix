@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 404,
-  "bundle_count": 198,
+  "migration_count": 405,
+  "bundle_count": 199,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1793,6 +1793,14 @@
       ],
       "sha256": "18fa43dcd6bb9c7ed554d4ffe4de25b02d2bbcf6014ec7ee48b4342db9f293e1",
       "bytes": 13825
+    },
+    {
+      "file": "192_20261127110000_bumdes_financial_reconciliation.sql",
+      "source_files": [
+        "192_20261127110000_bumdes_financial_reconciliation.sql"
+      ],
+      "sha256": "ba219733973ad3d0a1d53c5bda8e7def1f035fd73c7479517e02856a2d297ab3",
+      "bytes": 11364
     }
   ]
 }
