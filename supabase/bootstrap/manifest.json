@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 409,
-  "bundle_count": 203,
+  "migration_count": 410,
+  "bundle_count": 204,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1833,6 +1833,14 @@
       ],
       "sha256": "dfa95ed65299d9ce21fb06c3b16003b68eff5a540bd1aa15628a1027b7661f5e",
       "bytes": 2471
+    },
+    {
+      "file": "197_20261127170000_retire_marketplace_manual_payment_proof.sql",
+      "source_files": [
+        "197_20261127170000_retire_marketplace_manual_payment_proof.sql"
+      ],
+      "sha256": "b7dd59731fbaaf4364556f5f037c666dc5d62db7c9728cb10711367779e2cd54",
+      "bytes": 4200
     }
   ]
 }

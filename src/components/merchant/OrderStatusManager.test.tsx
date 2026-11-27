@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -82,7 +82,7 @@ describe('OrderStatusManager payment and status transitions', () => {
     }) as never);
   });
 
-  it('verifies a payment proof and transitions pending payment to processed', async () => {
+  it('keeps pending merchant payment provider-controlled and offers no manual verification', async () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={queryClient}>
@@ -94,11 +94,10 @@ describe('OrderStatusManager payment and status transitions', () => {
 
     const detailButton = await screen.findByRole('button', { name: /lihat detail pesanan/i });
     await act(async () => detailButton.click());
-    const verifyButton = await screen.findByRole('button', { name: /verifikasi pembayaran/i });
-    await act(async () => verifyButton.click());
 
-    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith('Pembayaran berhasil diverifikasi'));
-    expect(mocks.rpc).toHaveBeenCalledWith('merchant_verify_order_payment', {
+    expect(await screen.findByText(/Menunggu konfirmasi pembayaran otomatis dari GDC/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /verifikasi pembayaran/i })).not.toBeInTheDocument();
+    expect(mocks.rpc).not.toHaveBeenCalledWith('merchant_verify_order_payment', {
       p_order_id: 'order-1234',
     });
   });
