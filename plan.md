@@ -15,6 +15,12 @@ Menyelaraskan fitur jasa untuk tiga aktor: admin, penyedia jasa, dan penyewa/pem
 ## Implementasi
 Perubahan UI dipusatkan pada halaman katalog publik, detail jasa, listing provider, request buyer/provider, dan review listing admin. Migration baru menutup pembuatan/penayangan offering per selesai dan mengarsipkan offering lama tanpa mengubah histori request lama.
 
+## Tahap lanjutan — review jasa (repository-only)
+
+Status `service_requests.COMPLETED` adalah status final setelah konfirmasi requester dan provider serta pencatatan payout oleh admin; tombol konfirmasi salah satu pihak saja tidak membuka hak submit review. Satu request hanya memiliki satu review aktif. RPC `service_submit_review` mengambil requester, provider, dan profil dari request terkunci, menerima rating 1–5 serta komentar opsional, dan hanya mengizinkan submit requester pada request `COMPLETED` yang dikonfirmasi kedua pihak. Review baru berstatus `PENDING`; penolakan admin wajib memiliki catatan dan requester boleh memperbaiki lalu mengirim ulang review yang ditolak. Review pending/ditolak tidak memengaruhi rating.
+
+RLS membatasi isi review kepada requester dan admin; tulisan review tidak menjadi permukaan publik. RPC admin-only menyetujui/menolak review, sedangkan trigger tepercaya menghitung ulang `service_profiles.rating` dan `review_count` hanya dari baris `APPROVED`, mengunci row profil sebelum agregasi agar refresh provider yang sama terserialisasi, serta mencegah client mengubah ringkasan itu langsung. Katalog dan detail provider tetap membaca ringkasan dari `service_provider_directory`. Buyer mengelola status/submit pada riwayat request, moderasi berada pada route admin jasa, dan UI menoleransi tabel/RPC yang belum tersedia sampai migration diterapkan. Bundle forward-only `190` ditambahkan ke `supabase/bootstrap` dan manifest; migration tidak dijalankan terhadap database dalam tahap ini. Uji race/concurrency terhadap database tetap menjadi validasi staging terotorisasi sebelum rollout.
+
 ## Penyegaran homepage — menu layanan utama
 
 Homepage mempertahankan lima tujuan utama: **Makanan & Minuman**, **Ojek**, **Belanja**, **Wisata**, dan **Jasa**. Panel layanan menggunakan pendekatan marketplace lokal yang tenang dan ramah: satu surface putih yang ringan, ikon berbentuk lingkaran dengan kontras hijau SaDesa, pembatas vertikal yang membantu pemindaian, serta state hover/focus/active yang terasa langsung tanpa mengubah route.
@@ -63,3 +69,13 @@ Menyediakan pengajuan toko BUMDes yang terhubung ke satu desa dan satu record Me
 
 ## Arah visual
 Gunakan sistem desain SaDesa yang sudah ada, bukan membuat brand atau alur transaksi terpisah: nuansa pasar desa lewat aksen hijau/alam, label asal desa, dan cerita usaha yang ringkas; komponen, spacing, warna token, mobile shell, header, dan bottom navigation tetap konsisten dengan katalog toko saat ini.
+
+## Fase 2 — Pemenuhan pesanan Admin Desa
+
+Konsol `/desa/bumdes/orders` tetap menjadi workspace lintas toko BUMDes hanya untuk Admin Desa yang ditugaskan ke desa tersebut; operator/pemilik toko tetap memakai `/bumdes/admin/orders` dan workspace merchant bersama. Tidak ada akses payout, pengaturan rekening owner, assignment kurir, pembatalan, atau mutasi shipment/tracking yang diberikan kepada Admin Desa.
+
+Antrean menggunakan RPC `admin_desa_list_bumdes_orders` yang memverifikasi assignment desa di server, menerapkan pencarian (nomor order/pembeli/telepon/toko), filter status/toko/metode pembayaran/tanggal di database, dan memakai cursor stabil `(created_at, id)` dengan halaman 25 baris. Rentang tanggal mengikuti hari UTC sebagaimana perilaku filter lama. Query order mengembalikan hanya kolom konsol; status tidak lagi difilter terhadap maksimum 300 baris di browser.
+
+Matriks tindakan Admin Desa dibatasi: `NEW`/`PENDING_CONFIRMATION → PROCESSED` hanya ketika pembayaran `PAID` atau order COD dengan `payment_status` sah `COD`/`UNPAID` (bukan `FAILED`/`PENDING_TRANSFER`); `PROCESSED → READY` hanya untuk `PICKUP`/`INTERNAL`; `READY → DONE` hanya untuk `PICKUP`; `DELIVERED`/`SENT → DONE` hanya untuk pemenuhan non-pickup. Status pembayaran, pembatalan/penolakan, assignment, progres kurir, dan status shipment bukan kewenangan Admin Desa. Order harus lolos gate pembayaran pada setiap transisi. `DONE` ditolak jika shipment parsial masih tertunda atau jumlah item belum seluruhnya dipenuhi.
+
+Setiap transisi membutuhkan alasan 5–500 karakter, mengunci row pesanan, mencatat actor/status/waktu/alasan pada `order_status_history`, dan memakai request UUID idempoten untuk retry. RPC 4-arg dan wrapper 3-arg kompatibilitas hanya mengembalikan `order_id`/`status`, bukan seluruh row order. Detail order menampilkan expedition/tracking dan shipment parsial beserta status, nomor tracking, waktu, dan rincian item secara baca-saja. RLS shipment dan item shipment mengikuti scope BUMDes/desa; tidak ditambahkan policy mutasi untuk Admin Desa. Bundle forward-only `191` disiapkan di repository; migration tidak dijalankan ke database.

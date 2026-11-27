@@ -31,6 +31,7 @@ import {
   Shield,
   ShieldCheck,
   ShieldOff,
+  Star,
   Smartphone,
   Store,
   Tags,
@@ -120,6 +121,7 @@ export function AdminSidebar({
         { label: 'Kategori Jasa', href: '/admin/services/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Persyaratan Provider', href: '/admin/services/requirements', icon: <FileCog className="h-4 w-4" /> },
         { label: 'Review Listing Jasa', href: '/admin/services/offerings', icon: <FileCheck2 className="h-4 w-4" /> },
+        { label: 'Moderasi Ulasan Jasa', href: '/admin/services/reviews', icon: <Star className="h-4 w-4" /> },
       ],
     },
     {

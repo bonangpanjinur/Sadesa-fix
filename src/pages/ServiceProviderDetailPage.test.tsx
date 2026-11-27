@@ -124,6 +124,15 @@ describe('service provider profile detail', () => {
     expect(screen.queryByText('Provider tidak ditemukan')).not.toBeInTheDocument();
   });
 
+  it('shows the approved aggregate rating and count supplied by the public directory', async () => {
+    mockDirectoryQueries([{ data: { ...provider, rating: 4.5, review_count: 2 }, error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByText('4.5')).toBeInTheDocument();
+    expect(screen.getByText('2 ulasan disetujui · dari transaksi selesai')).toBeInTheDocument();
+  });
+
   it('shows not-found only when the public directory has no matching provider', async () => {
     mockDirectoryQueries([{ data: null, error: null }]);
 

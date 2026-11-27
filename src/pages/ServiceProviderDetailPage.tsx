@@ -123,7 +123,7 @@ export default function ServiceProviderDetailPage() {
                     <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
                     {provider.review_count ? Number(provider.rating || 0).toFixed(1) : 'Baru'}
                   </p>
-                  <p className="text-xs text-muted-foreground">{provider.review_count || 0} ulasan · {provider.review_count ? 'berdasarkan transaksi selesai' : 'belum ada ulasan'}</p>
+                  <p className="text-xs text-muted-foreground">{provider.review_count || 0} ulasan disetujui · {provider.review_count ? 'dari transaksi selesai' : 'belum ada ulasan disetujui'}</p>
                 </div>
                 <div className="rounded-2xl bg-muted/50 p-4">
                   <p className="text-xs text-muted-foreground">Tarif mulai</p>

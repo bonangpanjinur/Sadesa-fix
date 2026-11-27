@@ -469,6 +469,10 @@
       "title": "admin · services"
     },
     {
+      "path": "/admin/services/reviews",
+      "title": "Moderasi Ulasan Jasa"
+    },
+    {
       "path": "/admin/services/operations",
       "title": "Operasional Jasa"
     },

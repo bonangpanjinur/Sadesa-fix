@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 402,
-  "bundle_count": 196,
+  "migration_count": 404,
+  "bundle_count": 198,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1777,6 +1777,22 @@
       ],
       "sha256": "9f6252f6a0d1b43bc77f0cb771a2b9f2269a24130fc8b0e2b16cb6d220d7fc46",
       "bytes": 8018
+    },
+    {
+      "file": "190_20261127090000_service_reviews_and_provider_rating.sql",
+      "source_files": [
+        "190_20261127090000_service_reviews_and_provider_rating.sql"
+      ],
+      "sha256": "d11e169257101e815510da95a1483bcfb5891acf441cdbc3665d707943c5ba85",
+      "bytes": 11543
+    },
+    {
+      "file": "191_20261127100000_bumdes_order_fulfillment_phase2.sql",
+      "source_files": [
+        "191_20261127100000_bumdes_order_fulfillment_phase2.sql"
+      ],
+      "sha256": "18fa43dcd6bb9c7ed554d4ffe4de25b02d2bbcf6014ec7ee48b4342db9f293e1",
+      "bytes": 13825
     }
   ]
 }

@@ -159,6 +159,7 @@ const ServiceProviderPayoutPage = lazy(() => import("./pages/ServiceProviderPayo
 const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
 const ServiceProviderRegistrationPage = lazy(() => import("./pages/ServiceProviderRegistrationPage"));
 const AdminServiceOfferingsPage = lazy(() => import("./pages/admin/AdminServiceOfferingsPage"));
+const AdminServiceReviewsPage = lazy(() => import("./pages/admin/AdminServiceReviewsPage"));
 const ServiceProviderDetailPage = lazy(() => import("./pages/ServiceProviderDetailPage"));
 
 // Courier Pages
@@ -987,6 +988,11 @@ const App = () => (
               <Route path="/admin/services" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminServicesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/services/reviews" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceReviewsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/services/operations" element={
