@@ -33,11 +33,11 @@ Perbaikan berikut sudah diterapkan:
 
 Status item lanjutan berdasarkan source dan contract test repository:
 
-- [ ] Menghindari notifikasi ganda secara deterministik untuk settlement marketplace.
-- [ ] Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
-- [ ] Menambahkan deduplication key khusus untuk push notification pembayaran.
+- [x] Menghindari notifikasi ganda secara deterministik untuk settlement marketplace.
+- [x] Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
+- [x] Menambahkan deduplication key khusus untuk push notification pembayaran.
 - [x] Menambahkan countdown dan state pembayaran yang lebih jelas pada halaman pembayaran.
-- [ ] Menampilkan waktu pembayaran pada seluruh halaman order buyer dan merchant.
+- [x] Menampilkan waktu pembayaran pada seluruh halaman order buyer dan merchant.
 - [x] Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi serta peringatan agar tidak membayar ulang.
 - [ ] Menambahkan audit log settlement marketplace yang lengkap sesuai field P2.1.
 - [ ] Mengintegrasikan webhook resmi GDC; handler legacy tetap disabled sampai kontrak callback resmi diverifikasi.
@@ -129,7 +129,7 @@ payment_received:merchant:{order_id}
 
 ## P1 — UX pembayaran dan status order
 
-### P1.1 Tambahkan countdown pembayaran
+### P1.1 [Selesai] Tambahkan countdown pembayaran
 
 **File terkait:**
 
@@ -157,7 +157,7 @@ payment_received:merchant:{order_id}
 - User memahami kapan QR tidak lagi valid.
 - User mendapat peringatan untuk tidak membayar ulang ketika transaksi sedang diverifikasi.
 
-### P1.2 Tampilkan waktu update dan waktu pembayaran
+### P1.2 [Selesai] Tampilkan waktu update dan waktu pembayaran
 
 **Perubahan:**
 
@@ -172,7 +172,7 @@ payment_received:merchant:{order_id}
 - Merchant dapat melihat kapan pembayaran diterima.
 - Timestamp tidak berasal dari waktu browser sebagai sumber kebenaran.
 
-### P1.3 Pisahkan status pembayaran dan status proses order
+### P1.3 [Selesai] Pisahkan status pembayaran dan status proses order
 
 **Perubahan:**
 
@@ -197,7 +197,7 @@ Status pembayaran yang disarankan:
 - User tidak perlu menebak status pembayaran dari status proses order.
 - Merchant dapat memfilter order berdasarkan status pembayaran.
 
-### P1.4 Perbaiki status “sudah bayar tetapi belum terdeteksi”
+### P1.4 [Selesai] Perbaiki status “sudah bayar tetapi belum terdeteksi”
 
 **Perubahan copy:**
 
@@ -371,9 +371,9 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 1 — Konsistensi dan keamanan
 
-1. Hilangkan notifikasi ganda.
-2. Buat notification trigger fail-safe.
-3. Tambahkan deduplication key.
+1. [x] Hilangkan notifikasi ganda.
+2. [x] Buat notification trigger fail-safe.
+3. [x] Tambahkan deduplication key.
 4. Jalankan migration pada staging terlebih dahulu.
 5. Uji settlement normal, duplicate, mismatch, dan notification failure.
 
@@ -387,11 +387,11 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 3 — Halaman order
 
-1. Tambahkan payment badge buyer.
-2. Tambahkan payment badge merchant.
-3. Tambahkan filter payment status merchant.
-4. Tambahkan fallback refetch realtime.
-5. Tambahkan highlight order baru dibayar.
+1. [x] Tambahkan payment badge buyer.
+2. [x] Tambahkan payment badge merchant.
+3. [x] Tambahkan filter payment status merchant.
+4. [x] Tambahkan fallback refetch realtime.
+5. [x] Tambahkan highlight order baru dibayar.
 
 ### Fase 4 — Observability
 
@@ -414,10 +414,10 @@ Sebuah perubahan dianggap selesai apabila:
 
 - [x] Pembayaran sukses mengubah `orders.payment_status` menjadi `PAID` melalui settlement server-side.
 - [x] `payment_paid_at` terisi dari waktu provider atau waktu server yang tervalidasi.
-- [ ] Buyer menerima satu notifikasi pembayaran.
-- [ ] Merchant menerima satu notifikasi pembayaran.
-- [ ] Push notification tidak menggagalkan settlement.
-- [ ] Retry tidak menghasilkan notifikasi ganda.
+- [x] Buyer menerima satu notifikasi pembayaran.
+- [x] Merchant menerima satu notifikasi pembayaran.
+- [x] Push notification tidak menggagalkan settlement.
+- [x] Retry tidak menghasilkan notifikasi ganda.
 - [x] Halaman pembayaran berubah tanpa refresh manual melalui realtime dan polling fallback.
 - [x] Daftar order buyer berubah tanpa refresh manual melalui realtime update.
 - [x] Daftar order merchant berubah tanpa refresh manual melalui realtime update dan refetch.
