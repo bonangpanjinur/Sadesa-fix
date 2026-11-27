@@ -1,11 +1,11 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { isSupportedGdcBankCode } from "../_shared/gdcBankCatalog.ts";
+import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
 import { boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
+  bankList: "/v1.0/bank/list",
   accountInquiry: "/v1.0/emoney/bank-account-inquiry",
   transferBank: "/v1.0/emoney/transfer-bank",
   historyList: "/v1.0/transaction-history-list",
@@ -53,6 +53,10 @@ type GdcPayoutResponse = GdcResponse & {
 type GdcBalanceResponse = GdcResponse & {
   accountNo?: string;
   accountInfos?: GdcBalanceInfo[];
+};
+type GdcBankListResponse = GdcResponse & {
+  total?: string | number;
+  items?: Array<{ code?: string; name?: string; swift?: string; prefix?: string }>;
 };
 function allowedOrigins(): Set<string> {
   const configured = (Deno.env.get("ALLOWED_ORIGINS") || "").split(",").map((v) => v.trim()).filter(Boolean);
@@ -141,6 +145,16 @@ async function balanceInquiry(): Promise<{ accountNo: string; balanceType: strin
 function normalizeName(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleUpperCase("id-ID");
 }
+type GdcBankOption = { code: string; name: string };
+async function bankList(): Promise<GdcBankOption[]> {
+  const response = await gdcGet(getGdcCredentials(), API.bankList, crypto.randomUUID());
+  const result = response as GdcBankListResponse;
+  const banks = (result.items || [])
+    .map((item) => ({ code: item.code?.trim() || "", name: item.name?.trim() || "" }))
+    .filter((item) => /^\d{3}$/.test(item.code) && item.name.length > 0);
+  if (result.responseCode !== "200B000" || banks.length === 0) throw new Error("GDC bank list response is invalid");
+  return banks;
+}
 async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawal | null> {
   const { data, error } = await admin.from("payout_withdrawals")
     .select("id,status,destination_type,destination_provider,destination_account,destination_name,transfer_amount_rupiah")
@@ -151,7 +165,8 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   const account = sourceAccountConfig();
   const bankCode = withdrawal.destination_provider.trim();
-  if (withdrawal.destination_type !== "BANK" || !isSupportedGdcBankCode(bankCode)) {
+  const banks = await bankList();
+  if (withdrawal.destination_type !== "BANK" || !banks.some((bank) => bank.code === bankCode)) {
     throw new Error("Payout destination must contain a supported three-digit bank code");
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
@@ -170,7 +185,7 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   }
   return result;
 }
-async function getAdminContext(req: Request): Promise<{ admin: AdminClient } | Response> {
+async function getAdminContext(req: Request, requireAdmin = true): Promise<{ admin: AdminClient } | Response> {
   const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -185,7 +200,7 @@ async function getAdminContext(req: Request): Promise<{ admin: AdminClient } | R
   const { data, error } = await userClient.auth.getUser(token);
   if (error || !data.user) return json(req, { error: "Login session is invalid or expired." }, 401);
   const { data: isAdmin, error: adminError } = await userClient.rpc("is_admin");
-  if (adminError || isAdmin !== true) return json(req, { error: "Finance administrator access is required." }, 403);
+  if (requireAdmin && (adminError || isAdmin !== true)) return json(req, { error: "Finance administrator access is required." }, 403);
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   return { admin };
 }
@@ -287,13 +302,21 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const context = await getAdminContext(req);
+  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string } | null;
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile"].includes(input.action || "")
+      || (!["balance", "bank_list"].includes(input.action || "") && !validUuid(input.withdrawal_id))) {
+    return json(req, { error: "Invalid GDC payout request." }, 400);
+  }
+  const context = await getAdminContext(req, input.action !== "bank_list");
   if (context instanceof Response) return context;
   const { admin } = context;
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string } | null;
-  if (!input || !["balance", "inquire", "submit", "reconcile"].includes(input.action || "")
-      || (input.action !== "balance" && !validUuid(input.withdrawal_id))) {
-    return json(req, { error: "Invalid GDC payout request." }, 400);
+  if (input.action === "bank_list") {
+    try {
+      return json(req, { status: "BANK_LIST_CONFIRMED", banks: await bankList() });
+    } catch (error) {
+      console.warn("GDC bank list failed", error instanceof Error ? error.message : "unknown");
+      return json(req, { error: "Daftar bank GDC belum dapat dimuat." }, 502);
+    }
   }
   if (input.action === "balance") {
     try {

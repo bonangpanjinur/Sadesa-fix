@@ -6,7 +6,6 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 const migration = read('supabase/bootstrap/162_20261124080000_gdc_payout_transfer_adapter.sql');
 const adapter = read('supabase/functions/gdc-payout/index.ts');
 const shared = read('supabase/functions/_shared/gdcSnap.ts');
-const bankCatalog = read('supabase/functions/_shared/gdcBankCatalog.ts');
 
 describe('GDC payout adapter contract', () => {
   it('uses only the documented bank inquiry, bank transfer, and transaction history endpoints', () => {
@@ -59,13 +58,11 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('referenceNo ? "UNVERIFIED" : "PENDING"');
   });
 
-  it('uses the versioned bank catalog and rejects labels or arbitrary three-digit values', () => {
-    expect(adapter).toContain('isSupportedGdcBankCode');
+  it('uses the provider bank list and rejects arbitrary three-digit values', () => {
+    expect(adapter).toContain('await bankList()');
     expect(adapter).toContain('supported three-digit bank code');
-    expect(bankCatalog).toContain('"014"');
-    expect(bankCatalog).toContain('"009"');
-    expect(bankCatalog).toContain('"002"');
-    expect(bankCatalog).not.toContain('BCA:');
+    expect(adapter).toContain('banks.some((bank) => bank.code === bankCode)');
+    expect(adapter).toContain('bankList: "/v1.0/bank/list"');
   });
 
   it('confirms the beneficiary before any transfer submission', () => {

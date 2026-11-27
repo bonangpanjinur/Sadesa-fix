@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { formatPrice } from '@/lib/utils';
-import { GDC_BANKS, gdcBankName } from '@/lib/gdcBankCatalog';
+import { normalizeGdcBankOptions, type GdcBankOption } from '@/lib/gdcBankCatalog';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
@@ -75,6 +75,9 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
   const [provider, setProvider] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [accountHolder, setAccountHolder] = useState('');
+  const [banks, setBanks] = useState<GdcBankOption[]>([]);
+  const [banksLoading, setBanksLoading] = useState(true);
+  const [banksError, setBanksError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -107,6 +110,25 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
   useEffect(() => {
     void fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    let active = true;
+    const loadBanks = async () => {
+      setBanksLoading(true);
+      setBanksError(null);
+      const { data, error } = await supabase.functions.invoke<{ status?: string; banks?: unknown; error?: string }>('gdc-payout', { body: { action: 'bank_list' } });
+      if (!active) return;
+      if (error || data?.status !== 'BANK_LIST_CONFIRMED') {
+        setBanks([]);
+        setBanksError(data?.error || 'Daftar bank GDC belum dapat dimuat.');
+      } else {
+        setBanks(normalizeGdcBankOptions(data.banks));
+      }
+      setBanksLoading(false);
+    };
+    void loadBanks();
+    return () => { active = false; };
+  }, []);
 
   const destinationType = E_WALLETS.includes(provider) ? 'E_WALLET' : 'BANK';
 
@@ -192,7 +214,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
                   <div className={`flex h-10 w-10 items-center justify-center rounded-full ${config.color}/10`}><StatusIcon className={`h-5 w-5 ${config.color.replace('bg-', 'text-')}`} /></div>
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2"><p className="font-medium">{formatPrice(withdrawal.principal_amount_rupiah)}</p><Badge className={`${config.color} text-white`}>{config.label}</Badge></div>
-                    <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Building2 className="h-3 w-3" />{withdrawal.destination_type === 'BANK' ? gdcBankName(withdrawal.destination_provider) : withdrawal.destination_provider} · {maskDestination(withdrawal.destination_account)}</p>
+                    <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Building2 className="h-3 w-3" />{withdrawal.destination_provider} · {maskDestination(withdrawal.destination_account)}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{format(new Date(withdrawal.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}{withdrawal.transfer_reference ? ` · Ref: ${withdrawal.transfer_reference}` : ''}</p>
                     {withdrawal.admin_note && <p className="mt-1 text-xs italic text-muted-foreground">Catatan: {withdrawal.admin_note}</p>}
                   </div>
@@ -209,7 +231,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
           <div className="space-y-4">
             <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
             <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={MINIMUM_WITHDRAWAL} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Minimal Rp 10.000. Nominal akan di-hold oleh server saat request dibuat.</p></div>
-            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={setProvider}><SelectTrigger><SelectValue placeholder="Pilih tujuan..." /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank (kode GDC)</SelectLabel>{GDC_BANKS.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Kode bank disimpan server-side; nama hanya label tampilan. Inquiry rekening dilakukan sebelum transfer GDC.</p></div>
+            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={setProvider} disabled={banksLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank GDC</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil langsung dari GDC. Kode bank disimpan dan dikirim ke provider; inquiry rekening dilakukan sebelum transfer.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
             <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div>
             <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} /></div>
           </div>

@@ -20,10 +20,15 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).not.toContain('create_merchant_withdrawal');
   });
 
-  it('renders bank labels while submitting canonical three-digit provider codes', () => {
-    expect(merchantWithdrawal).toContain('GDC_BANKS');
+  it('loads bank labels dynamically while submitting canonical three-digit provider codes', () => {
+    expect(merchantWithdrawal).toContain("action: 'bank_list'");
+    expect(merchantWithdrawal).toContain('normalizeGdcBankOptions');
+    expect(merchantWithdrawal).toContain('banksLoading');
+    expect(merchantWithdrawal).toContain('banksError');
     expect(merchantWithdrawal).toContain('value={bank.code}');
     expect(merchantWithdrawal).toContain('bank.name');
+    expect(merchantWithdrawal).toContain('Pilihan bank diambil langsung dari GDC');
+    expect(merchantWithdrawal).not.toContain('GDC_BANKS');
     expect(merchantWithdrawal).not.toContain("const BANKS = ['BCA'");
   });
 

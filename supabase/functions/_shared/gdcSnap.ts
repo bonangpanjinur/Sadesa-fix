@@ -129,3 +129,30 @@ export async function gdcPost(
   if (!result.ok) throw new Error("Layanan QRIS belum dapat memproses pembayaran.");
   return data;
 }
+
+export async function gdcGet(
+  credentials: GdcCredentials,
+  path: string,
+  externalId?: string,
+  timeoutMs = 12_000,
+): Promise<GdcResponse> {
+  const token = await getAccessToken(credentials);
+  const now = timestamp();
+  const payloadHash = await sha256("");
+  const signingKey = await crypto.subtle.importKey("raw", encoder.encode(credentials.clientSecret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("HMAC", signingKey, encoder.encode(`GET:${path}:${token}:${payloadHash}:${now}`));
+  const { response: result, data } = await timedJson(`${GDC_API_BASE}${path}`, {
+    method: "GET",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "X-TIMESTAMP": now,
+      "X-PARTNER-ID": credentials.partnerId,
+      "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
+      ...(credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
+      ...(credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      "X-Signature": base64(new Uint8Array(signature)),
+    },
+  }, timeoutMs);
+  if (!result.ok) throw new Error("Daftar bank GDC belum dapat dimuat.");
+  return data;
+}
