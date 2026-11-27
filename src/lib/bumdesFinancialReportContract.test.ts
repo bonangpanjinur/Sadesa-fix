@@ -8,7 +8,7 @@ const migration = readFileSync(
 );
 const functionBody = migration.split('AS $$')[1]?.split('$$;')[0] || '';
 const reconciliationMigration = readFileSync(
-  resolve(process.cwd(), 'supabase/bootstrap/190_20261127110000_bumdes_financial_reconciliation.sql'),
+  resolve(process.cwd(), 'supabase/bootstrap/192_20261127110000_bumdes_financial_reconciliation.sql'),
   'utf8',
 );
 const reconciliationBody = reconciliationMigration.split('AS $$')[1]?.split('$$;')[0] || '';
