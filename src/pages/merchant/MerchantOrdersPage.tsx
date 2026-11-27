@@ -39,6 +39,7 @@ import { MERCHANT_ORDER_STATUS_FILTER_OPTIONS, orderStatusLabel } from '@/lib/or
 import { MerchantCardError, MerchantCardLoading } from '@/components/merchant/MerchantDataState';
 import { downloadCsv } from '@/lib/csv';
 import { formatServerTimestamp, getPaymentStatusPresentation } from '@/lib/orderPaymentStatus';
+import { isPaymentNewlyPaid } from '@/lib/orderPaymentHighlight';
 
 interface OrderItem {
   id: string;
@@ -80,6 +81,8 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [dateFilterOpen, setDateFilterOpen] = useState(false);
+  const [recentlyPaidOrderIds, setRecentlyPaidOrderIds] = useState<Set<string>>(() => new Set());
+  const recentlyPaidTimers = useRef<Map<string, number>>(new Map());
   const invoiceRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -99,9 +102,35 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     setDetailDialogOpen(false);
   }, []);
 
+  const highlightRecentlyPaid = useCallback((orderId: string) => {
+    setRecentlyPaidOrderIds((current) => new Set(current).add(orderId));
+    const previousTimer = recentlyPaidTimers.current.get(orderId);
+    if (previousTimer) window.clearTimeout(previousTimer);
+    const timer = window.setTimeout(() => {
+      setRecentlyPaidOrderIds((current) => {
+        const next = new Set(current);
+        next.delete(orderId);
+        return next;
+      });
+      recentlyPaidTimers.current.delete(orderId);
+    }, 10_000);
+    recentlyPaidTimers.current.set(orderId, timer);
+  }, []);
+
+  useEffect(() => () => {
+    recentlyPaidTimers.current.forEach((timer) => window.clearTimeout(timer));
+  }, []);
+
+  const handleOrderUpdate = useCallback((order: OrderRow, previousOrder?: OrderRow) => {
+    if (previousOrder && isPaymentNewlyPaid(previousOrder.payment_status, order.payment_status)) {
+      highlightRecentlyPaid(order.id);
+    }
+  }, [highlightRecentlyPaid]);
+
   const { orders, loading, updateOrderStatus, refetch, loadMore, loadingMore, hasMore, realtimeStatus } = useRealtimeOrders({
     merchantId,
     onNewOrder: handleNewOrder,
+    onOrderUpdate: handleOrderUpdate,
   });
 
   const orderItemsQuery = useQuery<OrderItem[]>({
@@ -600,11 +629,12 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
         filters={filters}
         loading={loading}
         onExport={handleExport}
+        getRowClassName={(item) => recentlyPaidOrderIds.has(item.id) ? 'ring-2 ring-inset ring-emerald-400 bg-emerald-50/60' : undefined}
         emptyMessage="Belum ada pesanan"
         mobileCardAriaLabel="Daftar pesanan versi kartu"
         mobileCardRender={(item) => (
           <div className="space-y-3">
-            <div className="flex items-start justify-between gap-3"><div><p className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</p><p className="mt-1 font-medium">{item.delivery_name || 'Pelanggan'}</p></div>{getStatusBadge(item.status)}</div>
+            <div className="flex items-start justify-between gap-3"><div><p className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</p><p className="mt-1 font-medium">{item.delivery_name || 'Pelanggan'}</p>{recentlyPaidOrderIds.has(item.id) && <p className="mt-1 text-xs font-semibold text-emerald-700" role="status">Pembayaran baru diterima</p>}</div>{getStatusBadge(item.status)}</div>
             <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Total</span><strong>{formatPrice(item.total)}</strong></div>
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{item.delivery_type === 'EXPEDITION' ? 'Ekspedisi' : item.delivery_type === 'PICKUP' ? 'Ambil sendiri' : 'Diantar'}</span>{getPaymentBadge(item.payment_status, item.payment_method)}<span>{item.payment_paid_at ? `Dibayar ${formatServerTimestamp(item.payment_paid_at)}` : new Date(item.created_at).toLocaleDateString('id-ID')}</span></div>
             <div className="grid grid-cols-2 gap-2">

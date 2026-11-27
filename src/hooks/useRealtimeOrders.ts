@@ -36,7 +36,7 @@ export interface OrderRow {
 interface UseRealtimeOrdersOptions {
   merchantId: string | null;
   onNewOrder?: (order: OrderRow) => void;
-  onOrderUpdate?: (order: OrderRow) => void;
+  onOrderUpdate?: (order: OrderRow, previousOrder?: OrderRow) => void;
 }
 
 const ORDER_PAGE_SIZE = 50;
@@ -56,6 +56,7 @@ export function useRealtimeOrders({
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'live' | 'reconnecting' | 'offline'>('connecting');
+  const ordersRef = useRef<OrderRow[]>([]);
   
   const onNewOrderRef = useRef(onNewOrder);
   const onOrderUpdateRef = useRef(onOrderUpdate);
@@ -80,7 +81,9 @@ export function useRealtimeOrders({
         .limit(ORDER_PAGE_SIZE);
 
       if (error) throw error;
-      setOrders((data || []).map((order) => normalizeOrder(order as OrderQueryRow)));
+      const nextOrders = (data || []).map((order) => normalizeOrder(order as OrderQueryRow));
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
       setHasMore((data || []).length === ORDER_PAGE_SIZE);
     } catch (error) {
       console.error('Error fetching orders:', error);
@@ -110,7 +113,9 @@ export function useRealtimeOrders({
       if (error) throw error;
       setOrders((previous) => {
         const known = new Set(previous.map((order) => order.id));
-        return [...previous, ...(data || []).map((order) => normalizeOrder(order as OrderQueryRow)).filter((order) => !known.has(order.id))];
+        const nextOrders = [...previous, ...(data || []).map((order) => normalizeOrder(order as OrderQueryRow)).filter((order) => !known.has(order.id))];
+        ordersRef.current = nextOrders;
+        return nextOrders;
       });
       setHasMore((data || []).length === ORDER_PAGE_SIZE);
     } catch (error) {
@@ -139,8 +144,10 @@ export function useRealtimeOrders({
           filter: `merchant_id=eq.${merchantId}`,
         },
         (payload) => {
-          const newOrder = payload.new as OrderRow;
-          setOrders((prev) => [newOrder, ...prev]);
+          const newOrder = normalizeOrder(payload.new as OrderQueryRow);
+          const nextOrders = [newOrder, ...ordersRef.current];
+          ordersRef.current = nextOrders;
+          setOrders(nextOrders);
           
           onNewOrderRef.current?.(newOrder);
         }
@@ -154,14 +161,15 @@ export function useRealtimeOrders({
           filter: `merchant_id=eq.${merchantId}`,
         },
         (payload) => {
-          const updatedOrder = payload.new as OrderRow;
-          setOrders((prev) =>
-            prev.map((order) =>
-              order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
-            )
+          const updatedOrder = normalizeOrder(payload.new as OrderQueryRow);
+          const previousOrder = ordersRef.current.find((order) => order.id === updatedOrder.id);
+          const nextOrders = ordersRef.current.map((order) =>
+            order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
           );
-          
-          onOrderUpdateRef.current?.(updatedOrder);
+          ordersRef.current = nextOrders;
+          setOrders(nextOrders);
+
+          onOrderUpdateRef.current?.(updatedOrder, previousOrder);
         }
       )
       .subscribe();

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
 import { useNavigate, useSearchParams, useParams } from "react-router-dom";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -32,6 +32,7 @@ import { getDeliveryFlow } from "@/lib/deliveryFlow";
 import { getAuthorizedCourierContact } from "@/lib/courierApi";
 import { ORDER_STATUS_GROUPS, getOrderStatusGroup, isTerminalOrderStatus } from "@/lib/orderStatus";
 import { formatServerTimestamp, getPaymentStatusPresentation } from "@/lib/orderPaymentStatus";
+import { isPaymentNewlyPaid } from "@/lib/orderPaymentHighlight";
 
 interface BuyerOrderItem {
   id: string;
@@ -283,10 +284,31 @@ const OrdersPage = () => {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [isDetailSheetOpen, setIsDetailSheetOpen] = useState(false);
   const [ratingOrder, setRatingOrder] = useState<{ id: string; orderNumber: string; courierId: string; courierName: string } | null>(null);
+  const [recentlyPaidOrderIds, setRecentlyPaidOrderIds] = useState<Set<string>>(() => new Set());
+  const recentlyPaidTimers = useRef<Map<string, number>>(new Map());
   const navigate = useNavigate();
   const { orderId: orderIdFromPath } = useParams<{ orderId: string }>();
   const reorder = useReorder();
   const [searchParams, setSearchParams] = useSearchParams();
+
+  const highlightRecentlyPaid = useCallback((orderId: string) => {
+    setRecentlyPaidOrderIds((current) => new Set(current).add(orderId));
+    const previousTimer = recentlyPaidTimers.current.get(orderId);
+    if (previousTimer) window.clearTimeout(previousTimer);
+    const timer = window.setTimeout(() => {
+      setRecentlyPaidOrderIds((current) => {
+        const next = new Set(current);
+        next.delete(orderId);
+        return next;
+      });
+      recentlyPaidTimers.current.delete(orderId);
+    }, 10_000);
+    recentlyPaidTimers.current.set(orderId, timer);
+  }, []);
+
+  useEffect(() => () => {
+    recentlyPaidTimers.current.forEach((timer) => window.clearTimeout(timer));
+  }, []);
 
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
@@ -375,9 +397,13 @@ const OrdersPage = () => {
         (payload) => {
           const newOrder = payload.new as { id: string; status: string; payment_status?: string | null; payment_paid_at?: string | null };
           const newStatus = newOrder.status;
+          const cachedOrders = queryClient.getQueryData<InfiniteData<BuyerOrder[]>>(['buyer-orders', user.id]);
+          const oldOrder = cachedOrders?.pages.flat().find(o => o.id === newOrder.id);
+          if (oldOrder && isPaymentNewlyPaid(oldOrder.payment_status, newOrder.payment_status)) {
+            highlightRecentlyPaid(newOrder.id);
+          }
           queryClient.setQueryData<InfiniteData<BuyerOrder[]>>(['buyer-orders', user.id], (prev) => {
             if (!prev) return prev;
-            const oldOrder = prev.pages.flat().find(o => o.id === newOrder.id);
             if (oldOrder && (oldOrder.status !== newStatus || newOrder.payment_status !== undefined && oldOrder.payment_status !== newOrder.payment_status)) {
               const statusLabel = STATUS_CONFIG[newStatus]?.label || newStatus;
               toast({ title: `Pesanan #${newOrder.id.substring(0, 8).toUpperCase()}`, description: `Status berubah: ${statusLabel}` });
@@ -412,7 +438,7 @@ const OrdersPage = () => {
       )
       .subscribe();
     return () => { supabase.removeChannel(channel); };
-  }, [user, queryClient]);
+  }, [user, queryClient, highlightRecentlyPaid]);
 
   // Keep ride entries in the combined order history fresh while a ride is active.
   useEffect(() => {
@@ -733,11 +759,12 @@ const OrdersPage = () => {
                 const isActive = !isTerminalOrderStatus(order.status);
                 const paymentPresentation = getPaymentStatusPresentation(order.payment_status, order.payment_method);
                 const paymentPaidAt = formatServerTimestamp(order.payment_paid_at);
+                const isRecentlyPaid = recentlyPaidOrderIds.has(order.id);
 
                 return (
                   <Card
                     key={order.id}
-                    className="overflow-hidden border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer active:scale-[0.99]"
+                    className={`overflow-hidden border-0 shadow-sm hover:shadow-md transition-shadow cursor-pointer active:scale-[0.99] ${isRecentlyPaid ? 'ring-2 ring-emerald-400 bg-emerald-50/60 shadow-emerald-100' : ''}`}
                     onClick={() => navigate(`/orders/${order.id}/tracking`)}
                   >
                     <CardContent className="p-0">
@@ -766,6 +793,7 @@ const OrdersPage = () => {
                           <Badge variant={paymentPresentation.tone} className="text-[10px] whitespace-nowrap">
                             Pembayaran: {paymentPresentation.label}
                           </Badge>
+                          {isRecentlyPaid && <span className="text-[10px] font-semibold text-emerald-700" role="status">Pembayaran baru diterima</span>}
                         </div>
                       </div>
 
