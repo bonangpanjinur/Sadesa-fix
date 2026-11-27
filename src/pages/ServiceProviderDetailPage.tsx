@@ -29,6 +29,27 @@ type Skill = {
     service_categories?: { name: string } | null;
   } | null;
 };
+type Unit = 'PER_HOUR' | 'PER_DAY' | 'PER_PROJECT' | 'PER_COMPLETION';
+type Offering = {
+  id: string;
+  title: string;
+  description: string;
+  pricing_unit: Unit;
+  min_price: number;
+  minimum_quantity: number;
+  service_area: string | null;
+  service_subcategories?: {
+    name: string;
+    is_active: boolean;
+    service_categories?: { name: string; slug: string; is_active: boolean } | null;
+  } | null;
+};
+const unitLabel: Record<Unit, string> = {
+  PER_HOUR: 'jam',
+  PER_DAY: 'hari',
+  PER_PROJECT: 'proyek',
+  PER_COMPLETION: 'penyelesaian',
+};
 
 export default function ServiceProviderDetailPage() {
   const { profileId } = useParams();
@@ -67,6 +88,31 @@ export default function ServiceProviderDetailPage() {
         .eq('profile_id', profileId!);
       if (error) throw error;
       return (data || []) as unknown as Skill[];
+    },
+    staleTime: 60000,
+  });
+  const {
+    data: offerings = [],
+    isLoading: areOfferingsLoading,
+    isError: areOfferingsError,
+    refetch: refetchOfferings,
+  } = useQuery<Offering[]>({
+    queryKey: ['service-provider-public-offerings', profileId],
+    enabled: Boolean(profileId) && Boolean(provider),
+    queryFn: async () => {
+      const { data, error } = await db
+        .from('service_offerings')
+        .select('id,title,description,pricing_unit,min_price,minimum_quantity,service_area,service_subcategories!inner(name,is_active,service_categories!inner(name,slug,is_active))')
+        .eq('profile_id', profileId!)
+        .eq('is_active', true)
+        .eq('verification_status', 'VERIFIED')
+        .order('updated_at', { ascending: false });
+      if (error) throw error;
+      return ((data || []) as unknown as Offering[]).filter((offering) => (
+        offering.service_subcategories?.is_active
+        && offering.service_subcategories.service_categories?.is_active
+        && offering.service_subcategories.service_categories.slug !== 'sewa'
+      ));
     },
     staleTime: 60000,
   });
@@ -116,6 +162,17 @@ export default function ServiceProviderDetailPage() {
                 </div>
               </div>
 
+              {!areOfferingsLoading && offerings.length > 0 && (
+                <Button
+                  asChild
+                  className="mt-5 w-full rounded-full bg-emerald-700 font-bold hover:bg-emerald-800 sm:w-auto"
+                >
+                  <Link to={offerings.length === 1 ? `/services/${offerings[0].id}` : '#jasa-ditawarkan'}>
+                    <Wrench className="mr-2 h-4 w-4" />Pakai jasa
+                  </Link>
+                </Button>
+              )}
+
               <div className="mt-6 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl bg-emerald-50 p-4">
                   <p className="text-xs text-emerald-800">Rating</p>
@@ -136,6 +193,52 @@ export default function ServiceProviderDetailPage() {
                   <p className="text-xs text-muted-foreground">Siap menerima request</p>
                 </div>
               </div>
+
+              <section id="jasa-ditawarkan" className="mt-7 scroll-mt-6" aria-labelledby="provider-offerings-title">
+                <h2 id="provider-offerings-title" className="font-heading text-lg font-bold">Jasa yang tersedia</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Pilih jasa untuk melihat detail dan mengajukan kebutuhan Anda.</p>
+                {areOfferingsLoading ? (
+                  <p className="mt-3 rounded-2xl bg-muted/40 p-4 text-sm text-muted-foreground">Memuat jasa yang tersedia...</p>
+                ) : areOfferingsError ? (
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-destructive/20 p-4" role="alert">
+                    <p className="text-sm text-muted-foreground">Daftar jasa belum dapat dimuat.</p>
+                    <Button size="sm" variant="outline" onClick={() => { void refetchOfferings(); }}>Coba lagi</Button>
+                  </div>
+                ) : offerings.length > 0 ? (
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {offerings.map((offering) => (
+                      <Card key={offering.id} className="rounded-2xl border-emerald-100 bg-white">
+                        <CardContent className="flex h-full flex-col p-4">
+                          <p className="text-xs font-semibold text-emerald-800">
+                            {offering.service_subcategories?.service_categories?.name || 'Jasa'} · {offering.service_subcategories?.name || 'Keahlian jasa'}
+                          </p>
+                          <h3 className="mt-1 font-heading text-base font-extrabold">{offering.title}</h3>
+                          <p className="mt-1 line-clamp-3 text-sm text-muted-foreground">{offering.description}</p>
+                          <div className="mt-4 flex flex-wrap items-end justify-between gap-3 border-t border-emerald-50 pt-3">
+                            <div>
+                              <p className="text-xs text-muted-foreground">Tarif mulai</p>
+                              <p className="font-heading text-lg font-black text-emerald-800">
+                                {formatPrice(Number(offering.min_price))}<span className="text-xs font-semibold text-muted-foreground"> / {unitLabel[offering.pricing_unit]}</span>
+                              </p>
+                            </div>
+                            <Button asChild size="sm" className="rounded-full bg-emerald-700 hover:bg-emerald-800">
+                              <Link to={`/services/${offering.id}`}>Lihat detail &amp; pakai jasa</Link>
+                            </Button>
+                          </div>
+                          <p className="mt-2 text-xs text-muted-foreground">
+                            Minimum {offering.minimum_quantity} {unitLabel[offering.pricing_unit]}
+                            {offering.service_area ? ` · ${offering.service_area}` : ''}
+                          </p>
+                        </CardContent>
+                      </Card>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-3 rounded-2xl bg-muted/40 p-4 text-sm text-muted-foreground">
+                    Belum ada jasa aktif dan terverifikasi yang dapat diajukan dari profil ini.
+                  </p>
+                )}
+              </section>
 
               <div className="mt-6">
                 <h2 className="font-heading text-lg font-bold">Tentang provider</h2>

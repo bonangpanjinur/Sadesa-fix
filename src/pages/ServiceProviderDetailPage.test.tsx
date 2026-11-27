@@ -34,15 +34,31 @@ const skillResponse = {
   }],
   error: null,
 };
+const offering = {
+  id: 'offering-1',
+  title: 'Perbaikan atap',
+  description: 'Perbaikan atap rumah dan pemeriksaan kebocoran.',
+  pricing_unit: 'PER_PROJECT',
+  min_price: 250000,
+  minimum_quantity: 1,
+  service_area: 'Desa Makmur',
+  service_subcategories: {
+    name: 'Perbaikan rumah',
+    is_active: true,
+    service_categories: { name: 'Jasa Pertukangan', slug: 'pertukangan', is_active: true },
+  },
+};
 
 type QueryResponse = { data: unknown; error: unknown };
 
 function mockDirectoryQueries(
   profileResponses: QueryResponse[],
   skillResponses: QueryResponse[] = [skillResponse],
+  offeringResponses: QueryResponse[] = [{ data: [], error: null }],
 ) {
   const profileQueue = [...profileResponses];
   const skillQueue = [...skillResponses];
+  const offeringQueue = [...offeringResponses];
   const nextResponse = (queue: QueryResponse[], fallback: QueryResponse) => queue.shift() ?? fallback;
 
   mocks.from.mockImplementation((table: string) => {
@@ -59,6 +75,19 @@ function mockDirectoryQueries(
       return {
         select: vi.fn(() => ({
           eq: vi.fn(async () => nextResponse(skillQueue, skillResponses[skillResponses.length - 1] ?? fallbackError)),
+        })),
+      };
+    }
+    if (table === 'service_offerings') {
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                order: vi.fn(async () => nextResponse(offeringQueue, offeringResponses[offeringResponses.length - 1] ?? fallbackError)),
+              })),
+            })),
+          })),
         })),
       };
     }
@@ -100,6 +129,17 @@ describe('service provider profile detail', () => {
       if (table === 'service_skills') {
         return { select: vi.fn(() => ({ eq: vi.fn(async () => skillResponse) })) };
       }
+      if (table === 'service_offerings') {
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                eq: vi.fn(() => ({ order: vi.fn(async () => ({ data: [], error: null })) })),
+              })),
+            })),
+          })),
+        };
+      }
       throw new Error(`Unexpected table query: ${table}`);
     });
 
@@ -110,6 +150,35 @@ describe('service provider profile detail', () => {
     expect(await screen.findByText('Jasa Pertukangan · Perbaikan atap')).toBeInTheDocument();
     expect(requestedColumns).toEqual(['id,provider_name,headline,bio,village,min_price,rating,review_count,verification_status']);
     expect(requestedColumns.join(',')).not.toContain('is_verified');
+  });
+
+  it('shows a use-service CTA and links the provider offering to its detail request flow', async () => {
+    mockDirectoryQueries([providerResponse], [skillResponse], [{ data: [offering], error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByRole('link', { name: 'Pakai jasa' })).toHaveAttribute('href', '/services/offering-1');
+    expect(await screen.findByRole('heading', { name: 'Jasa yang tersedia' })).toBeInTheDocument();
+    expect(screen.getByText('Perbaikan atap')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lihat detail & pakai jasa' })).toHaveAttribute('href', '/services/offering-1');
+  });
+
+  it('does not offer a rental listing while rental checkout is unavailable', async () => {
+    const rentalOffering = {
+      ...offering,
+      id: 'rental-offering',
+      service_subcategories: {
+        ...offering.service_subcategories,
+        service_categories: { name: 'Penyewaan', slug: 'sewa', is_active: true },
+      },
+    };
+    mockDirectoryQueries([providerResponse], [skillResponse], [{ data: [rentalOffering], error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByText('Belum ada jasa aktif dan terverifikasi yang dapat diajukan dari profil ini.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pakai jasa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Lihat detail & pakai jasa' })).not.toBeInTheDocument();
   });
 
   it('renders an approved active provider without claiming it is verified', async () => {
