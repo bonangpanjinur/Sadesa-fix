@@ -12,7 +12,8 @@ import {
   CheckCircle2,
   Check,
   BarChart3,
-  Trash2
+  Trash2,
+  ListChecks
 } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
@@ -20,6 +21,7 @@ import { CourierAssignDialog } from '@/components/admin/CourierAssignDialog';
 import { OrderDetailsDialog } from '@/components/order/OrderDetailsDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import {
   AlertDialog,
@@ -113,6 +115,9 @@ export default function AdminOrdersPage() {
   const [customCancelReason, setCustomCancelReason] = useState('');
   const [pendingDeleteOrder, setPendingDeleteOrder] = useState<OrderRow | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const [bulkDeleteSubmitting, setBulkDeleteSubmitting] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -220,6 +225,28 @@ export default function AdminOrdersPage() {
     } finally {
       setDeleteSubmitting(false);
     }
+  };
+
+  const deleteSelectedCanceledOrders = async () => {
+    const selectedOrders = orders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+    if (selectedOrders.length === 0) {
+      toast.info('Pilih minimal satu pesanan dibatalkan');
+      return;
+    }
+
+    setBulkDeleteSubmitting(true);
+    const results = await Promise.allSettled(
+      selectedOrders.map((order) => supabase.rpc('admin_delete_canceled_order' as never, { p_order_id: order.id } as never)),
+    );
+    const failedCount = results.filter((result) => result.status === 'rejected' || result.value.error).length;
+    const deletedCount = selectedOrders.length - failedCount;
+
+    setBulkDeleteSubmitting(false);
+    setBulkDeleteDialogOpen(false);
+    setSelectedOrderIds(new Set());
+    if (deletedCount > 0) toast.success(`${deletedCount} pesanan berhasil dihapus permanen`);
+    if (failedCount > 0) toast.error(`${failedCount} pesanan gagal dihapus. Periksa status atau permission database.`);
+    await fetchOrders();
   };
 
   const openAssignDialog = (order: OrderRow) => {
@@ -375,9 +402,41 @@ export default function AdminOrdersPage() {
   const columns = [
     {
       key: 'id',
-      header: 'ID Pesanan',
+      header: (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            checked={allDeletableSelected ? true : selectedDeletableOrders.length > 0 ? 'indeterminate' : false}
+            onCheckedChange={(checked) => {
+              setSelectedOrderIds((current) => {
+                const next = new Set(current);
+                if (checked === true) deletableOrders.forEach((order) => next.add(order.id));
+                else deletableOrders.forEach((order) => next.delete(order.id));
+                return next;
+              });
+            }}
+            aria-label="Pilih semua pesanan dibatalkan"
+          />
+          <span>ID Pesanan</span>
+        </div>
+      ),
       render: (item: OrderRow) => (
-        <span className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</span>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            checked={selectedOrderIds.has(item.id)}
+            disabled={!ADMIN_DELETABLE_ORDER_STATUSES.includes(item.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number])}
+            onCheckedChange={(checked) => {
+              setSelectedOrderIds((current) => {
+                const next = new Set(current);
+                if (checked === true) next.add(item.id);
+                else next.delete(item.id);
+                return next;
+              });
+            }}
+            onClick={(event) => event.stopPropagation()}
+            aria-label={`Pilih pesanan ${item.id.slice(0, 8).toUpperCase()}`}
+          />
+          <span className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</span>
+        </div>
       ),
     },
     {
@@ -559,6 +618,10 @@ export default function AdminOrdersPage() {
     });
   }, [orders, dateFrom, dateTo]);
 
+  const selectedDeletableOrders = dateFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+  const deletableOrders = dateFilteredOrders.filter((order) => ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+  const allDeletableSelected = deletableOrders.length > 0 && deletableOrders.every((order) => selectedOrderIds.has(order.id));
+
   return (
     <AdminLayout title="Manajemen Pesanan" subtitle="Pantau dan kelola semua transaksi masuk">
       <div className="space-y-6">
@@ -690,6 +753,28 @@ export default function AdminOrdersPage() {
               </Button>
             )}
           </div>
+          {selectedOrderIds.size > 0 && (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2 text-sm">
+                <ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div>
+                  <p className="font-medium">{selectedOrderIds.size} pesanan dipilih</p>
+                  <p className="text-xs text-muted-foreground">Hanya pesanan berstatus Dibatalkan yang dapat dihapus permanen.</p>
+                </div>
+              </div>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                className="self-start sm:self-auto"
+                onClick={() => setBulkDeleteDialogOpen(true)}
+                disabled={selectedDeletableOrders.length === 0 || bulkDeleteSubmitting}
+              >
+                <Trash2 className="mr-2 h-4 w-4" />
+                Hapus {selectedDeletableOrders.length} Pesanan
+              </Button>
+            </div>
+          )}
           <DataTable
             data={dateFilteredOrders}
             columns={columns}
@@ -833,6 +918,37 @@ export default function AdminOrdersPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={bulkDeleteDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkDeleteSubmitting) setBulkDeleteDialogOpen(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="h-5 w-5" />
+              Hapus {selectedDeletableOrders.length} pesanan sekaligus?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Pesanan yang dipilih akan dihapus permanen dari database. Aksi ini tidak dapat dibatalkan dan hanya berlaku untuk pesanan berstatus <strong>Dibatalkan</strong>.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkDeleteSubmitting}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void deleteSelectedCanceledOrders();
+              }}
+              disabled={bulkDeleteSubmitting || selectedDeletableOrders.length === 0}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {bulkDeleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
