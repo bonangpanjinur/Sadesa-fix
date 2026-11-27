@@ -2,6 +2,7 @@ import { supabase } from '../integrations/supabase/client';
 import type { Product, Village, Tourism, Merchant } from '../types';
 import { getMerchantOperatingStatus, type OperatingDaySchedule } from './merchantOperatingHours';
 import { getProductUnavailableReason } from './productAvailability';
+import { getProductPromotion } from './productPromotion';
 
 // Import local images as fallbacks
 import heroVillage from '../assets/hero-village.webp';
@@ -344,7 +345,7 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
         `;
   let query = supabase
     .from('products')
-    .select(`id, merchant_id, name, description, price, stock, category, category_id, image_url, is_active, is_promo, discount_percent, sold_count, created_at, merchants (${merchantFields})`, { count: 'exact' })
+    .select(`id, merchant_id, name, description, price, stock, category, category_id, image_url, is_active, is_promo, discount_percent, discount_end_date, promo_start_at, promo_stock_limit, promo_stock_sold, sold_count, created_at, merchants (${merchantFields})`, { count: 'exact' })
     .eq('is_active', true);
   let merchantSearchIds: string[] = [];
   if (search.trim()) {
@@ -467,11 +468,17 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
     // Normalize promo fields from Supabase before rendering merchant promos.
     // This keeps the label visible even when the API returns boolean/numeric values as strings.
     const isPromo = p.is_promo === true || p.is_promo === 'true' || p.is_promo === 1 || p.is_promo === '1';
-    const discountPercent = Number(p.discount_percent || 0);
-    const hasDiscount = isPromo && discountPercent > 0;
-    const discountedPrice = hasDiscount 
-      ? Math.round(p.price - (p.price * discountPercent / 100))
-      : p.price;
+    const promotion = getProductPromotion({
+      price: p.price,
+      isPromo,
+      discountPercent: p.discount_percent,
+      discountEndDate: p.discount_end_date,
+      promoStartAt: p.promo_start_at,
+      promoStockLimit: p.promo_stock_limit,
+      promoStockSold: p.promo_stock_sold,
+    });
+    const hasDiscount = promotion.isActive;
+    const discountedPrice = promotion.price;
 
     return {
       id: p.id,
@@ -494,7 +501,7 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
       description: p.description || '',
       price: discountedPrice,
       originalPrice: hasDiscount ? p.price : undefined,
-      discountPercent: hasDiscount ? discountPercent : undefined,
+      discountPercent: hasDiscount ? promotion.discountPercent : undefined,
       stock: p.stock,
       // Jangan tampilkan foto menu lain ketika merchant belum mengunggah foto.
       // Placeholder netral lebih jujur daripada membuat dimsum terlihat seperti keripik.
@@ -583,10 +590,17 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   const isAvailable = !unavailableReason;
 
   // Calculate discounted price
-  const hasDiscount = data.is_promo && data.discount_percent > 0;
-  const discountedPrice = hasDiscount 
-    ? Math.round(data.price - (data.price * data.discount_percent / 100))
-    : data.price;
+  const promotion = getProductPromotion({
+    price: data.price,
+    isPromo: data.is_promo,
+    discountPercent: data.discount_percent,
+    discountEndDate: data.discount_end_date,
+    promoStartAt: data.promo_start_at,
+    promoStockLimit: data.promo_stock_limit,
+    promoStockSold: data.promo_stock_sold,
+  });
+  const hasDiscount = promotion.isActive;
+  const discountedPrice = promotion.price;
 
   return {
     id: data.id,
@@ -597,7 +611,7 @@ export async function fetchProduct(id: string): Promise<Product | null> {
     description: data.description || '',
     price: discountedPrice,
     originalPrice: hasDiscount ? data.price : undefined,
-    discountPercent: hasDiscount ? data.discount_percent : undefined,
+    discountPercent: hasDiscount ? promotion.discountPercent : undefined,
     stock: data.stock,
     // Do not show an unrelated local product photo when the merchant has not
     // uploaded an image; the detail gallery can promote product_images instead.

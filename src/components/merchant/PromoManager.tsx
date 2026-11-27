@@ -24,6 +24,7 @@ import { toast } from 'sonner';
 import { formatPrice } from '@/lib/utils';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
+import { getProductPromotion } from '@/lib/productPromotion';
 
 interface Product {
   id: string;
@@ -32,6 +33,9 @@ interface Product {
   image_url: string | null;
   discount_percent: number;
   discount_end_date: string | null;
+  promo_start_at: string | null;
+  promo_stock_limit: number | null;
+  promo_stock_sold: number | null;
   is_promo: boolean;
 }
 
@@ -52,7 +56,7 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
     try {
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, price, image_url, discount_percent, discount_end_date, is_promo')
+        .select('id, name, price, image_url, discount_percent, discount_end_date, promo_start_at, promo_stock_limit, promo_stock_sold, is_promo')
         .eq('merchant_id', merchantId)
         .eq('is_active', true)
         .order('is_promo', { ascending: false });
@@ -70,8 +74,8 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
     fetchProducts();
   }, [fetchProducts]);
 
-  const promoProducts = products.filter(p => p.is_promo && p.discount_percent > 0);
-  const regularProducts = products.filter(p => !p.is_promo || p.discount_percent === 0);
+  const promoProducts = products.filter(p => getProductPromotion(p).isActive);
+  const regularProducts = products.filter(p => !getProductPromotion(p).isActive);
 
   const savePromo = async () => {
     if (!selectedProduct || discountPercent <= 0 || discountPercent > 90) {
@@ -81,14 +85,19 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
 
     setSaving(true);
     try {
-      const { error } = await supabase
-        .from('products')
-        .update({
-          discount_percent: discountPercent,
-          discount_end_date: discountEndDate || null,
-          is_promo: true,
-        })
-        .eq('id', selectedProduct);
+      const endAt = discountEndDate ? new Date(`${discountEndDate}T23:59:59`) : null;
+      if (endAt && endAt <= new Date()) {
+        toast.error('Tanggal berakhir harus di masa depan');
+        return;
+      }
+      const { error } = await supabase.rpc('set_merchant_product_promotion' as never, {
+        p_product_id: selectedProduct,
+        p_discount_percent: discountPercent,
+        p_start_at: new Date().toISOString(),
+        p_end_at: endAt?.toISOString() ?? null,
+        p_stock_limit: null,
+        p_time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
+      } as never);
 
       if (error) throw error;
 
@@ -107,14 +116,10 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
 
   const removePromo = async (productId: string) => {
     try {
-      const { error } = await supabase
-        .from('products')
-        .update({
-          discount_percent: 0,
-          discount_end_date: null,
-          is_promo: false,
-        })
-        .eq('id', productId);
+      const { error } = await supabase.rpc('clear_merchant_product_promotion' as never, {
+        p_product_id: productId,
+        p_reason: 'Dihentikan oleh pemilik toko',
+      } as never);
 
       if (error) throw error;
 
@@ -123,15 +128,6 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
     } catch (error) {
       toast.error('Gagal menghapus promo');
     }
-  };
-
-  const calculateDiscountedPrice = (price: number, discount: number) => {
-    return price - (price * discount / 100);
-  };
-
-  const isExpired = (endDate: string | null) => {
-    if (!endDate) return false;
-    return new Date(endDate) < new Date();
   };
 
   if (loading) {
@@ -182,7 +178,8 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
             ) : (
               <div className="space-y-3">
                 {promoProducts.map((product) => {
-                  const expired = isExpired(product.discount_end_date);
+                  const promotion = getProductPromotion(product);
+                  const expired = product.is_promo && !promotion.isActive;
                   
                   return (
                     <div 
@@ -212,7 +209,7 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
                             {formatPrice(product.price)}
                           </span>
                           <span className="text-sm font-bold text-primary">
-                            {formatPrice(calculateDiscountedPrice(product.price, product.discount_percent))}
+                            {formatPrice(promotion.price)}
                           </span>
                         </div>
                       </div>
@@ -221,7 +218,7 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
                         <Badge 
                           variant={expired ? 'destructive' : 'success'}
                         >
-                          {product.discount_percent}% OFF
+                          {promotion.discountPercent}% OFF
                         </Badge>
                         {product.discount_end_date && (
                           <p className="text-xs text-muted-foreground mt-1 flex items-center gap-1">
@@ -316,13 +313,18 @@ export function PromoManager({ merchantId }: PromoManagerProps) {
                 {(() => {
                   const product = products.find(p => p.id === selectedProduct);
                   if (!product) return null;
+                  const previewPrice = getProductPromotion({
+                    price: product.price,
+                    isPromo: true,
+                    discountPercent,
+                  }).price;
                   return (
                     <div className="flex items-center gap-2 mt-1">
                       <span className="line-through text-muted-foreground">
                         {formatPrice(product.price)}
                       </span>
                       <span className="font-bold text-primary">
-                        {formatPrice(calculateDiscountedPrice(product.price, discountPercent))}
+                        {formatPrice(previewPrice)}
                       </span>
                       <Badge variant="success">{discountPercent}% OFF</Badge>
                     </div>

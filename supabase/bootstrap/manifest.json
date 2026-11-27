@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 405,
-  "bundle_count": 199,
+  "migration_count": 408,
+  "bundle_count": 202,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1801,6 +1801,30 @@
       ],
       "sha256": "ba219733973ad3d0a1d53c5bda8e7def1f035fd73c7479517e02856a2d297ab3",
       "bytes": 11364
+    },
+    {
+      "file": "193_20261127120000_bumdes_promotions_phase5.sql",
+      "source_files": [
+        "193_20261127120000_bumdes_promotions_phase5.sql"
+      ],
+      "sha256": "089c347f9ea840292e973c56ff4ff507f6a407de7896c8cbe5b0f57606d3fc9c",
+      "bytes": 9111
+    },
+    {
+      "file": "194_20261127121000_checkout_product_promotion.sql",
+      "source_files": [
+        "194_20261127121000_checkout_product_promotion.sql"
+      ],
+      "sha256": "a63a92d1e634b2560b07f114ee7bc69042b6d9055910ead19051994bac5e4cc1",
+      "bytes": 15034
+    },
+    {
+      "file": "195_20261127130000_bumdes_catalog_moderation_phase6.sql",
+      "source_files": [
+        "195_20261127130000_bumdes_catalog_moderation_phase6.sql"
+      ],
+      "sha256": "95b441cc5942c71f3a270b66e3d7a3fbfca634273a1a63a7b0b0da0e9286b355",
+      "bytes": 10416
     }
   ]
 }

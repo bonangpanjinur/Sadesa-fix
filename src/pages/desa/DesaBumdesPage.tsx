@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Eye, Loader2, Package, Receipt, RefreshCw, Search, Store, Truck } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Building2, CheckCircle2, Eye, Flag, Loader2, Package, PauseCircle, Receipt, RefreshCw, Search, Store, Truck } from 'lucide-react';
 import { toast } from 'sonner';
 import { DesaLayout } from '@/components/desa/DesaLayout';
 import { Badge } from '@/components/ui/badge';
@@ -39,6 +39,11 @@ interface StoreRow {
 interface ProductRow {
   id: string; name: string; price: number; stock: number; is_active: boolean; category: string;
   created_at: string; merchant_id: string; merchants: { name: string } | { name: string }[] | null;
+}
+interface ModerationRow {
+  id: string; product_id: string; product_name: string; merchant_id: string; merchant_name: string; village_id: string;
+  action_type: 'NEEDS_REVISION' | 'TEMPORARY_DEACTIVATION' | 'OWNER_CHANGE_REQUEST'; status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED' | 'CANCELLED';
+  reason: string; owner_response: string | null; requested_by: string; created_at: string; acknowledged_at: string | null; resolved_at: string | null; updated_at: string;
 }
 interface OrderRow {
   id: string; status: string; payment_status: string | null; payment_method: string | null;
@@ -109,6 +114,9 @@ export default function DesaBumdesPage() {
   const [transitionOrderDraft, setTransitionOrderDraft] = useState<OrderRow | null>(null);
   const [transitionReason, setTransitionReason] = useState('');
   const [transitionBusy, setTransitionBusy] = useState(false);
+  const [moderationDraft, setModerationDraft] = useState<{ product: ProductRow; action: ModerationRow['action_type'] } | null>(null);
+  const [moderationReason, setModerationReason] = useState('');
+  const [moderationBusy, setModerationBusy] = useState(false);
   const transitionRequestIds = useRef<Record<string, { requestId: string; reason: string }>>({});
 
   useEffect(() => {
@@ -161,6 +169,15 @@ export default function DesaBumdesPage() {
       if (error) throw error;
       return (data || []) as unknown as ProductRow[];
     }, enabled: !!village && section === 'products',
+  });
+  const moderationQuery = useQuery<ModerationRow[]>({
+    queryKey: ['desa-bumdes-product-moderation', village?.village_id],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_desa_list_bumdes_product_moderation' as never, { p_village_id: village!.village_id } as never);
+      if (error) throw error;
+      return (data || []) as unknown as ModerationRow[];
+    },
+    enabled: !!village && section === 'products',
   });
   const ordersQuery = useQuery<OrderRow[]>({
     queryKey: ['desa-bumdes-orders', village?.village_id, statusFilter, storeFilter, paymentFilter, dateFrom, dateTo, debouncedSearch, currentOrderCursor],
@@ -222,19 +239,33 @@ export default function DesaBumdesPage() {
       queryClient.invalidateQueries({ queryKey: ['desa-bumdes-summary'] }),
       queryClient.invalidateQueries({ queryKey: ['desa-bumdes-orders'] }),
       queryClient.invalidateQueries({ queryKey: ['desa-bumdes-products'] }),
+      queryClient.invalidateQueries({ queryKey: ['desa-bumdes-product-moderation'] }),
       queryClient.invalidateQueries({ queryKey: ['desa-bumdes-stores'] }),
     ]);
   };
-  const setProductActive = async (product: ProductRow) => {
+  const beginModeration = (product: ProductRow, action: ModerationRow['action_type']) => {
+    setModerationDraft({ product, action });
+    setModerationReason('');
+  };
+  const submitModeration = async () => {
+    const draft = moderationDraft;
+    const reason = moderationReason.trim();
+    if (!draft || reason.length < 5 || reason.length > 1000 || moderationBusy) return;
+    setModerationBusy(true);
     try {
-      const { error } = await supabase.rpc('admin_desa_set_bumdes_product_active' as never, {
-        p_product_id: product.id, p_is_active: !product.is_active,
+      const { error } = await supabase.rpc('admin_desa_moderate_bumdes_product' as never, {
+        p_product_id: draft.product.id, p_action_type: draft.action, p_reason: reason,
       } as never);
       if (error) throw error;
-      toast.success(product.is_active ? 'Produk dinonaktifkan' : 'Produk diaktifkan');
+      toast.success('Tindakan moderasi tersimpan dan pemilik telah diberi tahu');
+      setModerationDraft(null);
+      setModerationReason('');
       await refreshAll();
+      await queryClient.invalidateQueries({ queryKey: ['desa-bumdes-product-moderation', village?.village_id] });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Gagal memperbarui status produk');
+      toast.error(error instanceof Error ? error.message : 'Gagal menyimpan tindakan moderasi');
+    } finally {
+      setModerationBusy(false);
     }
   };
   const setStoreStatus = async (store: StoreRow) => {
@@ -339,7 +370,8 @@ export default function DesaBumdesPage() {
 
       {section === 'products' && <section>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-muted-foreground">Produk dari toko BUMDes di Desa {village.village_name}; aktifkan atau nonaktifkan melalui kontrol server.</p><div className="relative w-full sm:max-w-sm"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder="Cari produk atau toko" aria-label="Cari produk BUMDes" /></div></div>
-        {productsQuery.isLoading ? <LoadingPanel /> : productsQuery.isError ? <ErrorPanel message="Produk gagal dimuat. Pastikan migrasi akses BUMDes tersedia di database." onRetry={() => void productsQuery.refetch()} /> : filteredProducts.length === 0 ? <EmptyPanel title="Belum ada produk BUMDes" message="Produk toko BUMDes akan tampil di sini." /> : <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[650px] text-left text-sm"><thead className="bg-muted/60"><tr>{['Produk', 'Toko', 'Kategori', 'Stok', 'Harga', 'Status', 'Tindakan'].map((label) => <th key={label} className="px-4 py-3 font-medium">{label}</th>)}</tr></thead><tbody>{filteredProducts.map((product) => <tr key={product.id} className="border-t border-border"><td className="px-4 py-3 font-medium">{product.name}</td><td className="px-4 py-3">{merchantName(product.merchants)}</td><td className="px-4 py-3">{product.category}</td><td className="px-4 py-3">{product.stock}</td><td className="px-4 py-3">{formatPrice(product.price)}</td><td className="px-4 py-3"><Badge variant={product.is_active ? 'default' : 'secondary'}>{product.is_active ? 'Aktif' : 'Nonaktif'}</Badge></td><td className="px-4 py-3"><Button size="sm" variant={product.is_active ? 'outline' : 'default'} onClick={() => void setProductActive(product)}>{product.is_active ? 'Nonaktifkan' : 'Aktifkan'}</Button></td></tr>)}</tbody></table></div>}
+        {productsQuery.isLoading ? <LoadingPanel /> : productsQuery.isError ? <ErrorPanel message="Produk gagal dimuat. Pastikan migrasi akses BUMDes tersedia di database." onRetry={() => void productsQuery.refetch()} /> : filteredProducts.length === 0 ? <EmptyPanel title="Belum ada produk BUMDes" message="Produk toko BUMDes akan tampil di sini." /> : <div className="overflow-x-auto rounded-xl border border-border"><table className="w-full min-w-[820px] text-left text-sm"><thead className="bg-muted/60"><tr>{['Produk', 'Toko', 'Kategori', 'Stok', 'Harga', 'Status', 'Tindakan terbatas'].map((label) => <th key={label} className="px-4 py-3 font-medium">{label}</th>)}</tr></thead><tbody>{filteredProducts.map((product) => <tr key={product.id} className="border-t border-border"><td className="px-4 py-3 font-medium">{product.name}</td><td className="px-4 py-3">{merchantName(product.merchants)}</td><td className="px-4 py-3">{product.category}</td><td className="px-4 py-3">{product.stock}</td><td className="px-4 py-3">{formatPrice(product.price)}</td><td className="px-4 py-3"><Badge variant={product.is_active ? 'default' : 'secondary'}>{product.is_active ? 'Aktif' : 'Nonaktif'}</Badge></td><td className="px-4 py-3"><div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => beginModeration(product, 'NEEDS_REVISION')}><Flag className="mr-1 h-3.5 w-3.5" />Perlu revisi</Button><Button size="sm" variant="outline" onClick={() => beginModeration(product, 'OWNER_CHANGE_REQUEST')}><MessageIcon />Minta perubahan</Button>{product.is_active && <Button size="sm" variant="destructive" onClick={() => beginModeration(product, 'TEMPORARY_DEACTIVATION')}><PauseCircle className="mr-1 h-3.5 w-3.5" />Nonaktifkan sementara</Button>}</div></td></tr>)}</tbody></table></div>}
+        <div className="mt-6"><h3 className="mb-3 text-base font-semibold">Riwayat tindakan moderasi</h3>{moderationQuery.isLoading ? <LoadingPanel /> : moderationQuery.isError ? <ErrorPanel message="Riwayat moderasi gagal dimuat." onRetry={() => void moderationQuery.refetch()} /> : (moderationQuery.data || []).length === 0 ? <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">Belum ada permintaan koreksi katalog.</p> : <div className="space-y-2">{(moderationQuery.data || []).slice(0, 20).map((item) => <div key={item.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{item.product_name} · {item.merchant_name}</p><Badge variant={item.status === 'RESOLVED' ? 'default' : item.status === 'CANCELLED' ? 'secondary' : 'outline'}>{item.status}</Badge></div><p className="mt-1 text-muted-foreground">{item.action_type === 'NEEDS_REVISION' ? 'Perlu revisi' : item.action_type === 'TEMPORARY_DEACTIVATION' ? 'Nonaktif sementara' : 'Permintaan perubahan'} · {item.reason}</p>{item.owner_response && <p className="mt-1 text-xs">Respons pemilik: {item.owner_response}</p>}<p className="mt-1 text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString('id-ID')}</p></div>)}</div>}</div>
       </section>}
 
       {section === 'stores' && <section>
@@ -363,6 +395,12 @@ export default function DesaBumdesPage() {
           </div>}
         </DialogContent>
       </Dialog>
+      <Dialog open={!!moderationDraft} onOpenChange={(open) => { if (!open && !moderationBusy) { setModerationDraft(null); setModerationReason(''); } }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader><DialogTitle>Catat tindakan moderasi katalog</DialogTitle></DialogHeader>
+          {moderationDraft && <div className="space-y-4"><p className="text-sm text-muted-foreground">{moderationDraft.product.name} hanya dapat ditandai atau dinonaktifkan sementara. Harga, stok, foto, varian, dan kepemilikan tetap menjadi tanggung jawab pemilik toko.</p><Textarea aria-label="Alasan tindakan moderasi" value={moderationReason} onChange={(event) => setModerationReason(event.target.value)} maxLength={1000} rows={5} placeholder="Tuliskan alasan yang dapat ditindaklanjuti (minimal 5 karakter)" /><p className="text-right text-xs text-muted-foreground">{moderationReason.trim().length}/1000</p><div className="flex justify-end gap-2"><Button variant="outline" disabled={moderationBusy} onClick={() => setModerationDraft(null)}>Batal</Button><Button disabled={moderationBusy || moderationReason.trim().length < 5 || moderationReason.trim().length > 1000} onClick={() => void submitModeration()}>{moderationBusy ? 'Menyimpan…' : 'Simpan & beri tahu pemilik'}</Button></div></div>}
+        </DialogContent>
+      </Dialog>
       <Dialog open={!!transitionOrderDraft} onOpenChange={(open) => { if (!open && !transitionBusy) { setTransitionOrderDraft(null); setTransitionReason(''); } }}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader><DialogTitle>Catat alasan perubahan status</DialogTitle></DialogHeader>
@@ -376,6 +414,8 @@ export default function DesaBumdesPage() {
     </DesaLayout>
   );
 }
+
+function MessageIcon() { return <span className="mr-1 inline-block text-xs">✎</span>; }
 
 function Overview({ summary, loading, error, onRetry, villageId, stores }: { summary?: Summary; loading: boolean; error: boolean; onRetry: () => void; villageId: string; stores: Array<{ id: string; name: string }> }) {
   if (loading) return <LoadingPanel />;
