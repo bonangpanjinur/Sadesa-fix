@@ -118,6 +118,10 @@ export default function AdminOrdersPage() {
   const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
   const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
   const [bulkDeleteSubmitting, setBulkDeleteSubmitting] = useState(false);
+  const [filteredOrders, setFilteredOrders] = useState<OrderRow[] | null>(null);
+  const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkStatusDialogOpen, setBulkStatusDialogOpen] = useState(false);
+  const [bulkStatusSubmitting, setBulkStatusSubmitting] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -246,6 +250,37 @@ export default function AdminOrdersPage() {
     setSelectedOrderIds(new Set());
     if (deletedCount > 0) toast.success(`${deletedCount} pesanan berhasil dihapus permanen`);
     if (failedCount > 0) toast.error(`${failedCount} pesanan gagal dihapus. Periksa status atau permission database.`);
+    await fetchOrders();
+  };
+
+  const updateSelectedOrderStatuses = async () => {
+    if (!bulkStatus) {
+      toast.info('Pilih status tujuan terlebih dahulu');
+      return;
+    }
+    const selectedOrders = orders.filter((order) => selectedOrderIds.has(order.id));
+    if (selectedOrders.length === 0) {
+      toast.info('Pilih minimal satu pesanan');
+      return;
+    }
+
+    setBulkStatusSubmitting(true);
+    const results = await Promise.allSettled(
+      selectedOrders.map((order) => supabase.rpc('merchant_transition_order' as never, {
+        p_order_id: order.id,
+        p_to_status: bulkStatus,
+        p_reason: bulkStatus === 'CANCELED' ? 'Dibatalkan melalui bulk update admin' : 'Pembaruan status melalui bulk update admin',
+      } as never)),
+    );
+    const failedCount = results.filter((result) => result.status === 'rejected' || result.value.error).length;
+    const updatedCount = selectedOrders.length - failedCount;
+
+    setBulkStatusSubmitting(false);
+    setBulkStatusDialogOpen(false);
+    setBulkStatus('');
+    setSelectedOrderIds(new Set());
+    if (updatedCount > 0) toast.success(`${updatedCount} pesanan berhasil diperbarui ke status ${bulkStatus}`);
+    if (failedCount > 0) toast.error(`${failedCount} pesanan gagal diperbarui karena aturan transisi status atau permission database.`);
     await fetchOrders();
   };
 
@@ -405,16 +440,16 @@ export default function AdminOrdersPage() {
       header: (
         <div className="flex items-center gap-2">
           <Checkbox
-            checked={allDeletableSelected ? true : selectedDeletableOrders.length > 0 ? 'indeterminate' : false}
+            checked={allVisibleSelected ? true : selectedVisibleOrders.length > 0 ? 'indeterminate' : false}
             onCheckedChange={(checked) => {
               setSelectedOrderIds((current) => {
                 const next = new Set(current);
-                if (checked === true) deletableOrders.forEach((order) => next.add(order.id));
-                else deletableOrders.forEach((order) => next.delete(order.id));
+                if (checked === true) visibleFilteredOrders.forEach((order) => next.add(order.id));
+                else visibleFilteredOrders.forEach((order) => next.delete(order.id));
                 return next;
               });
             }}
-            aria-label="Pilih semua pesanan dibatalkan"
+            aria-label="Pilih semua hasil filter"
           />
           <span>ID Pesanan</span>
         </div>
@@ -423,7 +458,6 @@ export default function AdminOrdersPage() {
         <div className="flex items-center gap-2">
           <Checkbox
             checked={selectedOrderIds.has(item.id)}
-            disabled={!ADMIN_DELETABLE_ORDER_STATUSES.includes(item.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number])}
             onCheckedChange={(checked) => {
               setSelectedOrderIds((current) => {
                 const next = new Set(current);
@@ -618,9 +652,13 @@ export default function AdminOrdersPage() {
     });
   }, [orders, dateFrom, dateTo]);
 
-  const selectedDeletableOrders = dateFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
-  const deletableOrders = dateFilteredOrders.filter((order) => ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
-  const allDeletableSelected = deletableOrders.length > 0 && deletableOrders.every((order) => selectedOrderIds.has(order.id));
+  const visibleFilteredOrders = filteredOrders ?? dateFilteredOrders;
+  const selectedDeletableOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+  const selectedVisibleOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id));
+  const allVisibleSelected = visibleFilteredOrders.length > 0 && visibleFilteredOrders.every((order) => selectedOrderIds.has(order.id));
+  const handleFilteredOrdersChange = useCallback((data: OrderRow[]) => {
+    setFilteredOrders((current) => current && current.length === data.length && current.every((order, index) => order.id === data[index]?.id) ? current : data);
+  }, []);
 
   return (
     <AdminLayout title="Manajemen Pesanan" subtitle="Pantau dan kelola semua transaksi masuk">
@@ -759,20 +797,44 @@ export default function AdminOrdersPage() {
                 <ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
                 <div>
                   <p className="font-medium">{selectedOrderIds.size} pesanan dipilih</p>
-                  <p className="text-xs text-muted-foreground">Hanya pesanan berstatus Dibatalkan yang dapat dihapus permanen.</p>
+                  <p className="text-xs text-muted-foreground">Gunakan filter status di bawah untuk mempersempit pilihan. Hanya pesanan Dibatalkan yang dapat dihapus permanen.</p>
                 </div>
               </div>
-              <Button
-                type="button"
-                variant="destructive"
-                size="sm"
-                className="self-start sm:self-auto"
-                onClick={() => setBulkDeleteDialogOpen(true)}
-                disabled={selectedDeletableOrders.length === 0 || bulkDeleteSubmitting}
-              >
-                <Trash2 className="mr-2 h-4 w-4" />
-                Hapus {selectedDeletableOrders.length} Pesanan
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <select
+                  value={bulkStatus}
+                  onChange={(event) => setBulkStatus(event.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                  aria-label="Status baru untuk pesanan terpilih"
+                >
+                  <option value="">Ubah status menjadi...</option>
+                  <option value="PROCESSED">Diproses</option>
+                  <option value="READY">Siap Diambil/Dikirim</option>
+                  <option value="DONE">Selesai</option>
+                  <option value="CANCELED">Dibatalkan</option>
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="self-start sm:self-auto"
+                  onClick={() => setBulkStatusDialogOpen(true)}
+                  disabled={!bulkStatus || selectedVisibleOrders.length === 0 || bulkStatusSubmitting}
+                >
+                  <Check className="mr-2 h-4 w-4" />
+                  Update {selectedVisibleOrders.length} Status
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="self-start sm:self-auto"
+                  onClick={() => setBulkDeleteDialogOpen(true)}
+                  disabled={selectedDeletableOrders.length === 0 || bulkDeleteSubmitting}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Hapus {selectedDeletableOrders.length}
+                </Button>
+              </div>
             </div>
           )}
           <DataTable
@@ -786,6 +848,7 @@ export default function AdminOrdersPage() {
             onRetry={() => void refetchOrders()}
             onExport={handleExport}
             onExportExcel={handleExportExcel}
+            onFilteredDataChange={handleFilteredOrdersChange}
             emptyMessage="Belum ada pesanan yang sesuai"
           />
         </div>
@@ -918,6 +981,36 @@ export default function AdminOrdersPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={bulkStatusDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkStatusSubmitting) setBulkStatusDialogOpen(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-primary" />
+              Update {selectedVisibleOrders.length} status pesanan?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Status pesanan terpilih akan diubah menjadi <strong>{bulkStatus || '-'}</strong>. Pesanan yang tidak memenuhi aturan transisi akan dilaporkan sebagai gagal tanpa menghentikan item lainnya.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkStatusSubmitting}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void updateSelectedOrderStatuses();
+              }}
+              disabled={bulkStatusSubmitting || selectedVisibleOrders.length === 0 || !bulkStatus}
+            >
+              {bulkStatusSubmitting ? 'Memperbarui...' : 'Ya, Update Status'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

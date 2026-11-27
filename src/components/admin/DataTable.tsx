@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Search, Filter, X, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -43,6 +43,7 @@ interface DataTableProps<T> {
   mobileCardRender?: (item: T) => React.ReactNode;
   mobileCardAriaLabel?: string;
   getRowClassName?: (item: T) => string | undefined;
+  onFilteredDataChange?: (data: T[]) => void;
 }
 
 export function DataTable<T extends { id: string }>({
@@ -63,6 +64,7 @@ export function DataTable<T extends { id: string }>({
   mobileCardRender,
   mobileCardAriaLabel = 'Daftar versi kartu',
   getRowClassName,
+  onFilteredDataChange,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -101,6 +103,10 @@ export function DataTable<T extends { id: string }>({
 
     return result;
   }, [data, search, searchKeys, activeFilters]);
+
+  useEffect(() => {
+    onFilteredDataChange?.(filteredData);
+  }, [filteredData, onFilteredDataChange]);
 
   // Pagination
   const totalPages = Math.ceil(filteredData.length / pageSize);
