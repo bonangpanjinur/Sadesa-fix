@@ -40,7 +40,7 @@ Status item lanjutan berdasarkan source dan contract test repository:
 - [x] Menampilkan waktu pembayaran pada seluruh halaman order buyer dan merchant.
 - [x] Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi serta peringatan agar tidak membayar ulang.
 - [x] Menambahkan audit log settlement marketplace sesuai field P2.1 pada jalur polling, reconcile, dan webhook handler (source-level; belum diverifikasi di runtime).
-- [ ] Mengintegrasikan webhook resmi GDC; handler legacy tetap disabled sampai kontrak callback resmi diverifikasi.
+- [ ] Mengintegrasikan webhook resmi GDC; source handler, parser, idempotency ledger, audit, dan contract test sudah tersedia, tetapi aktivasi tetap menunggu kontrak signature/replay protection tertulis dari GDC serta uji staging.
 
 > Status di atas adalah status code-level. Migration, scheduler, credential provider, transaksi sandbox, dan UAT staging/production belum dianggap selesai hanya karena source dan test repository tersedia.
 
@@ -406,7 +406,7 @@ Minta dokumentasi resmi berikut:
 2. [x] Tambahkan source metric worker notification dan antrean, dengan tabel append-only, agregasi admin, counter per run, serta kategori error allow-list; migration Fase 4 dan bukti penulisan metric production masih menunggu.
 3. [x] Tambahkan dashboard admin dan alert lokal berambang awal untuk queue/worker; deployment production dan konfigurasi alert eksternal belum dilakukan.
 4. [x] Uji jalur settlement runtime lokal/mock untuk sukses, amount/currency mismatch, order expired yang ditolak RPC, error RPC, provider failed/pending, dan event kredit yang tidak ada (tanpa jaringan atau DB nyata).
-5. [ ] Uji provider timeout, worker failure, serta settlement end-to-end pada staging terpisah; runtime production tidak diuji.
+5. [ ] Uji provider timeout, worker failure, serta settlement end-to-end pada staging terpisah; runtime production tidak diuji. Contract/mock test lokal sudah lulus, tetapi tidak menggantikan transaksi provider/staging.
 6. [ ] Terapkan migration Fase 4 dan deploy worker/dashboard setelah persetujuan eksplisit; verifikasi ACL/RPC serta bukti metrik run tertulis. Jangan drain antrean push lama tanpa keputusan operasional terpisah.
 
 ### Fase 5 — Webhook resmi GDC
@@ -414,8 +414,8 @@ Minta dokumentasi resmi berikut:
 1. [x] Verifikasi field/header callback resmi GDC melalui dokumentasi provider; algoritme signature, canonical input, timestamp tolerance, dan replay protection belum dijelaskan provider dan tetap menjadi gate aktivasi.
 2. [x] Implementasikan webhook terpisah secara fail-closed; parser mewajibkan field callback resmi dan handler tetap disabled tanpa konfigurasi eksplisit.
 3. [x] Tambahkan contract test signature, payload required fields, duplicate digest, identity, amount/currency mismatch, serta status failed/pending; uji provider nyata belum dilakukan.
-4. Jalankan webhook bersama polling/worker sebagai fallback.
-5. Setelah stabil, evaluasi apakah interval worker dapat dikurangi.
+4. [ ] Jalankan webhook bersama polling/worker sebagai fallback setelah kontrak signature, secret, deployment, dan UAT staging disetujui.
+5. [ ] Setelah stabil, evaluasi apakah interval worker dapat dikurangi berdasarkan metrik runtime dan bukti settlement provider.
 
 ## 7. Acceptance Checklist
 
@@ -443,6 +443,14 @@ Sebuah perubahan dianggap selesai apabila:
 - [x] Build production lulus.
 - [x] Bootstrap dan migration validation lulus.
 - [x] Perubahan dokumentasi ini sudah dicommit dan dipush ke `main`.
+
+### Bukti validasi repository terbaru
+
+- [x] Contract/runtime test GDC dan notification monitoring: **43/43 lulus**.
+- [x] `pnpm validate:migrations`: **209 SQL deployment files tervalidasi**; hanya warning duplicate timestamp historis.
+- [x] `pnpm validate:db-bootstrap`: **415 migration dalam 209 ordered bundles tervalidasi**.
+- [x] Lint, production build, dan `git diff --check` lulus pada perubahan sebelumnya.
+- [ ] Bukti staging/provider, scheduler remote, deployment Edge Function, secret Vault, transaksi settlement, dan alert production belum tersedia di repository/session ini.
 
 > Catatan Fase 5: source dan contract test sudah disiapkan, tetapi webhook tidak boleh diaktifkan sebelum GDC mengonfirmasi algoritme signature callback dan mekanisme replay protection secara tertulis. Verifikasi staging/provider, deployment migration, konfigurasi secret, dan evaluasi interval worker tetap merupakan pekerjaan operasional terpisah.
 
