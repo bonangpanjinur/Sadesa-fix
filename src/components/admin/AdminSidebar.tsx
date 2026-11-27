@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Activity,
@@ -21,7 +21,6 @@ import {
   MessageCircle,
   MapPin,
   Megaphone,
-  Package,
   Percent,
   Receipt,
   QrCode,
@@ -55,6 +54,7 @@ interface SidebarGroup {
   label: string;
   items: SidebarItem[];
   defaultOpen?: boolean;
+  description?: string;
 }
 
 interface AdminSidebarProps {
@@ -68,6 +68,10 @@ interface AdminSidebarProps {
   onClose?: () => void;
 }
 
+
+function isActivePath(pathname: string, href: string) {
+  return pathname === href || (href !== '/admin' && href !== '/admin/users' && pathname.startsWith(href));
+}
 export function AdminSidebar({
   pendingMerchants = 0,
   pendingVillages = 0,
@@ -80,42 +84,58 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
-    Overview: true,
-    Operasional: true,
-    Keuangan: true,
-    Growth: false,
-    Compliance: false,
+  const defaultOpenGroups: Record<string, boolean> = {
+    Ringkasan: true,
+    'Operasional Marketplace': false,
+    'Layanan Jasa': false,
+    'Tugas & Moderasi': false,
+    Keuangan: false,
+    'Growth & Komunikasi': false,
+    Governance: false,
     Sistem: false,
+  };
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
+    try {
+      const saved = window.localStorage.getItem('sadesa-admin-sidebar-groups');
+      return saved ? { ...defaultOpenGroups, ...JSON.parse(saved) } : defaultOpenGroups;
+    } catch {
+      return defaultOpenGroups;
+    }
   });
 
-  const groups: SidebarGroup[] = [
+  const groups: SidebarGroup[] = useMemo(() => [
     {
-      label: 'Overview',
+      label: 'Ringkasan',
+      description: 'Pantau kondisi utama platform',
       items: [
         { label: 'Dashboard', href: '/admin', icon: <LayoutDashboard className="h-4 w-4" /> },
         { label: 'Realtime Monitor', href: '/admin/realtime', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Laporan Admin', href: '/admin/reports', icon: <BarChart3 className="h-4 w-4" /> },
       ],
     },
     {
-      label: 'Operasional',
+      label: 'Operasional Marketplace',
+      description: 'Pesanan, merchant, katalog, dan fulfillment',
       items: [
         { label: 'Pesanan', href: '/admin/orders', icon: <Receipt className="h-4 w-4" />, badge: pendingOrders },
-        { label: 'Chat Admin', href: '/admin/chat', icon: <MessageCircle className="h-4 w-4" /> },
         { label: 'Pedagang', href: '/admin/merchants', icon: <Store className="h-4 w-4" />, badge: pendingMerchants },
         { label: 'Pengajuan QRIS', href: '/admin/qris-applications', icon: <QrCode className="h-4 w-4" /> },
         { label: 'Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
         { label: 'Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
         { label: 'Master Ekspedisi', href: '/admin/expeditions', icon: <Truck className="h-4 w-4" /> },
         { label: 'Kasir POS', href: '/admin/pos', icon: <Receipt className="h-4 w-4" /> },
-        { label: 'Toko & Komisi Referral', href: '/admin/verifier-commerce', icon: <Store className="h-4 w-4" /> },
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
-        { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
-        { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },
-        { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Wrench className="h-4 w-4" /> },
+        { label: 'Toko & Komisi Referral', href: '/admin/verifier-commerce', icon: <Store className="h-4 w-4" /> },
+      ],
+    },
+    {
+      label: 'Layanan Jasa',
+      description: 'Provider, listing, harga, dan delivery layanan',
+      items: [
         { label: 'Approval & Escrow Jasa', href: '/admin/services', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Operasional Jasa', href: '/admin/services/operations', icon: <Activity className="h-4 w-4" /> },
         { label: 'Dashboard Katalog Jasa', href: '/admin/services/catalog', icon: <LayoutDashboard className="h-4 w-4" /> },
+        { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Wrench className="h-4 w-4" /> },
         { label: 'Kategori Jasa', href: '/admin/services/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Persyaratan Provider', href: '/admin/services/requirements', icon: <FileCog className="h-4 w-4" /> },
         { label: 'Review Listing Jasa', href: '/admin/services/offerings', icon: <FileCheck2 className="h-4 w-4" /> },
@@ -123,13 +143,24 @@ export function AdminSidebar({
       ],
     },
     {
-      label: 'Keuangan',
+      label: 'Tugas & Moderasi',
+      description: 'Antrian yang membutuhkan tindakan admin',
       items: [
-        { label: 'Refund', href: '/admin/refunds', icon: <RotateCcw className="h-4 w-4" />, badge: pendingRefunds },
         { label: 'Approval Center', href: '/admin/approval-center', icon: <FileCheck2 className="h-4 w-4" /> },
-        { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <RotateCcw className="h-4 w-4" />, badge: pendingWithdrawals },
+        { label: 'Refund', href: '/admin/refunds', icon: <RotateCcw className="h-4 w-4" />, badge: pendingRefunds },
+        { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
+        { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },
+        { label: 'Chat Admin', href: '/admin/chat', icon: <MessageCircle className="h-4 w-4" /> },
+        { label: 'Tiket Support', href: '/admin/support-tickets', icon: <HeadphonesIcon className="h-4 w-4" /> },
+      ],
+    },
+    {
+      label: 'Keuangan',
+      description: 'Komisi, wallet, payout, dan laporan uang',
+      items: [
         { label: 'Komisi Saldo Pedagang/Ojek', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
         { label: 'Pengaturan Komisi Merchant', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
+        { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
         { label: 'WD Verifikator', href: '/admin/verifikator-withdrawals', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Komisi Platform', href: '/admin/komisi', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Komisi Verifikator', href: '/admin/verifikator-commissions', icon: <Percent className="h-4 w-4" />, badge: pendingVerifikatorWithdrawals },
@@ -139,7 +170,8 @@ export function AdminSidebar({
       ],
     },
     {
-      label: 'Growth',
+      label: 'Growth & Komunikasi',
+      description: 'Akuisisi, promosi, konten, dan notifikasi',
       items: [
         { label: 'Banner Homepage', href: '/admin/banners', icon: <Image className="h-4 w-4" /> },
         { label: 'Promosi', href: '/admin/promotions', icon: <Megaphone className="h-4 w-4" /> },
@@ -147,15 +179,16 @@ export function AdminSidebar({
         { label: 'Laporan Performa Iklan', href: '/admin/iklan/laporan', icon: <BarChart3 className="h-4 w-4" /> },
         { label: 'Analitik Pengunjung', href: '/admin/visitor-analytics', icon: <Activity className="h-4 w-4" /> },
         { label: 'Broadcast', href: '/admin/broadcast', icon: <Bell className="h-4 w-4" /> },
-        { label: 'Monitor Push', href: '/admin/push-monitoring', icon: <Activity className="h-4 w-4" /> },
         { label: 'Push Notification', href: '/admin/push-notification', icon: <Bell className="h-4 w-4" /> },
-        { label: 'Template Pengingat Makan', href: '/admin/meal-recommendations', icon: <Clock3 className="h-4 w-4" /> },
+        { label: 'Monitor Push', href: '/admin/push-monitoring', icon: <Activity className="h-4 w-4" /> },
         { label: 'Langganan Push Aktif', href: '/admin/push-subscribers', icon: <Smartphone className="h-4 w-4" /> },
+        { label: 'Template Pengingat Makan', href: '/admin/meal-recommendations', icon: <Clock3 className="h-4 w-4" /> },
         { label: 'SEO & Konten', href: '/admin/seo', icon: <Search className="h-4 w-4" /> },
       ],
     },
     {
-      label: 'Compliance',
+      label: 'Governance',
+      description: 'Akses, identitas, dan kepatuhan',
       items: [
         { label: 'Pengguna', href: '/admin/users', icon: <Users className="h-4 w-4" /> },
         { label: 'Sebaran Pengguna', href: '/admin/users/geography', icon: <MapPin className="h-4 w-4" /> },
@@ -163,26 +196,45 @@ export function AdminSidebar({
         { label: 'Tim Verifikator', href: '/admin/verifikator-teams', icon: <Users className="h-4 w-4" /> },
         { label: 'Sertifikasi Halal', href: '/admin/halal', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Regulasi Halal', href: '/admin/halal-regulation', icon: <FileText className="h-4 w-4" /> },
-        { label: 'Audit Log', href: '/admin/audit-log', icon: <Shield className="h-4 w-4" /> },
         { label: 'Kode Verifikator', href: '/admin/codes', icon: <TicketCheck className="h-4 w-4" /> },
-        { label: 'Tiket Support', href: '/admin/support-tickets', icon: <HeadphonesIcon className="h-4 w-4" /> },
+        { label: 'Audit Log', href: '/admin/audit-log', icon: <Shield className="h-4 w-4" /> },
       ],
     },
     {
       label: 'Sistem',
+      description: 'Kesehatan aplikasi, keamanan, dan konfigurasi',
       items: [
+        { label: 'Kesehatan Sistem', href: '/admin/system-health', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Backup Data', href: '/admin/backup', icon: <Database className="h-4 w-4" /> },
+        { label: 'Backup Terjadwal', href: '/admin/scheduled-backup', icon: <Clock3 className="h-4 w-4" /> },
         { label: 'PWA Devices', href: '/admin/pwa-devices', icon: <Smartphone className="h-4 w-4" /> },
         { label: 'Aktivitas Login', href: '/admin/login-activity', icon: <Clock3 className="h-4 w-4" /> },
         { label: 'Fraud Blocks', href: '/admin/fraud-blocks', icon: <ShieldOff className="h-4 w-4" /> },
-        { label: 'Backup Data', href: '/admin/backup', icon: <Database className="h-4 w-4" /> },
-        { label: 'Ojek Desa', href: '/admin/rides', icon: <Activity className="h-4 w-4" /> },
         { label: 'System Logs', href: '/admin/logs', icon: <FileText className="h-4 w-4" /> },
-        { label: 'Kesehatan Sistem', href: '/admin/system-health', icon: <Activity className="h-4 w-4" /> },
         { label: 'API Keys', href: '/admin/api-keys', icon: <Key className="h-4 w-4" /> },
+        { label: 'WhatsApp', href: '/admin/whatsapp', icon: <MessageCircle className="h-4 w-4" /> },
         { label: 'Pengaturan', href: '/admin/settings', icon: <Settings className="h-4 w-4" /> },
       ],
     },
-  ];
+  ], [
+    pendingCouriers,
+    pendingMerchants,
+    pendingOrders,
+    pendingRefunds,
+    pendingVerifikatorWithdrawals,
+    pendingVillages,
+    pendingWithdrawals,
+  ]);
+
+  useEffect(() => {
+    const activeGroup = groups.find((group) => group.items.some((item) => isActivePath(location.pathname, item.href)));
+    if (!activeGroup) return;
+    setOpenGroups((current) => current[activeGroup.label] ? current : { ...current, [activeGroup.label]: true });
+  }, [location.pathname, groups]);
+
+  useEffect(() => {
+    window.localStorage.setItem('sadesa-admin-sidebar-groups', JSON.stringify(openGroups));
+  }, [openGroups]);
 
   const normalizedSearch = searchTerm.trim().toLowerCase();
   const visibleGroups = groups
@@ -195,7 +247,7 @@ export function AdminSidebar({
     .filter((group) => group.items.length > 0);
 
   const pendingCount = pendingMerchants + pendingVillages + pendingCouriers + pendingOrders + pendingRefunds + pendingWithdrawals + pendingVerifikatorWithdrawals;
-  const isActive = (href: string) => location.pathname === href || (href !== '/admin' && href !== '/admin/users' && location.pathname.startsWith(href));
+  const isActive = (href: string) => isActivePath(location.pathname, href);
 
   const toggleGroup = (label: string) => {
     setOpenGroups((current) => ({ ...current, [label]: !current[label] }));
@@ -249,11 +301,11 @@ export function AdminSidebar({
               <button
                 type="button"
                 onClick={() => toggleGroup(group.label)}
-                className="w-full flex items-center justify-between px-2 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors"
+                className="w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-secondary/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 aria-expanded={groupOpen}
               >
-                <span>{group.label}</span>
-                <ChevronDown className={cn('h-3.5 w-3.5 transition-transform', groupOpen && 'rotate-180')} />
+                <span className="min-w-0"><span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</span>{groupOpen && group.description && <span className="mt-0.5 block truncate text-[10px] font-normal normal-case tracking-normal text-muted-foreground/70">{group.description}</span>}</span>
+                <span className="flex shrink-0 items-center gap-2">{group.items.some((item) => item.badge && item.badge > 0) && <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Ada tugas menunggu" />}<ChevronDown className={cn('h-3.5 w-3.5 transition-transform', groupOpen && 'rotate-180')} /></span>
               </button>
               {groupOpen && (
                 <div className="space-y-0.5">
