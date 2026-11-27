@@ -2,7 +2,7 @@
 
 **Status dokumen:** Fase 0–7 selesai pada level source/contract test sesuai scope implementasi; validasi runtime GDC sandbox/staging dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/Sadesa-fix`
-**Branch/commit audit:** `main` / `5fe3f9047917e71925fe0abe9286a03e1bb10890`
+**Branch/commit audit:** `main` / `0de10dcb`
 **Tanggal audit:** 27 November 2026
 
 **Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk lifecycle withdrawal yang terhubung ke submit/reconcile GDC. Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk fallback rekonsiliasi Transaction History List/Detail. Runtime provider/staging dan seluruh activation gate tetap belum dijalankan.
