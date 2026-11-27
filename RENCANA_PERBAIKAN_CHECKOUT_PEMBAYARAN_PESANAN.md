@@ -213,7 +213,7 @@ Status pembayaran yang disarankan:
 
 ### P2.1 Tambahkan audit log settlement
 
-**Status source (27 November 2026):** migration `200_20261127210000_gdc_qris_mpm_observability.sql` menambahkan audit append-only dengan field di bawah; polling, reconcile, dan handler webhook menulis hasil settlement melalui helper dengan error code allow-list. Belum diterapkan/diuji di project remote.
+**Status (27 November 2026):** migration `gdc_qris_mpm_observability_20261127210000` telah diterapkan ke project production `Sadesa`. Migration korektif `gdc_qris_observability_append_only_grants` mencabut hak `UPDATE`, `DELETE`, dan `TRUNCATE` dari `service_role` lalu memberi hanya `SELECT`/`INSERT`; verifikasi read-only mengonfirmasi kedua tabel memiliki RLS aktif dan privilege tersebut sesuai. Polling, reconcile, dan handler webhook menulis hasil settlement melalui helper dengan error code allow-list. Belum ada settlement live yang dijalankan; runtime end-to-end belum diverifikasi.
 
 Catat minimal:
 
@@ -399,7 +399,7 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 4 — Observability
 
-1. [x] Tambahkan tabel audit settlement dan pencatatan source-level untuk polling, reconcile, serta webhook handler (migration belum diterapkan).
+1. [x] Tambahkan tabel audit settlement dan pencatatan source-level untuk polling, reconcile, serta webhook handler; migration diterapkan ke production dan ACL append-only diverifikasi read-only.
 2. [ ] Tambahkan metric worker dan notification queue (metric reconcile worker sudah ditambahkan; queue masih terbuka).
 3. [ ] Tambahkan dashboard/alert admin.
 4. [ ] Uji simulasi provider timeout dan worker failure.

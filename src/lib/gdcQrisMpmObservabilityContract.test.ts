@@ -17,6 +17,11 @@ describe('GDC QRIS observability contract', () => {
     expect(migration).toContain('REVOKE ALL ON public.gdc_qris_mpm_settlement_audit FROM PUBLIC, anon, authenticated');
     expect(migration).toContain('USING (public.is_admin())');
     expect(migration).toContain('FOR INSERT TO service_role');
+    const aclCorrection = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/201_20261127213000_gdc_qris_observability_append_only_grants.sql'), 'utf8');
+    expect(aclCorrection).toContain('REVOKE ALL ON public.gdc_qris_mpm_settlement_audit FROM service_role');
+    expect(aclCorrection).toContain('REVOKE ALL ON public.gdc_qris_reconcile_runs FROM service_role');
+    expect(aclCorrection).toContain('GRANT SELECT, INSERT ON public.gdc_qris_mpm_settlement_audit TO service_role');
+    expect(aclCorrection).toContain('GRANT SELECT, INSERT ON public.gdc_qris_reconcile_runs TO service_role');
     expect(migration).not.toMatch(/FOR UPDATE|FOR DELETE/);
   });
   it('writes safe, low-cardinality reconciliation outcomes and run metrics', () => {
