@@ -60,7 +60,9 @@ export function ProviderRequirementReviewPanel({ profile, onReadinessChange }: {
     },
     staleTime: 0,
   });
-  const readiness = useMemo(() => !isFetching && !isError && data ? calculateProviderRequirementReadiness(data) : null, [data, isError, isFetching]);
+  // Keep using the last successful result while React Query refreshes in the
+  // background; the panel still renders cached data during that fetch.
+  const readiness = useMemo(() => !isError && data ? calculateProviderRequirementReadiness(data) : null, [data, isError]);
   useEffect(() => {
     onReadinessChange(profile.id, readiness);
   }, [onReadinessChange, profile.id, readiness]);
