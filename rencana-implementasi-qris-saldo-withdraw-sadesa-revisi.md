@@ -1,11 +1,11 @@
 # Rencana Implementasi Revisi QRIS, Saldo Merchant, Komisi, dan Withdrawal Sadesa
 
-**Status dokumen:** Fase 0–8 selesai pada level source/contract/operational-readiness sesuai scope implementasi; validasi runtime GDC sandbox/staging, scheduler monitoring, dan aktivasi gate belum dilakukan
+**Status dokumen:** Fase 0–8 selesai pada level source/contract/operational-readiness sesuai scope implementasi; Fase 9 sudah didefinisikan tetapi belum dimulai. Validasi runtime GDC sandbox/staging, scheduler monitoring, dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/Sadesa-fix`
 **Branch/commit audit:** `main` / `2908bd13`
 **Tanggal audit:** 27 November 2026
 
-**Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk lifecycle withdrawal yang terhubung ke submit/reconcile GDC. Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk fallback rekonsiliasi Transaction History List/Detail. Fase 8 — **OPERATIONAL READINESS SOURCE/CONTRACT SELESAI; AKTIVASI BELUM** untuk runbook activation, monitoring queue, dan prosedur `NEEDS_REVIEW`. Runtime provider/staging, scheduler monitoring, dan seluruh activation gate tetap belum dijalankan.
+**Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk lifecycle withdrawal yang terhubung ke submit/reconcile GDC. Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk fallback rekonsiliasi Transaction History List/Detail. Fase 8 — **OPERATIONAL READINESS SOURCE/CONTRACT SELESAI; AKTIVASI BELUM** untuk runbook activation, monitoring queue, dan prosedur `NEEDS_REVIEW`. Fase 9 — **BELUM DIMULAI** untuk validasi runtime GDC, controlled pilot, monitoring operasional, dan evaluasi pembukaan production payout. Runtime provider/staging, scheduler monitoring, dan seluruh activation gate tetap belum dijalankan.
 
 **Ringkasan status fase:**
 
@@ -18,6 +18,7 @@
 - Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI; RUNTIME BELUM**: lifecycle withdrawal sudah terhubung ke submit/reconcile GDC dengan one-attempt claim dan status ambigu fail-closed; simulasi/runtime provider belum dijalankan.
 - Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI; RUNTIME BELUM**: Transaction History List/Detail dibatasi untuk withdrawal, memakai pencarian ber-window tanggal dan maksimal 20 halaman, serta memvalidasi reference, tipe, nominal, currency, dan status sebelum settlement.
 - Fase 8 — **OPERATIONAL READINESS SOURCE/CONTRACT SELESAI; AKTIVASI BELUM**: runbook activation/monitoring dan contract test fail-closed tersedia; production activation, scheduler, alert channel, dan runtime provider belum dilakukan.
+- Fase 9 — **BELUM DIMULAI**: validasi runtime sandbox/staging, controlled pilot, konfigurasi alert operasional, dan evaluasi production payout menunggu credential provider, environment target, evidence Fase 8, serta approval Finance.
 
 ## 1. Kesimpulan audit
 
@@ -283,6 +284,26 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Contract test `src/test/payoutPhase8Activation.contract.test.ts` memastikan tiga gate database default `false`, submit membutuhkan `GDC_PAYOUT_SUBMIT_ENABLED=true`, live production membutuhkan `GDC_PAYOUT_LIVE_APPROVED=true`, serta monitoring/runbook mencakup mismatch, unresolved status, reconciliation age, dan safe review flow.
 - Contract test Fase 8 lulus **4/4**; regression suite gabungan Fase 5–8 lulus **8 file, 50/50 test**. Production build lulus; lint lulus tanpa error dengan 4 warning Fast Refresh lama pada artifact mockup. Tidak ada gate, credential, scheduler, alert channel, atau provider runtime yang diaktifkan oleh perubahan ini.
 - Production activation tetap tertunda sampai evidence sandbox/staging, konfigurasi environment, approval Finance, scheduler/alert channel, dan owner on-call tersedia.
+
+### Fase 9 — Runtime validation, controlled pilot, dan operasi berkelanjutan — **BELUM DIMULAI**
+
+**Tujuan:** membuktikan perilaku provider dan kesiapan operasional di environment nyata secara bertahap, tanpa membuka production payout sebelum evidence dan approval lengkap.
+
+**Prasyarat mulai:** credential GDC sandbox/staging yang sah, environment target yang dapat diakses, mapping account/provider yang disetujui, owner Finance dan engineering on-call, scheduler/alert channel, serta persetujuan untuk menjalankan test transaction yang dapat direkonsiliasi.
+
+**Pekerjaan:**
+
+- Menjalankan validasi GDC sandbox/staging untuk bank list, account inquiry, Balance Inquiry read-only, Transfer Bank, Transaction History List/Detail, dan reconciliation menggunakan credential resmi.
+- Menguji skenario success, pending, failed, timeout, response incomplete, amount mismatch, reference mismatch, currency/type mismatch, dan unknown provider status.
+- Membuktikan bahwa setiap payout memiliki satu partner reference, maksimal satu provider attempt, hasil inquiry, hasil history/detail, dan hasil reconciliation yang dapat diaudit.
+- Menguji idempotency, hold/release ledger, status `PAID`, status `NEEDS_REVIEW`, serta memastikan tidak ada automatic resubmit atau credit ledger QRIS kedua.
+- Mengonfigurasi dan menguji scheduler monitoring serta alert channel untuk `NEEDS_REVIEW`, provider timeout, mismatch, failed transfer, reconciliation age, dan backlog.
+- Menjalankan earning pilot dan withdrawal request pilot secara terbatas sesuai urutan gate; transfer production tetap tertutup sampai review evidence.
+- Menyusun laporan pilot harian/mingguan, incident timeline, owner, SLA, escalation provider, dan keputusan go/no-go.
+
+**Acceptance criteria:** seluruh skenario provider sandbox/staging memiliki evidence yang aman dan dapat ditelusuri; monitoring mengirim alert uji ke channel yang disetujui; tidak ada duplicate attempt atau duplicate ledger; kasus ambigu tetap `NEEDS_REVIEW`; Finance menyetujui hasil pilot; dan production payout hanya dapat dibuka setelah `GDC_PAYOUT_SUBMIT_ENABLED=true`, `gdc_payout_enabled=true`, konfigurasi production benar, serta `GDC_PAYOUT_LIVE_APPROVED=true` melalui persetujuan eksplisit.
+
+**Status awal:** belum dimulai. Fase 9 tidak boleh diklaim selesai berdasarkan contract test saja; runtime provider, scheduler, alert channel, controlled pilot, dan approval harus dibuktikan pada environment target.
 
 ## 5. Komponen yang tidak boleh dibuat ulang
 
