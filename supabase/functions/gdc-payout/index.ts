@@ -1,9 +1,10 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
 import { boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
 
 const API = {
+  balanceInquiry: "/v1.0/balance-inquiry",
   accountInquiry: "/v1.0/emoney/bank-account-inquiry",
   transferBank: "/v1.0/emoney/transfer-bank",
   historyList: "/v1.0/transaction-history-list",
@@ -48,6 +49,10 @@ type GdcPayoutResponse = GdcResponse & {
   amount?: { value?: string; currency?: string };
   additionalInfo?: Record<string, unknown>;
 };
+type GdcBalanceResponse = GdcResponse & {
+  accountNo?: string;
+  accountInfos?: GdcBalanceInfo[];
+};
 function allowedOrigins(): Set<string> {
   const configured = (Deno.env.get("ALLOWED_ORIGINS") || "").split(",").map((v) => v.trim()).filter(Boolean);
   return new Set([...DEFAULT_ORIGINS, ...configured]);
@@ -91,6 +96,46 @@ function parseWholeRupiah(value: unknown): number | null {
   if (typeof value !== "string" || !/^\d+(?:\.00)?$/.test(value)) return null;
   const amount = Number(value.split(".")[0]);
   return Number.isSafeInteger(amount) ? amount : null;
+}
+function parseBalanceAmount(value: unknown): number | null {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  if (typeof value === "string") return parseWholeRupiah(value);
+  if (!value || typeof value !== "object") return null;
+  const entry = value as { amount?: unknown; value?: unknown };
+  const raw = typeof entry.amount === "string" ? entry.amount : entry.value;
+  return parseWholeRupiah(raw);
+}
+function balanceInfoAmount(info: GdcBalanceInfo): number | null {
+  const amount = parseBalanceAmount(info.amount);
+  if (amount !== null) return amount;
+  return parseBalanceAmount(info.availableBalance);
+}
+function balanceInfoCurrency(info: GdcBalanceInfo): string | null {
+  if (info.amount?.currency) return info.amount.currency;
+  for (const value of [info.availableBalance, info.holdAmount, info.floatAmount]) {
+    if (value && typeof value === "object" && typeof value.currency === "string") return value.currency;
+  }
+  return null;
+}
+async function balanceInquiry(): Promise<{ accountNo: string; balanceType: string; balanceRupiah: number }> {
+  const account = sourceAccountConfig();
+  const response = await gdcPost(getGdcCredentials(), API.balanceInquiry, {
+    partnerReferenceNo: crypto.randomUUID(),
+    accountNo: account.customerNumber,
+    additionalInfo: {},
+  }, crypto.randomUUID());
+  const result = response as GdcBalanceResponse;
+  const info = result.accountInfos?.find((entry) => entry.balanceType === "account") || result.accountInfos?.[0];
+  const balanceRupiah = info ? balanceInfoAmount(info) : null;
+  const currency = info ? balanceInfoCurrency(info) : null;
+  if (result.responseCode !== "2001100"
+      || result.accountNo !== account.customerNumber
+      || !info
+      || currency !== "IDR"
+      || balanceRupiah === null) {
+    throw new Error("GDC balance inquiry response is invalid");
+  }
+  return { accountNo: account.customerNumber, balanceType: info.balanceType || "account", balanceRupiah };
 }
 function normalizeName(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleUpperCase("id-ID");
@@ -246,8 +291,24 @@ async function handle(req: Request): Promise<Response> {
   if (context instanceof Response) return context;
   const { admin } = context;
   const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string } | null;
-  if (!input || !["inquire", "submit", "reconcile"].includes(input.action || "") || !validUuid(input.withdrawal_id)) {
+  if (!input || !["balance", "inquire", "submit", "reconcile"].includes(input.action || "")
+      || (input.action !== "balance" && !validUuid(input.withdrawal_id))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
+  }
+  if (input.action === "balance") {
+    try {
+      const result = await balanceInquiry();
+      return json(req, {
+        status: "BALANCE_CONFIRMED",
+        account_number_masked: `${result.accountNo.slice(0, 2)}••••${result.accountNo.slice(-3)}`,
+        balance_type: result.balanceType,
+        balance_rupiah: result.balanceRupiah,
+        currency: "IDR",
+      });
+    } catch (error) {
+      console.warn("GDC balance inquiry failed", error instanceof Error ? error.message : "unknown");
+      return json(req, { error: "Saldo account GDC belum dapat dikonfirmasi." }, 502);
+    }
   }
   const withdrawal = await loadWithdrawal(admin, input.withdrawal_id);
   if (!withdrawal) return json(req, { error: "Payout withdrawal not found." }, 404);

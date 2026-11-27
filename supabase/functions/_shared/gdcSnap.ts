@@ -10,6 +10,14 @@ export interface GdcCredentials {
   deviceId?: string;
 }
 
+export interface GdcBalanceInfo {
+  balanceType?: string;
+  amount?: { currency?: string; amount?: string; value?: string };
+  availableBalance?: { currency?: string; amount?: string; value?: string } | string;
+  holdAmount?: { currency?: string; amount?: string; value?: string } | string;
+  floatAmount?: { currency?: string; amount?: string; value?: string } | string;
+}
+
 export interface GdcResponse {
   responseCode?: string;
   responseMessage?: string;
@@ -26,6 +34,8 @@ export interface GdcResponse {
   transactionStatusDesc?: string;
   paidTime?: string;
   amount?: { value?: string; currency?: string };
+  accountNo?: string;
+  accountInfos?: GdcBalanceInfo[];
 }
 
 let tokenCache: { token: string; expiresAt: number } | null = null;

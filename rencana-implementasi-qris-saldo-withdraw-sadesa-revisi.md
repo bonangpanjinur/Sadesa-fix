@@ -12,8 +12,8 @@
 - Fase 0 — **SELESAI**: contract freeze, audit provenance deployment, contract tests, dan validasi bootstrap.
 - Fase 1 — **SELESAI untuk implementasi source/contract**: bridge settled QRIS event ke merchant credit telah diperbaiki dan diuji; runtime GDC/staging masih belum dijalankan.
 - Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: read-only financial statement dan rekonsiliasi QRIS.
-- Fase 3 — **BELUM DIMULAI**: komisi admin dinamis dan earning pilot.
-- Fase 4 — **BELUM DIMULAI**: Balance Inquiry GDC sebagai monitoring provider.
+- Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: komisi admin dinamis dan earning pilot siap diaudit; activation gate tetap tertutup.
+- Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: Balance Inquiry GDC read-only pada boundary admin; runtime provider belum dijalankan.
 - Fase 5 — **BELUM DIMULAI**: Bank Account Inquiry dan kontrak bank code.
 - Fase 6 — **BELUM DIMULAI**: withdrawal sandbox dengan Transfer Bank.
 - Fase 7 — **BELUM DIMULAI**: Transaction History List/Detail untuk rekonsiliasi provider.
@@ -147,37 +147,38 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Regression contract fase 2, QRIS financial mapping, dan JWT/RLS boundary lulus: 3 test file, 16 test. Production build lulus. Bootstrap validator lulus dengan 409 migration dalam 203 bundle; migration validator lulus dengan warning duplicate timestamp historis yang sudah ada. Lint lulus dengan 4 warning Fast Refresh pada artifact mockup yang tidak terkait perubahan ini.
 - Runtime GDC/staging belum dijalankan. Tidak ada activation gate earning, withdrawal, atau GDC payout yang dibuka.
 
-### Fase 3 — Komisi admin dinamis dan earning pilot — **BELUM DIMULAI**
+### Fase 3 — Komisi admin dinamis dan earning pilot — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**
 
 **Tujuan:** mengaktifkan earning hanya setelah perhitungan gross, komisi, dan net terbukti.
 
 **Pekerjaan:**
 
-- Konfirmasi admin dapat mengatur `rate_percent` dan `effective_from` tanpa mengubah historical ledger.
-- Gunakan migration final 160 sebagai basis: satu credit gross dan satu commission debit negatif untuk owner yang sama.
-- Uji rate 0%, rate normal, perubahan rate antar tanggal, pembulatan rupiah, dan rate batas 100%.
-- Pastikan `post_qris_merchant_credit()` hanya memanggil `payout_credit_ledger_entry()` satu kali secara idempotent.
-- Aktifkan `earning_credit_enabled` hanya untuk pilot terkontrol setelah evidence Fase 1–2.
+- Halaman admin sekarang menulis snapshot baru ke `payout_commission_settings`, termasuk `rate_percent`, `effective_from`, `is_enabled`, dan `updated_by`; historical ledger tidak di-update.
+- Migration final 160 menjadi basis satu credit gross dan satu commission debit negatif untuk owner yang sama, dengan snapshot `rate_percent` dan calculation pada setiap row.
+- Regression contract mencakup rate 0%, rate normal, perubahan rate efektif berdasarkan tanggal, pembulatan rupiah deterministik, batas 0–100%, dan idempotensi key credit/commission.
+- Contract QRIS tetap memakai `post_qris_merchant_credit()` sebagai bridge canonical dan earning gate `earning_credit_enabled` tetap `false`; tidak ada pilot atau deployment yang diaktifkan.
+- Validasi: focused Fase 3/payout tests 18/18 lulus; production build lulus; bootstrap validator lulus dengan 409 migration dalam 203 bundle; migration validator lulus dengan warning duplicate timestamp historis; lint lulus dengan 4 warning Fast Refresh lama pada artifact mockup; full suite 1.265 lulus, 27 skipped, 1 gagal pada test lama `src/lib/serviceSprint4PaidReviewCaseContract.test.ts` karena regex mendeteksi kata `transfer` pada migration service yang sudah ada.
 
 **File yang dipakai:** `160_...repair_payout_earning_commission_basis.sql`, `payout_commission_settings`, `payout_credit_ledger_entry`, `post_qris_merchant_credit`, dashboard/admin setting yang sudah ada.
 
-**Acceptance criteria:** rate yang dipakai tersimpan di `payout_ledger.rate_percent` dan `calculation`; saldo owner = gross credit - commission debit; replay settlement tidak menambah earning; transaksi historis tidak berubah saat rate baru dibuat.
+**Acceptance criteria:** rate yang dipakai tersimpan di `payout_ledger.rate_percent` dan `calculation`; saldo owner = gross credit - commission debit; replay settlement tidak menambah earning; transaksi historis tidak berubah saat rate baru dibuat. Runtime staging/provider dan activation gate masih menjadi pekerjaan Fase 8.
 
-### Fase 4 — Balance Inquiry GDC sebagai monitoring provider — **BELUM DIMULAI**
+### Fase 4 — Balance Inquiry GDC sebagai monitoring provider — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**
 
 **Tujuan:** menambahkan observabilitas saldo account GDC tanpa mencampurnya dengan saldo merchant.
 
 **Pekerjaan:**
 
-- Implementasikan Balance Inquiry pada adapter GDC existing dengan Access Token B2B dan signing yang sama.
-- Letakkan operasi pada Edge Function existing yang memiliki boundary admin/server, atau gunakan worker/operation existing yang paling sesuai; jangan membuat Edge Function provider kedua hanya untuk satu endpoint.
-- Batasi akses ke admin/service role dan jangan mengembalikan credential atau raw response sensitif ke merchant.
-- Simpan hasil monitoring hanya jika repository sudah memiliki tempat canonical untuk health/operation log. Bila belum, gunakan response read-only tanpa membuat tabel baru pada fase ini.
-- Dokumentasikan bahwa provider balance dipakai untuk rekonsiliasi operasional, bukan untuk `available_rupiah` merchant.
+- Balance Inquiry ditambahkan pada adapter GDC existing `gdc-payout` menggunakan Access Token B2B dan signing shared `gdcSnap.ts`; tidak dibuat Edge Function provider kedua.
+- Action `balance` memakai boundary admin yang sudah ada, timeout shared 12 detik, dan tidak memerlukan `withdrawal_id`; action payout transfer tetap memakai gate existing.
+- Response provider harus `2001100`, account number harus cocok, currency harus `IDR`, dan nominal harus whole-rupiah non-negatif; respons invalid/error menjadi `502` fail-closed.
+- Tidak ada tabel monitoring baru; endpoint mengembalikan data operasional ternormalisasi saja, tanpa credential atau raw response sensitif.
+- Response hanya berisi account number masked, balance type, `balance_rupiah`, dan currency; tidak menyentuh `payout_ledger`, `available_rupiah`, atau RPC saldo merchant.
+- Contract test Fase 4 lulus 34/34 bersama adapter/reconcile tests. Dokumentasi GDC mengonfirmasi endpoint `/v1.0/balance-inquiry` dan response code `2001100`; runtime sandbox/provider belum dijalankan.
 
 **File yang dipakai:** `_shared/gdcSnap.ts`, Edge Function existing yang dipilih setelah inventory, test adapter GDC.
 
-**Acceptance criteria:** response sukses `2001100` tervalidasi; currency dan nominal diperiksa; kegagalan/timeout fail-closed; saldo merchant UI tetap berasal dari `payout_ledger`/RPC internal.
+**Acceptance criteria:** response sukses `2001100` tervalidasi; currency dan nominal diperiksa; kegagalan/timeout fail-closed; saldo merchant UI tetap berasal dari `payout_ledger`/RPC internal. Terpenuhi pada level source/contract; verifikasi runtime provider ditunda ke staging/production activation plan.
 
 ### Fase 5 — Bank Account Inquiry dan kontrak bank code — **BELUM DIMULAI**
 
