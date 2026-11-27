@@ -243,7 +243,9 @@ Catat minimal:
 
 ### P2.2 Tambahkan metric operasional
 
-**Status source dan tes:** tabel `gdc_qris_reconcile_runs` menyimpan outcome, duration, counts, dan kategori error worker; response worker membedakan `OK`, `PARTIAL`, dan `FAILED`. Jalur pemrosesan settlement marketplace sekarang punya enam skenario runtime lokal/mock tanpa koneksi provider/database. Metric notification queue, dashboard admin, alert delivery, serta bukti scheduler runtime masih belum tersedia.
+**Status (27 November 2026):** source-level metric worker rekonsiliasi GDC dan enam skenario runtime settlement lokal/mock tersedia. Perubahan lokal Fase 4 menambahkan tabel append-only `notification_worker_runs`, agregat admin `get_notification_queue_metrics(...)`, jumlah/umur/status antrean dan hasil delivery, serta pencatatan worker `OK`/`PARTIAL`/`FAILED` dengan kategori error allow-list dan counter numerik saja. Pencatatan run bersifat best-effort agar kegagalan metrik tidak menghentikan delivery. Dashboard admin memberi alert lokal untuk backlog/umur, dead-letter, processing stale, worker tak tercatat/stale, dan run parsial/gagal. Ambang dashboard masih nilai awal; tidak ada channel alert eksternal.
+
+Migration/bootstrap, worker, dashboard, dan tes Fase 4 ini masih perubahan source lokal; migration belum diterapkan dan worker/dashboard belum di-deploy. Tidak tersedia parser atau runtime PostgreSQL lokal, sehingga validasi SQL hanya statis/bootstrap. Scheduler HTTP 200 bukan bukti antrean terkuras atau run metric tertulis. Pemeriksaan read-only production sebelumnya melihat 7.937 job push berstatus `queued`, semua sudah due; 7.717 berumur lebih dari 24 jam dan yang tertua dibuat 28 September 2026. Tidak ada job diproses/diubah/dihapus, dan jangan drain backlog lama sebelum ada keputusan operasional eksplisit.
 
 Metric yang disarankan:
 
@@ -258,6 +260,8 @@ Metric yang disarankan:
 - keberhasilan worker rekonsiliasi per eksekusi.
 
 ### P2.3 Tambahkan monitoring worker
+
+**Status:** metric reconcile GDC tersedia pada source. Untuk worker notifikasi, source kini menyimpan hasil per eksekusi dan dashboard admin menampilkan hasil, durasi, counter, status stale, dan alert lokal. Bukti write metric di production belum ada; scheduler HTTP 200 tidak membuktikan antrean terproses.
 
 Worker setiap menit perlu memiliki:
 
@@ -277,17 +281,16 @@ Webhook menjadi target akhir untuk mengurangi ketergantungan pada polling dan wo
 
 Minta dokumentasi resmi berikut:
 
-- URL dan HTTP method callback;
-- format payload;
-- header signature;
-- algoritma signature;
-- cara mendapatkan raw request body;
-- timestamp dan replay protection;
-- daftar response code;
-- mekanisme retry;
-- timeout callback;
-- sandbox dan production endpoint;
-- contoh event sukses, pending, failed, dan duplicate.
+- URL, HTTP method, content type, dan persyaratan TLS/IP allowlist;
+- autentikasi callback serta nama/header signature dan algoritma yang tepat;
+- byte yang ditandatangani, canonicalization (termasuk urutan/encoding), encoding signature, dan cara memverifikasi raw request body;
+- cara memperoleh, menyimpan, merotasi, dan membedakan key sandbox/production secara aman;
+- timestamp, toleransi clock skew, nonce/event identifier, dan aturan proteksi replay;
+- schema payload lengkap: merchant, order/reference, payment/transaction ID, external ID, nominal, currency, status, waktu provider, dan field wajib/opsional;
+- definisi idempotency key, perilaku event duplicate/out-of-order, dan pemetaan semua status provider ke state internal;
+- format ACK (HTTP status dan body), timeout, jadwal/jumlah retry, backoff, dan kapan GDC berhenti retry;
+- sandbox dan production endpoint serta prosedur aktivasi;
+- contoh resmi event sukses, pending, failed, expired/cancelled bila tersedia, duplicate, malformed, signature tidak valid, retry, dan event terlambat.
 
 ### Implementasi setelah kontrak tersedia
 
@@ -400,10 +403,11 @@ Minta dokumentasi resmi berikut:
 ### Fase 4 — Observability
 
 1. [x] Tambahkan tabel audit settlement dan pencatatan source-level untuk polling, reconcile, serta webhook handler; migration diterapkan ke production dan ACL append-only diverifikasi read-only.
-2. [ ] Tambahkan metric worker dan notification queue (metric reconcile worker sudah ditambahkan; queue masih terbuka).
-3. [ ] Tambahkan dashboard/alert admin.
+2. [x] Tambahkan source metric worker notification dan antrean, dengan tabel append-only, agregasi admin, counter per run, serta kategori error allow-list; migration Fase 4 dan bukti penulisan metric production masih menunggu.
+3. [x] Tambahkan dashboard admin dan alert lokal berambang awal untuk queue/worker; deployment production dan konfigurasi alert eksternal belum dilakukan.
 4. [x] Uji jalur settlement runtime lokal/mock untuk sukses, amount/currency mismatch, order expired yang ditolak RPC, error RPC, provider failed/pending, dan event kredit yang tidak ada (tanpa jaringan atau DB nyata).
 5. [ ] Uji provider timeout, worker failure, serta settlement end-to-end pada staging terpisah; runtime production tidak diuji.
+6. [ ] Terapkan migration Fase 4 dan deploy worker/dashboard setelah persetujuan eksplisit; verifikasi ACL/RPC serta bukti metrik run tertulis. Jangan drain antrean push lama tanpa keputusan operasional terpisah.
 
 ### Fase 5 — Webhook resmi GDC
 
@@ -433,6 +437,7 @@ Sebuah perubahan dianggap selesai apabila:
 - [x] Amount mismatch ditolak dan dicatat sebagai mismatch untuk review.
 - [x] Payment after expiry ditolak dan dicatat untuk review.
 - [ ] Worker rekonsiliasi memiliki log dan monitoring runtime (source-level run metrics tersedia; scheduler/alert remote belum diverifikasi).
+- [ ] Metric notification queue dan dashboard admin aktif di production (source/bootstrap tersedia; deployment dan penulisan metrik runtime belum diverifikasi).
 - [x] Audit log tidak menyimpan secret provider pada source/schema contract (runtime belum diverifikasi).
 - [x] Semua test terkait yang dijalankan untuk perubahan ini lulus.
 - [x] Build production lulus.

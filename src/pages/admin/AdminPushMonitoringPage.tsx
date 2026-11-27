@@ -10,6 +10,8 @@ import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, X
 import {
   buildPushDeliveryHourlyTrend,
   calculatePushDeliveryKpis,
+  deriveNotificationQueueAlerts,
+  type NotificationQueueMetrics,
   type PushDeliveryCounts,
   type PushDeliveryHourlyStat,
 } from '@/lib/adminPushMonitoring';
@@ -89,6 +91,8 @@ export default function AdminPushMonitoringPage() {
   const [error, setError] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('connecting');
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+  const [queueMetrics, setQueueMetrics] = useState<NotificationQueueMetrics | null>(null);
+  const [queueMetricsUnavailable, setQueueMetricsUnavailable] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -97,7 +101,8 @@ export default function AdminPushMonitoringPage() {
     const since = new Date(until.getTime() - rangeMilliseconds[timeRange]);
     const from = since.toISOString();
     try {
-      const [totalResult, sentResult, failedResult, expiredResult, subscriberResult, logsResult, hourlyResult] = await Promise.all([
+      const windowHours = timeRange === '24h' ? 24 : timeRange === '7d' ? 168 : 720;
+      const [totalResult, sentResult, failedResult, expiredResult, subscriberResult, logsResult, hourlyResult, queueResult] = await Promise.all([
         supabase.from('push_delivery_logs').select('id', { count: 'exact', head: true }).gte('created_at', from),
         supabase.from('push_delivery_logs').select('id', { count: 'exact', head: true }).gte('created_at', from).eq('status', 'sent'),
         supabase.from('push_delivery_logs').select('id', { count: 'exact', head: true }).gte('created_at', from).eq('status', 'failed'),
@@ -109,6 +114,7 @@ export default function AdminPushMonitoringPage() {
           .order('created_at', { ascending: false })
           .limit(100),
         supabase.rpc('get_push_delivery_hourly_stats', { p_since: from, p_until: until.toISOString() }),
+        supabase.rpc('get_notification_queue_metrics', { p_window_hours: windowHours }),
       ]);
 
       const failedRequest = [totalResult, sentResult, failedResult, expiredResult, logsResult]
@@ -133,6 +139,13 @@ export default function AdminPushMonitoringPage() {
         setHourlyError(null);
       }
       setLastUpdated(new Date());
+      if (queueResult.error || !queueResult.data) {
+        setQueueMetrics(null);
+        setQueueMetricsUnavailable(true);
+      } else {
+        setQueueMetrics(queueResult.data as unknown as NotificationQueueMetrics);
+        setQueueMetricsUnavailable(false);
+      }
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Data pemantauan push belum dapat dimuat.');
     } finally {
@@ -142,6 +155,11 @@ export default function AdminPushMonitoringPage() {
 
   useEffect(() => {
     void refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    const refreshInterval = window.setInterval(() => void refresh(), 60_000);
+    return () => window.clearInterval(refreshInterval);
   }, [refresh]);
 
   useEffect(() => {
@@ -171,6 +189,7 @@ export default function AdminPushMonitoringPage() {
   }, [refresh]);
 
   const kpis = useMemo(() => counts ? calculatePushDeliveryKpis(counts) : null, [counts]);
+  const queueAlerts = useMemo(() => deriveNotificationQueueAlerts(queueMetrics), [queueMetrics]);
   const visibleLogs = useMemo(() => statusFilter === 'all'
     ? logs
     : logs.filter((log) => log.status === statusFilter), [logs, statusFilter]);
@@ -187,7 +206,7 @@ export default function AdminPushMonitoringPage() {
   const maxCount = Math.max(counts?.sent ?? 0, counts?.failed ?? 0, counts?.expired ?? 0, 1);
 
   return (
-    <AdminLayout title="Monitor Push" subtitle="Pantau status dan kesehatan pengiriman notifikasi push">
+    <AdminLayout title="Monitor Push" subtitle="Pantau status pengiriman push, antrean, dan worker · pembaruan otomatis tiap menit">
       <div className="mx-auto max-w-7xl space-y-6">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex flex-wrap items-center gap-2">
@@ -232,6 +251,27 @@ export default function AdminPushMonitoringPage() {
             <div><p className="font-medium">Gagal memuat status pengiriman</p><p className="mt-1 break-words">{error}</p></div>
           </div>
         )}
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-amber-600" />Antrean notifikasi & worker</CardTitle>
+            <CardDescription>Ambang awal (initial), untuk indikasi di halaman ini saja; tidak mengirim alert eksternal.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {queueMetricsUnavailable && <p role="status" className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-muted-foreground">Metrik antrean belum tersedia (RPC belum diterapkan atau tidak dapat diakses). Dashboard pengiriman tetap berfungsi.</p>}
+            {queueMetrics && <>
+              {queueAlerts.length > 0 ? <div role="alert" aria-label="Peringatan antrean dan worker" className="space-y-2 rounded-md border border-destructive/30 bg-destructive/5 p-3">
+                {queueAlerts.map((alert, index) => <p key={`${alert.message}-${index}`} className={`text-sm ${alert.severity === 'critical' ? 'font-semibold text-destructive' : 'text-amber-800 dark:text-amber-300'}`}><Badge variant={alert.severity === 'critical' ? 'destructive' : 'secondary'} className="mr-2">{alert.severity === 'critical' ? 'Kritis' : 'Peringatan'}</Badge>{alert.message}</p>)}
+              </div> : <p role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm text-emerald-800 dark:text-emerald-300">Tidak ada sinyal antrean/worker yang melewati ambang awal.</p>}
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <MetricCard icon={<Activity className="h-5 w-5 text-sky-600" />} label="Antrean jatuh tempo" value={formatCount(queueMetrics.queue.queued_due + queueMetrics.queue.retried_due)} detail={`${formatCount(queueMetrics.queue.queued_due)} queued · ${formatCount(queueMetrics.queue.retried_due)} retry`} />
+                <MetricCard icon={<XCircle className="h-5 w-5 text-rose-600" />} label="Dead-letter / macet" value={`${formatCount(queueMetrics.queue.dead_letter)} / ${formatCount(queueMetrics.queue.stale_processing)}`} detail="Pesan dead-letter · processing stale" />
+                <MetricCard icon={<Clock3 className="h-5 w-5 text-amber-600" />} label="Usia tertua jatuh tempo" value={queueMetrics.queue.oldest_due_age_seconds === null ? '—' : `${Math.floor(queueMetrics.queue.oldest_due_age_seconds / 60)} mnt`} detail={queueMetrics.queue.oldest_due_created_at ? formatDateTime(queueMetrics.queue.oldest_due_created_at) : 'Waktu tertua tidak tersedia'} />
+                <MetricCard icon={<Activity className="h-5 w-5 text-violet-600" />} label="Worker terakhir" value={queueMetrics.worker.last_run?.outcome ?? 'Belum ada run'} detail={queueMetrics.worker.last_run ? `${Math.max(0, Math.floor((Date.now() - Date.parse(queueMetrics.worker.last_run.finished_at)) / 1000))} dtk lalu · ${formatCount(queueMetrics.worker.last_run.duration_ms)} ms · ${formatCount(queueMetrics.worker.last_run.counts.sent)} sukses / ${formatCount(queueMetrics.worker.last_run.counts.failed)} gagal` : `${formatCount(queueMetrics.worker.runs_1h)} run/jam · ${formatCount(queueMetrics.worker.failed_runs_1h)} gagal`} />
+              </div>
+            </>}
+          </CardContent>
+        </Card>
 
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <MetricCard icon={<Activity className="h-5 w-5 text-sky-600" />} label={`Total percobaan · ${rangeLabels[timeRange]}`} value={formatCount(counts?.total)} detail="Percobaan Web Push yang tercatat" />
