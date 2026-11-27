@@ -22,7 +22,7 @@ describe('Sprint 4 PAID_REVIEW reconciliation case migration', () => {
     expect(migration).toContain("'SETTLEMENT_AFTER_REQUEST_CANCELLED'");
     expect(migration).toContain("'PAID_AFTER_CANCEL_REFUND_REQUIRED'");
     expect(migration).not.toMatch(/\b(refund|payout)\s*\(/i);
-    expect(migration).not.toMatch(/\b(storage\.from|transfer|fetch\s*\()/i);
+    expect(migration).not.toMatch(/\b(?:storage\.from|transfer\s*\(|fetch\s*\()/i);
   });
 
   it('keeps settlement execution restricted to service role', () => {

@@ -29,7 +29,9 @@ function isInvalidDocument(requirement: Requirement, file: FileRow | undefined) 
   return mimeInvalid || sizeInvalid;
 }
 
-export function ProviderRequirementReviewPanel({ profile }: { profile: ProviderProfile }) {
+type ReviewerMode = 'admin' | 'verifikator';
+
+export function ProviderRequirementReviewPanel({ profile, reviewerMode = 'admin' }: { profile: ProviderProfile; reviewerMode?: ReviewerMode }) {
   const [preview, setPreview] = useState<{ url: string; file: FileRow } | null>(null);
   const [loadingPath, setLoadingPath] = useState<string | null>(null);
   const [savingReview, setSavingReview] = useState<string | null>(null);
@@ -62,30 +64,68 @@ export function ProviderRequirementReviewPanel({ profile }: { profile: ProviderP
 
   async function openDocument(file: FileRow) {
     setLoadingPath(file.storage_path);
-    const { data: signed, error } = await supabase.storage.from('service-provider-documents').createSignedUrl(file.storage_path, 300);
+    let signedUrl: string | null = null;
+    if (reviewerMode === 'verifikator') {
+      signedUrl = await getVerifierDocumentUrl(file, 'PREVIEW');
+    } else {
+      const { data: signed } = await supabase.storage.from('service-provider-documents').createSignedUrl(file.storage_path, 300);
+      signedUrl = signed?.signedUrl || null;
+    }
     setLoadingPath(null);
-    if (error || !signed?.signedUrl) return toast.error('Dokumen tidak dapat dibuka.');
-    void logAdminAction('PROVIDER_REQUIREMENT_DOCUMENT_PREVIEW', 'service_provider_requirement_file', file.requirement_id, null, {
-      provider_profile_id: profile.id,
-      requirement_id: file.requirement_id,
-      file_type: file.mime_type,
+    if (!signedUrl) return toast.error('Dokumen tidak dapat dibuka atau aksesnya gagal dicatat.');
+    if (reviewerMode === 'admin') {
+      void logAdminAction('PROVIDER_REQUIREMENT_DOCUMENT_PREVIEW', 'service_provider_requirement_file', file.requirement_id, null, {
+        provider_profile_id: profile.id,
+        requirement_id: file.requirement_id,
+        file_type: file.mime_type,
+      });
+    }
+    setPreview({ url: signedUrl, file });
+  }
+
+  async function getVerifierDocumentUrl(file: FileRow, action: 'PREVIEW' | 'DOWNLOAD' | 'OPEN_NEW_TAB'): Promise<string | null> {
+    const { data, error } = await supabase.functions.invoke('service-provider-document-access', {
+      body: { profileId: profile.id, requirementId: file.requirement_id, action },
     });
-    setPreview({ url: signed.signedUrl, file });
+    if (error || !data?.signedUrl) return null;
+    return data.signedUrl as string;
   }
 
   function logDocumentAction(file: FileRow, action: 'DOWNLOAD' | 'OPEN_NEW_TAB') {
-    void logAdminAction(`PROVIDER_REQUIREMENT_DOCUMENT_${action}`, 'service_provider_requirement_file', file.requirement_id, null, {
-      provider_profile_id: profile.id,
-      requirement_id: file.requirement_id,
-      file_type: file.mime_type,
-    });
+    if (reviewerMode === 'verifikator') {
+      const tab = window.open('about:blank', '_blank');
+      if (!tab) return toast.error('Izinkan tab baru untuk membuka dokumen terverifikasi.');
+      tab.opener = null;
+      void getVerifierDocumentUrl(file, action).then((signedUrl) => {
+        if (!signedUrl) {
+          tab.close();
+          toast.error('Aksi dokumen gagal atau tidak dapat dicatat.');
+          return;
+        }
+        tab.location.replace(signedUrl);
+      });
+    } else {
+      void logAdminAction(`PROVIDER_REQUIREMENT_DOCUMENT_${action}`, 'service_provider_requirement_file', file.requirement_id, null, {
+        provider_profile_id: profile.id,
+        requirement_id: file.requirement_id,
+        file_type: file.mime_type,
+      });
+    }
   }
 
   async function setReview(requirementId: string, status: Review['status']) {
     const note = (notes[requirementId] || '').trim();
     if (status === 'NEEDS_REVISION' && note.length < 3) return toast.error('Isi alasan perbaikan minimal 3 karakter.');
     setSavingReview(requirementId);
-    const { error } = await supabase.from('service_provider_requirement_reviews').upsert({ profile_id: profile.id, requirement_id: requirementId, status, note: note || null, reviewed_by: (await supabase.auth.getUser()).data.user?.id || null, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'profile_id,requirement_id' });
+    const reviewResult = reviewerMode === 'verifikator'
+      ? await supabase.rpc('service_verifikator_review_provider_requirement' as never, {
+        p_profile_id: profile.id,
+        p_requirement_id: requirementId,
+        p_status: status,
+        p_note: note || null,
+      } as never)
+      : await supabase.from('service_provider_requirement_reviews').upsert({ profile_id: profile.id, requirement_id: requirementId, status, note: note || null, reviewed_by: (await supabase.auth.getUser()).data.user?.id || null, reviewed_at: new Date().toISOString(), updated_at: new Date().toISOString() }, { onConflict: 'profile_id,requirement_id' });
+    const { error } = reviewResult;
     setSavingReview(null);
     if (error) return toast.error(error.message || 'Status requirement gagal disimpan. Pastikan migration review sudah diterapkan.');
     toast.success(status === 'APPROVED' ? 'Requirement disetujui.' : status === 'NEEDS_REVISION' ? 'Permintaan perbaikan disimpan.' : 'Status dikembalikan ke pending.');
@@ -104,5 +144,5 @@ export function ProviderRequirementReviewPanel({ profile }: { profile: ProviderP
   const invalid = data.requirements.filter((item) => isInvalidDocument(item, files.get(item.id)));
   const revisions = data.requirements.filter((item) => reviews.get(item.id)?.status === 'NEEDS_REVISION');
 
-  return <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/50 p-4"><div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start"><div><p className="flex items-center gap-2 font-semibold text-blue-950"><FileText className="h-4 w-4" />Review per persyaratan</p><p className="mt-1 text-xs text-blue-900/75">Provider akan melihat catatan per field dan dapat mengirim ulang hanya data yang perlu diperbaiki.</p></div><div className="flex flex-wrap gap-2"><Badge variant={missing.length ? 'warning' : 'default'}>{missing.length ? `${missing.length} wajib belum lengkap` : 'Data wajib lengkap'}</Badge>{revisions.length > 0 && <Badge variant="destructive">{revisions.length} perlu diperbaiki</Badge>}{invalid.length > 0 && <Badge variant="destructive">{invalid.length} file tidak valid</Badge>}</div></div><div className="mt-3 space-y-2">{data.requirements.map((requirement) => { const file = files.get(requirement.id); const value = values.get(requirement.id); const review = reviews.get(requirement.id); const isMissing = requirement.is_required && (requirement.field_type === 'file' ? !file : !String(value?.text_value || value?.json_value || '').trim()); const isInvalid = isInvalidDocument(requirement, file); const status = review?.status || 'PENDING'; return <div key={requirement.id} className="rounded-xl border border-blue-100 bg-white p-3"><div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{requirement.label}</p><Badge variant={isMissing || isInvalid || status === 'NEEDS_REVISION' ? 'destructive' : status === 'APPROVED' ? 'default' : 'secondary'}>{isMissing ? 'MISSING' : isInvalid ? 'INVALID' : status === 'APPROVED' ? 'APPROVED' : status === 'NEEDS_REVISION' ? 'NEEDS_REVISION' : requirement.is_required ? 'PENDING_REVIEW' : 'Opsional'}</Badge></div>{file ? <p className="mt-1 break-all text-xs text-muted-foreground">{file.original_name} · {file.mime_type} · {sizeLabel(file.size_bytes)} · {new Date(file.created_at).toLocaleString('id-ID')}</p> : value ? <p className="mt-1 break-words text-sm text-muted-foreground">Nilai: {String(value.text_value || value.json_value || '-')}</p> : <p className="mt-1 text-xs text-muted-foreground">Belum ada nilai atau dokumen.</p>}{review?.note && <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-900"><b>Catatan reviewer:</b> {review.note}</p>}{review?.reviewed_at && <p className="mt-1 text-xs text-muted-foreground">Reviewer {review.reviewed_by || 'admin'} · {new Date(review.reviewed_at).toLocaleString('id-ID')}</p>}{(histories.get(requirement.id) || []).map((entry) => <p key={`${entry.previous_storage_path}:${entry.replaced_at}`} className="mt-1 break-all text-xs text-muted-foreground">Dokumen diganti {new Date(entry.replaced_at).toLocaleString('id-ID')} · {entry.replaced_by || 'provider'} · {entry.previous_storage_path}</p>)}</div><div className="flex flex-wrap gap-2 lg:justify-end">{file && <Button size="sm" variant="outline" className="gap-2" onClick={() => void openDocument(file)} disabled={loadingPath === file.storage_path}><Eye className="h-4 w-4" />{loadingPath === file.storage_path ? 'Menyiapkan...' : 'Preview'}</Button>}<Button size="sm" variant={status === 'APPROVED' ? 'default' : 'outline'} onClick={() => void setReview(requirement.id, 'APPROVED')} disabled={savingReview === requirement.id || isMissing || isInvalid} className="gap-1"><Check className="h-3.5 w-3.5" />Setujui</Button></div></div><div className="mt-3 flex flex-col gap-2 sm:flex-row"><Textarea value={notes[requirement.id] ?? review?.note ?? ''} onChange={(event) => setNotes((current) => ({ ...current, [requirement.id]: event.target.value }))} placeholder="Catatan jika perlu diperbaiki" maxLength={1000} rows={2} className="min-h-9 flex-1 text-xs" /><Button size="sm" variant="destructive" onClick={() => void setReview(requirement.id, 'NEEDS_REVISION')} disabled={savingReview === requirement.id || (notes[requirement.id] ?? review?.note ?? '').trim().length < 3}>Perlu diperbaiki</Button></div></div>; })}</div>{preview && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true"><div className="flex max-h-[95vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-background shadow-2xl"><div className="flex items-center justify-between gap-3 border-b p-4"><div className="min-w-0"><p className="truncate font-semibold">{preview.file.original_name}</p><p className="text-xs text-muted-foreground">{preview.file.mime_type} · signed URL berlaku 5 menit</p></div><div className="flex shrink-0 gap-2"><a href={preview.url} download={preview.file.original_name} onClick={() => logDocumentAction(preview.file, 'DOWNLOAD')} className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"><Download className="h-4 w-4" />Unduh</a><a href={preview.url} target="_blank" rel="noreferrer" onClick={() => logDocumentAction(preview.file, 'OPEN_NEW_TAB')} className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"><ExternalLink className="h-4 w-4" />Tab baru</a><Button variant="outline" size="sm" onClick={() => setPreview(null)}>Tutup</Button></div></div><div className="min-h-[320px] overflow-auto bg-muted/30 p-4">{preview.file.mime_type.startsWith('image/') ? <img src={preview.url} alt={preview.file.original_name} className="mx-auto max-h-[72vh] max-w-full rounded-lg object-contain" /> : preview.file.mime_type === 'application/pdf' ? <iframe src={preview.url} title={preview.file.original_name} className="h-[72vh] w-full rounded-lg border bg-white" /> : <div className="flex h-64 flex-col items-center justify-center gap-3 text-center"><FileText className="h-10 w-10 text-muted-foreground" /><p className="text-sm text-muted-foreground">Preview inline tidak tersedia.</p></div>}</div></div></div>}</div>;
+  return <div className="mt-3 rounded-2xl border border-blue-200 bg-blue-50/50 p-4"><div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-start"><div><p className="flex items-center gap-2 font-semibold text-blue-950"><FileText className="h-4 w-4" />Review per persyaratan</p><p className="mt-1 text-xs text-blue-900/75">Provider akan melihat catatan per field dan dapat mengirim ulang hanya data yang perlu diperbaiki.</p></div><div className="flex flex-wrap gap-2"><Badge variant={missing.length ? 'warning' : 'default'}>{missing.length ? `${missing.length} wajib belum lengkap` : 'Data wajib lengkap'}</Badge>{revisions.length > 0 && <Badge variant="destructive">{revisions.length} perlu diperbaiki</Badge>}{invalid.length > 0 && <Badge variant="destructive">{invalid.length} file tidak valid</Badge>}</div></div><div className="mt-3 space-y-2">{data.requirements.map((requirement) => { const file = files.get(requirement.id); const value = values.get(requirement.id); const review = reviews.get(requirement.id); const isMissing = requirement.is_required && (requirement.field_type === 'file' ? !file : !String(value?.text_value || value?.json_value || '').trim()); const isInvalid = isInvalidDocument(requirement, file); const status = review?.status || 'PENDING'; return <div key={requirement.id} className="rounded-xl border border-blue-100 bg-white p-3"><div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between"><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-semibold">{requirement.label}</p><Badge variant={isMissing || isInvalid || status === 'NEEDS_REVISION' ? 'destructive' : status === 'APPROVED' ? 'default' : 'secondary'}>{isMissing ? 'MISSING' : isInvalid ? 'INVALID' : status === 'APPROVED' ? 'APPROVED' : status === 'NEEDS_REVISION' ? 'NEEDS_REVISION' : requirement.is_required ? 'PENDING_REVIEW' : 'Opsional'}</Badge></div>{file ? <p className="mt-1 break-all text-xs text-muted-foreground">{file.original_name} · {file.mime_type} · {sizeLabel(file.size_bytes)} · {new Date(file.created_at).toLocaleString('id-ID')}</p> : value ? <p className="mt-1 break-words text-sm text-muted-foreground">Nilai: {String(value.text_value || value.json_value || '-')}</p> : <p className="mt-1 text-xs text-muted-foreground">Belum ada nilai atau dokumen.</p>}{review?.note && <p className="mt-2 rounded-lg bg-red-50 p-2 text-xs text-red-900"><b>Catatan reviewer:</b> {review.note}</p>}{review?.reviewed_at && <p className="mt-1 text-xs text-muted-foreground">Reviewer {review.reviewed_by || 'admin'} · {new Date(review.reviewed_at).toLocaleString('id-ID')}</p>}{(histories.get(requirement.id) || []).map((entry) => <p key={`${entry.previous_storage_path}:${entry.replaced_at}`} className="mt-1 break-all text-xs text-muted-foreground">Dokumen diganti {new Date(entry.replaced_at).toLocaleString('id-ID')} · {entry.replaced_by || 'provider'} · {entry.previous_storage_path}</p>)}</div><div className="flex flex-wrap gap-2 lg:justify-end">{file && <Button size="sm" variant="outline" className="gap-2" onClick={() => void openDocument(file)} disabled={loadingPath === file.storage_path}><Eye className="h-4 w-4" />{loadingPath === file.storage_path ? 'Menyiapkan...' : 'Preview'}</Button>}<Button size="sm" variant={status === 'APPROVED' ? 'default' : 'outline'} onClick={() => void setReview(requirement.id, 'APPROVED')} disabled={savingReview === requirement.id || isMissing || isInvalid} className="gap-1"><Check className="h-3.5 w-3.5" />Setujui</Button></div></div><div className="mt-3 flex flex-col gap-2 sm:flex-row"><Textarea value={notes[requirement.id] ?? review?.note ?? ''} onChange={(event) => setNotes((current) => ({ ...current, [requirement.id]: event.target.value }))} placeholder="Catatan jika perlu diperbaiki" maxLength={1000} rows={2} className="min-h-9 flex-1 text-xs" /><Button size="sm" variant="destructive" onClick={() => void setReview(requirement.id, 'NEEDS_REVISION')} disabled={savingReview === requirement.id || (notes[requirement.id] ?? review?.note ?? '').trim().length < 3}>Perlu diperbaiki</Button></div></div>; })}</div>{preview && <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 p-4" role="dialog" aria-modal="true"><div className="flex max-h-[95vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-background shadow-2xl"><div className="flex items-center justify-between gap-3 border-b p-4"><div className="min-w-0"><p className="truncate font-semibold">{preview.file.original_name}</p><p className="text-xs text-muted-foreground">{preview.file.mime_type} · signed URL berlaku 5 menit</p></div><div className="flex shrink-0 gap-2"><a href={preview.url} download={preview.file.original_name} onClick={(event) => { if (reviewerMode === 'verifikator') event.preventDefault(); logDocumentAction(preview.file, 'DOWNLOAD'); }} className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"><Download className="h-4 w-4" />Unduh</a><a href={preview.url} target="_blank" rel="noreferrer" onClick={(event) => { if (reviewerMode === 'verifikator') event.preventDefault(); logDocumentAction(preview.file, 'OPEN_NEW_TAB'); }} className="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"><ExternalLink className="h-4 w-4" />Tab baru</a><Button variant="outline" size="sm" onClick={() => setPreview(null)}>Tutup</Button></div></div><div className="min-h-[320px] overflow-auto bg-muted/30 p-4">{preview.file.mime_type.startsWith('image/') ? <img src={preview.url} alt={preview.file.original_name} className="mx-auto max-h-[72vh] max-w-full rounded-lg object-contain" /> : preview.file.mime_type === 'application/pdf' ? <iframe src={preview.url} title={preview.file.original_name} className="h-[72vh] w-full rounded-lg border bg-white" /> : <div className="flex h-64 flex-col items-center justify-center gap-3 text-center"><FileText className="h-10 w-10 text-muted-foreground" /><p className="text-sm text-muted-foreground">Preview inline tidak tersedia.</p></div>}</div></div></div>}</div>;
 }
