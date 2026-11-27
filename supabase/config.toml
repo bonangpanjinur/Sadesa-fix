@@ -47,6 +47,9 @@ verify_jwt = false
 [functions.admin-delete-user]
 verify_jwt = true
 
+[functions.service-provider-document-access]
+verify_jwt = true
+
 [functions.gdc-webhook]
 verify_jwt = false
 
