@@ -14,7 +14,7 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { fetchProduct, checkMerchantHasActiveQuota } from '@/lib/api';
+import { fetchProduct } from '@/lib/api';
 import { useCart } from '@/contexts/CartContext';
 import { formatPrice, safeGoBack } from '@/lib/utils';
 import { WishlistButton } from '@/components/WishlistButton';
@@ -96,14 +96,14 @@ export default function ProductDetail() {
   const { data: merchantResult } = useQuery({
     queryKey: ['product-merchant', product?.merchantId],
     queryFn: async () => {
-      if (!product?.merchantId) return { merchant: null, hasActiveQuota: true };
+      if (!product?.merchantId) return { merchant: null };
       const { data: merchantData, error: merchantError } = await supabase
         .from('merchants')
         .select(`id, name, phone, address, image_url, rating_avg, rating_count, badge, is_open, open_time, close_time, is_verified, halal_status, slug, villages (name)`)
         .eq('id', product.merchantId)
         .maybeSingle();
       if (merchantError) throw merchantError;
-      if (!merchantData) return { merchant: null, hasActiveQuota: true };
+      if (!merchantData) return { merchant: null };
       const { data: weeklySchedule, error: scheduleError } = await supabase
         .from('merchant_operating_hours')
         .select('day_of_week, open_time, close_time, is_closed')
@@ -128,15 +128,13 @@ export default function ProductDetail() {
         imageUrl: merchantData.image_url || null,
         weeklySchedule: (weeklySchedule || []) as OperatingDaySchedule[],
       };
-      const hasActiveQuota = await checkMerchantHasActiveQuota(merchantData.id);
-      return { merchant, hasActiveQuota };
+      return { merchant };
     },
     enabled: !!product?.merchantId,
     staleTime: 30_000,
   });
 
   const merchant = merchantResult?.merchant ?? null;
-  const hasActiveQuota = merchantResult?.hasActiveQuota ?? true;
   const loading = productLoading;
 
   const { data: toppingOptions = [] } = useQuery<ProductTopping[]>({
@@ -201,7 +199,6 @@ export default function ProductDetail() {
     const unavailableReason = getProductUnavailableReason({
       isActive: product.isActive,
       stock: product.stock,
-      hasQuota: hasActiveQuota,
       isMerchantOpen: merchantStatus?.isCurrentlyOpen !== false,
     });
     if (unavailableReason) {
@@ -228,7 +225,6 @@ export default function ProductDetail() {
     const unavailableReason = getProductUnavailableReason({
       isActive: product.isActive,
       stock: product.stock,
-      hasQuota: hasActiveQuota,
       isMerchantOpen: merchantStatus?.isCurrentlyOpen !== false,
     });
     if (unavailableReason) {
@@ -242,7 +238,6 @@ export default function ProductDetail() {
   const unavailableReason = getProductUnavailableReason({
     isActive: product.isActive,
     stock: product.stock,
-    hasQuota: hasActiveQuota,
     isMerchantOpen: merchantStatus?.isCurrentlyOpen !== false,
   });
   const canOrder = !unavailableReason;
@@ -341,7 +336,7 @@ export default function ProductDetail() {
           )}
 
           {/* Merchant Closed Banner */}
-          {merchant && hasActiveQuota && !merchantStatus?.isCurrentlyOpen && (
+          {merchant && !merchantStatus?.isCurrentlyOpen && (
             <div className="mb-4">
               <MerchantClosedBanner
                 isManuallyOpen={merchant.isOpen}
@@ -378,7 +373,6 @@ export default function ProductDetail() {
                       isManuallyOpen={merchant.isOpen}
                       openTime={merchant.openTime}
                       closeTime={merchant.closeTime}
-                      hasQuota={hasActiveQuota}
                       weeklySchedule={merchant.weeklySchedule}
                     />
                   </div>

@@ -1881,6 +1881,14 @@
       ],
       "sha256": "1bde12e52a09f598383a9b5912c28351e8d160d50e5a789b28bfc9d646cae967",
       "bytes": 5836
+    },
+    {
+      "file": "203_20261127220000_commission_transaction_cutover.sql",
+      "source_files": [
+        "203_20261127220000_commission_transaction_cutover.sql"
+      ],
+      "sha256": "2d13269cd799c39baccaee858f4d4ca16f094941371c320ddc1dd64780d43a3f",
+      "bytes": 1793
     }
   ]
 }

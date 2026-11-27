@@ -27,7 +27,6 @@ import { supabase } from '../integrations/supabase/client';
 import { VerifiedBadge } from '../components/merchant/VerifiedBadge';
 import { MerchantClosedBanner, MerchantStatusBadge } from '../components/merchant/MerchantClosedBanner';
 import { getMerchantOperatingStatus, formatTime, type OperatingDaySchedule } from '../lib/merchantOperatingHours';
-import { checkMerchantHasActiveQuota } from '../lib/api';
 import { ShareStoreButton } from '../components/merchant/ShareStoreButton';
 import { OrderChat } from '../components/chat/OrderChat';
 import { trackPageView } from '../lib/pageViewTracker';
@@ -115,7 +114,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
   const [weeklySchedule, setWeeklySchedule] = useState<OperatingDaySchedule[]>([]);
   const [merchantCategories, setMerchantCategories] = useState<MerchantCategory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [hasActiveQuota, setHasActiveQuota] = useState(true);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatOrderId, setChatOrderId] = useState<string | null>(null);
   const [showHalalModal, setShowHalalModal] = useState(false);
@@ -181,8 +179,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
 
         trackPageView({ merchantId: id, pageType: 'store' });
 
-        const quotaActive = await checkMerchantHasActiveQuota(id);
-        setHasActiveQuota(quotaActive);
 
         const [scheduleResult, categoryResult] = await Promise.all([
           supabase.from('merchant_operating_hours').select('day_of_week, open_time, close_time, is_closed').eq('merchant_id', id).order('day_of_week'),
@@ -233,7 +229,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
           const unavailableReason = getProductUnavailableReason({
             isActive: p.is_active,
             stock: Number(p.stock || 0),
-            hasQuota: quotaActive,
             isMerchantOpen,
           });
 
@@ -254,7 +249,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
             isPromo: p.is_promo,
             isAvailable: !unavailableReason,
             isMerchantOpen,
-            hasQuota: quotaActive,
             unavailableReason,
           };
         });
@@ -353,7 +347,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
   }
 
   const operatingStatus = getMerchantOperatingStatus(merchant.is_open, merchant.open_time, merchant.close_time, weeklySchedule);
-  const isClosed = !hasActiveQuota || !operatingStatus.isCurrentlyOpen;
+  const isClosed = !operatingStatus.isCurrentlyOpen;
 
   // Compute average rating from reviews for display
   const avgRating = reviews.length > 0 
@@ -473,7 +467,6 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
                   openTime={operatingStatus.openTime}
                   closeTime={operatingStatus.closeTime}
                   weeklySchedule={weeklySchedule}
-                  hasQuota={hasActiveQuota}
                   size="md"
                 />
               </div>
@@ -523,8 +516,7 @@ export default function MerchantProfilePage({ overrideId }: MerchantProfilePageP
                       closeTime={operatingStatus.closeTime}
                       weeklySchedule={weeklySchedule}
                       merchantName={merchant.name}
-                      hasQuota={hasActiveQuota}
-                    />
+                        />
                   </div>
                 )}
                 <div className="grid grid-cols-2 gap-2.5 pb-4">

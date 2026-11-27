@@ -63,16 +63,15 @@ describe('Fase 4 acceptance matrix: transaksi dan operasional POS', () => {
   });
 
   it.each([
-    [{ isActive: false, stock: 10, hasQuota: true, isMerchantOpen: true }, 'Produk Nonaktif'],
-    [{ isActive: true, stock: 10, hasQuota: false, isMerchantOpen: true }, 'Kuota Habis'],
-    [{ isActive: true, stock: 10, hasQuota: true, isMerchantOpen: false }, 'Toko Tutup'],
-    [{ isActive: true, stock: 0, hasQuota: true, isMerchantOpen: true }, 'Stok Habis'],
+    [{ isActive: false, stock: 10, isMerchantOpen: true }, 'Produk Nonaktif'],
+    [{ isActive: true, stock: 10, isMerchantOpen: false }, 'Toko Tutup'],
+    [{ isActive: true, stock: 0, isMerchantOpen: true }, 'Stok Habis'],
   ] as const)('unavailable reason is explicit: %s', (input, expected) => {
     expect(getProductUnavailableReason(input)).toBe(expected);
   });
 
   it('keeps a healthy product available when all storefront guards pass', () => {
-    expect(getProductUnavailableReason({ isActive: true, stock: 2, hasQuota: true, isMerchantOpen: true })).toBeUndefined();
+    expect(getProductUnavailableReason({ isActive: true, stock: 2, isMerchantOpen: true })).toBeUndefined();
   });
 
   it.each([

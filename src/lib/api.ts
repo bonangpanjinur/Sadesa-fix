@@ -29,252 +29,6 @@ const villageImages: Record<string, string> = {
   '22222222-2222-2222-2222-222222222222': villageSukamaju,
 };
 
-let cachedFreeTierLimit: number | null = null;
-let cacheTs = 0;
-const DEFAULT_FREE_TIER_LIMIT = 100;
-
-// Simple in-memory cache for API calls (TTL 60s)
-const apiCache = new Map<string, { data: unknown; ts: number }>();
-const CACHE_TTL = 60_000;
-
-function getCached<T>(key: string): T | null {
-  const entry = apiCache.get(key);
-  if (entry && Date.now() - entry.ts < CACHE_TTL) return entry.data as T;
-  return null;
-}
-
-function setCache(key: string, data: unknown) {
-  apiCache.set(key, { data, ts: Date.now() });
-}
-
-async function getFreeTierLimit(): Promise<number> {
-  if (cachedFreeTierLimit !== null && Date.now() - cacheTs < 300000) return cachedFreeTierLimit;
-
-  const { data, error } = await supabase
-    .from('app_settings')
-    .select('value')
-    .eq('key', 'free_tier_quota')
-    .maybeSingle();
-
-  if (error) {
-    throw new Error(`Unable to load free-tier quota configuration: ${error.message}`);
-  }
-
-  const configuredLimit = (data?.value as { limit?: unknown } | null)?.limit;
-  if (typeof configuredLimit !== 'number' || !Number.isInteger(configuredLimit) || configuredLimit < 0) {
-    console.warn(`Invalid or missing free-tier quota configuration; using default ${DEFAULT_FREE_TIER_LIMIT}.`);
-    cachedFreeTierLimit = DEFAULT_FREE_TIER_LIMIT;
-    cacheTs = Date.now();
-    return DEFAULT_FREE_TIER_LIMIT;
-  }
-
-  cachedFreeTierLimit = configuredLimit;
-  cacheTs = Date.now();
-  return cachedFreeTierLimit;
-}
-
-// Helper to get merchant IDs with active quota (subscriptions OR free tier)
-async function getMerchantsWithActiveQuota(merchantScopeIds: string[]): Promise<Set<string>> {
-  if (merchantScopeIds.length === 0) return new Set();
-  const { data: walletGate, error: walletGateError } = await supabase.rpc(
-    'get_merchant_wallet_gate' as never,
-    { p_merchant_ids: merchantScopeIds } as never,
-  );
-  if (walletGateError && !['PGRST202', '42883'].includes(walletGateError.code)) {
-    throw new Error(`Unable to check merchant wallet gate: ${walletGateError.message}`);
-  }
-  const walletGateRows = (walletGate ?? []) as unknown as Array<{ is_enabled: boolean; merchant_id: string | null }>;
-  if (!walletGateError && walletGateRows.some((row) => row.is_enabled)) {
-    return new Set(walletGateRows.flatMap((row) => row.merchant_id ? [row.merchant_id] : []));
-  }
-  // Scope every quota lookup to merchants represented by the current page.
-  const [FREE_TIER_LIMIT, merchantsRes, subsRes] = await Promise.all([
-    getFreeTierLimit(),
-    supabase
-      .from('merchants')
-      .select('id')
-      .in('id', merchantScopeIds)
-      .eq('status', 'ACTIVE')
-      .eq('registration_status', 'APPROVED'),
-    supabase
-      .from('merchant_subscriptions')
-      .select('merchant_id, transaction_quota, used_quota')
-      .in('merchant_id', merchantScopeIds)
-      .eq('status', 'ACTIVE')
-      .gte('expired_at', new Date().toISOString()),
-  ]);
-
-  if (merchantsRes.error) {
-    throw new Error(`Unable to load merchants for quota check: ${merchantsRes.error.message}`);
-  }
-  if (subsRes.error) {
-    throw new Error(`Unable to load merchant subscriptions for quota check: ${subsRes.error.message}`);
-  }
-
-  const allMerchants = merchantsRes.data;
-  const activeSubs = subsRes.data;
-
-  if (!allMerchants) return new Set();
-
-
-  // Build a map of merchant -> aggregate remaining quota from subscriptions
-  const subQuotaMap = new Map<string, number>();
-  if (activeSubs) {
-    for (const sub of activeSubs) {
-      const remaining = sub.transaction_quota - sub.used_quota;
-      const current = subQuotaMap.get(sub.merchant_id) || 0;
-      subQuotaMap.set(sub.merchant_id, current + remaining);
-    }
-  }
-
-  // Separate merchants with and without subscriptions
-  const merchantIds = new Set<string>();
-  const freeTierMerchantIds: string[] = [];
-  
-  for (const m of allMerchants) {
-    if (subQuotaMap.has(m.id)) {
-      if ((subQuotaMap.get(m.id) || 0) > 0) {
-        merchantIds.add(m.id);
-      }
-    } else {
-      freeTierMerchantIds.push(m.id);
-    }
-  }
-
-  // Batch query: get order counts for all free tier merchants in a single query
-  if (freeTierMerchantIds.length > 0) {
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-
-    // Query orders grouped by merchant_id for free tier merchants
-    const { data: orderCounts, error: orderCountsError } = await supabase
-      .from('orders')
-      .select('merchant_id')
-      .in('merchant_id', freeTierMerchantIds)
-      .gte('created_at', startOfMonth.toISOString());
-
-    if (orderCountsError) {
-      throw new Error(`Unable to load merchant order usage: ${orderCountsError.message}`);
-    }
-
-    // Count orders per merchant
-    const countMap = new Map<string, number>();
-    if (orderCounts) {
-      for (const row of orderCounts) {
-        if (row.merchant_id) {
-          countMap.set(row.merchant_id, (countMap.get(row.merchant_id) || 0) + 1);
-        }
-      }
-    }
-
-    // Add merchants under free tier limit
-    for (const mid of freeTierMerchantIds) {
-      if ((countMap.get(mid) || 0) < FREE_TIER_LIMIT) {
-        merchantIds.add(mid);
-      }
-    }
-  }
-
-  return merchantIds;
-}
-
-// Check if a specific merchant has active quota
-export async function checkMerchantHasActiveQuota(merchantId: string): Promise<boolean> {
-  try {
-    const { data: walletGate, error: walletGateError } = await supabase.rpc(
-      'get_merchant_wallet_gate' as never,
-      { p_merchant_ids: [merchantId] } as never,
-    );
-    if (walletGateError && !['PGRST202', '42883'].includes(walletGateError.code)) {
-      console.error('Unable to check merchant wallet gate:', walletGateError);
-      return false;
-    }
-    const walletGateRows = (walletGate ?? []) as unknown as Array<{ is_enabled: boolean; merchant_id: string | null }>;
-    if (!walletGateError && walletGateRows.some((row) => row.is_enabled)) {
-      return walletGateRows.some((row) => row.merchant_id === merchantId);
-    }
-    // First check subscriptions
-    const { data, error: subError } = await supabase
-      .from('merchant_subscriptions')
-      .select('transaction_quota, used_quota')
-      .eq('merchant_id', merchantId)
-      .eq('status', 'ACTIVE')
-      .gte('expired_at', new Date().toISOString());
-
-    if (subError) {
-      console.error('Unable to check merchant subscription quota:', subError);
-      return false;
-    }
-
-    if (data && data.length > 0) {
-      const totalRemaining = data.reduce((sum, sub) => sum + (sub.transaction_quota - sub.used_quota), 0);
-      return totalRemaining > 0;
-    }
-
-    // Fallback: free tier - check monthly order count
-    const FREE_TIER_LIMIT = await getFreeTierLimit();
-    const startOfMonth = new Date();
-    startOfMonth.setDate(1);
-    startOfMonth.setHours(0, 0, 0, 0);
-
-    const { count, error: countError } = await supabase
-      .from('orders')
-      .select('*', { count: 'exact', head: true })
-      .eq('merchant_id', merchantId)
-      .gte('created_at', startOfMonth.toISOString());
-
-    if (countError) {
-      console.error('Unable to check merchant free-tier quota:', countError);
-      return false;
-    }
-
-    return (count || 0) < FREE_TIER_LIMIT;
-  } catch (error) {
-    console.error('Unable to check merchant quota:', error);
-    return false;
-  }
-}
-
-interface FetchProductsOptions {
-  limit?: number;
-  offset?: number;
-  includeReviews?: boolean;
-  cacheKey?: string;
-  search?: string;
-  categoryIds?: string[] | null;
-  /** Slug fallback for legacy product rows whose category_id is null. */
-  categorySlugs?: string[] | null;
-  merchantId?: string | null;
-  createdAfter?: string;
-  promoOnly?: boolean;
-  inStockOnly?: boolean;
-  maxPrice?: number;
-  sort?: 'nearest' | 'cheapest' | 'expensive' | 'newest' | 'best-selling';
-}
-
-export interface ProductPage {
-  products: Product[];
-  hasMore: boolean;
-  total: number | null;
-}
-
-interface CatalogMerchant {
-  id?: string;
-  name?: string | null;
-  image_url?: string | null;
-  slug?: string | null;
-  address?: string | null;
-  rating_avg?: number | null;
-  rating_count?: number | null;
-  is_open?: boolean | null;
-  open_time?: string | null;
-  close_time?: string | null;
-  location_lat?: number | null;
-  location_lng?: number | null;
-  reviews?: Array<{ id: string; rating: number; comment?: string | null; created_at: string; is_visible?: boolean | null }>;
-  villages?: { name?: string | null; location_lat?: number | null; location_lng?: number | null } | null;
-}
 
 export async function fetchProductCategoryCounts(): Promise<Record<string, number>> {
   const { data, error } = await supabase.rpc('get_product_category_counts' as never);
@@ -411,7 +165,6 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
     }
   }
   const merchantIds = [...new Set((data || []).map((p) => p.merchant_id).filter(Boolean))];
-  const merchantsWithQuota = await getMerchantsWithActiveQuota(merchantIds);
   const weeklyHoursByMerchant = new Map<string, OperatingDaySchedule[]>();
   if (merchantIds.length > 0) {
     const { data: weeklyHours, error: weeklyHoursError } = await supabase
@@ -434,7 +187,6 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
   }
   const mappedProducts = (data || []).map((rawProduct) => {
     const p = rawProduct;
-    const hasQuota = merchantsWithQuota.has(p.merchant_id);
     const merchant = (Array.isArray(p.merchants) ? p.merchants[0] : p.merchants) as CatalogMerchant | null;
     
     // Weekly schedule is canonical; legacy hours are used only when no weekly
@@ -452,7 +204,6 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
     const unavailableReason = getProductUnavailableReason({
       isActive: p.is_active,
       stock: Number(p.stock || 0),
-      hasQuota,
       isMerchantOpen,
     });
     const isAvailable = !unavailableReason;
@@ -513,7 +264,6 @@ export async function fetchProductPage(options: FetchProductsOptions = {}): Prom
       isPromo,
       isAvailable,
       isMerchantOpen,
-      hasQuota,
       unavailableReason,
       locationLat,
       locationLng,
@@ -560,8 +310,6 @@ export async function fetchProduct(id: string): Promise<Product | null> {
     return null;
   }
 
-  // Check merchant quota
-  const hasQuota = await checkMerchantHasActiveQuota(data.merchant_id);
 
   const { data: weeklySchedule, error: scheduleError } = await supabase
     .from('merchant_operating_hours')
@@ -584,7 +332,6 @@ export async function fetchProduct(id: string): Promise<Product | null> {
   const unavailableReason = getProductUnavailableReason({
     isActive: data.is_active,
     stock: Number(data.stock || 0),
-    hasQuota,
     isMerchantOpen,
   });
   const isAvailable = !unavailableReason;
@@ -621,7 +368,6 @@ export async function fetchProduct(id: string): Promise<Product | null> {
     isPromo: data.is_promo,
     isAvailable,
     isMerchantOpen,
-    hasQuota,
     unavailableReason,
   };
 }

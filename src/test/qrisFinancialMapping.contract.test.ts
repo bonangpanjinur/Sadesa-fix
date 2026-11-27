@@ -10,6 +10,10 @@ const reconcileWorker = fs.readFileSync(
   path.resolve(process.cwd(), 'supabase/functions/gdc-qris-reconcile/index.ts'),
   'utf8',
 )
+const settlementShared = fs.readFileSync(
+  path.resolve(process.cwd(), 'supabase/functions/_shared/gdcMarketplaceSettlement.ts'),
+  'utf8',
+)
 
 describe('P0 QRIS financial mapping contract', () => {
   it('stores both QRIS channels in one canonical event table', () => {
@@ -48,10 +52,10 @@ describe('P0 QRIS financial mapping contract', () => {
 
   it('reconciliation resolves the canonical event by payment identity after a successful settlement', () => {
     expect(reconcileWorker).toContain('eq("source_table", "gdc_qris_mpm_payments")')
-    expect(reconcileWorker).toContain('eq("source_id", payment.id)')
+    expect(settlementShared).toContain('findSettledFinancialEvent(payment.id)')
     expect(reconcileWorker).toContain('eq("event_status", "SETTLED")')
     expect(reconcileWorker).toContain('admin.rpc("post_qris_merchant_credit"')
-    expect(reconcileWorker).toContain('if (!settleError)')
+    expect(settlementShared).toContain('if (!settleError)')
   })
 
   it('keeps production activation gates out of the migration', () => {

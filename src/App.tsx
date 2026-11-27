@@ -111,11 +111,9 @@ const AdminLogsPage = lazy(() => import("./pages/admin/AdminLogsPage"));
 const AdminWithdrawalsPage = lazy(() => import("./pages/admin/AdminWithdrawalsPage"));
 const AdminHalalManagementPage = lazy(() => import("./pages/admin/AdminHalalManagementPage"));
 const AdminHalalRegulationPage = lazy(() => import("./pages/admin/AdminHalalRegulationPage"));
-const AdminTransactionQuotaPage = lazy(() => import("./pages/admin/AdminTransactionQuotaPage"));
 const AdminWalletCommissionPage = lazy(() => import("./pages/admin/AdminWalletCommissionPage"));
 const AdminCommissionSettingsPage = lazy(() => import("./pages/admin/AdminCommissionSettingsPage"));
 const AdminReferralCommissionsPage = lazy(() => import("./pages/admin/AdminReferralCommissionsPage"));
-const AdminFreeQuotaPage = lazy(() => import("./pages/admin/AdminFreeQuotaPage"));
 const AdminVerifikatorCommissionsPage = lazy(() => import("./pages/admin/AdminVerifikatorCommissionsPage"));
 const AdminVerifierCommercePage = lazy(() => import("./pages/admin/AdminVerifierCommercePage"));
 const AdminFinancePage = lazy(() => import("./pages/admin/AdminFinancePage"));
@@ -947,11 +945,6 @@ const App = () => (
                   <AdminWithdrawalsPage />
                 </ProtectedRoute>
               } />
-              <Route path="/admin/transaction-quota" element={
-                <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminTransactionQuotaPage />
-                </ProtectedRoute>
-              } />
               <Route path="/admin/wallet-commissions" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminWalletCommissionPage />
@@ -965,11 +958,6 @@ const App = () => (
               <Route path="/admin/referral-commissions" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminReferralCommissionsPage />
-                </ProtectedRoute>
-              } />
-              <Route path="/admin/free-quota" element={
-                <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminFreeQuotaPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/verifikator-commissions" element={
