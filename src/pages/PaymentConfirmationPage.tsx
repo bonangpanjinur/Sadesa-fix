@@ -194,17 +194,23 @@ export default function PaymentConfirmationPage() {
   // aplikasi pembayaran lalu menekan "Bayar Sekarang" dari daftar order, URL
   // tidak membawa query provider, tetapi payment_channel tetap tersimpan di DB.
   useEffect(() => {
+    if (!order || !orderId || authLoading || gdcPayment) return;
     const attemptKey = orderId ? `${orderId}:gdc-mpm` : null;
     const shouldLoadGdcPayment = isGdcMpmProvider || order?.payment_channel === 'QRIS_MPM_GDC';
-    if (shouldLoadGdcPayment && attemptKey && !authLoading && !gdcPayment && autoCreateAttemptedForRef.current !== attemptKey) {
-      autoCreateAttemptedForRef.current = attemptKey;
-      if (!user) {
-        setGdcError('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.');
-        return;
-      }
-      void loadGdcPayment();
+    if (!shouldLoadGdcPayment) return;
+    const terminalOrderStatuses = ['PAID', 'VERIFIED', 'COMPLETED', 'SUCCESS', 'FAILED', 'REJECTED', 'EXPIRED', 'REFUNDED'];
+    if (terminalOrderStatuses.includes(order.payment_status.toUpperCase())) return;
+    const deadline = order.confirmation_deadline ? Date.parse(order.confirmation_deadline) : null;
+    if (deadline !== null && Number.isFinite(deadline) && deadline <= Date.now()) return;
+    if (!attemptKey || autoCreateAttemptedForRef.current === attemptKey) return;
+
+    autoCreateAttemptedForRef.current = attemptKey;
+    if (!user) {
+      setGdcError('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.');
+      return;
     }
-  }, [isGdcMpmProvider, order?.payment_channel, orderId, user, authLoading, gdcPayment, loadGdcPayment]);
+    void loadGdcPayment();
+  }, [isGdcMpmProvider, order, orderId, user, authLoading, gdcPayment, loadGdcPayment]);
 
   useEffect(() => {
     const shouldPollGdcPayment = isGdcMpmProvider || order?.payment_channel === 'QRIS_MPM_GDC';

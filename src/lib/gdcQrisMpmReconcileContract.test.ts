@@ -5,8 +5,10 @@ import { resolve } from 'node:path';
 const worker = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-reconcile/index.ts'), 'utf8');
 const checkout = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const shared = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
+const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
 const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/147_20261121112000_gdc_qris_mpm_worker_schedule.sql'), 'utf8');
 const settlementMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/149_20261121123000_gdc_qris_mpm_settlement_lifecycle.sql'), 'utf8');
+const webhookMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/199_20261127203000_gdc_qris_mpm_webhook.sql'), 'utf8');
 
 describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('authenticates with dedicated CRON_SECRET rather than service-role JWT', () => {
@@ -19,13 +21,15 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).toContain('QUERY_PATH = "/v1.0/qr/qr-mpm-query"');
     expect(worker).toContain('.limit(20)');
     expect(worker).toContain('settle_gdc_qris_mpm_payment');
-    expect(worker).toContain('p_external_id: payment.external_id');
+    expect(worker).toContain('p_external_id: payment.provider_external_id');
+    expect(worker).toContain('provider_external_id, reference_no');
     expect(worker).toContain('p_currency: "IDR"');
     expect(worker).toContain('setTimeout(resolve, 100)');
   });
 
   it('passes the complete settlement identity from the MPM handler', () => {
-    expect(checkout).toContain('p_external_id: existingPayment.external_id');
+    expect(checkout).toContain('p_external_id: existingPayment.provider_external_id');
+    expect(checkout).toContain('provider_external_id: externalId');
     expect(checkout).toContain('p_currency: existingPayment.currency');
   });
 
@@ -96,5 +100,27 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).toContain('error_code: RECONCILIATION_MISMATCH_FLAG');
     expect(worker).not.toMatch(/\.update\(\{[^}]*queried/);
     expect(worker).not.toMatch(/console\.(log|error)\([^\n]*queried/);
+  });
+
+  it('keeps callback processing disabled until the operator enables the flag and configures its secret', () => {
+    expect(webhook).toContain('Deno.env.get("GDC_WEBHOOK_ENABLED") !== "true"');
+    expect(webhook).toContain('Deno.env.get("GDC_WEBHOOK_SECRET")');
+    expect(webhook).toContain('Deno.env.get("GDC_PARTNER_ID")');
+    expect(webhook).toContain('verifyGdcWebhookSignature(bodyBytes');
+    expect(webhook).toContain('req.headers.get("X-PARTNER-ID")');
+    expect(webhook).toContain('req.headers.get("Authorization")');
+  });
+
+  it('deduplicates callback digests and settles paid events only through the canonical RPC', () => {
+    expect(webhook).toContain('sha256Hex(bodyBytes)');
+    expect(webhook).toContain('event_digest: digest');
+    expect(webhook).toContain('settle_gdc_qris_mpm_payment');
+    expect(webhook).toContain('post_qris_merchant_credit');
+    expect(webhook).toContain('.eq("status", "PENDING")');
+    expect(webhook).toContain('p_external_id: payment.provider_external_id');
+    expect(webhookMigration).toContain("provider_external_id SET NOT NULL");
+    expect(webhookMigration).toContain("event_digest text NOT NULL UNIQUE");
+    expect(webhookMigration).toContain('CREATE POLICY "Admins view GDC QRIS webhook events"');
+    expect(webhookMigration).toContain('CREATE POLICY "Service role manages GDC QRIS webhook events"');
   });
 });

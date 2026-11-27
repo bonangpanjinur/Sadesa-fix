@@ -1,0 +1,60 @@
+import { createHmac } from 'node:crypto';
+import { describe, expect, it } from 'vitest';
+import { parseGdcQrisCallback, parseIdrMinorUnits, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+
+const payload = {
+  originalPartnerReferenceNo: 'bd37f8d5-35cd-4ce2-87ad-e660d547c742',
+  originalReferenceNo: '2dc7d3c1-b4cc-4eb0-9ace-679c201fe610',
+  latestTransactionStatus: '00',
+  paidAmount: { value: '25000.000000', currency: 'IDR' },
+  additionalInfo: { paymentDate: '2026-08-03T05:05:55.514Z' },
+};
+
+function sign(body: string, secret: string): string {
+  return createHmac('sha256', secret).update(body, 'utf8').digest('base64');
+}
+
+describe('GDC QRIS MPM callback contract', () => {
+  it('accepts Base64 HMAC-SHA256 over the exact raw body', async () => {
+    const rawBody = JSON.stringify(payload);
+    expect(await verifyGdcWebhookSignature(rawBody, sign(rawBody, 'test-secret'), 'test-secret')).toBe(true);
+  });
+
+  it('rejects missing, malformed, or incorrect signatures', async () => {
+    const rawBody = JSON.stringify(payload);
+    expect(await verifyGdcWebhookSignature(rawBody, null, 'test-secret')).toBe(false);
+    expect(await verifyGdcWebhookSignature(rawBody, 'not-base64', 'test-secret')).toBe(false);
+    expect(await verifyGdcWebhookSignature(rawBody, sign(rawBody, 'other-secret'), 'test-secret')).toBe(false);
+  });
+
+  it('rejects a signature when even the raw body bytes differ', async () => {
+    const signedBody = JSON.stringify(payload);
+    expect(await verifyGdcWebhookSignature(`${signedBody}\n`, sign(signedBody, 'test-secret'), 'test-secret')).toBe(false);
+  });
+
+  it('parses a success callback and keeps only the recognized fields', () => {
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, ignored: 'extra' }))).toEqual({
+      originalPartnerReferenceNo: payload.originalPartnerReferenceNo,
+      originalReferenceNo: payload.originalReferenceNo,
+      latestTransactionStatus: '00',
+      paidAmount: payload.paidAmount,
+      additionalInfo: payload.additionalInfo,
+    });
+  });
+
+  it('rejects malformed identities, unsupported statuses, invalid dates, and malformed JSON', () => {
+    expect(parseGdcQrisCallback('{')).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, originalPartnerReferenceNo: 'not-a-uuid' }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, latestTransactionStatus: '01' }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { paymentDate: 'not-a-date' } }))).toBeNull();
+  });
+
+  it('converts provider decimal amounts to exact minor units without rounding', () => {
+    expect(parseIdrMinorUnits('25000.000000')).toBe(2_500_000);
+    expect(parseIdrMinorUnits('25000.10')).toBe(2_500_010);
+    expect(parseIdrMinorUnits('25000.001')).toBeNull();
+    expect(parseIdrMinorUnits('-1')).toBeNull();
+    expect(parseIdrMinorUnits('1e3')).toBeNull();
+    expect(parseIdrMinorUnits('9999999999999.00')).toBeNull();
+  });
+});

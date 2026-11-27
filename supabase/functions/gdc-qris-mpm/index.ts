@@ -22,6 +22,7 @@ interface PaymentRow {
   merchant_id: string;
   partner_reference_no: string;
   external_id: string;
+  provider_external_id: string;
   reference_no: string | null;
   amount: number;
   currency: string;
@@ -410,13 +411,15 @@ async function processRequest(req: Request): Promise<Response> {
   if (deadlinePassed && !payment) return json({ order_id: order.id, status: 'EXPIRED', amount: Number(order.total), currency: 'IDR', qr_content: null, reference_no: null, paid_at: null }, 200, req);
   if (input.action === 'status' && !payment) return json({ error: 'QRIS pembayaran belum dibuat.' }, 404, req);
   if (!payment) {
+    const externalId = crypto.randomUUID();
     const { data: inserted, error: insertError } = await admin.from('gdc_qris_mpm_payments').insert({
       order_id: order.id,
       merchant_id: order.merchant_id,
       amount,
       currency: 'IDR',
       partner_reference_no: crypto.randomUUID(),
-      external_id: crypto.randomUUID(),
+      external_id: externalId,
+      provider_external_id: externalId,
       status: 'CREATING',
     }).select('*').single();
     if (insertError) {
@@ -492,7 +495,7 @@ async function processRequest(req: Request): Promise<Response> {
         p_order_id: order.id,
         p_partner_reference_no: existingPayment.partner_reference_no,
         p_reference_no: existingPayment.reference_no,
-        p_external_id: existingPayment.external_id,
+        p_external_id: existingPayment.provider_external_id,
         p_currency: existingPayment.currency,
         p_paid_amount: paidAmount,
         p_paid_at: queried.paidTime || null,

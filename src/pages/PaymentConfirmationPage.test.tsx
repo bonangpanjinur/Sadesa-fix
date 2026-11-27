@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
   orderPaymentChannel: null as string | null,
   orderConfirmationDeadline: null as string | null,
+  orderPaymentStatus: 'PENDING_TRANSFER',
+  orderPaymentPaidAt: null as string | null,
   createGdcPayment: vi.fn(),
   queryGdcPayment: vi.fn(),
 }));
@@ -42,10 +44,6 @@ vi.mock('@/components/checkout/PaymentProofUpload', () => ({
   PaymentProofUpload: () => null,
 }));
 
-vi.mock('@/components/checkout/PaymentCountdown', () => ({
-  PaymentCountdown: () => null,
-}));
-
 import PaymentConfirmationPage from './PaymentConfirmationPage';
 
 describe('PaymentConfirmationPage authoritative order total', () => {
@@ -54,6 +52,8 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     mocks.searchParams = new URLSearchParams();
     mocks.orderPaymentChannel = null;
     mocks.orderConfirmationDeadline = null;
+    mocks.orderPaymentStatus = 'PENDING_TRANSFER';
+    mocks.orderPaymentPaidAt = null;
     mocks.createGdcPayment.mockReset();
     mocks.queryGdcPayment.mockReset();
     const realtimeChannel = { on: vi.fn(), subscribe: vi.fn() };
@@ -66,7 +66,8 @@ describe('PaymentConfirmationPage authoritative order total', () => {
               id: 'order-1',
               total: 125_000,
               payment_method: 'TRANSFER',
-              payment_status: 'PENDING_TRANSFER',
+              payment_status: mocks.orderPaymentStatus,
+              payment_paid_at: mocks.orderPaymentPaidAt,
               payment_channel: mocks.orderPaymentChannel,
               merchant_id: 'merchant-1',
               created_at: '2026-10-13T00:00:00.000Z',
@@ -194,6 +195,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
 
     await waitFor(() => expect(screen.getByText('Pembayaran sedang diverifikasi')).toBeInTheDocument());
     expect(screen.getByText(/jangan melakukan pembayaran ulang/i)).toBeInTheDocument();
+    expect(screen.getByText(/Terakhir diperiksa pada/)).toBeInTheDocument();
     expect(mocks.createGdcPayment).toHaveBeenCalledTimes(1);
     expect(mocks.queryGdcPayment).toHaveBeenCalledWith('order-1');
   });
@@ -216,5 +218,37 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     expect(await screen.findByText('Batas pembayaran telah berakhir')).toBeInTheDocument();
     expect(screen.queryByText(/Scan kode QRIS di atas/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Unduh QRIS' })).not.toBeInTheDocument();
+  });
+
+  it('does not request a QR for a paid order and displays the server payment timestamp', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.orderPaymentStatus = 'PAID';
+    mocks.orderPaymentPaidAt = '2026-11-27T10:30:00.000Z';
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByText('Pembayaran sudah diterima')).toBeInTheDocument();
+    expect(screen.getByText(`Diterima pada ${new Date(mocks.orderPaymentPaidAt).toLocaleString('id-ID')}`)).toBeInTheDocument();
+    expect(screen.queryByText(/Scan kode QRIS di atas/)).not.toBeInTheDocument();
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+  });
+
+  it('shows the countdown on the payment page while the QR deadline is still active', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.orderConfirmationDeadline = '2030-01-01T00:00:00.000Z';
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'persisted-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByText('Batas waktu pembayaran')).toBeInTheDocument();
+    expect(await screen.findByText(/Scan kode QRIS di atas/)).toBeInTheDocument();
   });
 });

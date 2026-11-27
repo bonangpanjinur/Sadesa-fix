@@ -4,7 +4,7 @@ import { gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap
 
 const QUERY_PATH = "/v1.0/qr/qr-mpm-query";
 type Payment = {
-  id: string; order_id: string; partner_reference_no: string; external_id: string;
+  id: string; order_id: string; partner_reference_no: string; external_id: string; provider_external_id: string;
   reference_no: string | null; amount: number; status: string;
 };
 type ServicePayment = {
@@ -41,7 +41,7 @@ function amount(value: unknown): number | null {
 const LATE_PAYMENT_WINDOW_HOURS = 24;
 const PAID_AFTER_EXPIRY_FLAG = "PAID_AFTER_EXPIRY_NEEDS_REVIEW";
 const RECONCILIATION_MISMATCH_FLAG = "GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW";
-const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, reference_no, amount, status";
+const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, provider_external_id, reference_no, amount, status";
 
 type Outcome = "settled" | "failed" | "flagged" | "pending";
 
@@ -73,7 +73,7 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
       p_order_id: payment.order_id,
       p_partner_reference_no: payment.partner_reference_no,
       p_reference_no: payment.reference_no,
-      p_external_id: payment.external_id,
+      p_external_id: payment.provider_external_id,
       p_currency: "IDR",
       p_paid_amount: Number(payment.amount),
       p_paid_at: typeof queried.paidTime === "string" ? queried.paidTime : null,
