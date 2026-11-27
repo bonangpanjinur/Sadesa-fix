@@ -79,6 +79,22 @@ function responsePayment(row: PaymentRow) {
     paid_at: row.paid_at,
   };
 }
+async function postMerchantCredit(
+  admin: ReturnType<typeof createClient>,
+  paymentId: string,
+): Promise<void> {
+  const { data: event, error: eventError } = await admin.from('financial_transaction_events')
+    .select('id')
+    .eq('source_table', 'gdc_qris_mpm_payments')
+    .eq('source_id', paymentId)
+    .eq('event_status', 'SETTLED')
+    .limit(1)
+    .maybeSingle();
+  if (eventError) throw eventError;
+  if (!event?.id) throw new Error('Event finansial QRIS belum tersedia setelah settlement.');
+  const { error: creditError } = await admin.rpc('post_qris_merchant_credit', { p_event_id: event.id });
+  if (creditError) throw creditError;
+}
 function parseAmount(value: string | undefined): number | null {
   if (!value || !/^\d+(?:\.\d{1,6})?$/.test(value)) return null;
   const amount = Number(value);
@@ -360,7 +376,10 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (['PAID', 'REFUNDED'].includes(String(order.payment_status))) {
     const { data: existing } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
-    if (existing) return json(responsePayment(existing as PaymentRow));
+    if (existing) {
+      if (existing.status === 'PAID') await postMerchantCredit(admin, existing.id);
+      return json(responsePayment(existing as PaymentRow));
+    }
     return json({ error: 'Pesanan tidak lagi menunggu pembayaran.' }, 409, req);
   }
   if (input.action === 'create' && (order.payment_status === 'EXPIRED' || order.status === 'CANCELLED' || order.status === 'CANCELED' || order.status === 'REFUNDED')) return json({ error: 'Pesanan telah dibatalkan atau kedaluwarsa.' }, 409, req);
@@ -483,6 +502,7 @@ async function processRequest(req: Request): Promise<Response> {
         return json({ error: 'Pembayaran terdeteksi tetapi belum dapat direkonsiliasi. Hubungi admin.' }, 503, req);
       }
       const { data: refreshed } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
+      await postMerchantCredit(admin, refreshed?.id || existingPayment.id);
       const paidPayment = refreshed || { ...existingPayment, status: 'PAID' as const, paid_at: queried.paidTime || new Date().toISOString() };
       return json(responsePayment(paidPayment as PaymentRow), 200, req);
     }

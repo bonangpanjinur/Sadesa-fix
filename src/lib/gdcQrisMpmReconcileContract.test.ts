@@ -29,6 +29,13 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(checkout).toContain('p_currency: existingPayment.currency');
   });
 
+  it('posts settled marketplace events to the idempotent merchant credit bridge', () => {
+    expect(checkout).toContain("from('financial_transaction_events')");
+    expect(checkout).toContain(".eq('event_status', 'SETTLED')");
+    expect(checkout).toContain("admin.rpc('post_qris_merchant_credit'");
+    expect(checkout).toContain('await postMerchantCredit(admin, refreshed?.id || existingPayment.id)');
+  });
+
   it('settles paid marketplace orders to the database-supported PROCESSED lifecycle', () => {
     expect(settlementMigration).toContain("SET payment_status = 'PAID'");
     expect(settlementMigration).toContain("THEN 'PROCESSED'");

@@ -1,11 +1,11 @@
 # Rencana Implementasi Revisi QRIS, Saldo Merchant, Komisi, dan Withdrawal Sadesa
 
-**Status dokumen:** Fase 0 selesai; belum ada perubahan source code atau database  
+**Status dokumen:** Fase 0 selesai; Fase 1 implementasi gap QRIS selesai pada level source/contract test; runtime staging dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/work-sadesa-fix`  
 **Branch/commit audit:** `main` / `6a0ee2395584111f1d50ba7e16832a1952589159`  
 **Tanggal audit:** 27 November 2026
 
-**Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Contract freeze, contract tests, validasi bootstrap, dan rekonsiliasi provenance deployment telah dilakukan secara read-only. Fase 1 belum dimulai.
+**Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Fase 1 — **IMPLEMENTASI GAP SELESAI** pada 27 November 2026 untuk jalur settled event ke merchant credit; runtime provider/staging belum dijalankan dan semua activation gate tetap tertutup.
 
 ## 1. Kesimpulan audit
 
@@ -84,7 +84,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Catatan blocker sebelum Fase 1:** validasi keseluruhan project masih menemukan tiga error TypeScript yang tidak terkait langsung dengan QRIS/payout. Error tersebut belum diperbaiki agar scope Fase 0 tidak melebar. Fase 1 hanya boleh dimulai setelah target environment dan evidence staging ditetapkan.
 
-### Fase 1 — Regression QRIS checkout dan settlement, tanpa membuat QRIS baru
+### Fase 1 — Regression QRIS checkout dan settlement, tanpa membuat QRIS baru — **IMPLEMENTASI GAP SELESAI**
 
 **Tujuan:** membuktikan bahwa QRIS MPM Generate yang sudah ada benar-benar menghasilkan financial event dan credit path yang konsisten.
 
@@ -100,6 +100,15 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 **File yang dipakai:** `CheckoutPage.tsx`, `PaymentConfirmationPage.tsx`, `gdcQrisMpmApi.ts`, `gdc-qris-mpm/index.ts`, `gdc-qris-reconcile/index.ts`, migration 149 dan 181.
 
 **Acceptance criteria:** checkout, Generate, Query, settlement, financial event, dan ledger dapat ditelusuri memakai satu order/reference; replay worker tidak menggandakan saldo; tidak ada generator atau tabel baru.
+
+**Hasil pelaksanaan Fase 1 (implementasi source dan contract):**
+
+- Ditemukan dan diperbaiki gap nyata pada `gdc-qris-mpm`: setelah `settle_gdc_qris_mpm_payment` berhasil, handler sekarang mencari event `SETTLED` untuk payment tersebut dan memanggil `post_qris_merchant_credit` yang sudah canonical.
+- Jalur order yang sudah `PAID` juga menjalankan bridge yang sama saat status dibuka atau di-query ulang. Ini memberi retry alami untuk kegagalan sementara tanpa menambah worker, tabel, RPC, atau Edge Function baru.
+- Bridge tetap idempotent karena memakai `post_qris_merchant_credit`/ledger contract existing; gate `earning_credit_enabled` tidak dibuka dan hasil gate tertutup tetap tidak membuat earning.
+- Contract test QRIS/financial mapping/checkout/payment confirmation lulus: 5 file, 37 test. `validate:migrations`, `validate:db-bootstrap`, dan production build juga lulus.
+- Full repository test belum seluruhnya lulus karena satu test existing di `src/lib/serviceSprint4PaidReviewCaseContract.test.ts` gagal terhadap migration service yang sudah ada: regex test mendeteksi kata `transfer` pada isi migration. Hasil full run: 278 file lulus, 1 file gagal, 1.255 test lulus, 27 skipped. Kegagalan ini tidak menyentuh file atau kontrak QRIS yang diubah dan tidak diperbaiki agar scope Fase 1 tidak melebar.
+- Runtime GDC/staging belum dijalankan. Pembuktian end-to-end provider, replay worker, dan validasi ledger aktual tetap menjadi evidence sebelum Fase 2/aktivasi earning.
 
 ### Fase 2 — Read-only financial statement dan rekonsiliasi QRIS
 
