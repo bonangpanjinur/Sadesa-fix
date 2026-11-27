@@ -13,6 +13,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { formatPrice } from '@/lib/utils';
 import { getAdminDesaBumdesNextOrderStatus } from '@/lib/bumdesOperations';
+import { BumdesAnalyticsPanel } from '@/components/desa/BumdesAnalyticsPanel';
 
 type BumdesSection = 'overview' | 'orders' | 'products' | 'stores' | 'transactions' | 'reports';
 interface VillageInfo { village_id: string; village_name: string }
@@ -256,7 +257,7 @@ export default function DesaBumdesPage() {
         {tabs.map((tab) => <Button key={tab.value} asChild size="sm" variant={section === tab.value ? 'default' : 'ghost'}><Link to={tab.href}>{tab.title}</Link></Button>)}
       </nav>
 
-      {section === 'overview' && <Overview summary={summaryQuery.data} loading={summaryQuery.isLoading} error={summaryQuery.isError} onRetry={() => void summaryQuery.refetch()} />}
+      {section === 'overview' && <Overview summary={summaryQuery.data} loading={summaryQuery.isLoading} error={summaryQuery.isError} onRetry={() => void summaryQuery.refetch()} villageId={village.village_id} stores={(storesQuery.data || []).map((store) => ({ id: store.id, name: store.name }))} />}
 
       {section === 'orders' && <section>
         <div className="mb-4 flex flex-col gap-3 sm:flex-row">
@@ -298,7 +299,7 @@ export default function DesaBumdesPage() {
   );
 }
 
-function Overview({ summary, loading, error, onRetry }: { summary?: Summary; loading: boolean; error: boolean; onRetry: () => void }) {
+function Overview({ summary, loading, error, onRetry, villageId, stores }: { summary?: Summary; loading: boolean; error: boolean; onRetry: () => void; villageId: string; stores: Array<{ id: string; name: string }> }) {
   if (loading) return <LoadingPanel />;
   if (error) return <ErrorPanel message="Ringkasan BUMDes gagal dimuat. Periksa koneksi dan migrasi database." onRetry={onRetry} />;
   const metrics = [
@@ -316,6 +317,7 @@ function Overview({ summary, loading, error, onRetry }: { summary?: Summary; loa
       { href: '/desa/bumdes/products', title: 'Kelola produk', description: 'Pantau stok dan tampil/nonaktifkan produk.' },
       { href: '/desa/bumdes/stores', title: 'Kelola toko & pedagang', description: 'Pantau onboarding toko BUMDes desa.' },
     ].map((item) => <Link key={item.href} to={item.href} className="rounded-xl border border-border p-4 transition hover:border-primary/40 hover:bg-muted/30"><div className="flex items-center justify-between"><h3 className="font-semibold">{item.title}</h3><ArrowRight className="h-4 w-4 text-primary" /></div><p className="mt-2 text-sm text-muted-foreground">{item.description}</p></Link>)}</div>
+    <BumdesAnalyticsPanel villageId={villageId} stores={stores} />
   </>;
 }
 function Info({ label, value }: { label: string; value: string }) { return <div className="min-w-0"><p className="text-xs text-muted-foreground">{label}</p><p className="break-words text-sm font-medium">{value}</p></div>; }

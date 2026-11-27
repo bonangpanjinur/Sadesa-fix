@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculatePeriodOrderStats, exactCountOrNull, getLocalDayBounds, isCompletedToday } from './adminDashboardStats';
+import { buildBumdesDailyTrend, buildBumdesStatusSummary, calculatePeriodOrderStats, exactCountOrNull, getLocalDayBounds, isCompletedToday } from './adminDashboardStats';
 
 describe('admin dashboard completion metrics', () => {
   it('calculates the order cards from the selected period', () => {
@@ -62,5 +62,38 @@ describe('admin dashboard exact entity counts', () => {
     expect(exactCountOrNull(0, null)).toBe(0);
     expect(exactCountOrNull(12, null)).toBe(12);
     expect(exactCountOrNull(null, new Error('permission denied'))).toBeNull();
+  });
+});
+
+describe('BUMDes analytics definitions', () => {
+  it('keeps cancelled and refunded values out of completed order value', () => {
+    expect(calculatePeriodOrderStats([
+      { status: 'DONE', total: 100_000 },
+      { status: 'DELIVERED', total: 50_000 },
+      { status: 'REFUNDED', total: 80_000 },
+      { status: 'CANCELED', total: 20_000 },
+    ])).toMatchObject({ orders: 4, revenue: 100_000, completed: 1 });
+  });
+
+  it('summarizes every status without calling the result revenue or balance', () => {
+    expect(buildBumdesStatusSummary([
+      { status: 'DONE', recorded_order_total: '100000', created_at: '2026-10-10T01:00:00Z' },
+      { status: 'DONE', recorded_order_total: 50_000, created_at: '2026-10-10T02:00:00Z' },
+      { status: 'REFUNDED', recorded_order_total: 25_000, created_at: '2026-10-10T03:00:00Z' },
+    ])).toEqual([
+      { status: 'DONE', orders: 2, recordedOrderTotal: 150_000 },
+      { status: 'REFUNDED', orders: 1, recordedOrderTotal: 25_000 },
+    ]);
+  });
+
+  it('zero-fills a daily trend and does not lose a timezone-local date', () => {
+    const start = new Date(2026, 9, 10);
+    expect(buildBumdesDailyTrend([
+      { status: 'DONE', recorded_order_total: 75_000, created_at: new Date(2026, 9, 10, 23, 30).toISOString() },
+    ], start, 3)).toEqual([
+      { period: '2026-10-10', orders: 1, recordedOrderTotal: 75_000 },
+      { period: '2026-10-11', orders: 0, recordedOrderTotal: 0 },
+      { period: '2026-10-12', orders: 0, recordedOrderTotal: 0 },
+    ]);
   });
 });
