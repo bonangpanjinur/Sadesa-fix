@@ -310,6 +310,7 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
 
   const status = application?.verification_status;
   const onboardingStatus = application?.onboarding_status || (status === 'PENDING' ? 'PENDING_REVIEW' : status);
+  const needsRequirementCorrection = status === 'PENDING' && (requirementData?.reviews || []).some((review) => review.status === 'NEEDS_REVISION');
   const hasCompleteAccountAddress = Boolean(accountProfile?.province_name && accountProfile.city_name && accountProfile.district_name && accountProfile.village_name);
   const accountAddress = [accountProfile?.address_detail, accountProfile?.village_name, accountProfile?.district_name, accountProfile?.city_name, accountProfile?.province_name].filter(Boolean).join(', ');
   const statusCopy = status === 'VERIFIED'
@@ -320,15 +321,17 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       ? { label: 'Draft · belum dikirim', detail: 'Data dasar tersimpan. Lengkapi persyaratan dan kirim ulang agar masuk antrean review.', icon: Clock3, className: 'border-amber-200 bg-amber-50 text-amber-950' }
     : status === 'REJECTED'
       ? { label: 'Perlu diperbaiki', detail: application?.verification_note || 'Perbarui data lalu kirim kembali untuk diverifikasi.', icon: XCircle, className: 'border-red-200 bg-red-50 text-red-900' }
-      : status === 'PENDING'
-        ? { label: 'Menunggu verifikasi', detail: 'Admin atau verifikator akan meninjau data Anda.', icon: Clock3, className: 'border-amber-200 bg-amber-50 text-amber-950' }
+      : status === 'PENDING' && needsRequirementCorrection
+        ? { label: 'Perlu perbaikan persyaratan', detail: 'Admin meminta perbaikan pada satu atau beberapa persyaratan. Baca catatan di bagian Persyaratan verifikasi, perbarui datanya, lalu kirim ulang.', icon: XCircle, className: 'border-red-200 bg-red-50 text-red-900' }
+        : status === 'PENDING'
+          ? { label: 'Menunggu verifikasi', detail: 'Admin atau verifikator akan meninjau data Anda.', icon: Clock3, className: 'border-amber-200 bg-amber-50 text-amber-950' }
         : null;
   const StatusIcon = statusCopy?.icon;
 
   const registrationFields = (
     <>
       <div className="space-y-4">
-        {status === 'PENDING' && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pendaftaran sedang menunggu verifikasi. Anda tetap dapat memperbarui data jika diperlukan.</div>}
+        {status === 'PENDING' && (needsRequirementCorrection ? <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">Admin meminta perbaikan persyaratan. Baca catatan admin pada tiap persyaratan, perbarui yang diminta, lalu kirim ulang agar review dapat dilanjutkan.</div> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pendaftaran sedang menunggu verifikasi. Anda tetap dapat memperbarui data jika diperlukan.</div>)}
         {status === 'REJECTED' && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">Pendaftaran sebelumnya ditolak. Perbaiki data sesuai catatan lalu kirim kembali.</div>}
         {status === 'VERIFIED' && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><b>Perhatian: perubahan profil memicu verifikasi ulang.</b><p className="mt-1">Setelah dikirim, profil akan sementara tidak tayang dan listing jasa tidak dapat menerima request baru sampai admin menyetujui kembali.</p></div>}
         <label className="block space-y-1 text-sm font-medium">Nama penyedia / nama usaha<Input aria-label="Nama penyedia atau nama usaha" required minLength={2} maxLength={100} placeholder="Contoh: Bengkel Pak Budi" value={post.name} onChange={(e) => setPost({ ...post, name: e.target.value })} /></label>
