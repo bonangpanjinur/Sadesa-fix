@@ -7,6 +7,18 @@
 
 **Status implementasi:** Fase 0 — **SELESAI** pada 27 November 2026. Fase 1 — **IMPLEMENTASI GAP SELESAI** pada 27 November 2026 untuk jalur settled event ke merchant credit; runtime provider/staging belum dijalankan dan semua activation gate tetap tertutup.
 
+**Ringkasan status fase:**
+
+- Fase 0 — **SELESAI**: contract freeze, audit provenance deployment, contract tests, dan validasi bootstrap.
+- Fase 1 — **SELESAI untuk implementasi source/contract**: bridge settled QRIS event ke merchant credit telah diperbaiki dan diuji; runtime GDC/staging masih belum dijalankan.
+- Fase 2 — **BELUM DIMULAI**: read-only financial statement dan rekonsiliasi QRIS.
+- Fase 3 — **BELUM DIMULAI**: komisi admin dinamis dan earning pilot.
+- Fase 4 — **BELUM DIMULAI**: Balance Inquiry GDC sebagai monitoring provider.
+- Fase 5 — **BELUM DIMULAI**: Bank Account Inquiry dan kontrak bank code.
+- Fase 6 — **BELUM DIMULAI**: withdrawal sandbox dengan Transfer Bank.
+- Fase 7 — **BELUM DIMULAI**: Transaction History List/Detail untuk rekonsiliasi provider.
+- Fase 8 — **BELUM DIMULAI**: production activation dan monitoring.
+
 ## 1. Kesimpulan audit
 
 QRIS MPM Generator sudah berjalan pada alur checkout Sadesa. Pekerjaan berikutnya **bukan membuat QRIS MPM Generate baru**. `CheckoutPage.tsx` sudah mengirim `p_payment_channel: 'QRIS_MPM_GDC'` ke RPC `create_marketplace_checkout`, membatasi satu merchant dalam satu checkout, dan mengarahkan pembeli ke halaman pembayaran. `PaymentConfirmationPage.tsx` kemudian memanggil fungsi QRIS untuk membuat atau mengambil QR, melakukan Query Payment berkala, dan membaca status pembayaran dari order.
@@ -110,7 +122,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Full repository test belum seluruhnya lulus karena satu test existing di `src/lib/serviceSprint4PaidReviewCaseContract.test.ts` gagal terhadap migration service yang sudah ada: regex test mendeteksi kata `transfer` pada isi migration. Hasil full run: 278 file lulus, 1 file gagal, 1.255 test lulus, 27 skipped. Kegagalan ini tidak menyentuh file atau kontrak QRIS yang diubah dan tidak diperbaiki agar scope Fase 1 tidak melebar.
 - Runtime GDC/staging belum dijalankan. Pembuktian end-to-end provider, replay worker, dan validasi ledger aktual tetap menjadi evidence sebelum Fase 2/aktivasi earning.
 
-### Fase 2 — Read-only financial statement dan rekonsiliasi QRIS
+### Fase 2 — Read-only financial statement dan rekonsiliasi QRIS — **BELUM DIMULAI**
 
 **Tujuan:** membuat statement merchant dapat dipercaya sebelum saldo bisa ditarik.
 
@@ -126,7 +138,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** saldo statement sama dengan perhitungan ledger; event pending/review tidak dapat ditarik; merchant A tidak bisa membaca event merchant B; pagination tidak melampaui limit RPC.
 
-### Fase 3 — Komisi admin dinamis dan earning pilot
+### Fase 3 — Komisi admin dinamis dan earning pilot — **BELUM DIMULAI**
 
 **Tujuan:** mengaktifkan earning hanya setelah perhitungan gross, komisi, dan net terbukti.
 
@@ -142,7 +154,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** rate yang dipakai tersimpan di `payout_ledger.rate_percent` dan `calculation`; saldo owner = gross credit - commission debit; replay settlement tidak menambah earning; transaksi historis tidak berubah saat rate baru dibuat.
 
-### Fase 4 — Balance Inquiry GDC sebagai monitoring provider
+### Fase 4 — Balance Inquiry GDC sebagai monitoring provider — **BELUM DIMULAI**
 
 **Tujuan:** menambahkan observabilitas saldo account GDC tanpa mencampurnya dengan saldo merchant.
 
@@ -158,7 +170,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** response sukses `2001100` tervalidasi; currency dan nominal diperiksa; kegagalan/timeout fail-closed; saldo merchant UI tetap berasal dari `payout_ledger`/RPC internal.
 
-### Fase 5 — Bank Account Inquiry dan kontrak bank code
+### Fase 5 — Bank Account Inquiry dan kontrak bank code — **BELUM DIMULAI**
 
 **Tujuan:** memastikan rekening tujuan benar sebelum withdrawal diproses.
 
@@ -174,7 +186,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** BCA, BNI, dan bank lain mengirim kode yang benar; inquiry sukses hanya jika account number, bank code, dan nama beneficiary tervalidasi; input nama bank lama tidak dapat lolos ke provider.
 
-### Fase 6 — Withdrawal sandbox dengan Transfer Bank
+### Fase 6 — Withdrawal sandbox dengan Transfer Bank — **BELUM DIMULAI**
 
 **Tujuan:** menguji payout end-to-end tanpa membuka transfer produksi.
 
@@ -191,7 +203,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** nominal di-hold saat request; tidak ada submit tanpa inquiry; timeout menjadi `NEEDS_REVIEW`, bukan retry otomatis; status `PAID` hanya boleh setelah rekonsiliasi sukses; saldo dan hold konsisten setelah sukses/gagal.
 
-### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider
+### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider — **BELUM DIMULAI**
 
 **Tujuan:** menjadikan history provider sebagai fallback rekonsiliasi, bukan sebagai sumber saldo merchant.
 
@@ -205,7 +217,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 
 **Acceptance criteria:** setiap hasil history yang diterima cocok pada reference, tipe, nominal, currency, dan status; hasil ambigu masuk review; tidak ada automatic resubmit transfer; history tidak menciptakan credit ledger kedua.
 
-### Fase 8 — Production activation dan monitoring
+### Fase 8 — Production activation dan monitoring — **BELUM DIMULAI**
 
 **Tujuan:** membuka layanan secara bertahap setelah staging evidence lengkap.
 
