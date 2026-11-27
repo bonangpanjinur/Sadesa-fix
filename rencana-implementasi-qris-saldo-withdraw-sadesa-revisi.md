@@ -1,11 +1,11 @@
 # Rencana Implementasi Revisi QRIS, Saldo Merchant, Komisi, dan Withdrawal Sadesa
 
-**Status dokumen:** Fase 0–6 selesai pada level source/contract test sesuai scope implementasi; validasi runtime GDC sandbox/staging dan aktivasi gate belum dilakukan
+**Status dokumen:** Fase 0–7 selesai pada level source/contract test sesuai scope implementasi; validasi runtime GDC sandbox/staging dan aktivasi gate belum dilakukan
 **Repository yang diaudit:** `/home/ubuntu/Sadesa-fix`
 **Branch/commit audit:** `main` / `5fe3f9047917e71925fe0abe9286a03e1bb10890`
 **Tanggal audit:** 27 November 2026
 
-**Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk lifecycle withdrawal yang terhubung ke submit/reconcile GDC. Runtime provider/staging dan seluruh activation gate tetap belum dijalankan.
+**Status implementasi:** Fase 0 — **SELESAI**. Fase 1 — **IMPLEMENTASI GAP SELESAI** untuk jalur settled event ke merchant credit. Fase 2 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk statement read-only dan pagination. Fase 3 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk komisi dinamis. Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Balance Inquiry read-only. Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk Bank Account Inquiry, bank code, dan bank list dinamis dari GDC. Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk lifecycle withdrawal yang terhubung ke submit/reconcile GDC. Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI** untuk fallback rekonsiliasi Transaction History List/Detail. Runtime provider/staging dan seluruh activation gate tetap belum dijalankan.
 
 **Ringkasan status fase:**
 
@@ -16,7 +16,7 @@
 - Fase 4 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: Balance Inquiry GDC read-only pada boundary admin; runtime provider belum dijalankan.
 - Fase 5 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI**: Bank Account Inquiry, kontrak bank code, dan daftar bank dinamis dari endpoint `/v1.0/bank/list` GDC; runtime sandbox belum dijalankan.
 - Fase 6 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI; RUNTIME BELUM**: lifecycle withdrawal sudah terhubung ke submit/reconcile GDC dengan one-attempt claim dan status ambigu fail-closed; simulasi/runtime provider belum dijalankan.
-- Fase 7 — **IMPLEMENTASI SOURCE TERSEDIA, VALIDASI BELUM**: Transaction History List/Detail sudah ada pada adapter payout untuk rekonsiliasi; kontrak provider dan runtime belum dibuktikan di sandbox.
+- Fase 7 — **IMPLEMENTASI SOURCE/CONTRACT SELESAI; RUNTIME BELUM**: Transaction History List/Detail dibatasi untuk withdrawal, memakai pencarian ber-window tanggal dan maksimal 20 halaman, serta memvalidasi reference, tipe, nominal, currency, dan status sebelum settlement.
 - Fase 8 — **BELUM DIMULAI**: production activation dan monitoring.
 
 ## 1. Kesimpulan audit
@@ -231,7 +231,7 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Regression contract Fase 5–6 lulus **42/42**; production build lulus; lint lulus dengan 4 warning Fast Refresh lama pada artifact mockup yang tidak terkait perubahan ini.
 - Runtime credential/provider GDC sandbox belum tersedia untuk pengujian langsung. Karena itu acceptance end-to-end provider dan pembukaan gate payout belum dianggap selesai.
 
-### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider — **IMPLEMENTASI SOURCE TERSEDIA; VALIDASI BELUM**
+### Fase 7 — Transaction History List/Detail untuk rekonsiliasi provider — **IMPLEMENTASI SOURCE/CONTRACT SELESAI; RUNTIME BELUM**
 
 **Tujuan:** menjadikan history provider sebagai fallback rekonsiliasi, bukan sebagai sumber saldo merchant.
 
@@ -244,6 +244,15 @@ Tidak boleh ada `gdc-qris-mpm` kedua, generator QR baru di frontend, RPC checkou
 - Untuk QRIS, gunakan Query Payment sebagai jalur normal dan Transaction History sebagai fallback/reconciliation ketika query tidak cukup, setelah kontrak GDC dan mapping field diverifikasi di sandbox.
 
 **Acceptance criteria:** setiap hasil history yang diterima cocok pada reference, tipe, nominal, currency, dan status; hasil ambigu masuk review; tidak ada automatic resubmit transfer; history tidak menciptakan credit ledger kedua.
+
+**Hasil pelaksanaan Fase 7 (implementasi source dan contract):**
+
+- Adapter `gdc-payout` mempertahankan Transaction History List/Detail sebagai fallback rekonsiliasi withdrawal, bukan sebagai sumber saldo merchant dan bukan sebagai jalur submit baru.
+- History List dibatasi pada tanggal transaksi attempt, `pageSize` 25, maksimal 20 halaman, dan `type: "WITHDRAWAL"`; kandidat harus cocok dengan partner reference sebelum detail diambil.
+- History Detail divalidasi terhadap partner reference, provider reference, tipe `WITHDRAWAL`, currency `IDR`, nominal rupiah, dan status provider. Status tidak dikenal, reference mismatch, atau amount mismatch masuk `NEEDS_REVIEW`.
+- Rekonsiliasi hanya memanggil RPC payout canonical dan tidak memanggil `post_qris_merchant_credit` atau membuat credit ledger QRIS kedua. Transfer tidak pernah di-submit ulang dari jalur history.
+- Regression contract Fase 5–7 lulus **46/46**; production build lulus; lint lulus dengan 4 warning Fast Refresh lama pada artifact mockup yang tidak terkait perubahan ini.
+- Runtime credential/provider GDC sandbox belum tersedia untuk memverifikasi field provider secara langsung. Karena itu validasi sandbox dan activation gate tetap menjadi pekerjaan Fase 8.
 
 ### Fase 8 — Production activation dan monitoring — **BELUM DIMULAI**
 
