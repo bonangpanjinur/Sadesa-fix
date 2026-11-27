@@ -62,6 +62,11 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(paymentPage).toContain('setHasCheckedGdcStatus(true)');
   });
 
+  it('treats provider PAID as terminal and hides the QR payment surface', () => {
+    expect(paymentPage).toContain("|| gdcPayment?.status === 'PAID'");
+    expect(paymentPage).toContain('isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
+  });
+
   it('clears purchased cart lines before redirecting to a successful online invoice', () => {
     const invoiceRedirect = checkout.indexOf('window.location.href = invoice.invoice_url;');
     const cartClear = checkout.lastIndexOf('selectedItems.forEach(item =>', invoiceRedirect);
