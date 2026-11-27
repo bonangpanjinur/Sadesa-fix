@@ -38,6 +38,7 @@ import { CourierAssignDialog } from '@/components/admin/CourierAssignDialog';
 import { MERCHANT_ORDER_STATUS_FILTER_OPTIONS, orderStatusLabel } from '@/lib/orderStatus';
 import { MerchantCardError, MerchantCardLoading } from '@/components/merchant/MerchantDataState';
 import { downloadCsv } from '@/lib/csv';
+import { formatServerTimestamp, getPaymentStatusPresentation } from '@/lib/orderPaymentStatus';
 
 interface OrderItem {
   id: string;
@@ -307,18 +308,8 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   };
 
   const getPaymentBadge = (status: string | null, method: string | null) => {
-    if (method === 'COD') {
-      return <Badge variant="pending">COD</Badge>;
-    }
-    const statusMap: Record<string, { label: string; variant: 'default' | 'success' | 'warning' | 'destructive' }> = {
-      'PAID': { label: 'Lunas', variant: 'success' },
-      'PENDING': { label: 'Menunggu', variant: 'warning' },
-      'PENDING_TRANSFER': { label: 'Menunggu QRIS GDC', variant: 'warning' },
-      'FAILED': { label: 'Pembayaran gagal', variant: 'destructive' },
-      'UNPAID': { label: 'Belum Bayar', variant: 'destructive' },
-    };
-    const config = statusMap[status || 'UNPAID'] || { label: status || '-', variant: 'outline' as const };
-    return <Badge variant={config.variant}>{config.label}</Badge>;
+    const config = getPaymentStatusPresentation(status, method);
+    return <Badge variant={config.tone}>{config.label}</Badge>;
   };
 
   const columns = [
@@ -366,6 +357,11 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
       key: 'status',
       header: 'Status',
       render: (item: OrderRow) => getStatusBadge(item.status),
+    },
+    {
+      key: 'payment_paid_at',
+      header: 'Dibayar pada',
+      render: (item: OrderRow) => item.payment_paid_at ? formatServerTimestamp(item.payment_paid_at) : '-',
     },
     {
       key: 'created_at',
@@ -469,6 +465,19 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
       key: 'status',
       label: 'Status',
       options: MERCHANT_ORDER_STATUS_FILTER_OPTIONS,
+    },
+    {
+      key: 'payment_status',
+      label: 'Pembayaran',
+      options: [
+        { value: 'PAID', label: 'Sudah Dibayar' },
+        { value: 'PENDING_VERIFICATION', label: 'Sedang Diverifikasi' },
+        { value: 'PENDING_TRANSFER', label: 'Belum Dibayar' },
+        { value: 'UNPAID', label: 'Belum Dibayar' },
+        { value: 'FAILED', label: 'Pembayaran Gagal' },
+        { value: 'EXPIRED', label: 'Kedaluwarsa' },
+        { value: 'REFUNDED', label: 'Dana Dikembalikan' },
+      ],
     },
     {
       key: 'delivery_type',
@@ -597,7 +606,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
           <div className="space-y-3">
             <div className="flex items-start justify-between gap-3"><div><p className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</p><p className="mt-1 font-medium">{item.delivery_name || 'Pelanggan'}</p></div>{getStatusBadge(item.status)}</div>
             <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Total</span><strong>{formatPrice(item.total)}</strong></div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{item.delivery_type === 'EXPEDITION' ? 'Ekspedisi' : item.delivery_type === 'PICKUP' ? 'Ambil sendiri' : 'Diantar'}</span>{getPaymentBadge(item.payment_status, item.payment_method)}<span>{new Date(item.created_at).toLocaleDateString('id-ID')}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{item.delivery_type === 'EXPEDITION' ? 'Ekspedisi' : item.delivery_type === 'PICKUP' ? 'Ambil sendiri' : 'Diantar'}</span>{getPaymentBadge(item.payment_status, item.payment_method)}<span>{item.payment_paid_at ? `Dibayar ${formatServerTimestamp(item.payment_paid_at)}` : new Date(item.created_at).toLocaleDateString('id-ID')}</span></div>
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" variant="outline" onClick={() => viewOrderDetail(item)}><Eye className="mr-1.5 h-3.5 w-3.5" />Detail</Button>
               {(item.status === 'NEW' || item.status === 'PENDING_CONFIRMATION') && <Button size="sm" onClick={() => handleUpdateStatus(item.id, 'PROCESSED')}><Check className="mr-1.5 h-3.5 w-3.5" />Terima</Button>}
@@ -639,6 +648,11 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                   {getPaymentBadge(selectedOrder.payment_status, selectedOrder.payment_method)}
                 </div>
               </div>
+              {selectedOrder.payment_paid_at && (
+                <p className="text-xs text-muted-foreground">
+                  Pembayaran diterima pada {formatServerTimestamp(selectedOrder.payment_paid_at)}
+                </p>
+              )}
 
               {/* Customer Info */}
               <div className="bg-secondary/50 rounded-lg p-4 space-y-2">

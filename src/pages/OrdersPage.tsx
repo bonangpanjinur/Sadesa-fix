@@ -31,6 +31,7 @@ import { getBuyerTransactionKind } from "@/lib/buyerTransaction";
 import { getDeliveryFlow } from "@/lib/deliveryFlow";
 import { getAuthorizedCourierContact } from "@/lib/courierApi";
 import { ORDER_STATUS_GROUPS, getOrderStatusGroup, isTerminalOrderStatus } from "@/lib/orderStatus";
+import { formatServerTimestamp, getPaymentStatusPresentation } from "@/lib/orderPaymentStatus";
 
 interface BuyerOrderItem {
   id: string;
@@ -66,6 +67,7 @@ interface BuyerOrder {
   has_review?: boolean;
   payment_method?: string | null;
   payment_status?: string | null;
+  payment_paid_at?: string | null;
   courier_id?: string | null;
   courier_name?: string | null;
   courier_rated?: boolean;
@@ -185,7 +187,7 @@ async function loadBuyerOrders(userId: string, offset = 0): Promise<BuyerOrder[]
   // Level 1: Full query with all relations including nested products
   const r1 = await supabase
     .from("orders")
-    .select("id, status, total, created_at, merchant_id, service_type, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, is_self_delivery, has_review, payment_method, payment_status, merchants(name, phone, user_id), order_items(id, quantity, product_name, product_price, product_id, products(name, image_url))")
+    .select("id, status, total, created_at, merchant_id, service_type, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, is_self_delivery, has_review, payment_method, payment_status, payment_paid_at, merchants(name, phone, user_id), order_items(id, quantity, product_name, product_price, product_id, products(name, image_url))")
     .eq("buyer_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + BUYER_ORDER_PAGE_SIZE - 1);
@@ -196,7 +198,7 @@ async function loadBuyerOrders(userId: string, offset = 0): Promise<BuyerOrder[]
     console.warn("L1 failed:", r1.error.message);
       const r2 = await supabase
         .from("orders")
-        .select("id, status, total, created_at, merchant_id, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, is_self_delivery, has_review, payment_method, payment_status, merchants(name, phone), order_items(id, quantity, product_name, product_price, product_id)")
+        .select("id, status, total, created_at, merchant_id, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, is_self_delivery, has_review, payment_method, payment_status, payment_paid_at, merchants(name, phone), order_items(id, quantity, product_name, product_price, product_id)")
       .eq("buyer_id", userId)
       .order("created_at", { ascending: false })
       .range(offset, offset + BUYER_ORDER_PAGE_SIZE - 1);
@@ -206,7 +208,7 @@ async function loadBuyerOrders(userId: string, offset = 0): Promise<BuyerOrder[]
       console.warn("L2 failed:", r2.error.message);
       const r3 = await supabase
         .from("orders")
-        .select("id, status, total, created_at, merchant_id, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, payment_method, payment_status, merchants(name, phone), order_items(id, quantity, product_name, product_price, product_id)")
+        .select("id, status, total, created_at, merchant_id, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, payment_method, payment_status, payment_paid_at, merchants(name, phone), order_items(id, quantity, product_name, product_price, product_id)")
         .eq("buyer_id", userId)
         .order("created_at", { ascending: false })
         .range(offset, offset + BUYER_ORDER_PAGE_SIZE - 1);
@@ -216,7 +218,7 @@ async function loadBuyerOrders(userId: string, offset = 0): Promise<BuyerOrder[]
         console.warn("L3 failed:", r3.error.message);
       const r4 = await supabase
         .from("orders")
-        .select("id, status, total, created_at, merchant_id, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, payment_method, payment_status, order_items(id, quantity, product_name, product_price, product_id)")
+        .select("id, status, total, created_at, merchant_id, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, payment_method, payment_status, payment_paid_at, order_items(id, quantity, product_name, product_price, product_id)")
           .eq("buyer_id", userId)
           .order("created_at", { ascending: false })
           .range(offset, offset + BUYER_ORDER_PAGE_SIZE - 1);
@@ -371,7 +373,7 @@ const OrdersPage = () => {
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'orders', filter: `buyer_id=eq.${user.id}` },
         (payload) => {
-          const newOrder = payload.new as { id: string; status: string; payment_status?: string | null };
+          const newOrder = payload.new as { id: string; status: string; payment_status?: string | null; payment_paid_at?: string | null };
           const newStatus = newOrder.status;
           queryClient.setQueryData<InfiniteData<BuyerOrder[]>>(['buyer-orders', user.id], (prev) => {
             if (!prev) return prev;
@@ -384,7 +386,7 @@ const OrdersPage = () => {
               ...prev,
               pages: prev.pages.map(page => page.map(order =>
                 order.id === newOrder.id
-                  ? { ...order, status: newStatus, payment_status: newOrder.payment_status ?? order.payment_status }
+                  ? { ...order, status: newStatus, payment_status: newOrder.payment_status ?? order.payment_status, payment_paid_at: newOrder.payment_paid_at ?? order.payment_paid_at }
                   : order
               )),
             };
@@ -729,6 +731,8 @@ const OrdersPage = () => {
                 const shortId = order.id.substring(0, 8).toUpperCase();
                 const progress = getOrderProgress(order.status);
                 const isActive = !isTerminalOrderStatus(order.status);
+                const paymentPresentation = getPaymentStatusPresentation(order.payment_status, order.payment_method);
+                const paymentPaidAt = formatServerTimestamp(order.payment_paid_at);
 
                 return (
                   <Card
@@ -751,13 +755,18 @@ const OrdersPage = () => {
                             <span className="truncate">{isCourierDelivery ? deliveryFlow.label : order.merchants?.name || "Toko"}</span>
                           </div>
                         </div>
-                        <Badge
-                          variant="outline"
-                          className={`${statusConf.color} border px-2.5 py-1.5 text-[11px] font-semibold gap-1 flex-shrink-0 whitespace-nowrap`}
-                        >
-                          <StatusIcon className="w-3 h-3" />
-                          {statusConf.label}
-                        </Badge>
+                        <div className="flex flex-col items-end gap-1">
+                          <Badge
+                            variant="outline"
+                            className={`${statusConf.color} border px-2.5 py-1.5 text-[11px] font-semibold gap-1 flex-shrink-0 whitespace-nowrap`}
+                          >
+                            <StatusIcon className="w-3 h-3" />
+                            Pesanan: {statusConf.label}
+                          </Badge>
+                          <Badge variant={paymentPresentation.tone} className="text-[10px] whitespace-nowrap">
+                            Pembayaran: {paymentPresentation.label}
+                          </Badge>
+                        </div>
                       </div>
 
                       {/* Progress bar for active orders */}
@@ -792,6 +801,7 @@ const OrdersPage = () => {
                             <div>
                               <p className="text-[11px] text-muted-foreground">{isCourierDelivery ? "Biaya Layanan" : "Total Belanja"}</p>
                               <p className="text-base font-bold text-primary">{formatPrice(order.total)}</p>
+                              {paymentPaidAt && <p className="mt-1 text-[10px] text-muted-foreground">Dibayar: {paymentPaidAt}</p>}
                             </div>
                             <span className="flex items-center gap-1 text-xs text-muted-foreground">
                               Detail <ChevronRight className="w-4 h-4" />

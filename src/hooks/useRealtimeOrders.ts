@@ -10,6 +10,7 @@ export interface OrderRow {
   status: string;
   payment_status: string | null;
   payment_method: string | null;
+  payment_paid_at: string | null;
   delivery_type: string;
   delivery_name: string | null;
   delivery_phone: string | null;
@@ -72,7 +73,7 @@ export function useRealtimeOrders({
       setLoading(true);
       const { data, error } = await supabase
         .from('orders')
-        .select('id, buyer_id, status, payment_status, payment_method, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
+        .select('id, buyer_id, status, payment_status, payment_method, payment_paid_at, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
         .eq('merchant_id', merchantId)
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
@@ -100,7 +101,7 @@ export function useRealtimeOrders({
       setLoadingMore(true);
       const { data, error } = await supabase
         .from('orders')
-        .select('id, buyer_id, status, payment_status, payment_method, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
+        .select('id, buyer_id, status, payment_status, payment_method, payment_paid_at, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
         .eq('merchant_id', merchantId)
         .or(buildMerchantOrderCursorFilter(cursor))
         .order('created_at', { ascending: false })
