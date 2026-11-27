@@ -411,9 +411,9 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 5 — Webhook resmi GDC
 
-1. Verifikasi dokumentasi signature GDC.
-2. Implementasikan webhook terpisah.
-3. Uji signature, replay, duplicate, dan mismatch.
+1. [x] Verifikasi field/header callback resmi GDC melalui dokumentasi provider; algoritme signature, canonical input, timestamp tolerance, dan replay protection belum dijelaskan provider dan tetap menjadi gate aktivasi.
+2. [x] Implementasikan webhook terpisah secara fail-closed; parser mewajibkan field callback resmi dan handler tetap disabled tanpa konfigurasi eksplisit.
+3. [x] Tambahkan contract test signature, payload required fields, duplicate digest, identity, amount/currency mismatch, serta status failed/pending; uji provider nyata belum dilakukan.
 4. Jalankan webhook bersama polling/worker sebagai fallback.
 5. Setelah stabil, evaluasi apakah interval worker dapat dikurangi.
 
@@ -443,6 +443,8 @@ Sebuah perubahan dianggap selesai apabila:
 - [x] Build production lulus.
 - [x] Bootstrap dan migration validation lulus.
 - [x] Perubahan dokumentasi ini sudah dicommit dan dipush ke `main`.
+
+> Catatan Fase 5: source dan contract test sudah disiapkan, tetapi webhook tidak boleh diaktifkan sebelum GDC mengonfirmasi algoritme signature callback dan mekanisme replay protection secara tertulis. Verifikasi staging/provider, deployment migration, konfigurasi secret, dan evaluasi interval worker tetap merupakan pekerjaan operasional terpisah.
 
 > Checklist ini membedakan bukti source/test repository dari verifikasi runtime. Item notifikasi, monitoring, audit log, dan UAT staging/production tetap terbuka sampai ada bukti implementasi dan/atau observability yang sesuai.
 

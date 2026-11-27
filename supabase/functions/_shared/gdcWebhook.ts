@@ -4,8 +4,15 @@ export interface GdcQrisCallback {
   originalPartnerReferenceNo: string;
   originalReferenceNo: string;
   latestTransactionStatus: '00' | '06';
+  transactionStatusDesc: string;
   paidAmount: { value: string; currency: string };
-  additionalInfo: { paymentDate: string };
+  feeAmount: { value: string; currency: string };
+  additionalInfo: {
+    paymentDate: string;
+    paymentMethod: string;
+    transactionType: string;
+    remarks?: string;
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -24,18 +31,32 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
   } catch {
     return null;
   }
-  if (!isRecord(value) || !isRecord(value.paidAmount) || !isRecord(value.additionalInfo)) return null;
+  if (!isRecord(value) || !isRecord(value.paidAmount) || !isRecord(value.feeAmount) || !isRecord(value.additionalInfo)) return null;
   if (!isUuid(value.originalPartnerReferenceNo) || !isUuid(value.originalReferenceNo)) return null;
   if (value.latestTransactionStatus !== '00' && value.latestTransactionStatus !== '06') return null;
-  if (typeof value.paidAmount.value !== 'string' || typeof value.paidAmount.currency !== 'string') return null;
+  if (typeof value.transactionStatusDesc !== 'string' || value.transactionStatusDesc.trim().length === 0) return null;
+  if (typeof value.paidAmount.value !== 'string' || typeof value.paidAmount.currency !== 'string'
+    || typeof value.feeAmount.value !== 'string' || typeof value.feeAmount.currency !== 'string') return null;
   if (typeof value.additionalInfo.paymentDate !== 'string'
-    || !Number.isFinite(Date.parse(value.additionalInfo.paymentDate))) return null;
+    || !Number.isFinite(Date.parse(value.additionalInfo.paymentDate))
+    || typeof value.additionalInfo.paymentMethod !== 'string'
+    || value.additionalInfo.paymentMethod.trim().length === 0
+    || typeof value.additionalInfo.transactionType !== 'string'
+    || value.additionalInfo.transactionType.trim().length === 0
+    || (value.additionalInfo.remarks !== undefined && typeof value.additionalInfo.remarks !== 'string')) return null;
   return {
     originalPartnerReferenceNo: value.originalPartnerReferenceNo,
     originalReferenceNo: value.originalReferenceNo,
     latestTransactionStatus: value.latestTransactionStatus,
+    transactionStatusDesc: value.transactionStatusDesc,
     paidAmount: { value: value.paidAmount.value, currency: value.paidAmount.currency },
-    additionalInfo: { paymentDate: value.additionalInfo.paymentDate },
+    feeAmount: { value: value.feeAmount.value, currency: value.feeAmount.currency },
+    additionalInfo: {
+      paymentDate: value.additionalInfo.paymentDate,
+      paymentMethod: value.additionalInfo.paymentMethod,
+      transactionType: value.additionalInfo.transactionType,
+      ...(typeof value.additionalInfo.remarks === 'string' ? { remarks: value.additionalInfo.remarks } : {}),
+    },
   };
 }
 
