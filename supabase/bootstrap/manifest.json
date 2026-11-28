@@ -1889,6 +1889,14 @@
       ],
       "sha256": "2d13269cd799c39baccaee858f4d4ca16f094941371c320ddc1dd64780d43a3f",
       "bytes": 1793
+    },
+    {
+      "file": "204_20261128130000_auto_publish_provider_services.sql",
+      "source_files": [
+        "204_20261128130000_auto_publish_provider_services.sql"
+      ],
+      "sha256": "4d1dfbb57e7a51c444709a846acb614e97370a07b87ccb2973084afad17a32d7",
+      "bytes": 9979
     }
   ]
 }
