@@ -135,6 +135,8 @@ const AdminServiceCatalogDashboardPage = lazy(() => import("./pages/admin/AdminS
 const AdminVerifikatorWithdrawalsPage = lazy(() => import("./pages/admin/AdminVerifikatorWithdrawalsPage"));
 const AdminPOSPage = lazy(() => import("./pages/admin/AdminPOSPage"));
 const AdminRidesPage = lazy(() => import("./pages/admin/AdminRidesPage"));
+const AdminOjekDashboardPage = lazy(() => import("./pages/admin/AdminOjekDashboardPage"));
+const AdminOjekSettingsPage = lazy(() => import("./pages/admin/AdminOjekSettingsPage"));
 const AdminKomisiPage = lazy(() => import("./pages/admin/AdminKomisiPage"));
 const AdminAuditLogPage = lazy(() => import("./pages/admin/AdminAuditLogPage"));
 const AdminWhatsAppPage = lazy(() => import("./pages/admin/AdminWhatsAppPage"));
@@ -1095,9 +1097,19 @@ const App = () => (
                   <AdminAuditLogPage />
                 </ProtectedRoute>
               } />
+              <Route path="/admin/ojek-dashboard" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminOjekDashboardPage />
+                </ProtectedRoute>
+              } />
               <Route path="/admin/rides" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminRidesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/ojek-settings" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminOjekSettingsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/realtime" element={

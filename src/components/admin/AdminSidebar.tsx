@@ -141,10 +141,12 @@ export function AdminSidebar({
     },
     {
       label: 'Ojek',
-      description: 'Pantau perjalanan dan kelola pengendara',
+      description: 'Dashboard, perjalanan, pengendara, dan pengaturan operasional',
       items: [
-        { label: 'Dashboard Ojek', href: '/admin/rides', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Dashboard Ojek', href: '/admin/ojek-dashboard', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Perjalanan Ojek', href: '/admin/rides', icon: <Bike className="h-4 w-4" /> },
         { label: 'Pengendara Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
+        { label: 'Pengaturan Operasional', href: '/admin/ojek-settings', icon: <Settings className="h-4 w-4" /> },
       ],
     },
     {

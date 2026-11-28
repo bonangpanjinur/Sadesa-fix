@@ -405,6 +405,14 @@
       "title": "admin · couriers"
     },
     {
+      "path": "/admin/ojek-dashboard",
+      "title": "Dashboard Ojek"
+    },
+    {
+      "path": "/admin/ojek-settings",
+      "title": "Pengaturan Operasional Ojek"
+    },
+    {
       "path": "/admin/expeditions",
       "title": "admin · expeditions"
     },
