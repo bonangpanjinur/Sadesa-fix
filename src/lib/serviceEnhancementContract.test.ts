@@ -25,7 +25,7 @@ describe('service marketplace enhancement contract', () => {
     expect(migration).toContain('rental_end_at');
     expect(migration).toContain('rental_deposit');
     expect(migration).toContain('rental_late_fee_per_day');
-    expect(servicesPage).toContain('Lihat detail jasa');
+    expect(servicesPage).toContain('>Detail</Link>');
     expect(offeringDetailsPage).toContain("rpc('service_create_request_v4'");
     expect(offeringDetailsPage).toContain('Penyewaan belum tersedia');
     expect(requesterPage).toContain("request.service_type === 'RENTAL'");

@@ -78,8 +78,9 @@ describe('admin finance and operations navigation', () => {
   it('labels village booking totals as gross and does not expose courier account details or mutate balances', () => {
     expect(villageFinance).toContain('Nilai bruto booking berstatus PAID');
     expect(villageFinance).toContain('bukan pendapatan bersih maupun bukti pencairan');
-    expect(courierFinance).toContain('Nomor rekening tidak ditampilkan');
-    expect(courierFinance).not.toContain('account_reference');
+    expect(courierFinance).toContain('Saldo tertahan');
+    expect(courierFinance).toContain('payout ledger canonical');
+    expect(courierFinance).not.toContain('destination_account');
     expect(courierFinance).not.toContain(".update({ available_balance");
   });
 
