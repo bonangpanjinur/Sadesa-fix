@@ -25,6 +25,7 @@ import type { Tourism } from '@/types';
 import { VillageGuides } from '@/components/village/VillageGuides';
 import { VillageBumdesStores } from '@/components/village/VillageBumdesStores';
 import { TourismLocationPreview } from '@/components/village/TourismLocationPreview';
+import { getTourismCategoryMeta, getTourismCategorySlugs } from '@/lib/tourismCategories';
 
 function safeWebUrl(value?: string | null): string | null {
   const input = value?.trim();
@@ -289,6 +290,7 @@ export default function TourismDetail() {
     ? `https://www.google.com/maps/search/?api=1&query=${tourism.locationLat},${tourism.locationLng}`
     : null);
   const facilities = Array.isArray(tourism.facilities) ? tourism.facilities : [];
+  const categories = getTourismCategorySlugs(tourism);
   const hasViewCount = typeof tourism.viewCount === 'number' && Number.isFinite(tourism.viewCount);
   const villageName = tourism.villageName || 'Desa wisata';
   const villagePath = `/village/${villageName.toLowerCase().replace(/\s+/g, '-')}`;
@@ -346,6 +348,7 @@ export default function TourismDetail() {
               <span className="rounded-full border border-[#f5db9a] bg-[#f5db9a] px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#493b1b] shadow-sm">
                 Wisata desa
               </span>
+              {categories.map((category) => <span key={category} className="rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[10px] font-bold text-white backdrop-blur-sm">{getTourismCategoryMeta(category).label}</span>)}
               {hasViewCount && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-black/20 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm" aria-label={`${tourism.viewCount?.toLocaleString('id-ID')} kunjungan`}>
                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -417,6 +420,15 @@ export default function TourismDetail() {
               </section>
             )}
 
+            <section aria-labelledby="category-heading" className="rounded-[1.75rem] border border-[#f1e4bd] bg-[#fffaf0] p-5 sm:p-6">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#9b6c17]">Keunggulan desa</p>
+              <h2 id="category-heading" className="mt-1 text-lg font-extrabold text-[#18372a]">Pengalaman yang bisa dijelajahi</h2>
+              <p className="mt-2 text-sm leading-6 text-[#6f6347]">Satu desa bisa punya banyak cerita. Pilih pengalaman yang paling sesuai untuk kunjunganmu.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {categories.map((category) => <span key={category} className="rounded-full bg-white px-3 py-2 text-xs font-extrabold text-[#87651d] shadow-sm">{getTourismCategoryMeta(category).label}</span>)}
+              </div>
+            </section>
+
             <section aria-labelledby="location-heading" className="rounded-[1.75rem] border border-[#cce5dc] bg-[#eaf6f2] p-5 sm:p-6">
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#0b7549] shadow-sm">
@@ -455,7 +467,7 @@ export default function TourismDetail() {
               )}
             </section>
 
-            <VillageGuides villageId={villageId} compact />
+            <VillageGuides villageId={villageId} />
             <VillageBumdesStores villageId={villageId} compact />
           </div>
 
