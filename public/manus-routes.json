@@ -465,6 +465,22 @@
       "title": "admin · finance"
     },
     {
+      "path": "/admin/finance/merchants",
+      "title": "Keuangan Pedagang"
+    },
+    {
+      "path": "/admin/finance/villages",
+      "title": "Keuangan Desa"
+    },
+    {
+      "path": "/admin/finance/couriers",
+      "title": "Keuangan Ojek"
+    },
+    {
+      "path": "/admin/finance/services",
+      "title": "Keuangan Penyedia Jasa"
+    },
+    {
       "path": "/admin/services",
       "title": "admin · services"
     },

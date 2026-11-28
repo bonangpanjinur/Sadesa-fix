@@ -117,6 +117,9 @@ const AdminReferralCommissionsPage = lazy(() => import("./pages/admin/AdminRefer
 const AdminVerifikatorCommissionsPage = lazy(() => import("./pages/admin/AdminVerifikatorCommissionsPage"));
 const AdminVerifierCommercePage = lazy(() => import("./pages/admin/AdminVerifierCommercePage"));
 const AdminFinancePage = lazy(() => import("./pages/admin/AdminFinancePage"));
+const AdminVillageFinancePage = lazy(() => import("./pages/admin/AdminVillageFinancePage"));
+const AdminCourierFinancePage = lazy(() => import("./pages/admin/AdminCourierFinancePage"));
+const AdminServiceFinancePage = lazy(() => import("./pages/admin/AdminServiceFinancePage"));
 const AdminServicesPage = lazy(() => import("./pages/admin/AdminServicesPage"));
 const AdminServiceOperationsPage = lazy(() => import("./pages/admin/AdminServiceOperationsPage"));
 const AdminBannersPage = lazy(() => import("./pages/admin/AdminBannersPage"));
@@ -973,6 +976,26 @@ const App = () => (
               <Route path="/admin/finance" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminFinancePage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/finance/merchants" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminFinancePage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/finance/villages" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminVillageFinancePage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/finance/couriers" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminCourierFinancePage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/finance/services" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminServiceFinancePage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/services" element={

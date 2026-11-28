@@ -86,12 +86,15 @@ export function AdminSidebar({
   const [searchTerm, setSearchTerm] = useState('');
   const defaultOpenGroups: Record<string, boolean> = {
     Ringkasan: true,
-    'Operasional Marketplace': false,
+    Marketplace: false,
+    'Desa Wisata': false,
+    Ojek: false,
     'Layanan Jasa': false,
     'Tugas & Moderasi': false,
     Keuangan: false,
     'Growth & Komunikasi': false,
     Governance: false,
+    Pengaturan: false,
     Sistem: false,
   };
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
@@ -114,18 +117,30 @@ export function AdminSidebar({
       ],
     },
     {
-      label: 'Operasional Marketplace',
-      description: 'Pesanan, merchant, katalog, dan fulfillment',
+      label: 'Marketplace',
+      description: 'Pesanan, pedagang, katalog, dan fulfillment',
       items: [
         { label: 'Pesanan', href: '/admin/orders', icon: <Receipt className="h-4 w-4" />, badge: pendingOrders },
         { label: 'Pedagang', href: '/admin/merchants', icon: <Store className="h-4 w-4" />, badge: pendingMerchants },
         { label: 'Pengajuan QRIS', href: '/admin/qris-applications', icon: <QrCode className="h-4 w-4" /> },
-        { label: 'Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
-        { label: 'Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
         { label: 'Master Ekspedisi', href: '/admin/expeditions', icon: <Truck className="h-4 w-4" /> },
         { label: 'Kasir POS', href: '/admin/pos', icon: <Receipt className="h-4 w-4" /> },
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Toko & Komisi Referral', href: '/admin/verifier-commerce', icon: <Store className="h-4 w-4" /> },
+      ],
+    },
+    {
+      label: 'Desa Wisata',
+      description: 'Pengelolaan desa dan destinasi wisata',
+      items: [
+        { label: 'Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
+      ],
+    },
+    {
+      label: 'Ojek',
+      description: 'Pengelolaan mitra pengemudi',
+      items: [
+        { label: 'Pengemudi Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
       ],
     },
     {
@@ -156,8 +171,12 @@ export function AdminSidebar({
     },
     {
       label: 'Keuangan',
-      description: 'Komisi, wallet, payout, dan laporan uang',
+      description: 'Laporan keuangan per unit dan pengelolaan saldo',
       items: [
+        { label: 'Keuangan Pedagang', href: '/admin/finance/merchants', icon: <Store className="h-4 w-4" /> },
+        { label: 'Keuangan Desa', href: '/admin/finance/villages', icon: <MapPin className="h-4 w-4" /> },
+        { label: 'Keuangan Ojek', href: '/admin/finance/couriers', icon: <Bike className="h-4 w-4" /> },
+        { label: 'Keuangan Penyedia Jasa', href: '/admin/finance/services', icon: <Wrench className="h-4 w-4" /> },
         { label: 'Komisi Saldo Pedagang/Ojek', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
         { label: 'Pengaturan Komisi Merchant', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
         { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
@@ -165,8 +184,6 @@ export function AdminSidebar({
         { label: 'Komisi Platform', href: '/admin/komisi', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Komisi Verifikator', href: '/admin/verifikator-commissions', icon: <Percent className="h-4 w-4" />, badge: pendingVerifikatorWithdrawals },
         { label: 'Komisi Referral Merchant', href: '/admin/referral-commissions', icon: <DollarSign className="h-4 w-4" /> },
-        { label: 'Laporan Keuangan', href: '/admin/finance', icon: <DollarSign className="h-4 w-4" /> },
-        { label: 'Program Cashback', href: '/admin/cashback', icon: <Gift className="h-4 w-4" /> },
       ],
     },
     {
@@ -175,6 +192,7 @@ export function AdminSidebar({
       items: [
         { label: 'Banner Homepage', href: '/admin/banners', icon: <Image className="h-4 w-4" /> },
         { label: 'Promosi', href: '/admin/promotions', icon: <Megaphone className="h-4 w-4" /> },
+        { label: 'Program Cashback', href: '/admin/cashback', icon: <Gift className="h-4 w-4" /> },
         { label: 'Iklan Berbayar', href: '/admin/iklan', icon: <Megaphone className="h-4 w-4" /> },
         { label: 'Laporan Performa Iklan', href: '/admin/iklan/laporan', icon: <BarChart3 className="h-4 w-4" /> },
         { label: 'Analitik Pengunjung', href: '/admin/visitor-analytics', icon: <Activity className="h-4 w-4" /> },
@@ -213,7 +231,13 @@ export function AdminSidebar({
         { label: 'System Logs', href: '/admin/logs', icon: <FileText className="h-4 w-4" /> },
         { label: 'API Keys', href: '/admin/api-keys', icon: <Key className="h-4 w-4" /> },
         { label: 'WhatsApp', href: '/admin/whatsapp', icon: <MessageCircle className="h-4 w-4" /> },
-        { label: 'Pengaturan', href: '/admin/settings', icon: <Settings className="h-4 w-4" /> },
+      ],
+    },
+    {
+      label: 'Pengaturan',
+      description: 'Preferensi dan konfigurasi platform',
+      items: [
+        { label: 'Pengaturan Admin', href: '/admin/settings', icon: <Settings className="h-4 w-4" /> },
       ],
     },
   ], [
