@@ -97,8 +97,8 @@ export default function RideBookingPage() {
   const fetchDrivers = useCallback(async () => {
     setDriversLoading(true);
     try {
-      const { data } = await supabase.from('public_couriers').select('id, current_lat_approx, current_lng_approx, is_available, status')
-        .eq('is_available', true).eq('status', 'ACTIVE')
+      const { data } = await supabase.from('public_couriers').select('id, current_lat_approx, current_lng_approx, is_available, status, is_online')
+        .eq('is_online', true).eq('is_available', true).eq('status', 'ACTIVE')
         .not('current_lat_approx', 'is', null).not('current_lng_approx', 'is', null);
       setDrivers(data?.flatMap(d => (
         d.id && d.current_lat_approx != null && d.current_lng_approx != null

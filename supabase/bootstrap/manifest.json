@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 416,
-  "bundle_count": 216,
+  "migration_count": 423,
+  "bundle_count": 217,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1937,6 +1937,14 @@
       ],
       "sha256": "aa79cf33a4ce2a2c32737aac7b64853174a6b84df53061d9163ae86da359f996",
       "bytes": 25400
+    },
+    {
+      "file": "208_20261128220000_courier_presence_view.sql",
+      "source_files": [
+        "208_20261128220000_courier_presence_view.sql"
+      ],
+      "sha256": "76d0ce426239cfa15ea0f163e1d44c6d4299ecf88e6e2ec4d91cf80e25890030",
+      "bytes": 7375
     }
   ]
 }

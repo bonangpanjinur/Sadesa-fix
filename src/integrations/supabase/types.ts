@@ -3689,8 +3689,11 @@ export type Database = {
         Row: {
           current_lat_approx: number | null
           current_lng_approx: number | null
+          first_name: string | null
           id: string | null
           is_available: boolean | null
+          is_online: boolean | null
+          last_location_update: string | null
           name: string | null
           phone_masked: string | null
           photo_url: string | null
@@ -3701,8 +3704,11 @@ export type Database = {
         Insert: {
           current_lat_approx?: never
           current_lng_approx?: never
+          first_name?: never
           id?: string | null
           is_available?: boolean | null
+          is_online?: never
+          last_location_update?: string | null
           name?: string | null
           phone_masked?: never
           photo_url?: string | null
@@ -3713,8 +3719,11 @@ export type Database = {
         Update: {
           current_lat_approx?: never
           current_lng_approx?: never
+          first_name?: never
           id?: string | null
           is_available?: boolean | null
+          is_online?: never
+          last_location_update?: string | null
           name?: string | null
           phone_masked?: never
           photo_url?: string | null

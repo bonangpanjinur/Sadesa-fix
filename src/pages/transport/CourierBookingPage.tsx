@@ -157,7 +157,8 @@ export default function CourierBookingPage() {
     if (showLoading) setDriversLoading(true);
     const { data, error } = await supabase
       .from('public_couriers')
-      .select('id, current_lat_approx, current_lng_approx, is_available, status')
+      .select('id, current_lat_approx, current_lng_approx, is_available, status, is_online')
+      .eq('is_online', true)
       .eq('is_available', true)
       .eq('status', 'ACTIVE')
       .not('current_lat_approx', 'is', null)

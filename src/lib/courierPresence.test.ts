@@ -8,6 +8,10 @@ describe('courier presence', () => {
     expect(isCourierOnline(true, '2026-11-26T03:59:30.000Z', now)).toBe(true);
   });
 
+  it('keeps an unavailable courier offline even with a fresh GPS heartbeat', () => {
+    expect(isCourierOnline(false, '2026-11-26T03:59:30.000Z', now)).toBe(false);
+  });
+
   it('excludes a courier whose app stopped sending heartbeats', () => {
     expect(isCourierOnline(true, '2026-11-26T03:57:00.000Z', now)).toBe(false);
   });
