@@ -94,6 +94,7 @@ const AdminMerchantsPage = lazy(() => import("./pages/admin/AdminMerchantsPage")
 const AdminServiceProvidersPage = lazy(() => import("./pages/admin/AdminServiceProvidersPage"));
 const AdminQrisApplicationsPage = lazy(() => import("./pages/admin/AdminQrisApplicationsPage"));
 const AdminVillagesPage = lazy(() => import("./pages/admin/AdminVillagesPage"));
+const AdminVillageTourismDashboardPage = lazy(() => import("./pages/admin/AdminVillageTourismDashboardPage"));
 const AdminVillageDetailPage = lazy(() => import("./pages/admin/AdminVillageDetailPage"));
 const AdminCouriersPage = lazy(() => import("./pages/admin/AdminCouriersPage"));
 const AdminPromotionsPage = lazy(() => import("./pages/admin/AdminPromotionsPage"));
@@ -863,9 +864,19 @@ const App = () => (
                   <AdminMerchantDetailPage />
                 </ProtectedRoute>
               } />
+              <Route path="/admin/village-dashboard" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminVillageTourismDashboardPage />
+                </ProtectedRoute>
+              } />
               <Route path="/admin/villages" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminVillagesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/tourism" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <DesaTourismPage adminMode />
                 </ProtectedRoute>
               } />
               <Route path="/admin/villages/:id" element={

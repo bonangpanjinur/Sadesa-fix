@@ -20,7 +20,13 @@ describe('admin finance and operations navigation', () => {
       expect(router).toContain(`path="${path}"`);
       expect(routesManifest.routes.some((route) => route.path === path)).toBe(true);
     }
-    expect(sidebar).toContain("{ label: 'Dashboard Desa Wisata', href: '/admin/villages'");
+    expect(sidebar).toContain("{ label: 'Dashboard Desa Wisata', href: '/admin/village-dashboard'");
+    expect(sidebar).toContain("{ label: 'Kelola Desa', href: '/admin/villages'");
+    expect(sidebar).toContain("{ label: 'Kelola Wisata', href: '/admin/tourism'");
+    for (const path of ['/admin/village-dashboard', '/admin/tourism']) {
+      expect(router).toContain(`path="${path}"`);
+      expect(routesManifest.routes.some((route) => route.path === path)).toBe(true);
+    }
     expect(sidebar).toContain("{ label: 'Dashboard Ojek', href: '/admin/rides'");
     expect(sidebar).toContain("{ label: 'Pengendara Ojek', href: '/admin/couriers'");
     expect(sidebar).toContain('pemandu per desa');
@@ -45,6 +51,15 @@ describe('admin finance and operations navigation', () => {
 
   it('keeps the legacy finance route and protects each dedicated route for admins', () => {
     expect(router).toContain('path="/admin/finance"');
+    for (const [path, page] of [
+      ['/admin/village-dashboard', '<AdminVillageTourismDashboardPage />'],
+      ['/admin/tourism', '<DesaTourismPage adminMode />'],
+    ]) {
+      const start = router.indexOf(`path="${path}"`);
+      const route = router.slice(start, router.indexOf('/>', start) + 2);
+      expect(route).toContain("<ProtectedRoute allowedRoles={['admin']}>");
+      expect(route).toContain(page);
+    }
     for (const [path, page] of [
       ['/admin/finance/merchants', '<AdminFinancePage />'],
       ['/admin/finance/villages', '<AdminVillageFinancePage />'],

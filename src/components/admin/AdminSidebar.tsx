@@ -21,6 +21,7 @@ import {
   MessageCircle,
   MapPin,
   Megaphone,
+  Mountain,
   Percent,
   Receipt,
   QrCode,
@@ -133,7 +134,9 @@ export function AdminSidebar({
       label: 'Desa Wisata',
       description: 'Dashboard desa, destinasi, dan informasi pemandu per desa',
       items: [
-        { label: 'Dashboard Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
+        { label: 'Dashboard Desa Wisata', href: '/admin/village-dashboard', icon: <BarChart3 className="h-4 w-4" /> },
+        { label: 'Kelola Desa', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
+        { label: 'Kelola Wisata', href: '/admin/tourism', icon: <Mountain className="h-4 w-4" /> },
       ],
     },
     {

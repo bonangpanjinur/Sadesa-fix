@@ -389,6 +389,14 @@
       "title": "admin · villages"
     },
     {
+      "path": "/admin/village-dashboard",
+      "title": "Dashboard Desa Wisata"
+    },
+    {
+      "path": "/admin/tourism",
+      "title": "Kelola Wisata"
+    },
+    {
       "path": "/admin/villages/:id",
       "title": "admin · villages · id"
     },

@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react';
 import { Mountain, Plus, Edit, MoreHorizontal, ImageIcon, Eye, LocateFixed, Loader2 } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
+import { AdminLayout } from '@/components/admin/AdminLayout';
+import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -23,6 +25,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface TourismRow {
   id: string;
@@ -68,9 +71,10 @@ const defaultForm: TourismForm = {
 
 const defaultFilters: TourismFilterOptions = { status: 'all', facility: null };
 
-export default function DesaTourismPage() {
+export default function DesaTourismPage({ adminMode = false }: { adminMode?: boolean }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const [selectedVillageId, setSelectedVillageId] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTourism, setEditingTourism] = useState<TourismRow | null>(null);
   const [form, setForm] = useState<TourismForm>(defaultForm);
@@ -138,8 +142,18 @@ export default function DesaTourismPage() {
     );
   };
 
-  // Fetch village id
-  const { data: villageId } = useQuery<string | null>({
+  const adminVillagesQuery = useQuery<Array<{ id: string; name: string }>>({
+    queryKey: ['admin-tourism-villages'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('villages').select('id,name').order('name').limit(2000);
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: adminMode,
+    staleTime: 300_000,
+  });
+  // Fetch the current village id for the village-operator experience.
+  const villageQuery = useQuery<string | null>({
     queryKey: ['desa-village-id', user?.id],
     queryFn: async () => {
       const { data: userVillage } = await supabase
@@ -156,9 +170,10 @@ export default function DesaTourismPage() {
         .maybeSingle();
       return directVillage?.id ?? null;
     },
-    enabled: !!user,
+    enabled: !!user && !adminMode,
     staleTime: 300_000,
   });
+  const villageId = adminMode ? (selectedVillageId || null) : (villageQuery.data ?? null);
 
   const { data: villageAddress } = useQuery<VillageAddress | null>({
     queryKey: ['desa-tourism-address', villageId],
@@ -324,7 +339,7 @@ export default function DesaTourismPage() {
     },
     {
       key: 'view_count',
-      header: 'Views',
+      header: 'Kunjungan kumulatif',
       render: (item: TourismRow) => (
         <div className="flex items-center gap-1 text-muted-foreground">
           <Eye className="h-4 w-4" /><span>{item.view_count}</span>
@@ -361,8 +376,30 @@ export default function DesaTourismPage() {
     },
   ];
 
+  const PageLayout = adminMode ? AdminLayout : DesaLayout;
   return (
-    <DesaLayout title="Wisata" subtitle="Kelola destinasi wisata desa">
+    <PageLayout title={adminMode ? 'Kelola Wisata' : 'Wisata'} subtitle={adminMode ? 'Pilih desa untuk mengelola destinasi wisata' : 'Kelola destinasi wisata desa'}>
+      {adminMode && <div className="mb-4 rounded-xl border bg-card p-4">
+        <label htmlFor="admin-tourism-village" className="mb-2 block text-sm font-medium">Desa wisata</label>
+        <Select value={selectedVillageId} onValueChange={(value) => {
+          setDialogOpen(false);
+          setEditingTourism(null);
+          setForm(defaultForm);
+          setSelectedVillageId(value);
+        }}>
+          <SelectTrigger id="admin-tourism-village" className="max-w-md"><SelectValue placeholder={adminVillagesQuery.isLoading ? 'Memuat daftar desa...' : 'Pilih desa wisata'} /></SelectTrigger>
+          <SelectContent>{(adminVillagesQuery.data || []).map((village) => <SelectItem key={village.id} value={village.id}>{village.name}</SelectItem>)}</SelectContent>
+        </Select>
+        {adminVillagesQuery.isError && <p className="mt-2 text-sm text-destructive">Daftar desa gagal dimuat. Periksa akses admin lalu muat ulang.</p>}
+      </div>}
+      {adminMode && !villageId && (adminVillagesQuery.isLoading
+        ? <AdminStatePanel type="loading" title="Memuat daftar desa" description="Mengambil desa wisata yang tersedia untuk dikelola." />
+        : adminVillagesQuery.isError
+          ? <AdminStatePanel type="error" title="Desa wisata belum dapat dimuat" description="Periksa sesi admin dan kebijakan akses database." actionLabel="Coba lagi" onAction={() => void adminVillagesQuery.refetch()} />
+          : (adminVillagesQuery.data || []).length === 0
+            ? <AdminStatePanel type="empty" title="Belum ada desa wisata" description="Tambahkan atau setujui desa terlebih dahulu pada menu Kelola Desa." />
+            : <AdminStatePanel type="empty" title="Pilih desa wisata" description="Pilih desa pada daftar di atas untuk melihat dan mengelola destinasi." />)}
+      {(!adminMode || Boolean(villageId)) && <>
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Mountain className="h-5 w-5 text-primary" />
@@ -539,6 +576,7 @@ export default function DesaTourismPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </DesaLayout>
+      </>}
+    </PageLayout>
   );
 }
