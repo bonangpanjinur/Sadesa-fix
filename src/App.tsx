@@ -110,6 +110,7 @@ const AdminDisputeCenterPage = lazy(() => import("./pages/admin/AdminDisputeCent
 const AdminServiceDisputesPage = lazy(() => import("./pages/admin/AdminServiceDisputesPage"));
 const AdminLogsPage = lazy(() => import("./pages/admin/AdminLogsPage"));
 const AdminWithdrawalsPage = lazy(() => import("./pages/admin/AdminWithdrawalsPage"));
+const AdminPaymentHistoryPage = lazy(() => import("./pages/admin/AdminPaymentHistoryPage"));
 const AdminHalalManagementPage = lazy(() => import("./pages/admin/AdminHalalManagementPage"));
 const AdminHalalRegulationPage = lazy(() => import("./pages/admin/AdminHalalRegulationPage"));
 const AdminWalletCommissionPage = lazy(() => import("./pages/admin/AdminWalletCommissionPage"));
@@ -954,6 +955,11 @@ const App = () => (
               <Route path="/admin/logs" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminLogsPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/payment-history" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminPaymentHistoryPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/withdrawals" element={

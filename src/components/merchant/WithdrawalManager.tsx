@@ -38,7 +38,8 @@ interface PayoutWithdrawal {
 }
 
 interface WithdrawalManagerProps {
-  merchantId: string;
+  ownerId: string;
+  ownerType?: 'MERCHANT' | 'COURIER';
 }
 
 const E_WALLETS = ['Dana', 'OVO', 'GoPay', 'ShopeePay'];
@@ -64,7 +65,7 @@ function formatError(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
-export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
+export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: WithdrawalManagerProps) {
   const [summary, setSummary] = useState<PayoutSummary>({ available_rupiah: 0, held_rupiah: 0, paid_rupiah: 0 });
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
   const [loading, setLoading] = useState(true);
@@ -87,7 +88,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
         supabase.rpc('get_my_payout_summary'),
         supabase.from('payout_withdrawals')
           .select('id,principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,status,destination_type,destination_provider,destination_account,destination_name,admin_note,transfer_reference,created_at,paid_at')
-          .eq('merchant_id', merchantId)
+          .eq(ownerType === 'MERCHANT' ? 'merchant_id' : 'courier_id', ownerId)
           .order('created_at', { ascending: false }),
       ]);
       if (summaryError) throw summaryError;
@@ -105,7 +106,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
     } finally {
       setLoading(false);
     }
-  }, [merchantId]);
+  }, [ownerId, ownerType]);
 
   useEffect(() => {
     void fetchData();
@@ -131,13 +132,15 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
   }, []);
 
   const destinationType = E_WALLETS.includes(provider) ? 'E_WALLET' : 'BANK';
+  const feeAmount = 3000;
+  const totalDebit = amount + feeAmount;
 
   const submitWithdrawal = async () => {
     if (!Number.isInteger(amount) || amount < MINIMUM_WITHDRAWAL) {
       toast.error('Minimal penarikan Rp 10.000');
       return;
     }
-    if (amount > summary.available_rupiah) {
+    if (totalDebit > summary.available_rupiah) {
       toast.error('Saldo payout tersedia tidak mencukupi');
       return;
     }
@@ -154,7 +157,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
         p_destination_provider: provider,
         p_destination_account: accountNumber.trim(),
         p_destination_name: accountHolder.trim(),
-        p_idempotency_key: `merchant-${merchantId}-${crypto.randomUUID()}`,
+        p_idempotency_key: `${ownerType.toLowerCase()}-${ownerId}-${crypto.randomUUID()}`,
       });
       if (error) throw error;
 
@@ -189,7 +192,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
     <>
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <div><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Payout Earnings</CardTitle><p className="mt-1 text-sm text-muted-foreground">Pendapatan merchant dari ledger payout, terpisah dari Commission Wallet.</p></div>
+          <div><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Payout Earnings</CardTitle><p className="mt-1 text-sm text-muted-foreground">Pendapatan {ownerType === 'COURIER' ? 'kurir' : 'merchant'} dari ledger payout canonical, terpisah dari saldo legacy.</p></div>
           <Button variant="outline" size="icon" onClick={() => void fetchData()} aria-label="Muat ulang payout"><RefreshCw className="h-4 w-4" /></Button>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -200,7 +203,7 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
             <div className="rounded-lg border border-info/30 bg-info/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Sudah dibayar</p><p className="text-xl font-bold text-info">{formatPrice(summary.paid_rupiah)}</p></div>
           </div>
 
-          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={summary.available_rupiah < MINIMUM_WITHDRAWAL}>
+          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={summary.available_rupiah < MINIMUM_WITHDRAWAL + feeAmount}>
             <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout
           </Button>
 
@@ -230,12 +233,12 @@ export function WithdrawalManager({ merchantId }: WithdrawalManagerProps) {
           <DialogHeader><DialogTitle>Ajukan Payout Earnings</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
-            <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={MINIMUM_WITHDRAWAL} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Minimal Rp 10.000. Nominal akan di-hold oleh server saat request dibuat.</p></div>
+            <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={MINIMUM_WITHDRAWAL} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Penerima menerima {formatPrice(amount || 0)}. Fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Saldo di-hold oleh server saat request dibuat.</p></div>
             <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={setProvider} disabled={banksLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank GDC</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil langsung dari GDC. Kode bank disimpan dan dikirim ke provider; inquiry rekening dilakukan sebelum transfer.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
             <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div>
             <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} /></div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setShowDialog(false)}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || amount < MINIMUM_WITHDRAWAL || amount > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setShowDialog(false)}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || amount < MINIMUM_WITHDRAWAL || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </>

@@ -21,7 +21,7 @@ export default function MerchantWithdrawalPage() {
 
   return (
     <MerchantLayout title="Payout Earnings" subtitle="Tarik pendapatan merchant dari payout ledger">
-      <WithdrawalManager merchantId={merchantId} />
+      <WithdrawalManager ownerId={merchantId} ownerType="MERCHANT" />
     </MerchantLayout>
   );
 }
