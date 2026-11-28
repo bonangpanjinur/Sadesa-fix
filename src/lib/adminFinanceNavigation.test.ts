@@ -27,8 +27,10 @@ describe('admin finance and operations navigation', () => {
       expect(router).toContain(`path="${path}"`);
       expect(routesManifest.routes.some((route) => route.path === path)).toBe(true);
     }
-    expect(sidebar).toContain("{ label: 'Dashboard Ojek', href: '/admin/rides'");
+    expect(sidebar).toContain("{ label: 'Dashboard Ojek', href: '/admin/ojek-dashboard'");
     expect(sidebar).toContain("{ label: 'Pengendara Ojek', href: '/admin/couriers'");
+    expect(router).toContain('path="/admin/ojek-dashboard"');
+    expect(routesManifest.routes.some((route) => route.path === '/admin/ojek-dashboard')).toBe(true);
     expect(sidebar).toContain('pemandu per desa');
     expect(sidebar).toContain("href: '/admin/finance/merchants'");
     expect(sidebar).toContain("href: '/admin/finance/services'");
