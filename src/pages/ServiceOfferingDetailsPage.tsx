@@ -20,6 +20,7 @@ type Unit = 'PER_HOUR' | 'PER_DAY' | 'PER_PROJECT' | 'PER_COMPLETION';
 type Category = { id: string; name: string; slug: string };
 type Provider = { id: string; provider_id: string; provider_name: string; headline: string; bio: string | null; village: string | null; address: string | null; google_maps_url: string | null; rating: number | null; review_count: number | null; is_verified: true };
 type Listing = { id: string; profile_id: string; title: string; description: string; pricing_unit: Unit; min_price: number; minimum_quantity: number; estimated_duration_minutes: number | null; service_area: string | null; subcategory_id: string; service_subcategories: { id: string; name: string; category_id: string; service_categories: Category } | null; service_profiles: Provider };
+type LegacyProvider = { id: string; provider_name: string; headline: string; village: string | null };
 type RequestForm = { title: string; description: string; location: string; budget: string; quantity: string; workStartTime: string; workStartDate: string; workEndDate: string; workScope: string; workDeliverables: string; estimatedCompletionDate: string; acceptanceCriteria: string };
 const emptyRequest: RequestForm = { title: '', description: '', location: '', budget: '', quantity: '', workStartTime: '', workStartDate: '', workEndDate: '', workScope: '', workDeliverables: '', estimatedCompletionDate: '', acceptanceCriteria: '' };
 const unitLabel: Record<Unit, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'penyelesaian' };
@@ -57,6 +58,21 @@ export default function ServiceOfferingDetailsPage() {
       if (!provider) return null;
       return { ...offering, service_profiles: { ...provider, is_verified: true } } as Listing;
     },
+  });
+  const { data: legacyProvider, isLoading: isLegacyProviderLoading } = useQuery<LegacyProvider | null>({
+    queryKey: ['service-offering-legacy-profile', listingId],
+    enabled: Boolean(listingId) && !isLoading && !isError && !listing,
+    queryFn: async () => {
+      // Older provider cards linked to /services/:profileId. Keep those links
+      // useful instead of reporting a valid provider profile as a missing listing.
+      const { data, error } = await db.from('service_provider_directory')
+        .select('id,provider_name,headline,village')
+        .eq('id', listingId!)
+        .maybeSingle();
+      if (error) throw error;
+      return data as LegacyProvider | null;
+    },
+    staleTime: 60000,
   });
 
   const requestIntent = searchParams.get('action') === 'request';
@@ -153,7 +169,7 @@ export default function ServiceOfferingDetailsPage() {
     <Header />
     <main className="mx-auto max-w-4xl px-3 py-5 sm:px-6 sm:py-8">
       <Button asChild variant="ghost" className="mb-4 rounded-full"><Link to="/services"><ArrowLeft className="mr-2 h-4 w-4" />Kembali ke direktori</Link></Button>
-      {isLoading ? <Card className="rounded-3xl"><CardContent className="p-10 text-center text-sm text-muted-foreground">Memuat detail jasa...</CardContent></Card> : isError ? <Card className="rounded-3xl"><CardContent className="p-10 text-center"><h1 className="font-heading text-xl font-bold">Detail jasa belum dapat dimuat</h1><p className="mt-2 text-sm text-muted-foreground">Periksa koneksi lalu coba lagi.</p></CardContent></Card> : !listing ? <Card className="rounded-3xl"><CardContent className="p-10 text-center"><h1 className="font-heading text-xl font-bold">Listing tidak tersedia</h1><p className="mt-2 text-sm text-muted-foreground">Listing mungkin belum diverifikasi atau sudah tidak ditayangkan.</p><Button asChild className="mt-4 rounded-full"><Link to="/services">Jelajahi jasa lain</Link></Button></CardContent></Card> : <>
+      {isLoading ? <Card className="rounded-3xl"><CardContent className="p-10 text-center text-sm text-muted-foreground">Memuat detail jasa...</CardContent></Card> : isError ? <Card className="rounded-3xl"><CardContent className="p-10 text-center"><h1 className="font-heading text-xl font-bold">Detail jasa belum dapat dimuat</h1><p className="mt-2 text-sm text-muted-foreground">Periksa koneksi lalu coba lagi.</p></CardContent></Card> : !listing && isLegacyProviderLoading ? <Card className="rounded-3xl"><CardContent className="p-10 text-center text-sm text-muted-foreground">Memeriksa profil penyedia...</CardContent></Card> : !listing && legacyProvider ? <Card className="rounded-3xl border-amber-200"><CardContent className="p-8 text-center sm:p-10"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-50 text-amber-800"><Wrench className="h-7 w-7" /></div><h1 className="mt-4 font-heading text-xl font-bold">Ini adalah profil penyedia jasa</h1><p className="mt-2 text-sm leading-relaxed text-muted-foreground">Tautan ini berasal dari format lama berbasis profil. Buka profil <strong className="text-foreground">{legacyProvider.provider_name}</strong> untuk melihat dan memilih jasa yang aktif.</p><p className="mt-1 text-xs text-muted-foreground">{legacyProvider.headline}{legacyProvider.village ? ` · ${legacyProvider.village}` : ''}</p><Button asChild className="mt-5 rounded-full bg-emerald-700 hover:bg-emerald-800"><Link to={`/services/providers/${legacyProvider.id}`}>Lihat jasa penyedia</Link></Button><div><Button asChild variant="ghost" className="mt-2 rounded-full"><Link to="/services">Kembali ke direktori</Link></Button></div></CardContent></Card> : !listing ? <Card className="rounded-3xl"><CardContent className="p-10 text-center"><h1 className="font-heading text-xl font-bold">Listing tidak tersedia</h1><p className="mt-2 text-sm text-muted-foreground">Listing mungkin belum diverifikasi atau sudah tidak ditayangkan.</p><Button asChild className="mt-4 rounded-full"><Link to="/services">Jelajahi jasa lain</Link></Button></CardContent></Card> : <>
         <Card className="overflow-hidden rounded-3xl border-emerald-100">
           <div className="bg-[linear-gradient(135deg,#12372a,#1f6a4d_60%,#e2a83b)] px-5 py-7 text-white sm:px-8"><p className="text-xs font-bold uppercase tracking-[0.18em] text-amber-200">{listing.service_subcategories?.service_categories.name} · {listing.service_subcategories?.name}</p><h1 className="mt-2 font-heading text-2xl font-black sm:text-4xl">{listing.title}</h1><div className="mt-4 flex flex-wrap gap-2"><Badge className="border-white/20 bg-white/15 text-white">{`Tarif per ${unitLabel[listing.pricing_unit]}`}</Badge>{listing.service_profiles.is_verified && <Badge className="border-white/20 bg-white/15 text-white"><ShieldCheck className="mr-1 h-3.5 w-3.5" />Provider terverifikasi</Badge>}</div></div>
           <CardContent className="grid gap-7 p-5 sm:grid-cols-[1fr_280px] sm:p-8">
