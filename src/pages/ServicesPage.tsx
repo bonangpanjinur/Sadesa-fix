@@ -540,20 +540,36 @@ export default function ServicesPage() {
               </div>
               <Badge variant="secondary" className="rounded-full">{visibleDirectoryProviders.length} profil</Badge>
             </div>
-            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
               {visibleDirectoryProviders.slice(0, 4).map((provider) => (
-                <Card key={provider.id} className="rounded-2xl border-border/70 bg-white">
-                  <CardContent className="flex items-center gap-3 p-4">
-                    <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-heading text-lg font-extrabold text-emerald-800">
-                      {provider.provider_name.slice(0, 1).toUpperCase()}
+                <Card key={provider.id} className="group overflow-hidden rounded-3xl border-emerald-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-lg">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="relative flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-emerald-100 via-emerald-50 to-amber-50 font-heading text-xl font-black text-emerald-800 ring-1 ring-emerald-100">
+                          {provider.provider_name.slice(0, 1).toUpperCase()}
+                          <span className="absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-emerald-600 text-white" aria-label="Provider terverifikasi">
+                            <ShieldCheck className="h-3 w-3" />
+                          </span>
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-700">Penyedia lokal</p>
+                          <h3 className="truncate font-heading text-lg font-black text-foreground">{provider.provider_name}</h3>
+                        </div>
+                      </div>
+                      <Badge variant="secondary" className="shrink-0 rounded-full border border-emerald-100 bg-emerald-50 text-[10px] font-bold text-emerald-800">Terverifikasi</Badge>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{provider.provider_name}</p>
-                      <p className="truncate text-sm text-muted-foreground">{provider.headline || 'Penyedia jasa lokal'}</p>
-                      <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><MapPin className="h-3 w-3 shrink-0" />{provider.village || provider.address || 'Lokasi belum tersedia'}<span className="mx-1">·</span><Star className="h-3 w-3 fill-amber-400 text-amber-400" />{provider.review_count ? Number(provider.rating || 0).toFixed(1) : 'Baru'}</p>
+
+                    <div className="mt-4 rounded-2xl bg-slate-50/80 p-3">
+                      <p className="line-clamp-2 min-h-10 font-semibold leading-5 text-foreground">{provider.headline || 'Penyedia jasa lokal siap membantu kebutuhan Anda'}</p>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span className="flex min-w-0 items-center gap-1"><MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-700" /><span className="truncate">{provider.village || provider.address || 'Lokasi belum tersedia'}</span></span>
+                        <span className="flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /><b className="text-foreground">{provider.review_count ? Number(provider.rating || 0).toFixed(1) : 'Baru'}</b>{provider.review_count ? ` · ${provider.review_count} ulasan` : ' · belum ada ulasan'}</span>
+                      </div>
                     </div>
-                    <Button asChild variant="outline" size="sm" className="shrink-0 rounded-full border-emerald-200">
-                      <Link to={`/services/providers/${provider.id}`}>Lihat profil</Link>
+
+                    <Button asChild className="mt-4 min-h-11 w-full rounded-full bg-emerald-700 font-bold shadow-sm transition-colors group-hover:bg-emerald-800">
+                      <Link to={`/services/providers/${provider.id}`}>Lihat profil penyedia <span aria-hidden="true" className="ml-1">→</span></Link>
                     </Button>
                   </CardContent>
                 </Card>
