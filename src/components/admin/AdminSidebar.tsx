@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import {
   Activity,
@@ -85,27 +85,7 @@ export function AdminSidebar({
 }: AdminSidebarProps) {
   const location = useLocation();
   const [searchTerm, setSearchTerm] = useState('');
-  const defaultOpenGroups: Record<string, boolean> = {
-    Ringkasan: true,
-    Marketplace: false,
-    'Desa Wisata': false,
-    Ojek: false,
-    'Layanan Jasa': false,
-    'Tugas & Moderasi': false,
-    Keuangan: false,
-    'Growth & Komunikasi': false,
-    Governance: false,
-    Pengaturan: false,
-    Sistem: false,
-  };
-  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>(() => {
-    try {
-      const saved = window.localStorage.getItem('sadesa-admin-sidebar-groups');
-      return saved ? { ...defaultOpenGroups, ...JSON.parse(saved) } : defaultOpenGroups;
-    } catch {
-      return defaultOpenGroups;
-    }
-  });
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
   const groups: SidebarGroup[] = useMemo(() => [
     {
@@ -254,16 +234,6 @@ export function AdminSidebar({
     pendingWithdrawals,
   ]);
 
-  useEffect(() => {
-    const activeGroup = groups.find((group) => group.items.some((item) => isActivePath(location.pathname, item.href)));
-    if (!activeGroup) return;
-    setOpenGroups((current) => current[activeGroup.label] ? current : { ...current, [activeGroup.label]: true });
-  }, [location.pathname, groups]);
-
-  useEffect(() => {
-    window.localStorage.setItem('sadesa-admin-sidebar-groups', JSON.stringify(openGroups));
-  }, [openGroups]);
-
   const normalizedSearch = searchTerm.trim().toLowerCase();
   const visibleGroups = groups
     .map((group) => ({
@@ -277,8 +247,8 @@ export function AdminSidebar({
   const pendingCount = pendingMerchants + pendingVillages + pendingCouriers + pendingOrders + pendingRefunds + pendingWithdrawals + pendingVerifikatorWithdrawals;
   const isActive = (href: string) => isActivePath(location.pathname, href);
 
-  const toggleGroup = (label: string) => {
-    setOpenGroups((current) => ({ ...current, [label]: !current[label] }));
+  const toggleGroup = (label: string, currentlyOpen: boolean) => {
+    setOpenGroups((current) => ({ ...current, [label]: !currentlyOpen }));
   };
 
   return (
@@ -323,47 +293,61 @@ export function AdminSidebar({
 
       <nav className="min-h-0 flex-1 p-2 sm:p-3 space-y-2 overflow-y-auto overscroll-contain scrollbar-subtle" aria-label="Navigasi admin">
         {visibleGroups.map((group) => {
-          const groupOpen = normalizedSearch.length > 0 || openGroups[group.label] === true;
+          const groupOpen = openGroups[group.label] ?? normalizedSearch.length > 0;
+          const containsActiveItem = group.items.some((item) => isActive(item.href));
+          const groupContentId = `admin-sidebar-${group.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
           return (
             <section key={group.label}>
               <button
                 type="button"
-                onClick={() => toggleGroup(group.label)}
+                onClick={() => toggleGroup(group.label, groupOpen)}
                 className="w-full flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-left hover:bg-secondary/70 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
                 aria-expanded={groupOpen}
+                aria-controls={groupContentId}
+                aria-current={containsActiveItem ? 'location' : undefined}
               >
-                <span className="min-w-0"><span className="block text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">{group.label}</span>{groupOpen && group.description && <span className="mt-0.5 block truncate text-[10px] font-normal normal-case tracking-normal text-muted-foreground/70">{group.description}</span>}</span>
-                <span className="flex shrink-0 items-center gap-2">{group.items.some((item) => item.badge && item.badge > 0) && <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Ada tugas menunggu" />}<ChevronDown className={cn('h-3.5 w-3.5 transition-transform', groupOpen && 'rotate-180')} /></span>
+                <span className="min-w-0"><span className={cn('block text-[10px] font-semibold uppercase tracking-wider', containsActiveItem ? 'text-primary' : 'text-muted-foreground')}>{group.label}</span>{groupOpen && group.description && <span className="mt-0.5 block truncate text-[10px] font-normal normal-case tracking-normal text-muted-foreground/70">{group.description}</span>}</span>
+                <span className="flex shrink-0 items-center gap-2">{group.items.some((item) => item.badge && item.badge > 0) && <span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-label="Ada tugas menunggu" />}{containsActiveItem && !groupOpen && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-hidden="true" />}<ChevronDown className={cn('h-3.5 w-3.5 transition-transform duration-300 ease-out motion-reduce:transition-none', groupOpen && 'rotate-180')} /></span>
               </button>
-              {groupOpen && (
-                <div className="space-y-0.5">
-                  {group.items.map((item) => {
-                    const active = isActive(item.href);
-                    return (
-                      <Link
-                        key={item.href}
-                        to={item.href}
-                        onClick={onClose}
-                        aria-current={active ? 'page' : undefined}
-                        className={cn(
-                          'flex items-center justify-between px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors group',
-                          active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
-                        )}
-                      >
-                        <span className="flex items-center gap-2 sm:gap-3 min-w-0">
-                          <span className="flex-shrink-0">{item.icon}</span>
-                          <span className="truncate">{item.label}</span>
-                        </span>
-                        {item.badge !== undefined && item.badge > 0 && (
-                          <span className={cn('text-[10px] px-1.5 py-0.5 rounded-full flex-shrink-0 ml-1 font-semibold', active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-destructive text-destructive-foreground')}>
-                            {item.badge > 99 ? '99+' : item.badge}
+              <div
+                id={groupContentId}
+                aria-hidden={!groupOpen}
+                className={cn(
+                  'grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none',
+                  groupOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0 pointer-events-none',
+                )}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <div className={cn('space-y-0.5 transition-transform duration-300 ease-out motion-reduce:transition-none', groupOpen ? 'translate-y-0' : '-translate-y-1')}>
+                    {group.items.map((item) => {
+                      const active = isActive(item.href);
+                      return (
+                        <Link
+                          key={item.href}
+                          to={item.href}
+                          onClick={onClose}
+                          aria-current={active ? 'page' : undefined}
+                          tabIndex={groupOpen ? undefined : -1}
+                          className={cn(
+                            'flex items-center justify-between px-2 sm:px-3 py-2 rounded-lg text-xs sm:text-sm font-medium transition-colors group',
+                            active ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-secondary hover:text-foreground',
+                          )}
+                        >
+                          <span className="flex items-center gap-2 sm:gap-3 min-w-0">
+                            <span className="flex-shrink-0">{item.icon}</span>
+                            <span className="truncate">{item.label}</span>
                           </span>
-                        )}
-                      </Link>
-                    );
-                  })}
+                          {item.badge !== undefined && item.badge > 0 && (
+                            <span className={cn('text-[10px] px-1.5 py-0.5 rounded-full flex-shrink-0 ml-1 font-semibold', active ? 'bg-primary-foreground/20 text-primary-foreground' : 'bg-destructive text-destructive-foreground')}>
+                              {item.badge > 99 ? '99+' : item.badge}
+                            </span>
+                          )}
+                        </Link>
+                      );
+                    })}
+                  </div>
                 </div>
-              )}
+              </div>
             </section>
           );
         })}
