@@ -13,7 +13,10 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  QrCode,
   Share2,
+  ShieldCheck,
+  TicketCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -508,10 +511,44 @@ export default function TourismDetail() {
               <div className="mt-5 flex items-start gap-2.5 rounded-2xl bg-[#f2f6ef] p-3.5">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0b7549]" aria-hidden="true" />
                 <p className="text-xs leading-5 text-[#5f6f64]">
-                  <span className="font-bold text-[#18372a]">Pemesanan dan pembayaran belum tersedia di SaDesa.</span>{' '}
-                  Hubungi pengelola untuk informasi jadwal dan kunjungan.
+                  <span className="font-bold text-[#18372a]">Booking paket tersedia setelah admin desa mengonfirmasi.</span>{' '}
+                  QRIS dinamis akan dibuat berdasarkan total booking, bukan QR statis yang bisa tertukar.
                 </p>
               </div>
+            </section>
+
+            <section aria-labelledby="payment-roadmap-heading" className="rounded-[1.75rem] border border-[#cfe7da] bg-white p-5 shadow-[0_12px_36px_-28px_rgba(24,55,42,0.5)] sm:p-6">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#eaf6ee] text-[#0b7549]">
+                  <QrCode className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#0b7549]">Rencana pembayaran</p>
+                  <h2 id="payment-roadmap-heading" className="mt-1 text-lg font-extrabold text-[#18372a]">QRIS dinamis per booking</h2>
+                  <p className="mt-2 text-sm leading-6 text-[#5f6f64]">Alurnya dirancang seperti pembayaran merchant: aman, nominal terkunci, dan statusnya dapat dilacak.</p>
+                </div>
+              </div>
+              <ol className="mt-5 space-y-3">
+                {[
+                  { icon: ShieldCheck, title: 'Booking dikonfirmasi', text: 'Admin desa memeriksa jadwal, kuota, pemandu, dan total layanan.' },
+                  { icon: QrCode, title: 'QR dibuat sesuai tagihan', text: 'Satu QRIS dinamis dibuat untuk booking ini dengan masa berlaku terbatas.' },
+                  { icon: TicketCheck, title: 'Status dipantau, tiket diterbitkan', text: 'Pembayaran terverifikasi otomatis; jika perlu review, pengguna tidak diarahkan membayar ulang.' },
+                ].map(({ icon: Icon, title, text }, index) => (
+                  <li key={title} className="flex gap-3">
+                    <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f2f6ef] text-[#0b7549]">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      <span className="absolute -left-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#f5db9a] text-[9px] font-extrabold text-[#493b1b]">{index + 1}</span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#18372a]">{title}</p>
+                      <p className="mt-0.5 text-xs leading-5 text-[#6b796e]">{text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-5 rounded-xl border border-[#f1e4bd] bg-[#fffaf0] px-3 py-2.5 text-xs leading-5 text-[#6f6347]">
+                <span className="font-bold text-[#87651d]">Status implementasi:</span> modul QRIS wisata masih tahap rollout/sandbox per desa. Jangan transfer manual di luar instruksi resmi SaDesa.
+              </p>
             </section>
           </aside>
         </motion.main>

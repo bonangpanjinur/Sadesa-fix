@@ -97,7 +97,8 @@ describe('TourismDetail', () => {
     expect(screen.getByText(/Pratinjau peta akan muncul setelah titik koordinat destinasi tersedia/)).toBeInTheDocument();
     expect(screen.getByText('Parkir')).toBeInTheDocument();
     expect(screen.getByText('Mushola')).toBeInTheDocument();
-    expect(screen.getByText(/Pemesanan dan pembayaran belum tersedia di SaDesa/)).toBeInTheDocument();
+    expect(screen.getByText(/Booking paket tersedia setelah admin desa mengonfirmasi/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'QRIS dinamis per booking' })).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: /Telepon pengelola/i })).toHaveLength(2);
     expect(screen.queryByText(/Perlu konfirmasi|Tanya pengelola/i)).not.toBeInTheDocument();
     await waitFor(() => {

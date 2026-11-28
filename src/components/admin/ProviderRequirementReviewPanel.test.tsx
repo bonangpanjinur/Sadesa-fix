@@ -38,7 +38,7 @@ describe('ProviderRequirementReviewPanel refresh regression', () => {
       defaultOptions: { queries: { retry: false, gcTime: 0 } },
     });
     mocks.from.mockImplementation((table: string) => {
-      let isRequirementTable = table === 'service_provider_requirements';
+      const isRequirementTable = table === 'service_provider_requirements';
       const builder = {
         select: () => builder,
         eq: () => builder,
