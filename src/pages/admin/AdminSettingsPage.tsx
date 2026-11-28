@@ -42,10 +42,15 @@ export default function AdminSettingsPage() {
   const [shippingAudit, setShippingAudit] = useState<ShippingPricingAuditEntry[]>([]);
   const [shippingAuditLoading, setShippingAuditLoading] = useState(true);
   const [shippingAuditError, setShippingAuditError] = useState(false);
+  const [courierPolicy, setCourierPolicy] = useState({ ride: '5', delivery: '5', limit: '25000' });
 
   useEffect(() => {
     loadSettings();
     void loadShippingAudit();
+    void supabase.from('courier_financial_policy' as never).select('ride_commission_percent,delivery_commission_percent,max_negative_balance_rupiah' as never).eq('id' as never, true as never).maybeSingle().then(({ data }) => {
+      const row = data as { ride_commission_percent?: number; delivery_commission_percent?: number; max_negative_balance_rupiah?: number } | null;
+      if (row) setCourierPolicy({ ride: String(row.ride_commission_percent ?? 5), delivery: String(row.delivery_commission_percent ?? 5), limit: String(row.max_negative_balance_rupiah ?? 25000) });
+    });
   }, []);
 
   const loadSettings = async () => {
@@ -500,6 +505,25 @@ export default function AdminSettingsPage() {
 
               {/* Payment & API Tab */}
               <TabsContent value="payment" className="space-y-6">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><Percent className="h-5 w-5" />Kebijakan Ojek &amp; Kurir</CardTitle>
+                    <CardDescription>Tarif komisi dipisah dan perubahan dicatat ke audit log. Batas default saldo negatif adalah Rp25.000.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div><Label htmlFor="ride-commission">Komisi Ojek (%)</Label><Input id="ride-commission" type="number" min="0" max="100" step="0.01" value={courierPolicy.ride} onChange={(e) => setCourierPolicy((v) => ({ ...v, ride: e.target.value }))} /></div>
+                      <div><Label htmlFor="delivery-commission">Komisi Kurir (%)</Label><Input id="delivery-commission" type="number" min="0" max="100" step="0.01" value={courierPolicy.delivery} onChange={(e) => setCourierPolicy((v) => ({ ...v, delivery: e.target.value }))} /></div>
+                      <div><Label htmlFor="negative-limit">Batas minus (Rp)</Label><Input id="negative-limit" type="number" min="0" step="1000" value={courierPolicy.limit} onChange={(e) => setCourierPolicy((v) => ({ ...v, limit: e.target.value }))} /></div>
+                    </div>
+                    <Button onClick={async () => {
+                      setSaving('courier_financial_policy');
+                      const { error } = await supabase.rpc('admin_configure_courier_financial_policy' as never, { p_ride_commission_percent: Number(courierPolicy.ride), p_delivery_commission_percent: Number(courierPolicy.delivery), p_max_negative_balance_rupiah: Number(courierPolicy.limit) } as never);
+                      if (error) toast.error(error.message || 'Gagal menyimpan kebijakan'); else toast.success('Kebijakan Ojek & Kurir disimpan dan dicatat di audit log');
+                      setSaving(null);
+                    }} disabled={saving === 'courier_financial_policy'}><Save className="mr-2 h-4 w-4" />Simpan kebijakan</Button>
+                  </CardContent>
+                </Card>
                 <Card className="border-primary/30 bg-primary/5">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">

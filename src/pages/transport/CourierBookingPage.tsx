@@ -129,6 +129,7 @@ export default function CourierBookingPage() {
   const [weight, setWeight] = useState('1');
   const [distanceBand, setDistanceBand] = useState<DistanceBand>('near');
   const [notes, setNotes] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'QRIS_DYNAMIC'>('CASH');
   const [contactLoading, setContactLoading] = useState(false);
   const [gettingGps, setGettingGps] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
@@ -327,7 +328,7 @@ export default function CourierBookingPage() {
         toast({ title: 'GPS wajib diaktifkan', description: 'Aktifkan Lokasi untuk melanjutkan pemesanan kurir.', variant: 'destructive' });
         return;
       }
-      const { data, error } = await supabase.rpc('create_courier_order' as never, {
+      const { data, error } = await supabase.rpc('create_courier_order_with_payment' as never, {
         p_request: {
           pickup_lat: pickupLocation!.lat,
           pickup_lng: pickupLocation!.lng,
@@ -339,7 +340,8 @@ export default function CourierBookingPage() {
           recipient_phone: recipientPhone,
           package_type: packageType,
           weight_kg: Number(weight || 1),
-          cod: true,
+          payment_method: paymentMethod,
+          cod: paymentMethod === 'CASH',
           notes,
           scheduled: false,
         },
@@ -607,8 +609,15 @@ export default function CourierBookingPage() {
               </div>
             </div>
             <div className="rounded-xl border border-border bg-muted/30 p-3 text-xs">
-              <strong>Pembayaran: COD</strong>
-              <p className="mt-1 text-muted-foreground">Pembayaran dilakukan saat barang diterima. Tidak ada biaya layanan COD tambahan.</p>
+              <strong>Metode pembayaran</strong>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => (
+                  <Button key={method} type="button" variant={paymentMethod === method ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod(method)}>
+                    {method === 'CASH' ? 'Cash' : 'QRIS dinamis'}
+                  </Button>
+                ))}
+              </div>
+              <p className="mt-1 text-muted-foreground">{paymentMethod === 'CASH' ? 'Bayar saat barang diterima; komisi tercatat sebagai kewajiban kurir.' : 'Pembayaran masuk ke akun QRIS kurir yang aktif.'}</p>
             </div>
             <Textarea value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Catatan untuk kurir (opsional)" className="min-h-[70px]" />
           </Card>

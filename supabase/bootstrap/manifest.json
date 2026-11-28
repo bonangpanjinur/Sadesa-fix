@@ -2,7 +2,7 @@
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
   "migration_count": 416,
-  "bundle_count": 212,
+  "bundle_count": 216,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1891,6 +1891,14 @@
       "bytes": 1793
     },
     {
+      "file": "204_20261128100000_payout_policy_ledger_cutover.sql",
+      "source_files": [
+        "204_20261128100000_payout_policy_ledger_cutover.sql"
+      ],
+      "sha256": "76026f669267456a761e6f3d72a0fb149f05255d1e0f70ff1b4ad71d2b88f4c0",
+      "bytes": 20058
+    },
+    {
       "file": "204_20261128130000_auto_publish_provider_services.sql",
       "source_files": [
         "204_20261128130000_auto_publish_provider_services.sql"
@@ -1899,12 +1907,36 @@
       "bytes": 9979
     },
     {
+      "file": "205_20261128103000_gdc_payout_fee_reconciliation_fix.sql",
+      "source_files": [
+        "205_20261128103000_gdc_payout_fee_reconciliation_fix.sql"
+      ],
+      "sha256": "bcc525e5e77e776edf0321152e99172b4f7f15b51f168a1564af88d94532f849",
+      "bytes": 5453
+    },
+    {
       "file": "205_20261128133000_provider_max_two_offerings.sql",
       "source_files": [
         "205_20261128133000_provider_max_two_offerings.sql"
       ],
       "sha256": "94d52dd654903f0a6d1892b5b588eb46ff36ea18e38cf82b204aa2a30c1d198e",
       "bytes": 11125
+    },
+    {
+      "file": "206_20261128110000_financial_reversal_and_history.sql",
+      "source_files": [
+        "206_20261128110000_financial_reversal_and_history.sql"
+      ],
+      "sha256": "d9d38074b63f1962058ad59e44ee0716f23dac510d659ddfbb43b4714ee0ddc8",
+      "bytes": 5734
+    },
+    {
+      "file": "207_20261128194500_courier_qris_balance_policy.sql",
+      "source_files": [
+        "207_20261128194500_courier_qris_balance_policy.sql"
+      ],
+      "sha256": "aa79cf33a4ce2a2c32737aac7b64853174a6b84df53061d9163ae86da359f996",
+      "bytes": 25400
     }
   ]
 }

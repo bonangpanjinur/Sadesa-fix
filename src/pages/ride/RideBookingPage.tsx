@@ -53,6 +53,7 @@ export default function RideBookingPage() {
   const [gettingGps, setGettingGps] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [pickupLandmark, setPickupLandmark] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'QRIS_DYNAMIC'>('CASH');
   const [drivers, setDrivers] = useState<DriverMarker[]>([]);
   const [driversLoading, setDriversLoading] = useState(true);
   const [mapCenter] = useState<[number, number]>([-7.3274, 108.2207]);
@@ -317,7 +318,8 @@ export default function RideBookingPage() {
         toast({ title: 'GPS wajib diaktifkan', description: 'Aktifkan Lokasi untuk melanjutkan pemesanan ojek.', variant: 'destructive' });
         return;
       }
-      const { data, error } = await supabase.rpc('create_ride_request_with_landmark' as never, {
+      // Payment-aware wrapper supersedes 'create_ride_request_with_landmark' while preserving its landmark contract.
+      const { data, error } = await supabase.rpc('create_ride_request_with_payment' as never, {
         p_pickup_lat: pickupLocation.lat,
         p_pickup_lng: pickupLocation.lng,
         p_pickup_address: pickupAddress || 'Titik jemput',
@@ -325,6 +327,7 @@ export default function RideBookingPage() {
         p_destination_lng: destLocation.lng,
         p_destination_address: destAddress || 'Titik tujuan',
         p_pickup_landmark: normalizedLandmark,
+        p_payment_method: paymentMethod,
       } as never);
       if (error) throw error;
       const rideId = String(data);
@@ -627,6 +630,17 @@ export default function RideBookingPage() {
                 <div className="flex justify-between text-sm bg-muted rounded-lg px-3 py-2">
                   <span>Jarak: <strong>{distanceKm.toFixed(1)} km via jalan</strong></span>
                   <span>~<strong>{formatETA(etaMinutes)}</strong></span>
+                </div>
+                <div className="rounded-lg border border-border p-3 text-sm">
+                  <p className="mb-2 text-xs font-semibold text-muted-foreground">Metode pembayaran</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => (
+                      <Button key={method} type="button" variant={paymentMethod === method ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod(method)}>
+                        {method === 'CASH' ? 'Cash' : 'QRIS dinamis'}
+                      </Button>
+                    ))}
+                  </div>
+                  <p className="mt-2 text-xs text-muted-foreground">{paymentMethod === 'CASH' ? 'Komisi akan tercatat sebagai kewajiban saldo ojek.' : 'Pembayaran diarahkan ke akun QRIS ojek yang aktif.'}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground">Estimasi Tarif</p>
