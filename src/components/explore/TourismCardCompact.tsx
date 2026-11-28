@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { ArrowUpRight, Eye, MapPin, Mountain } from 'lucide-react';
 import type { Tourism } from '@/types';
 import { getTourismPath } from '@/lib/tourismRoutes';
+import { getTourismCategoryMeta, getTourismCategorySlugs } from '@/lib/tourismCategories';
 
 interface TourismCardCompactProps {
   tourism: Tourism;
@@ -12,6 +13,7 @@ interface TourismCardCompactProps {
 export function TourismCardCompact({ tourism }: TourismCardCompactProps) {
   const [imageFailed, setImageFailed] = useState(false);
   const facilities = tourism.facilities?.filter(Boolean) ?? [];
+  const categories = getTourismCategorySlugs(tourism);
 
   return (
     <div className="h-full">
@@ -47,6 +49,9 @@ export function TourismCardCompact({ tourism }: TourismCardCompactProps) {
             <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-[#718077] sm:text-xs">
               <MapPin className="h-3.5 w-3.5 shrink-0 text-[#0b7549]" aria-hidden="true" />
               <span className="truncate">{tourism.villageName || 'Desa wisata'}</span>
+            </div>
+            <div className="mt-2 flex flex-wrap gap-1">
+              {categories.slice(0, 3).map((category) => <span key={category} className="rounded-full bg-[#fff4d9] px-2 py-1 text-[9px] font-bold text-[#87651d]">{getTourismCategoryMeta(category).label}</span>)}
             </div>
             {tourism.description && (
               <p className="mt-1.5 line-clamp-2 text-[11px] leading-relaxed text-[#64736a] sm:text-xs">

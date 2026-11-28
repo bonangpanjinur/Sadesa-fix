@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { filterTourismByLocation, getTourismLocationOptions, type TourismLocationSelection } from '@/lib/tourismLocationFilters';
+import { getTourismCategorySlugs, TOURISM_CATEGORIES, type TourismCategorySlug } from '@/lib/tourismCategories';
 import type { Tourism, Village } from '@/types';
 
 type SortMode = 'nearest' | 'popular' | 'newest';
@@ -113,6 +114,7 @@ export default function TourismPage() {
   const [selectedDistrict, setSelectedDistrict] = useState('');
   const [selectedVillage, setSelectedVillage] = useState('all');
   const [selectedFacilities, setSelectedFacilities] = useState<string[]>([]);
+  const [selectedCategory, setSelectedCategory] = useState<TourismCategorySlug | 'all'>('all');
   const [sortMode, setSortMode] = useState<SortMode>(() => (
     userLocation && userLocation.source !== 'default' ? 'nearest' : 'popular'
   ));
@@ -165,6 +167,9 @@ export default function TourismPage() {
     if (selectedFacilities.length > 0) {
       result = result.filter((tourism) => selectedFacilities.every((facility) => tourism.facilities?.includes(facility)));
     }
+    if (selectedCategory !== 'all') {
+      result = result.filter((tourism) => getTourismCategorySlugs(tourism).includes(selectedCategory));
+    }
     if (radius !== 'all') {
       result = hasGpsLocation && userLocation
         ? result.filter((tourism) => hasTourismCoordinates(tourism)
@@ -187,7 +192,12 @@ export default function TourismPage() {
       result = [...result].sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0));
     }
     return result;
-  }, [tourismSpots, villages, search, locationSelection, selectedFacilities, sortMode, userLocation, radius, hasGpsLocation]);
+  }, [tourismSpots, villages, search, locationSelection, selectedFacilities, selectedCategory, sortMode, userLocation, radius, hasGpsLocation]);
+
+  const categoryCounts = useMemo(() => TOURISM_CATEGORIES.map((category) => ({
+    ...category,
+    count: tourismSpots.filter((tourism) => getTourismCategorySlugs(tourism).includes(category.slug)).length,
+  })), [tourismSpots]);
 
   const selectedVillageData = villages.find((village) => village.id === selectedVillage);
   const villageCenter = selectedVillageData
@@ -204,8 +214,8 @@ export default function TourismPage() {
     }
     : null;
 
-  const hasActiveFilters = Boolean(search.trim() || selectedProvince || selectedRegency || selectedDistrict || selectedVillage !== 'all' || selectedFacilities.length || radius !== 'all');
-  const activeFilterCount = Number(Boolean(selectedProvince)) + Number(Boolean(selectedRegency)) + Number(Boolean(selectedDistrict)) + Number(selectedVillage !== 'all') + Number(radius !== 'all') + selectedFacilities.length;
+  const hasActiveFilters = Boolean(search.trim() || selectedProvince || selectedRegency || selectedDistrict || selectedVillage !== 'all' || selectedFacilities.length || selectedCategory !== 'all' || radius !== 'all');
+  const activeFilterCount = Number(Boolean(selectedProvince)) + Number(Boolean(selectedRegency)) + Number(Boolean(selectedDistrict)) + Number(selectedVillage !== 'all') + Number(selectedCategory !== 'all') + Number(radius !== 'all') + selectedFacilities.length;
   const clearFilters = () => {
     setSearch('');
     setSelectedProvince('');
@@ -213,6 +223,7 @@ export default function TourismPage() {
     setSelectedDistrict('');
     setSelectedVillage('all');
     setSelectedFacilities([]);
+    setSelectedCategory('all');
     setRadius('all');
   };
   const toggleFacility = (facility: string) => {
@@ -401,6 +412,25 @@ export default function TourismPage() {
                 )}
               </div>
             )}
+          </section>
+
+          <section aria-labelledby="tourism-category-heading" className="rounded-2xl border border-[#e2ebe0] bg-white p-4 shadow-[0_8px_24px_-22px_rgba(24,55,42,0.6)]">
+            <div className="mb-2 flex items-end justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#43805a]">Pilih pengalaman</p>
+                <h2 id="tourism-category-heading" className="mt-1 text-sm font-extrabold text-[#18372a]">Jelajah sesuai minat</h2>
+              </div>
+              {selectedCategory !== 'all' && <button type="button" onClick={() => setSelectedCategory('all')} className="text-[10px] font-bold text-[#0b7549]">Tampilkan semua</button>}
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Kategori wisata">
+              <button type="button" role="tab" aria-selected={selectedCategory === 'all'} onClick={() => setSelectedCategory('all')} className={cn('shrink-0 rounded-xl border px-3 py-2 text-left transition', selectedCategory === 'all' ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a]')}>
+                <span className="block text-xs font-extrabold">Semua</span><span className={cn('text-[10px]', selectedCategory === 'all' ? 'text-white/75' : 'text-[#87938a]')}>{tourismSpots.length} destinasi</span>
+              </button>
+              {categoryCounts.map((category) => {
+                const selected = selectedCategory === category.slug;
+                return <button key={category.slug} type="button" role="tab" aria-selected={selected} disabled={category.count === 0} onClick={() => setSelectedCategory(category.slug)} className={cn('shrink-0 rounded-xl border px-3 py-2 text-left transition disabled:cursor-not-allowed disabled:opacity-40', selected ? 'border-[#0b7549] bg-[#0b7549] text-white' : 'border-[#e1e9de] bg-[#fbfdfb] text-[#65756a] hover:border-[#b8d5b0]')}><span className="block text-xs font-extrabold">{category.label}</span><span className={cn('text-[10px]', selected ? 'text-white/75' : 'text-[#87938a]')}>{category.count} destinasi</span></button>;
+              })}
+            </div>
           </section>
 
           <div className="flex min-h-9 items-center justify-between gap-2">
