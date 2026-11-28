@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  isLatePaymentSettlementRejection,
   reconcileMarketplacePayment,
   type MarketplacePayment,
   type MarketplaceSettlementPort,
@@ -15,6 +16,7 @@ const payment: MarketplacePayment = {
   reference_no: 'gdc-ref-test',
   amount: 25000,
   status: 'PENDING',
+  error_code: null,
 };
 
 const paid: ProviderQueryResult = {
@@ -39,6 +41,13 @@ function mockPort(overrides: Partial<MarketplaceSettlementPort> = {}) {
 }
 
 describe('GDC marketplace settlement runtime (fully mocked)', () => {
+  it('recognizes only a locally expired payment rejected by the canonical deadline guard', () => {
+    expect(isLatePaymentSettlementRejection({ status: 'EXPIRED', error_code: 'PAYMENT_DEADLINE_EXPIRED' }, { code: '22023' })).toBe(true);
+    expect(isLatePaymentSettlementRejection({ status: 'PENDING', error_code: 'PAYMENT_DEADLINE_EXPIRED' }, { code: '22023' })).toBe(false);
+    expect(isLatePaymentSettlementRejection({ status: 'EXPIRED', error_code: 'PAYMENT_DEADLINE_EXPIRED' }, { code: '40001' })).toBe(false);
+    expect(isLatePaymentSettlementRejection({ status: 'EXPIRED', error_code: 'OTHER_REVIEW' }, { code: '22023' })).toBe(false);
+  });
+
   it('settles a valid paid response through the canonical RPC, records audit, then posts the mock credit event', async () => {
     const port = mockPort();
 
@@ -81,7 +90,7 @@ describe('GDC marketplace settlement runtime (fully mocked)', () => {
   });
 
   it('flags an expired order for manual review when the canonical RPC rejects settlement eligibility', async () => {
-    const expiredPayment = { ...payment, status: 'EXPIRED' };
+    const expiredPayment = { ...payment, status: 'EXPIRED', error_code: 'PAYMENT_DEADLINE_EXPIRED' };
     const port = mockPort({ settle: vi.fn().mockResolvedValue({ error: { code: '22023', message: 'not eligible' } }) });
 
     await expect(reconcileMarketplacePayment(expiredPayment, paid, port)).resolves.toBe('flagged');
