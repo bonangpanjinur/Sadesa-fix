@@ -120,6 +120,7 @@ export default function CourierBookingPage() {
   const [destinationAddress, setDestinationAddress] = useState('');
   const [pickupLocation, setPickupLocation] = useState<RoutePoint | null>(null);
   const [destinationLocation, setDestinationLocation] = useState<RoutePoint | null>(null);
+  const [pickupSource, setPickupSource] = useState<'manual' | 'gps' | null>(null);
   const [mapMode, setMapMode] = useState<'pickup' | 'destination'>('pickup');
   const [geocoding, setGeocoding] = useState<'pickup' | 'destination' | null>(null);
   const [recipientName, setRecipientName] = useState('');
@@ -236,6 +237,7 @@ export default function CourierBookingPage() {
           lng: position.coords.longitude,
         };
         setPickupLocation(location);
+        setPickupSource('gps');
         setPickupAddress('Memuat alamat...');
         setMapMode('destination');
         setGpsAccuracy(Math.round(position.coords.accuracy));
@@ -266,6 +268,7 @@ export default function CourierBookingPage() {
     const selectedMode = mapMode;
     if (selectedMode === 'pickup') {
       setPickupLocation(point);
+      setPickupSource('manual');
       setPickupAddress(`${point.lat.toFixed(5)}, ${point.lng.toFixed(5)}`);
       setMapMode('destination');
     } else {
@@ -304,6 +307,7 @@ export default function CourierBookingPage() {
     && packageType.trim()
     && Number(weight) > 0
     && Number(weight) <= 50
+    && !routeLoading
     && distanceKm > 0
     && distanceKm <= 10,
   );
@@ -319,7 +323,7 @@ export default function CourierBookingPage() {
     }
     setSubmitting(true);
     try {
-      if (!await requestRequiredLocation()) {
+      if (pickupSource !== 'manual' && !await requestRequiredLocation()) {
         toast({ title: 'GPS wajib diaktifkan', description: 'Aktifkan Lokasi untuk melanjutkan pemesanan kurir.', variant: 'destructive' });
         return;
       }
