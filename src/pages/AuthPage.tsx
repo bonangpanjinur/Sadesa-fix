@@ -163,7 +163,12 @@ export default function AuthPage() {
             } catch {
               // The verification flow remains protected by Supabase's token expiry.
             }
-            navigate('/email-confirmation', { state: { email: normalizeEmail(formData.email) } });
+            navigate('/email-confirmation', {
+              state: {
+                email: signupEmail,
+                from: (location.state as { from?: { pathname: string; search?: string } })?.from,
+              },
+            });
           }
         }
       }

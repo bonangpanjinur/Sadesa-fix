@@ -8,6 +8,8 @@ const router = read('src/App.tsx');
 const sidebar = read('src/components/admin/AdminSidebar.tsx');
 const servicesPage = read('src/pages/ServicesPage.tsx');
 const offeringDetails = read('src/pages/ServiceOfferingDetailsPage.tsx');
+const authPage = read('src/pages/AuthPage.tsx');
+const emailConfirmationPage = read('src/pages/EmailConfirmationPage.tsx');
 const providerRegistration = read('src/components/account/ServiceProviderRegistration.tsx');
 const providerListings = read('src/pages/ServiceProviderListingsPage.tsx');
 const providerHistory = read('src/pages/ServiceProviderHistoryPage.tsx');
@@ -33,6 +35,21 @@ describe('service marketplace UX improvements', () => {
     expect(servicesPage).toContain('!offering.service_subcategories?.is_active');
     expect(servicesPage).toContain('!offering.service_subcategories.service_categories?.is_active');
     expect(servicesPage).toContain('Hapus filter penyedia');
+  });
+
+  it('makes catalog booking explicit and opens the request form after sign-in', () => {
+    expect(servicesPage).toContain('Pesan layanan');
+    expect(servicesPage).toContain('action=request');
+    expect(servicesPage).toContain('Lihat profil');
+    expect(servicesPage).toContain('Profil penyedia tidak selalu berarti ada listing layanan aktif');
+    expect(servicesPage).toContain("categories.filter((category) => category.slug !== 'sewa')");
+    expect(offeringDetails).toContain("searchParams.get('action') === 'request'");
+    expect(offeringDetails).toContain('setShowRequest(true)');
+    expect(offeringDetails).toContain('state: { from: { pathname: location.pathname');
+    expect(offeringDetails).toContain('bukan checkout instan');
+    expect(authPage).toContain("navigate('/email-confirmation', {");
+    expect(authPage).toContain('from: (location.state as { from?:');
+    expect(emailConfirmationPage).toContain('const returnToAuth = () => navigate');
   });
 
   it('handles rejected request submissions without discarding buyer input', () => {
