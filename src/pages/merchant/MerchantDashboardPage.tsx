@@ -45,7 +45,6 @@ import { MerchantCardError } from '@/components/merchant/MerchantDataState';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { buildMerchantSalesChartData } from '@/lib/merchantDashboard';
-import { hasMerchantPaymentSetup } from '@/lib/merchantPaymentSetup';
 import { MorningOperationsReminder } from '@/components/notifications/MorningOperationsReminder';
 
 interface MerchantData {
@@ -57,10 +56,6 @@ interface MerchantData {
   rejection_reason: string | null;
   image_url: string | null;
   slug: string | null;
-  bank_name: string | null;
-  bank_account_number: string | null;
-  bank_account_name: string | null;
-  qris_image_url: string | null;
 }
 
 interface OrderData {
@@ -71,10 +66,10 @@ interface OrderData {
   created_at: string;
 }
 
-interface MerchantWalletOverview {
-  wallet: { balance_rupiah: number; debt_rupiah: number; is_active: boolean } | null;
-  feeEnabled: boolean;
-  lowBalanceThreshold: number;
+interface MerchantPayoutOverview {
+  available_rupiah: number;
+  held_rupiah: number;
+  paid_rupiah: number;
 }
 
 const SalesAreaChart = lazy(() =>
@@ -103,7 +98,7 @@ export default function MerchantDashboardPage() {
       if (!user) return null;
       const { data, error } = await supabase
         .from('merchants')
-        .select('id, name, is_open, status, registration_status, rejection_reason, image_url, slug, bank_name, bank_account_number, bank_account_name, qris_image_url')
+        .select('id, name, is_open, status, registration_status, rejection_reason, image_url, slug')
         .eq('user_id', user.id)
         .maybeSingle();
       if (error) throw error;
@@ -114,32 +109,23 @@ export default function MerchantDashboardPage() {
   });
 
   const {
-    data: walletOverview,
-    isLoading: walletOverviewLoading,
-    isError: walletOverviewError,
-    refetch: refetchWalletOverview,
-  } = useQuery<MerchantWalletOverview>({
-    queryKey: ['merchant-wallet-dashboard', merchant?.id],
+    data: payoutOverview,
+    isLoading: payoutOverviewLoading,
+    isError: payoutOverviewError,
+    refetch: refetchPayoutOverview,
+  } = useQuery<MerchantPayoutOverview | null>({
+    queryKey: ['merchant-payout-dashboard', merchant?.id],
     queryFn: async () => {
       if (!merchant?.id) throw new Error('Profil merchant belum tersedia');
-      const [walletResult, feeResult, policyResult] = await Promise.all([
-        supabase.from('commission_wallets' as never).select('balance_rupiah,debt_rupiah,is_active')
-          .eq('owner_type' as never, 'MERCHANT' as never).eq('merchant_id' as never, merchant.id as never).maybeSingle(),
-        supabase.from('commission_fee_settings' as never).select('is_enabled')
-          .eq('owner_type' as never, 'MERCHANT' as never).maybeSingle(),
-        supabase.from('commission_wallet_policy_settings' as never).select('low_balance_threshold_rupiah')
-          .eq('id' as never, true as never).maybeSingle(),
-      ]);
-      if (walletResult.error) throw walletResult.error;
-      if (feeResult.error) throw feeResult.error;
-      const wallet = walletResult.data as unknown as MerchantWalletOverview['wallet'];
-      const fee = feeResult.data as unknown as { is_enabled: boolean } | null;
-      const policy = policyResult.data as unknown as { low_balance_threshold_rupiah: number } | null;
-      return {
-        wallet,
-        feeEnabled: Boolean(fee?.is_enabled),
-        lowBalanceThreshold: Number(policy?.low_balance_threshold_rupiah ?? 10_000),
-      };
+      const { data, error } = await supabase.rpc('get_my_payout_summary');
+      if (error) throw error;
+      const row = ((data ?? []) as Array<{ owner_type: string; available_rupiah: number; held_rupiah: number; paid_rupiah: number }>)
+        .find((item) => item.owner_type === 'MERCHANT');
+      return row ? {
+        available_rupiah: Number(row.available_rupiah ?? 0),
+        held_rupiah: Number(row.held_rupiah ?? 0),
+        paid_rupiah: Number(row.paid_rupiah ?? 0),
+      } : null;
     },
     enabled: !!merchant?.id,
     staleTime: 15_000,
@@ -361,11 +347,6 @@ export default function MerchantDashboardPage() {
     day: 'numeric',
     month: 'long',
   }).format(new Date());
-  const dashboardWallet = walletOverview?.wallet;
-  const paymentSetupMissing = !hasMerchantPaymentSetup(merchant);
-  const walletBalance = Number(dashboardWallet?.balance_rupiah ?? 0);
-  const walletDebt = Number(dashboardWallet?.debt_rupiah ?? 0);
-  const walletThreshold = walletOverview?.lowBalanceThreshold ?? 10_000;
   const quickActions = [
     {
       label: 'Pesanan',
@@ -376,31 +357,13 @@ export default function MerchantDashboardPage() {
     },
     { label: 'Produk', description: 'Kelola katalog toko', icon: Package, path: '/merchant/products', iconTone: 'bg-info/10 text-info' },
     { label: 'Stok', description: 'Pantau persediaan', icon: Layers, path: '/merchant/stock', iconTone: 'bg-success/10 text-success' },
-    {
-      label: 'Commission Wallet',
-      description: walletOverviewLoading ? 'Memuat saldo…' : walletOverviewError ? 'Lihat detail saldo' : `${formatPrice(walletBalance)} tersedia`,
-      icon: Wallet,
-      path: '/merchant/wallet',
-      iconTone: 'bg-primary/10 text-primary',
-    },
+    { label: 'Penarikan', description: 'Kelola payout yang tersedia', icon: Wallet, path: '/merchant/withdrawal', iconTone: 'bg-primary/10 text-primary' },
   ];
 
   return (
     <MerchantLayout title="Dashboard" subtitle="Ringkasan toko Anda">
       <div className="space-y-6 pb-8" data-testid="merchant-dashboard">
         <MorningOperationsReminder audience="merchant" userId={user?.id} />
-        {paymentSetupMissing && (
-          <Alert className="border-warning/40 bg-warning/5" data-testid="merchant-payment-setup-warning">
-            <AlertCircle className="h-4 w-4 text-warning" />
-            <AlertTitle>Lengkapi pengaturan pembayaran toko</AlertTitle>
-            <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-              <span>Tambahkan rekening bank lengkap atau unggah QRIS agar pelanggan dapat membayar langsung ke toko Anda. Pengingat push dikirim setelah Notifikasi Push diaktifkan.</span>
-              <Button size="sm" variant="outline" onClick={() => navigate('/merchant/settings')}>
-                Atur Pembayaran <ArrowUpRight className="ml-1.5 h-4 w-4" />
-              </Button>
-            </AlertDescription>
-          </Alert>
-        )}
         <section className="grid gap-4 lg:grid-cols-[minmax(0,1.45fr)_minmax(280px,0.55fr)]">
           <div className="relative overflow-hidden rounded-2xl border border-primary/15 bg-gradient-to-br from-primary/[0.13] via-card to-card p-5 shadow-sm sm:p-7">
             <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
@@ -552,76 +515,43 @@ export default function MerchantDashboardPage() {
           </div>
         </section>
 
-        <section aria-label="Saldo toko" className="grid gap-4 lg:grid-cols-[minmax(260px,0.7fr)_minmax(0,1.3fr)]" data-testid="merchant-wallet-overview">
+        <section aria-label="Saldo payout toko" className="grid gap-4 lg:grid-cols-[minmax(260px,0.7fr)_minmax(0,1.3fr)]" data-testid="merchant-payout-overview">
           <Card className="border-primary/20 bg-gradient-to-br from-primary/[0.06] to-card">
             <CardHeader className="pb-2">
-              <CardDescription>Saldo</CardDescription>
-              <CardTitle className="text-3xl" data-testid="merchant-wallet-balance">
-                {walletOverviewLoading ? 'Memuat…' : walletOverviewError ? '—' : dashboardWallet ? formatPrice(walletBalance) : 'Belum tersedia'}
+              <CardDescription>Saldo tersedia untuk ditarik</CardDescription>
+              <CardTitle className="text-3xl" data-testid="merchant-payout-balance">
+                {payoutOverviewLoading ? 'Memuat…' : payoutOverviewError ? '—' : formatPrice(payoutOverview?.available_rupiah ?? 0)}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
-              {dashboardWallet ? <>
-                <p className="text-sm text-muted-foreground">Tagihan komisi: <strong className={walletDebt > 0 ? 'text-destructive' : 'text-foreground'}>{formatPrice(walletDebt)}</strong></p>
-                <p className="text-xs text-muted-foreground">Tarif komisi {walletOverview?.feeEnabled ? 'aktif' : 'belum aktif'} · wallet {dashboardWallet.is_active ? 'aktif' : 'nonaktif'}</p>
-              </> : !walletOverviewLoading && !walletOverviewError && <p className="text-sm text-muted-foreground">Wallet belum tersedia. Hubungi admin jika masalah berlanjut.</p>}
-              <Button size="sm" variant="outline" onClick={() => navigate('/merchant/wallet')}>
-                Kelola saldo <ArrowUpRight className="h-4 w-4" />
+              <div className="grid grid-cols-2 gap-3 text-sm">
+                <div><span className="text-muted-foreground">Tertahan</span><strong className="block">{formatPrice(payoutOverview?.held_rupiah ?? 0)}</strong></div>
+                <div><span className="text-muted-foreground">Sudah dibayar</span><strong className="block">{formatPrice(payoutOverview?.paid_rupiah ?? 0)}</strong></div>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => navigate('/merchant/withdrawal')}>
+                Kelola penarikan <ArrowUpRight className="h-4 w-4" />
               </Button>
             </CardContent>
           </Card>
 
           <div className="flex flex-col justify-center">
-            {walletOverviewLoading ? <div role="status" className="h-28 animate-pulse rounded-xl bg-muted" aria-label="Memuat status saldo" /> : walletOverviewError ? (
+            {payoutOverviewLoading ? <div role="status" className="h-28 animate-pulse rounded-xl bg-muted" aria-label="Memuat saldo payout" /> : payoutOverviewError ? (
               <Alert variant="destructive">
                 <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Saldo belum dapat dimuat</AlertTitle>
+                <AlertTitle>Saldo payout belum dapat dimuat</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                  <span>Coba muat ulang ringkasan atau buka halaman Saldo untuk detailnya.</span>
-                  <Button size="sm" variant="outline" onClick={() => void refetchWalletOverview()}>Coba lagi</Button>
+                  <span>Coba muat ulang atau buka statement keuangan untuk melihat detail payout.</span>
+                  <Button size="sm" variant="outline" onClick={() => void refetchPayoutOverview()}>Coba lagi</Button>
                 </AlertDescription>
-              </Alert>
-            ) : !dashboardWallet ? (
-              <Alert>
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Wallet belum tersedia</AlertTitle>
-                <AlertDescription>Hubungi admin untuk memastikan wallet toko sudah dibuat.</AlertDescription>
-              </Alert>
-            ) : walletDebt > 0 ? (
-              <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Pesanan baru ditahan sampai tagihan lunas</AlertTitle>
-                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                  <span>Tagihan {formatPrice(walletDebt)} akan dilunasi lebih dahulu dari top-up; sisanya menjadi saldo tersedia.</span>
-                  <Button size="sm" variant="outline" onClick={() => navigate('/merchant/wallet')}>Isi saldo</Button>
-                </AlertDescription>
-              </Alert>
-            ) : walletOverview?.feeEnabled && !dashboardWallet.is_active ? (
-              <Alert variant="destructive">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>Wallet tidak aktif</AlertTitle>
-                <AlertDescription>Hubungi admin untuk mengaktifkan wallet sebelum tarif komisi berlaku.</AlertDescription>
-              </Alert>
-            ) : walletOverview?.feeEnabled && walletBalance <= walletThreshold ? (
-              <Alert className="border-warning/40 bg-warning/5 [&>svg]:text-warning">
-                <AlertCircle className="h-4 w-4" />
-                <AlertTitle>{walletBalance > 0 ? 'Saldo mulai menipis' : 'Isi saldo agar toko tetap memenuhi syarat'}</AlertTitle>
-                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
-                  <span>{walletBalance > 0 ? `Saldo ${formatPrice(walletBalance)} berada pada/di bawah ambang ${formatPrice(walletThreshold)}. Kekurangan komisi dapat menjadi tagihan dan menahan pesanan berikutnya.` : 'Saat tarif komisi aktif, wallet harus memiliki saldo positif agar toko memenuhi syarat tampil dan menerima pesanan.'}</span>
-                  <Button size="sm" variant="outline" onClick={() => navigate('/merchant/wallet')}>Top-up saldo</Button>
-                </AlertDescription>
-              </Alert>
-            ) : walletOverview?.feeEnabled ? (
-              <Alert className="border-success/30 bg-success/[0.04] [&>svg]:text-success">
-                <CheckCircle className="h-4 w-4" />
-                <AlertTitle>Saldo siap digunakan</AlertTitle>
-                <AlertDescription>Wallet aktif, saldo di atas ambang, dan tidak ada tagihan komisi tertunggak.</AlertDescription>
               </Alert>
             ) : (
-              <Alert>
-                <Wallet className="h-4 w-4" />
-                <AlertTitle>Saldo wallet toko</AlertTitle>
-                <AlertDescription>Tarif komisi belum aktif; saldo tetap dapat dipantau di dashboard ini.</AlertDescription>
+              <Alert className="border-success/30 bg-success/[0.04] [&>svg]:text-success">
+                <CheckCircle className="h-4 w-4" />
+                <AlertTitle>Pembayaran pembeli memakai QRIS Dinamis GDC</AlertTitle>
+                <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+                  <span>Merchant tidak perlu melakukan top-up wallet. Dana yang sudah settle masuk ke payout ledger dan dapat ditarik sesuai statusnya.</span>
+                  <Button size="sm" variant="outline" onClick={() => navigate('/merchant/financial-statement')}>Lihat statement</Button>
+                </AlertDescription>
               </Alert>
             )}
           </div>

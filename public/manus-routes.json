@@ -709,6 +709,10 @@
       "title": "merchant · finance"
     },
     {
+      "path": "/merchant/financial-statement",
+      "title": "merchant · financial statement"
+    },
+    {
       "path": "/merchant/stock",
       "title": "merchant · stock"
     },

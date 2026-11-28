@@ -39,10 +39,13 @@ describe('static merchant QRIS contract', () => {
     expect(settingsPage).not.toContain('QRIS Statis Toko');
     expect(settingsPage).not.toContain('Rekening Bank');
     expect(settingsPage).toContain('qris_image_url: merchant.qris_image_url');
-    expect(settingsPage).toContain('Kelola aktivasi QRIS Dinamis GDC langsung dari sini.');
+    expect(settingsPage).toContain('QRIS Dinamis & rekening payout');
+    expect(settingsPage).toContain('bukan untuk mengatur QRIS statis');
     expect(settingsPage).toContain('MerchantQrisApplicationCard');
     expect(settingsPage).toContain('bankName={merchant.bank_name}');
     expect(dynamicQrisApplication).toContain('Pengajuan QRIS Dinamis GDC');
+    expect(dynamicQrisApplication).toContain('Rekening payout / settlement');
+    expect(dynamicQrisApplication).toContain('bukan pengaturan metode pembayaran pembeli');
     expect(dynamicQrisApplication).toContain('application.gdc_mpm_enabled === true');
   });
 

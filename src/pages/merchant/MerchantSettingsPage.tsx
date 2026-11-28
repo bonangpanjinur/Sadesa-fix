@@ -480,14 +480,14 @@ export default function MerchantSettingsPage() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-5 w-5" />Pengaturan Pembayaran</CardTitle>
-            <CardDescription>Kelola aktivasi QRIS Dinamis GDC langsung dari sini.</CardDescription>
+            <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-5 w-5" />QRIS Dinamis & rekening payout</CardTitle>
+            <CardDescription>Ajukan atau pantau aktivasi QRIS Dinamis GDC. Rekening yang ditampilkan digunakan untuk settlement/payout dan bukan untuk mengatur QRIS statis.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div role="status" className="rounded-lg border border-warning/30 bg-warning/5 p-3">
-              <p className="text-sm font-medium">COD belum tersedia</p>
+              <p className="text-sm font-medium">Pembayaran marketplace melalui QRIS Dinamis GDC</p>
               <p className="mt-1 text-xs text-muted-foreground">
-                Pembayaran tunai saat barang diterima sedang dinonaktifkan untuk marketplace. Pengaturan toko tidak dapat mengaktifkan COD; metode ini akan tetap nonaktif saat Anda menyimpan.
+                QR pembayaran dibuat otomatis berdasarkan total setiap pesanan. COD tidak tersedia untuk checkout marketplace dan tidak dapat diaktifkan dari halaman merchant.
               </p>
             </div>
             <div
