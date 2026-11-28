@@ -161,8 +161,8 @@ export function AdminSidebar({
       items: [
         { label: 'Keuangan Pedagang', href: '/admin/finance/merchants', icon: <Store className="h-4 w-4" /> },
         { label: 'Keuangan Penyedia Jasa', href: '/admin/finance/services', icon: <Wrench className="h-4 w-4" /> },
-        { label: 'Komisi Saldo Pedagang/Ojek', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
-        { label: 'Pengaturan Komisi Merchant', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
+        { label: 'Wallet Legacy / Rekonsiliasi Lama', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
+        { label: 'Policy Komisi & Payout Transaksi', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
         { label: 'Riwayat Pembayaran', href: '/admin/payment-history', icon: <Receipt className="h-4 w-4" /> },
         { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
         { label: 'WD Verifikator', href: '/admin/verifikator-withdrawals', icon: <Wallet className="h-4 w-4" /> },

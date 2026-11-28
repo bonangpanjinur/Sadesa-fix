@@ -309,7 +309,7 @@ export default function AdminSettingsPage() {
                   </CardContent>
                 </Card>
 
-                {/* Courier commission is configured in the authoritative wallet settings page. */}
+                {/* Courier commission is configured in the canonical payout policy page. */}
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
@@ -317,16 +317,16 @@ export default function AdminSettingsPage() {
                       Komisi Kurir
                     </CardTitle>
                     <CardDescription>
-                      Pengaturan komisi kurir dikelola bersama konfigurasi wallet dan payout aktual
+                      Pengaturan komisi kurir dikelola bersama policy payout canonical
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <p className="text-sm text-muted-foreground">
-                      Pengaturan legacy tidak lagi digunakan. Payout membaca tarif, status aktif, dan cakupan
-                      pengiriman dari <code>commission_fee_settings</code>.
+                      Wallet legacy tidak lagi menjadi sumber komisi transaksi baru. Payout membaca snapshot tarif
+                      courier dari <code>payout_commission_settings</code> berdasarkan jenis earning.
                     </p>
                     <Button asChild variant="outline">
-                      <Link to="/admin/wallet-commissions">Buka pengaturan komisi wallet</Link>
+                      <Link to="/admin/commission-settings">Buka policy komisi &amp; payout</Link>
                     </Button>
                   </CardContent>
                 </Card>

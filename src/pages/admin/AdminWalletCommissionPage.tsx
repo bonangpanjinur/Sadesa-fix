@@ -16,7 +16,6 @@ import { COMMISSION_WALLET_LEDGER_PAGE_SIZE, commissionWalletLedgerCursorFilter,
 import { toast } from 'sonner';
 
 type OwnerType = 'MERCHANT' | 'COURIER';
-type FeeSetting = { owner_type: OwnerType; fee_percent: number; is_enabled: boolean; charge_courier_delivery: boolean; updated_at: string };
 type TopupRequest = { id: string; owner_type: OwnerType; merchant_id: string | null; courier_id: string | null; amount_rupiah: number; proof_path: string | null; note: string | null; status: string; admin_notes: string | null; created_at: string; payment_provider: string; payment_status: string; payment_invoice_url: string | null };
 type PolicySetting = { refund_window_days: number; low_balance_threshold_rupiah: number };
 type WalletAccount = { id: string; owner_type: OwnerType; merchant_id: string | null; courier_id: string | null; balance_rupiah: number; debt_rupiah: number; is_active: boolean; updated_at: string };
@@ -25,7 +24,6 @@ type LedgerRow = { id: string; wallet_id: string; entry_type: string; source_typ
 const defaultPolicy: PolicySetting = { refund_window_days: 7, low_balance_threshold_rupiah: 10_000 };
 
 export default function AdminWalletCommissionPage() {
-  const [settings, setSettings] = useState<FeeSetting[]>([]);
   const [requests, setRequests] = useState<TopupRequest[]>([]);
   const [wallets, setWallets] = useState<WalletAccount[]>([]);
   const [ledger, setLedger] = useState<LedgerRow[]>([]);
@@ -42,8 +40,7 @@ export default function AdminWalletCommissionPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
-    const [feeResult, requestResult, walletResult, ledgerResult, policyResult, selfDeliveryResult] = await Promise.all([
-      supabase.from('commission_fee_settings' as never).select('*'),
+    const [requestResult, walletResult, ledgerResult, policyResult, selfDeliveryResult] = await Promise.all([
       supabase.from('commission_wallet_topup_requests' as never).select('*').order('created_at' as never, { ascending: false } as never).limit(100),
       supabase.from('commission_wallets' as never).select('id,owner_type,merchant_id,courier_id,balance_rupiah,debt_rupiah,is_active,updated_at').order('updated_at' as never, { ascending: false } as never).limit(1000),
       (() => {
@@ -57,10 +54,6 @@ export default function AdminWalletCommissionPage() {
       supabase.from('commission_wallet_policy_settings' as never).select('refund_window_days,low_balance_threshold_rupiah').eq('id' as never, true as never).maybeSingle(),
       supabase.from('app_settings').select('value').eq('key', 'self_delivery_fee').maybeSingle(),
     ]);
-    if (feeResult.error) {
-      console.error('Gagal memuat tarif komisi wallet:', feeResult.error);
-      toast.error('Pengaturan komisi belum tersedia. Terapkan migration wallet lebih dahulu.');
-    } else setSettings((feeResult.data ?? []) as unknown as FeeSetting[]);
     if (requestResult.error) {
       console.error('Gagal memuat permintaan top-up:', requestResult.error);
       toast.error('Gagal memuat antrean top-up. Pastikan migration top-up diterapkan.');
@@ -96,30 +89,6 @@ export default function AdminWalletCommissionPage() {
   }), [wallets, policy.low_balance_threshold_rupiah, requests]);
 
   const scrollToSection = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-
-  const updateSetting = (ownerType: OwnerType, changes: Partial<FeeSetting>) => {
-    setSettings((current) => current.map((item) => item.owner_type === ownerType ? { ...item, ...changes } : item));
-  };
-
-  const saveSetting = async (setting: FeeSetting) => {
-    const percent = Number(setting.fee_percent);
-    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
-      toast.error('Tarif komisi harus berada di antara 0% sampai 100%');
-      return;
-    }
-    setSaving(setting.owner_type);
-    const { error } = await supabase.from('commission_fee_settings' as never)
-      .update({ fee_percent: percent, is_enabled: setting.is_enabled, charge_courier_delivery: setting.charge_courier_delivery, updated_by: (await supabase.auth.getUser()).data.user?.id ?? null, updated_at: new Date().toISOString() } as never)
-      .eq('owner_type' as never, setting.owner_type as never);
-    if (error) {
-      console.error('Gagal menyimpan tarif komisi:', error);
-      toast.error(error.message || 'Gagal menyimpan tarif komisi');
-    } else {
-      toast.success(`Tarif ${setting.owner_type === 'MERCHANT' ? 'pedagang' : 'ojek'} berhasil disimpan`);
-      await loadData();
-    }
-    setSaving(null);
-  };
 
   const saveSelfDeliveryFee = async () => {
     const percent = Number(selfDeliveryFee.percent);
@@ -193,35 +162,16 @@ export default function AdminWalletCommissionPage() {
     setLedgerPage((current) => current + 1);
   };
 
-  const configCard = (ownerType: OwnerType) => {
-    const setting = settings.find((item) => item.owner_type === ownerType);
-    const label = ownerType === 'MERCHANT' ? 'Pedagang' : 'Ojek';
-    return (
-      <Card key={ownerType}>
-        <CardHeader><CardTitle>{label}</CardTitle><CardDescription>{ownerType === 'MERCHANT' ? 'Basis: subtotal produk pada order, tidak termasuk ongkir.' : 'Basis: tarif final perjalanan. Pengiriman barang memakai estimasi penghasilan courier (fallback ongkir) bila diaktifkan.'}</CardDescription></CardHeader>
-        <CardContent className="space-y-5">
-          {!setting ? <p className="text-sm text-muted-foreground">Konfigurasi belum dibuat di database.</p> : <>
-            <div className="space-y-2"><Label htmlFor={`fee-${ownerType}`}>Persentase komisi</Label><div className="flex max-w-xs items-center gap-2"><Input id={`fee-${ownerType}`} type="number" min="0" max="100" step="0.01" value={setting.fee_percent} onChange={(event) => updateSetting(ownerType, { fee_percent: Number(event.target.value) })} /><span className="text-sm">%</span></div></div>
-            <div className="flex items-center justify-between gap-3 rounded-md border p-3"><div><Label htmlFor={`enabled-${ownerType}`}>Aktifkan pemotongan</Label><p className="text-xs text-muted-foreground">Transaksi selesai tetap tercatat jika saldo kurang; kekurangan menjadi tagihan dan aktivitas baru ditahan sampai lunas.</p></div><Switch id={`enabled-${ownerType}`} checked={setting.is_enabled} onCheckedChange={(checked) => updateSetting(ownerType, { is_enabled: checked })} /></div>
-            {ownerType === 'COURIER' && <div className="flex items-center justify-between gap-3 rounded-md border p-3"><div><Label htmlFor="courier-delivery-fee">Kenakan juga pada pengiriman barang</Label><p className="text-xs text-muted-foreground">Tarif ojek yang sama dikenakan atas penghasilan courier dari pengiriman marketplace/paket.</p></div><Switch id="courier-delivery-fee" checked={setting.charge_courier_delivery} onCheckedChange={(checked) => updateSetting(ownerType, { charge_courier_delivery: checked })} /></div>}
-            <p className="text-sm text-muted-foreground">Contoh: transaksi Rp20.000 pada tarif 5% memotong Rp1.000.</p>
-            <Button onClick={() => void saveSetting(setting)} disabled={saving !== null}><Save className="mr-2 h-4 w-4" />{saving === ownerType ? 'Menyimpan…' : 'Simpan tarif'}</Button>
-          </>}
-        </CardContent>
-      </Card>
-    );
-  };
-
   return (
-    <AdminLayout title="Komisi Saldo" subtitle="Tarif, saldo, tunggakan, refund, dan top-up wallet">
+    <AdminLayout title="Wallet Legacy / Rekonsiliasi Lama" subtitle="Saldo wallet, tunggakan, refund, top-up, dan rekonsiliasi data lama">
       <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6">
-        <Alert className="border-primary/20 bg-primary/5"><Percent className="h-4 w-4" /><AlertTitle>Komisi transaksi aktif</AlertTitle><AlertDescription>Setiap transaksi QRIS yang berstatus PAID dikreditkan ke payout ledger dengan rate yang disnapshot. Default merchant saat ini 0,7%; fee provider GDC tetap direkonsiliasi dari callback.</AlertDescription></Alert>
+        <Alert className="border-amber-500/30 bg-amber-500/5"><Percent className="h-4 w-4" /><AlertTitle>Halaman legacy — bukan pengaturan komisi transaksi baru</AlertTitle><AlertDescription>Halaman ini hanya untuk saldo wallet lama, top-up, tunggakan, dan rekonsiliasi. Komisi yang dipotong pada transaksi baru diatur di <Link className="font-semibold underline" to="/admin/commission-settings">Pengaturan Komisi Merchant</Link> dan dicatat ke payout ledger.</AlertDescription></Alert>
         <Card className="border-primary/20">
           <CardHeader className="pb-3"><CardTitle className="text-lg">Alur komisi transaksi</CardTitle><CardDescription>Rate dipotong dari hasil transaksi; top-up hanya digunakan untuk melunasi saldo wallet dan tunggakan.</CardDescription></CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-3">
             <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-semibold"><ClipboardCheck className="h-4 w-4 text-primary" />1. Rate per transaksi</div><p className="text-sm text-muted-foreground">Rate komisi merchant disnapshot bersama nominal fee pada setiap transaksi PAID untuk audit dan refund yang konsisten.</p></div>
             <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-semibold"><WalletCards className="h-4 w-4 text-primary" />2. Danai wallet</div><p className="mb-3 text-sm text-muted-foreground">Pedagang dan ojek mengajukan top-up di halaman wallet mereka. Admin verifikasi bukti transfer manual di bawah.</p><Button variant="outline" size="sm" onClick={() => scrollToSection('wallet-topups')}>Lihat antrean top-up <ArrowDownToLine className="h-4 w-4" /></Button></div>
-            <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-semibold"><Percent className="h-4 w-4 text-primary" />3. Atur komisi</div><p className="mb-3 text-sm text-muted-foreground">Default merchant QRIS adalah 0,7% dan dapat diubah admin sesuai kebijakan bisnis.</p><Button variant="outline" size="sm" onClick={() => scrollToSection('commission-fee-settings')}>Atur tarif <ArrowRight className="h-4 w-4" /></Button></div>
+            <div className="rounded-lg border p-4"><div className="mb-2 flex items-center gap-2 font-semibold"><Percent className="h-4 w-4 text-primary" />3. Atur komisi transaksi</div><p className="mb-3 text-sm text-muted-foreground">Gunakan halaman policy canonical agar rate baru memiliki tanggal berlaku dan snapshot audit.</p><Button asChild variant="outline" size="sm"><Link to="/admin/commission-settings">Buka pengaturan komisi <ArrowRight className="h-4 w-4" /></Link></Button></div>
           </CardContent>
           <div className="border-t px-6 py-3 text-sm text-muted-foreground">Jika saldo tidak cukup saat transaksi selesai, sistem mencatat kekurangan sebagai tagihan. Akun yang berutang tidak dapat memulai aktivitas baru sampai tagihan dilunasi lewat top-up.</div>
         </Card>
@@ -231,10 +181,7 @@ export default function AdminWalletCommissionPage() {
           <Card><CardHeader className="pb-2"><CardDescription>Wallet aktif siap digunakan</CardDescription><CardTitle>{summary.ready}</CardTitle><CardDescription className="text-xs">Saldo positif dan tidak ada tagihan</CardDescription></CardHeader></Card>
           <Card><CardHeader className="pb-2"><CardDescription>Saldo rendah atau nol</CardDescription><CardTitle>{summary.low}</CardTitle><CardDescription className="text-xs">Wallet aktif pada/di bawah ambang {formatPrice(policy.low_balance_threshold_rupiah)}</CardDescription></CardHeader></Card>
         </div>
-        <div id="commission-fee-settings" className="scroll-mt-24">
-          <div className="mb-3"><h2 className="text-xl font-semibold">Tarif komisi</h2><p className="text-sm text-muted-foreground">Perubahan tarif berlaku pada transaksi baru setelah disimpan.</p></div>
-          {loading ? <div className="py-12 text-center text-muted-foreground">Memuat data…</div> : <div className="grid gap-4 md:grid-cols-2">{configCard('MERCHANT')}{configCard('COURIER')}</div>}
-        </div>
+        <Card><CardHeader><CardTitle>Komisi transaksi baru dipisahkan dari wallet</CardTitle><CardDescription>Rate merchant dan courier baru tidak lagi diubah dari halaman ini.</CardDescription></CardHeader><CardContent className="flex flex-wrap items-center justify-between gap-4"><p className="max-w-2xl text-sm text-muted-foreground">Payout ledger memakai policy canonical berdasarkan jenis owner dan tanggal berlaku. Wallet di bawah tetap tersedia untuk pemeriksaan data legacy, tetapi bukan sumber saldo payout baru.</p><Button asChild><Link to="/admin/commission-settings">Kelola policy payout canonical <ArrowRight className="ml-2 h-4 w-4" /></Link></Button></CardContent></Card>
         <Card id="self-delivery-fee-settings" className="border-primary/20">
           <CardHeader><CardTitle>Antar Sendiri — Fee Admin</CardTitle><CardDescription>Pedagang menanggung ongkos kirim pada order antar sendiri. Persentase fee admin disimpan sebagai snapshot di ledger; saat ini default gratis.</CardDescription></CardHeader>
           <CardContent className="grid gap-4 md:grid-cols-3 md:items-end">
