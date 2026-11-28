@@ -11,16 +11,23 @@ const serviceFinance = read('src/pages/admin/AdminServiceFinancePage.tsx');
 const payoutControls = read('src/components/admin/ServicePayoutControls.tsx');
 const routesManifest = JSON.parse(read('public/manus-routes.json')) as { routes: Array<{ path: string; title: string }> };
 
-describe('admin finance navigation', () => {
-  it('separates operational groups and provides four dedicated finance destinations', () => {
+describe('admin finance and operations navigation', () => {
+  it('prioritizes complete operational entry points and defers village/courier finance links', () => {
     for (const group of ["label: 'Marketplace'", "label: 'Desa Wisata'", "label: 'Ojek'", "label: 'Keuangan'", "label: 'Pengaturan'", "label: 'Sistem'"]) {
       expect(sidebar).toContain(group);
     }
     for (const path of ['/admin/finance/merchants', '/admin/finance/villages', '/admin/finance/couriers', '/admin/finance/services']) {
-      expect(sidebar).toContain(`href: '${path}'`);
       expect(router).toContain(`path="${path}"`);
       expect(routesManifest.routes.some((route) => route.path === path)).toBe(true);
     }
+    expect(sidebar).toContain("{ label: 'Dashboard Desa Wisata', href: '/admin/villages'");
+    expect(sidebar).toContain("{ label: 'Dashboard Ojek', href: '/admin/rides'");
+    expect(sidebar).toContain("{ label: 'Pengendara Ojek', href: '/admin/couriers'");
+    expect(sidebar).toContain('pemandu per desa');
+    expect(sidebar).toContain("href: '/admin/finance/merchants'");
+    expect(sidebar).toContain("href: '/admin/finance/services'");
+    expect(sidebar).not.toContain("href: '/admin/finance/villages'");
+    expect(sidebar).not.toContain("href: '/admin/finance/couriers'");
     const groupsStart = sidebar.indexOf('const groups: SidebarGroup[]');
     const marketplaceStart = sidebar.indexOf("label: 'Marketplace'", groupsStart);
     const villageStart = sidebar.indexOf("label: 'Desa Wisata'", marketplaceStart + 1);

@@ -131,16 +131,17 @@ export function AdminSidebar({
     },
     {
       label: 'Desa Wisata',
-      description: 'Pengelolaan desa dan destinasi wisata',
+      description: 'Dashboard desa, destinasi, dan informasi pemandu per desa',
       items: [
-        { label: 'Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
+        { label: 'Dashboard Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
       ],
     },
     {
       label: 'Ojek',
-      description: 'Pengelolaan mitra pengemudi',
+      description: 'Pantau perjalanan dan kelola pengendara',
       items: [
-        { label: 'Pengemudi Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
+        { label: 'Dashboard Ojek', href: '/admin/rides', icon: <Activity className="h-4 w-4" /> },
+        { label: 'Pengendara Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
       ],
     },
     {
@@ -174,8 +175,6 @@ export function AdminSidebar({
       description: 'Laporan keuangan per unit dan pengelolaan saldo',
       items: [
         { label: 'Keuangan Pedagang', href: '/admin/finance/merchants', icon: <Store className="h-4 w-4" /> },
-        { label: 'Keuangan Desa', href: '/admin/finance/villages', icon: <MapPin className="h-4 w-4" /> },
-        { label: 'Keuangan Ojek', href: '/admin/finance/couriers', icon: <Bike className="h-4 w-4" /> },
         { label: 'Keuangan Penyedia Jasa', href: '/admin/finance/services', icon: <Wrench className="h-4 w-4" /> },
         { label: 'Komisi Saldo Pedagang/Ojek', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
         { label: 'Pengaturan Komisi Merchant', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
