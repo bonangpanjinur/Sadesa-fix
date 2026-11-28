@@ -76,7 +76,7 @@ describe('service marketplace UX improvements', () => {
     const providerDetail = read('src/pages/ServiceProviderDetailPage.tsx');
     const serviceListings = read('src/pages/ServiceProviderListingsPage.tsx');
     expect(providerDetail).toContain('service_categories(name)');
-    expect(providerDetail).toContain('Keahlian yang ditawarkan');
+    expect(providerDetail).toContain('Keahlian provider');
     expect(providerDetail).toContain('service_categories?.name');
     expect(serviceListings).toContain('service_categories(name)');
     expect(serviceListings).toContain('service_categories?.name');

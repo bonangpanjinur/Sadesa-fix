@@ -158,7 +158,7 @@ describe('service provider profile detail', () => {
     renderProviderPage();
 
     expect(await screen.findByRole('link', { name: 'Pakai jasa' })).toHaveAttribute('href', '/services/offering-1');
-    expect(await screen.findByRole('heading', { name: 'Jasa yang tersedia' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Jasa yang tersedia untuk dipesan' })).toBeInTheDocument();
     expect(screen.getByText('Perbaikan atap')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Lihat detail & pakai jasa' })).toHaveAttribute('href', '/services/offering-1');
   });
@@ -176,13 +176,13 @@ describe('service provider profile detail', () => {
 
     renderProviderPage();
 
-    expect(await screen.findByText('Belum ada jasa aktif dan terverifikasi yang dapat dipesan dari profil ini. Gunakan katalog untuk memilih layanan yang tersedia.')).toBeInTheDocument();
+    expect(await screen.findByText('Provider ini belum memiliki layanan aktif dan terverifikasi yang dapat dipesan. Gunakan katalog untuk memilih layanan yang tersedia.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Pakai jasa' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Lihat detail & pakai jasa' })).not.toBeInTheDocument();
   });
 
   it('explains how to continue when a provider has skills but no bookable listing', async () => {
-    mockDirectoryQueries([providerResponse]);
+    mockDirectoryQueries([{ data: { ...provider, bio: null }, error: null }]);
 
     renderProviderPage();
 
@@ -190,6 +190,11 @@ describe('service provider profile detail', () => {
     expect(screen.getAllByText('Belum tersedia', { selector: 'p' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Lihat jasa yang bisa dipesan' })).toHaveAttribute('href', '/services');
     expect(screen.getByText('Belum ada jasa untuk dipesan')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jasa yang tersedia untuk dipesan' })).toBeInTheDocument();
+    expect(screen.getByText('Keahlian provider — belum dapat dipesan')).toBeInTheDocument();
+    expect(screen.getByText('Keahlian ini adalah informasi profil, bukan layanan aktif. Anda belum dapat mengajukan pesanan dari halaman ini.')).toBeInTheDocument();
+    expect(screen.getByText('Provider belum menambahkan deskripsi layanan.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Lihat request saya' })).not.toBeInTheDocument();
     expect(screen.queryByText('Siap menerima request')).not.toBeInTheDocument();
   });
 

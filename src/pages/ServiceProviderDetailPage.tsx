@@ -218,8 +218,8 @@ export default function ServiceProviderDetailPage() {
               </div>
 
               <section id="jasa-ditawarkan" className="mt-7 scroll-mt-6" aria-labelledby="provider-offerings-title">
-                <h2 id="provider-offerings-title" className="font-heading text-lg font-bold">Jasa yang tersedia</h2>
-                <p className="mt-1 text-sm text-muted-foreground">{offerings.length > 0 ? 'Pilih jasa untuk melihat detail dan mengajukan kebutuhan Anda.' : 'Keahlian di bawah ini belum memiliki listing aktif untuk dipesan.'}</p>
+                <h2 id="provider-offerings-title" className="font-heading text-lg font-bold">Jasa yang tersedia untuk dipesan</h2>
+                <p className="mt-1 text-sm text-muted-foreground">{offerings.length > 0 ? 'Pilih jasa untuk melihat detail dan mengajukan kebutuhan Anda.' : 'Provider ini belum memiliki layanan aktif yang dapat dipesan.'}</p>
                 {areOfferingsLoading ? (
                   <p className="mt-3 rounded-2xl bg-muted/40 p-4 text-sm text-muted-foreground">Memuat jasa yang tersedia...</p>
                 ) : areOfferingsError ? (
@@ -258,7 +258,7 @@ export default function ServiceProviderDetailPage() {
                   </div>
                 ) : (
                   <p className="mt-3 rounded-2xl bg-muted/40 p-4 text-sm text-muted-foreground">
-                    Belum ada jasa aktif dan terverifikasi yang dapat dipesan dari profil ini. Gunakan katalog untuk memilih layanan yang tersedia.
+                    Provider ini belum memiliki layanan aktif dan terverifikasi yang dapat dipesan. Gunakan katalog untuk memilih layanan yang tersedia.
                   </p>
                 )}
               </section>
@@ -266,12 +266,15 @@ export default function ServiceProviderDetailPage() {
               <div className="mt-6">
                 <h2 className="font-heading text-lg font-bold">Tentang provider</h2>
                 <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted-foreground">
-                  {provider.bio || 'Provider belum menambahkan deskripsi. Silakan jelaskan kebutuhan Anda saat mengajukan request.'}
+                  {provider.bio || 'Provider belum menambahkan deskripsi layanan.'}
                 </p>
               </div>
 
               <div className="mt-6">
-                <h2 className="font-heading text-lg font-bold">Keahlian yang ditawarkan</h2>
+                <h2 className="font-heading text-lg font-bold">Keahlian provider{offerings.length === 0 ? ' — belum dapat dipesan' : ''}</h2>
+                {offerings.length === 0 && (
+                  <p className="mt-1 text-sm leading-relaxed text-muted-foreground">Keahlian ini adalah informasi profil, bukan layanan aktif. Anda belum dapat mengajukan pesanan dari halaman ini.</p>
+                )}
                 <div className="mt-3 flex flex-wrap gap-2">
                   {areSkillsLoading ? (
                     <p className="text-sm text-muted-foreground">Memuat keahlian provider...</p>
@@ -296,9 +299,11 @@ export default function ServiceProviderDetailPage() {
                 <Button asChild className="gap-2 rounded-full bg-emerald-700 hover:bg-emerald-800">
                   <Link to="/services"><Wrench className="h-4 w-4" />{offerings.length > 0 ? 'Jelajahi jasa lain' : 'Kembali ke katalog jasa'}</Link>
                 </Button>
-                <Button asChild variant="outline" className="rounded-full">
-                  <Link to="/services/requests">Lihat request saya</Link>
-                </Button>
+                {offerings.length > 0 && (
+                  <Button asChild variant="outline" className="rounded-full">
+                    <Link to="/services/requests">Lihat request saya</Link>
+                  </Button>
+                )}
               </div>
             </CardContent>
           </Card>
