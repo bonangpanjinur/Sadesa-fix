@@ -90,13 +90,15 @@ export async function verifyGdcWebhookSignature(
     ['sign'],
   );
   const bytes = typeof rawBody === 'string' ? encoder.encode(rawBody) : rawBody;
-  const expected = new Uint8Array(await crypto.subtle.sign('HMAC', key, bytes));
+  const cryptoBytes = Uint8Array.from(bytes);
+  const expected = new Uint8Array(await crypto.subtle.sign('HMAC', key, cryptoBytes));
   let difference = 0;
   for (let index = 0; index < expected.length; index += 1) difference |= expected[index] ^ supplied[index];
   return difference === 0;
 }
 
 export async function sha256Hex(bytes: Uint8Array): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const cryptoBytes = Uint8Array.from(bytes);
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', cryptoBytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }

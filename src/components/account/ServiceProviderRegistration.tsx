@@ -243,8 +243,12 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
       const file = requirementFiles[requirement.id];
       if (!file) continue;
       const fileValidation = validateUploadFile(file, { documents: true, maxBytes: requirement.max_file_size_mb * 1024 * 1024 });
-      if (!fileValidation.valid || (requirement.accepted_mime_types.length > 0 && !requirement.accepted_mime_types.includes(file.type))) {
-        toast.error(`${requirement.label}: ${!fileValidation.valid ? fileValidation.error : 'format file tidak diterima.'}`);
+      if (fileValidation.valid === false) {
+        toast.error(`${requirement.label}: ${fileValidation.error}`);
+        return;
+      }
+      if (requirement.accepted_mime_types.length > 0 && !requirement.accepted_mime_types.includes(file.type)) {
+        toast.error(`${requirement.label}: format file tidak diterima.`);
         return;
       }
     }

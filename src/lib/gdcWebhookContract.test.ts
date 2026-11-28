@@ -1,6 +1,6 @@
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { parseGdcQrisCallback, parseIdrMinorUnits, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
 
 const payload = {
   originalPartnerReferenceNo: 'bd37f8d5-35cd-4ce2-87ad-e660d547c742',
@@ -32,6 +32,19 @@ describe('GDC QRIS MPM callback contract', () => {
   it('rejects a signature when even the raw body bytes differ', async () => {
     const signedBody = JSON.stringify(payload);
     expect(await verifyGdcWebhookSignature(`${signedBody}\n`, sign(signedBody, 'test-secret'), 'test-secret')).toBe(false);
+  });
+
+  it('uses exactly the bytes in offset views for signatures and digests', async () => {
+    const bodyBytes = new TextEncoder().encode(JSON.stringify(payload));
+    const backingBytes = new Uint8Array(bodyBytes.length + 4);
+    backingBytes.set([0xff, 0xfe], 0);
+    backingBytes.set(bodyBytes, 2);
+    backingBytes.set([0xfd, 0xfc], bodyBytes.length + 2);
+    const rawBodyView = backingBytes.subarray(2, bodyBytes.length + 2);
+    const signature = createHmac('sha256', 'test-secret').update(rawBodyView).digest('base64');
+
+    expect(await verifyGdcWebhookSignature(rawBodyView, signature, 'test-secret')).toBe(true);
+    expect(await sha256Hex(rawBodyView)).toBe(createHash('sha256').update(rawBodyView).digest('hex'));
   });
 
   it('parses a success callback and keeps only the recognized fields', () => {

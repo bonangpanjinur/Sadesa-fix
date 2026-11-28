@@ -29,11 +29,65 @@ const villageImages: Record<string, string> = {
   '22222222-2222-2222-2222-222222222222': villageSukamaju,
 };
 
+// Simple in-memory cache for API calls (TTL 60s)
+const apiCache = new Map<string, { data: unknown; ts: number }>();
+const CACHE_TTL = 60_000;
+
+function getCached<T>(key: string): T | null {
+  const entry = apiCache.get(key);
+  if (entry && Date.now() - entry.ts < CACHE_TTL) return entry.data as T;
+  return null;
+}
+
+function setCache(key: string, data: unknown) {
+  apiCache.set(key, { data, ts: Date.now() });
+}
+
 
 export async function fetchProductCategoryCounts(): Promise<Record<string, number>> {
   const { data, error } = await supabase.rpc('get_product_category_counts' as never);
   if (error) throw error;
   return Object.fromEntries(((data || []) as Array<{ category_id: string; product_count: number }>).map((row) => [row.category_id, Number(row.product_count)]));
+}
+
+interface FetchProductsOptions {
+  limit?: number;
+  offset?: number;
+  includeReviews?: boolean;
+  cacheKey?: string;
+  search?: string;
+  categoryIds?: string[] | null;
+  /** Slug fallback for legacy product rows whose category_id is null. */
+  categorySlugs?: string[] | null;
+  merchantId?: string | null;
+  createdAfter?: string;
+  promoOnly?: boolean;
+  inStockOnly?: boolean;
+  maxPrice?: number;
+  sort?: 'nearest' | 'cheapest' | 'expensive' | 'newest' | 'best-selling';
+}
+
+export interface ProductPage {
+  products: Product[];
+  hasMore: boolean;
+  total: number | null;
+}
+
+interface CatalogMerchant {
+  id?: string;
+  name?: string | null;
+  image_url?: string | null;
+  slug?: string | null;
+  address?: string | null;
+  rating_avg?: number | null;
+  rating_count?: number | null;
+  is_open?: boolean | null;
+  open_time?: string | null;
+  close_time?: string | null;
+  location_lat?: number | null;
+  location_lng?: number | null;
+  reviews?: Array<{ id: string; rating: number; comment?: string | null; created_at: string; is_visible?: boolean | null }>;
+  villages?: { name?: string | null; location_lat?: number | null; location_lng?: number | null } | null;
 }
 
 // Fetch products from database (include availability status and location).

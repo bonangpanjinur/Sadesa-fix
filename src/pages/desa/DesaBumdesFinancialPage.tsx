@@ -327,7 +327,7 @@ function ReconciliationPanel({ report }: { report: ReconciliationReport }) {
       <Badge variant={values.qris_unmatched_order_count > 0 || values.refund_pending_count > 0 ? 'destructive' : 'secondary'}>{values.qris_unmatched_order_count > 0 || values.refund_pending_count > 0 ? 'Perlu ditinjau' : 'Tidak ada gap QRIS terdeteksi'}</Badge>
     </div>
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{metrics.map(([label, value, source]) => <Card key={label}><CardContent className="p-4"><div className="flex items-start justify-between gap-3"><p className="text-sm text-muted-foreground">{label}</p><Badge variant="outline" className="shrink-0 text-[10px]">{sourceLabels[source] || source}</Badge></div><p className="mt-2 text-xl font-bold">{money(value)}</p></CardContent></Card>)}</div>
-    <Card className={values.qris_unmatched_order_count > 0 || values.payment_to_qris_gap_total > 0 ? 'border-amber-300 bg-amber-50/50' : undefined}>
+    <Card className={values.qris_unmatched_order_count > 0 || asNumber(values.payment_to_qris_gap_total) > 0 ? 'border-amber-300 bg-amber-50/50' : undefined}>
       <CardHeader><CardTitle className="text-base">Temuan rekonsiliasi</CardTitle></CardHeader>
       <CardContent className="grid gap-3 text-sm md:grid-cols-3">
         <div><p className="text-muted-foreground">Selisih payment–QRIS</p><p className="mt-1 font-semibold">{money(values.payment_to_qris_gap_total)}</p><p className="text-xs text-muted-foreground">Indikasi metode berbeda atau data belum lengkap; bukan selisih kas final.</p></div>

@@ -588,7 +588,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               {realtimeStatus === 'live' ? 'Live' : realtimeStatus === 'reconnecting' ? 'Menyambung ulang' : realtimeStatus === 'connecting' ? 'Menghubungkan' : 'Offline'}
             </span>
           </div>
-          <Button variant="outline" size="sm" onClick={refetch}>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
