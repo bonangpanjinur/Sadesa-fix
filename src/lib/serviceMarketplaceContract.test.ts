@@ -106,6 +106,8 @@ describe('service marketplace transaction contract', () => {
     expect(listingsPage).toContain('Batas 2 jasa tercapai');
     expect(servicesPage).toContain('providerServiceCards');
     expect(servicesPage).toContain('provider.offerings.slice(0, 2)');
+    expect(servicesPage).toContain('directoryOnlyProviders');
+    expect(servicesPage).toContain('!activeProviderIds.has(provider.id)');
   });
 
   it('registers providers from their existing account and routes referrals to scoped verifiers', () => {

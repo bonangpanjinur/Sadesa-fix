@@ -41,7 +41,8 @@ describe('service marketplace UX improvements', () => {
     expect(servicesPage).toContain('Pesan layanan');
     expect(servicesPage).toContain('action=request');
     expect(servicesPage).toContain('Lihat profil');
-    expect(servicesPage).toContain('Profil penyedia tidak selalu berarti ada listing layanan aktif');
+    expect(servicesPage).toContain('Profil ini belum memiliki jasa aktif di katalog');
+    expect(servicesPage).toContain('directoryOnlyProviders.slice(0, 4)');
     expect(servicesPage).toContain("categories.filter((category) => category.slug !== 'sewa')");
     expect(offeringDetails).toContain("searchParams.get('action') === 'request'");
     expect(offeringDetails).toContain('setShowRequest(true)');

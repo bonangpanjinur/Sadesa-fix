@@ -256,6 +256,11 @@ export default function ServicesPage() {
     return [...grouped.values()];
   }, [visibleListings]);
 
+  const directoryOnlyProviders = useMemo(() => {
+    const activeProviderIds = new Set(providerServiceCards.map((provider) => provider.providerProfileId));
+    return visibleDirectoryProviders.filter((provider) => !activeProviderIds.has(provider.id));
+  }, [providerServiceCards, visibleDirectoryProviders]);
+
   const activeFilterCount = [
     search.trim(),
     providerFilter,
@@ -544,18 +549,18 @@ export default function ServicesPage() {
           )}
         </section>
 
-        {!providerFilter && visibleDirectoryProviders.length > 0 && (
+        {!providerFilter && directoryOnlyProviders.length > 0 && (
           <section className="mt-8 border-t pt-6" aria-labelledby="service-provider-directory-title">
             <div className="flex flex-wrap items-end justify-between gap-3">
               <div>
-                <p className="text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">Pilihan lain</p>
+                <p className="text-xs font-bold uppercase tracking-[0.15em] text-muted-foreground">Belum menawarkan jasa aktif</p>
                 <h2 id="service-provider-directory-title" className="font-heading text-xl font-black">Profil penyedia lokal</h2>
-                <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Profil penyedia tidak selalu berarti ada listing layanan aktif. Buka profil untuk memeriksa keahlian dan informasi lebih lanjut.</p>
+                <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Profil ini belum memiliki jasa aktif di katalog. Buka profil untuk memeriksa keahlian dan informasi lebih lanjut.</p>
               </div>
-              <Badge variant="secondary" className="rounded-full">{visibleDirectoryProviders.length} profil</Badge>
+              <Badge variant="secondary" className="rounded-full">{directoryOnlyProviders.length} profil</Badge>
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-              {visibleDirectoryProviders.slice(0, 4).map((provider) => (
+              {directoryOnlyProviders.slice(0, 4).map((provider) => (
                 <Card key={provider.id} className="group overflow-hidden rounded-3xl border-emerald-100 bg-white shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-lg">
                   <CardContent className="p-4 sm:p-5">
                     <div className="flex items-start justify-between gap-3">
