@@ -173,6 +173,18 @@ export default function ServiceProviderDetailPage() {
                 </Button>
               )}
 
+              {!areOfferingsLoading && !areOfferingsError && offerings.length === 0 && (
+                <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div>
+                    <p className="font-semibold text-amber-950">Belum ada jasa yang bisa dipesan dari profil ini</p>
+                    <p className="mt-1 text-sm leading-relaxed text-amber-900/80">Keahlian provider tercatat, tetapi belum ada listing jasa aktif dan terverifikasi. Pilih provider lain dari katalog untuk mulai memesan.</p>
+                  </div>
+                  <Button asChild variant="outline" className="shrink-0 rounded-full border-amber-300 bg-white text-amber-950 hover:bg-amber-100">
+                    <Link to="/services">Lihat jasa yang bisa dipesan</Link>
+                  </Button>
+                </div>
+              )}
+
               <div className="mt-6 grid gap-3 sm:grid-cols-3">
                 <div className="rounded-2xl bg-emerald-50 p-4">
                   <p className="text-xs text-emerald-800">Rating</p>
@@ -183,20 +195,31 @@ export default function ServiceProviderDetailPage() {
                   <p className="text-xs text-muted-foreground">{provider.review_count || 0} ulasan disetujui · {provider.review_count ? 'dari transaksi selesai' : 'belum ada ulasan disetujui'}</p>
                 </div>
                 <div className="rounded-2xl bg-muted/50 p-4">
-                  <p className="text-xs text-muted-foreground">Tarif mulai</p>
-                  <p className="mt-1 text-xl font-black">{formatPrice(Number(provider.min_price || 0))}</p>
-                  <p className="text-xs text-muted-foreground">Harga final melalui negosiasi</p>
+                  <p className="text-xs text-muted-foreground">{offerings.length > 0 ? 'Tarif mulai' : 'Tarif layanan'}</p>
+                  {offerings.length > 0 ? (
+                    <>
+                      <p className="mt-1 text-xl font-black">{formatPrice(Number(provider.min_price || 0))}</p>
+                      <p className="text-xs text-muted-foreground">Harga final melalui negosiasi</p>
+                    </>
+                  ) : (
+                    <>
+                      <p className="mt-1 text-base font-bold text-muted-foreground">Belum tersedia</p>
+                      <p className="text-xs text-muted-foreground">Menunggu listing jasa aktif</p>
+                    </>
+                  )}
                 </div>
                 <div className="rounded-2xl bg-muted/50 p-4">
                   <p className="text-xs text-muted-foreground">Status</p>
-                  <p className="mt-1 text-xl font-black text-emerald-700">Aktif</p>
-                  <p className="text-xs text-muted-foreground">Siap menerima request</p>
+                  <p className={`mt-1 text-xl font-black ${offerings.length > 0 ? 'text-emerald-700' : 'text-amber-700'}`}>
+                    {offerings.length > 0 ? 'Aktif' : 'Belum tersedia'}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{offerings.length > 0 ? 'Siap menerima request' : 'Belum ada jasa untuk dipesan'}</p>
                 </div>
               </div>
 
               <section id="jasa-ditawarkan" className="mt-7 scroll-mt-6" aria-labelledby="provider-offerings-title">
                 <h2 id="provider-offerings-title" className="font-heading text-lg font-bold">Jasa yang tersedia</h2>
-                <p className="mt-1 text-sm text-muted-foreground">Pilih jasa untuk melihat detail dan mengajukan kebutuhan Anda.</p>
+                <p className="mt-1 text-sm text-muted-foreground">{offerings.length > 0 ? 'Pilih jasa untuk melihat detail dan mengajukan kebutuhan Anda.' : 'Keahlian di bawah ini belum memiliki listing aktif untuk dipesan.'}</p>
                 {areOfferingsLoading ? (
                   <p className="mt-3 rounded-2xl bg-muted/40 p-4 text-sm text-muted-foreground">Memuat jasa yang tersedia...</p>
                 ) : areOfferingsError ? (
@@ -235,7 +258,7 @@ export default function ServiceProviderDetailPage() {
                   </div>
                 ) : (
                   <p className="mt-3 rounded-2xl bg-muted/40 p-4 text-sm text-muted-foreground">
-                    Belum ada jasa aktif dan terverifikasi yang dapat diajukan dari profil ini.
+                    Belum ada jasa aktif dan terverifikasi yang dapat dipesan dari profil ini. Gunakan katalog untuk memilih layanan yang tersedia.
                   </p>
                 )}
               </section>
@@ -271,7 +294,7 @@ export default function ServiceProviderDetailPage() {
 
               <div className="mt-8 flex flex-col gap-3 border-t pt-5 sm:flex-row">
                 <Button asChild className="gap-2 rounded-full bg-emerald-700 hover:bg-emerald-800">
-                  <Link to="/services"><Wrench className="h-4 w-4" />Jelajahi jasa yang tersedia</Link>
+                  <Link to="/services"><Wrench className="h-4 w-4" />{offerings.length > 0 ? 'Jelajahi jasa lain' : 'Kembali ke katalog jasa'}</Link>
                 </Button>
                 <Button asChild variant="outline" className="rounded-full">
                   <Link to="/services/requests">Lihat request saya</Link>

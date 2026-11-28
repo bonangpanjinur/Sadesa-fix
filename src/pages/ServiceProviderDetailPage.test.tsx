@@ -176,18 +176,31 @@ describe('service provider profile detail', () => {
 
     renderProviderPage();
 
-    expect(await screen.findByText('Belum ada jasa aktif dan terverifikasi yang dapat diajukan dari profil ini.')).toBeInTheDocument();
+    expect(await screen.findByText('Belum ada jasa aktif dan terverifikasi yang dapat dipesan dari profil ini. Gunakan katalog untuk memilih layanan yang tersedia.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Pakai jasa' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Lihat detail & pakai jasa' })).not.toBeInTheDocument();
   });
 
+  it('explains how to continue when a provider has skills but no bookable listing', async () => {
+    mockDirectoryQueries([providerResponse]);
+
+    renderProviderPage();
+
+    expect(await screen.findByText('Belum ada jasa yang bisa dipesan dari profil ini')).toBeInTheDocument();
+    expect(screen.getAllByText('Belum tersedia', { selector: 'p' })).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Lihat jasa yang bisa dipesan' })).toHaveAttribute('href', '/services');
+    expect(screen.getByText('Belum ada jasa untuk dipesan')).toBeInTheDocument();
+    expect(screen.queryByText('Siap menerima request')).not.toBeInTheDocument();
+  });
+
   it('renders an approved active provider without claiming it is verified', async () => {
     const activeButUnverified = { ...provider, verification_status: 'PENDING' };
-    mockDirectoryQueries([{ data: activeButUnverified, error: null }]);
+    mockDirectoryQueries([{ data: activeButUnverified, error: null }], [skillResponse], [{ data: [offering], error: null }]);
 
     renderProviderPage();
 
     expect(await screen.findByRole('heading', { name: 'Tukang Budi' })).toBeInTheDocument();
+    expect(await screen.findByText('Perbaikan atap')).toBeInTheDocument();
     expect(screen.getByText('Aktif')).toBeInTheDocument();
     expect(screen.queryByText('Terverifikasi')).not.toBeInTheDocument();
     expect(screen.queryByText('Provider tidak ditemukan')).not.toBeInTheDocument();
