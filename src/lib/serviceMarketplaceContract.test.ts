@@ -23,6 +23,7 @@ const archiveMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap
 const phase2Migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/159_20261123193000_service_unit_request_and_quote_expiry.sql'), 'utf8');
 const appRouter = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
 const autoPublishMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/204_20261128130000_auto_publish_provider_services.sql'), 'utf8');
+const maxTwoOfferingsMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/205_20261128133000_provider_max_two_offerings.sql'), 'utf8');
 
 describe('service marketplace transaction contract', () => {
   it('supports reviewed provider offerings and all pricing units', () => {
@@ -95,6 +96,16 @@ describe('service marketplace transaction contract', () => {
     expect(autoPublishMigration).toContain('second admin approval queue');
     expect(providerRegistration).toContain('jasa Anda langsung tayang dan dapat dipesan');
     expect(listingsPage).toContain('Tidak ada review listing kedua');
+  });
+
+  it('keeps provider catalogs focused at a maximum of two services', () => {
+    expect(maxTwoOfferingsMigration).toContain('cardinality(p_subcategory_ids) > 2');
+    expect(maxTwoOfferingsMigration).toContain('v_offering_count >= 2');
+    expect(maxTwoOfferingsMigration).toContain('LIMIT 2');
+    expect(providerRegistration).toContain('post.skills.length >= 2');
+    expect(listingsPage).toContain('Batas 2 jasa tercapai');
+    expect(servicesPage).toContain('providerServiceCards');
+    expect(servicesPage).toContain('provider.offerings.slice(0, 2)');
   });
 
   it('registers providers from their existing account and routes referrals to scoped verifiers', () => {

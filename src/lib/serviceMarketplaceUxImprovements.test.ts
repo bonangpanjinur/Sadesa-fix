@@ -64,7 +64,7 @@ describe('service marketplace UX improvements', () => {
     expect(providerRegistration).toContain("eq('subcategories.is_active', true)");
     expect(providerRegistration).toContain('categories.map((category)');
     expect(providerRegistration).not.toContain('providerGroups.map');
-    expect(providerRegistration).toContain('{post.skills.length} dipilih');
+    expect(providerRegistration).toContain('{post.skills.length}/2 dipilih');
     expect(providerRegistration).toContain('applicationError');
     expect(providerRegistration).toContain('Coba lagi');
     expect(providerRegistration).toContain('Nama penyedia / nama usaha<Input aria-label=');

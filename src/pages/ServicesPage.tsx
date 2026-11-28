@@ -82,6 +82,10 @@ type ServiceListing = Omit<Offering, 'profile_id'> & Provider & {
   is_verified: true;
   providerProfileId: string;
 };
+type ProviderServiceCard = Provider & {
+  providerProfileId: string;
+  offerings: ServiceListing[];
+};
 
 const unitLabel: Record<Unit, string> = {
   PER_HOUR: 'jam',
@@ -223,6 +227,34 @@ export default function ServicesPage() {
         && (!query || haystack.includes(query));
     });
   }, [listings, search, serviceArea, maximumPrice, minimumRating, selectedCategoryId, selectedUnit, providerFilter, serviceRadius, getProviderDistance]);
+
+  const providerServiceCards = useMemo<ProviderServiceCard[]>(() => {
+    const grouped = new Map<string, ProviderServiceCard>();
+    visibleListings.forEach((listing) => {
+      const existing = grouped.get(listing.providerProfileId);
+      if (existing) {
+        existing.offerings.push(listing);
+        return;
+      }
+      grouped.set(listing.providerProfileId, {
+        id: listing.providerProfileId,
+        provider_id: listing.provider_id,
+        provider_name: listing.provider_name,
+        headline: listing.headline,
+        bio: listing.bio,
+        village: listing.village,
+        address: listing.address,
+        google_maps_url: listing.google_maps_url,
+        location_lat: listing.location_lat,
+        location_lng: listing.location_lng,
+        rating: listing.rating,
+        review_count: listing.review_count,
+        providerProfileId: listing.providerProfileId,
+        offerings: [listing],
+      });
+    });
+    return [...grouped.values()];
+  }, [visibleListings]);
 
   const activeFilterCount = [
     search.trim(),
@@ -428,7 +460,7 @@ export default function ServicesPage() {
                 {selectedCategory?.name || 'Jasa yang bisa dipesan'}
               </h2>
               <p className="mt-1 text-sm text-muted-foreground" aria-live="polite">
-                {isLoading ? 'Memuat layanan…' : `${visibleListings.length} layanan ditemukan`}
+                {isLoading ? 'Memuat penyedia…' : `${providerServiceCards.length} penyedia ditemukan`}
                 {activeFilterCount > 0 && !isLoading ? ` · ${activeFilterCount} filter aktif` : ''}
               </p>
             </div>
@@ -469,63 +501,45 @@ export default function ServicesPage() {
             </Card>
           ) : (
             <div className="grid gap-3 md:grid-cols-2">
-              {visibleListings.map((listing) => {
-                const category = categories.find((item) => item.id === listing.service_subcategories?.category_id);
-                const CategoryIcon = iconMap[category?.icon || ''] || Wrench;
-                const requestPath = getRequestPath(listing.id);
-                const returnToRequest = { pathname: `/services/${encodeURIComponent(listing.id)}`, search: '?action=request' };
-                return (
-                  <Card key={listing.id} className="rounded-2xl border-emerald-100 bg-white transition hover:border-emerald-200 hover:shadow-md">
-                    <CardContent className="p-4 sm:p-5">
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-800 ring-1 ring-emerald-100">
-                          <CategoryIcon className="h-5 w-5" />
+              {providerServiceCards.map((provider) => (
+                <Card key={provider.providerProfileId} className="rounded-2xl border-emerald-100 bg-white transition hover:border-emerald-200 hover:shadow-md">
+                  <CardContent className="p-4 sm:p-5">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge variant="secondary" className="rounded-full text-[11px]">Penyedia jasa</Badge>
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800"><CheckCircle2 className="h-3.5 w-3.5" />Terverifikasi</span>
                         </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <Badge variant="secondary" className="rounded-full text-[11px]">{category?.name || 'Jasa'}</Badge>
-                            {listing.is_verified && <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800"><CheckCircle2 className="h-3.5 w-3.5" />Terverifikasi</span>}
+                        <h3 className="mt-1.5 truncate font-heading text-lg font-extrabold leading-snug">{provider.provider_name}</h3>
+                        <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{provider.headline || 'Penyedia jasa lokal siap membantu kebutuhan Anda.'}</p>
+                      </div>
+                      <div className="shrink-0 rounded-2xl bg-emerald-50 p-3 text-emerald-800"><ShieldCheck className="h-5 w-5" /></div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-1"><MapPin className="h-3.5 w-3.5 text-emerald-700" />{provider.village || provider.address || 'Area sekitar desa'}</span>
+                      <span className="flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" /><b className="text-foreground">{provider.review_count ? Number(provider.rating || 0).toFixed(1) : 'Baru'}</b>{provider.review_count ? ` · ${provider.review_count} ulasan` : ''}</span>
+                    </div>
+                    <div className="mt-4 space-y-2 border-t border-emerald-50 pt-3">
+                      <p className="text-xs font-bold uppercase tracking-[0.12em] text-emerald-700">Jasa yang tersedia · {provider.offerings.length}/2</p>
+                      {provider.offerings.slice(0, 2).map((listing) => {
+                        const category = categories.find((item) => item.id === listing.service_subcategories?.category_id);
+                        const requestPath = getRequestPath(listing.id);
+                        const returnToRequest = { pathname: `/services/${encodeURIComponent(listing.id)}`, search: '?action=request' };
+                        return (
+                          <div key={listing.id} className="rounded-xl border bg-slate-50/70 p-3">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0"><p className="text-[11px] font-semibold text-emerald-800">{category?.name || 'Jasa'}</p><p className="mt-0.5 line-clamp-2 font-bold leading-5">{listing.title}</p></div>
+                              <p className="shrink-0 text-right text-sm font-extrabold text-emerald-800">{money(Number(listing.min_price))}<span className="block text-[10px] font-semibold text-muted-foreground">/ {unitLabel[listing.pricing_unit]}</span></p>
+                            </div>
+                            <div className="mt-2 flex gap-2"><Button asChild size="sm" className="min-h-9 flex-1 rounded-full bg-emerald-700 font-bold hover:bg-emerald-800"><Link to={user ? requestPath : '/auth'} state={user ? undefined : { from: returnToRequest }}><Wrench className="mr-1.5 h-3.5 w-3.5" />Pesan layanan</Link></Button><Button asChild size="sm" variant="outline" className="min-h-9 rounded-full"><Link to={`/services/${encodeURIComponent(listing.id)}`}>Detail</Link></Button></div>
                           </div>
-                          <h3 className="mt-1.5 font-heading text-lg font-extrabold leading-snug">{listing.title}</h3>
-                          <p className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground">{listing.description}</p>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 flex flex-col gap-3 border-t border-emerald-50 pt-3 sm:flex-row sm:items-end sm:justify-between">
-                        <div className="min-w-0">
-                          <Link to={`/services/providers/${listing.providerProfileId}`} className="truncate text-sm font-semibold text-foreground hover:text-emerald-800 hover:underline">{listing.provider_name}</Link>
-                          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground"><MapPin className="h-3.5 w-3.5 shrink-0 text-emerald-700" />{listing.service_area || listing.village || 'Melayani area sekitar desa'}</p>
-                          <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground">
-                            <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                            <span className="font-semibold text-foreground">{listing.review_count ? Number(listing.rating || 0).toFixed(1) : 'Baru'}</span>
-                            {listing.review_count ? `(${listing.review_count} ulasan)` : '(belum ada ulasan)'}
-                          </p>
-                        </div>
-                        <div className="sm:text-right">
-                          <p className="text-xs text-muted-foreground">Tarif mulai</p>
-                          <p className="font-heading text-base font-extrabold text-emerald-800">{money(Number(listing.min_price))}<span className="text-xs font-semibold text-muted-foreground"> / {unitLabel[listing.pricing_unit]}</span></p>
-                          <p className="text-[11px] text-muted-foreground">Min. {listing.minimum_quantity} {unitLabel[listing.pricing_unit]}</p>
-                        </div>
-                      </div>
-
-                      <div className="mt-4 flex gap-2">
-                        <Button asChild className="min-h-10 flex-1 rounded-full bg-emerald-700 font-bold hover:bg-emerald-800">
-                          <Link
-                            to={user ? requestPath : '/auth'}
-                            state={user ? undefined : { from: returnToRequest }}
-                          >
-                            <Wrench className="mr-2 h-4 w-4" />Pesan layanan
-                          </Link>
-                        </Button>
-                        <Button asChild variant="outline" className="min-h-10 rounded-full border-emerald-200 px-4">
-                          <Link to={`/services/${encodeURIComponent(listing.id)}`}>Detail</Link>
-                        </Button>
-                      </div>
-                      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Ajukan kebutuhan terlebih dahulu; harga final disepakati sebelum pembayaran.</p>
-                    </CardContent>
-                  </Card>
-                );
-              })}
+                        );
+                      })}
+                    </div>
+                    <Button asChild variant="link" className="mt-2 h-auto w-full rounded-full text-emerald-800"><Link to={`/services/providers/${provider.providerProfileId}`}>Lihat profil penyedia</Link></Button>
+                  </CardContent>
+                </Card>
+              ))}
             </div>
           )}
         </section>
