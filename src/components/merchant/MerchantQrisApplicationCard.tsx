@@ -27,7 +27,7 @@ const statusLabels: Record<Status,string> = {
   APPROVED_PENDING_ISSUANCE: 'Disetujui — menunggu konfigurasi GDC', ISSUED_PENDING_ACTIVATION: 'Menunggu aktivasi admin', ACTIVE: 'Disetujui — menunggu aktivasi QRIS Dinamis',
 };
 
-export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName, accountNumber, accountName }: { merchantId: string; merchantName: string; bankName: string | null; accountNumber: string | null; accountName: string | null }) {
+export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName, accountNumber, accountName, payoutDetailsSaved, payoutDetailsVerified }: { merchantId: string; merchantName: string; bankName: string | null; accountNumber: string | null; accountName: string | null; payoutDetailsSaved: boolean; payoutDetailsVerified: boolean }) {
   const { user } = useAuth();
   const { refreshAccess } = useMerchantQrisApplicationAccess();
   const [application, setApplication] = useState<Application | null>(null);
@@ -98,7 +98,9 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName
   };
   const submit = async () => {
     if (!user) return;
-    if (!bankName?.trim() || !accountNumber?.trim() || !accountName?.trim()) return toast.error('Rekening payout/settlement belum lengkap. Hubungi admin untuk memperbarui data rekening sebelum mengajukan QRIS.');
+    if (!bankName?.trim() || !accountNumber?.trim() || !accountName?.trim()) return toast.error('Lengkapi nama bank, nomor rekening, dan nama pemilik rekening pada bagian payout sebelum mengajukan QRIS.');
+    if (!payoutDetailsSaved) return toast.error('Simpan data rekening payout terlebih dahulu sebelum mengajukan QRIS.');
+    if (!payoutDetailsVerified) return toast.error('Verifikasi nama bank, nomor rekening, dan pemilik melalui GDC sebelum mengajukan QRIS.');
     if (!criteria || !businessAge || !shortName.trim() || !merchantQrisName.trim()) return toast.error('Lengkapi semua informasi usaha dan nama merchant QRIS.');
     if (shortName.trim().length > 25 || merchantQrisName.trim().length > 50) return toast.error('Nama merchant QRIS melebihi batas karakter.');
     const missing = requiredDocuments.filter(({ code }) => !files[code] && !application?.documents?.[code]);
@@ -174,7 +176,7 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName
         {dynamicQrisActive && <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4"><p className="font-semibold text-emerald-900">QRIS Dinamis GDC aktif untuk {merchantName}</p><p className="mt-1 text-sm text-emerald-800">Pembeli dapat memilih QRIS Dinamis di checkout. QR pembayaran dibuat berdasarkan total pesanan.</p></div>}
         {canApply && <div className="space-y-4">
           {!application && <div className="rounded-lg bg-muted p-3 text-sm">Lengkapi formulir untuk mengajukan aktivasi QRIS Dinamis GDC bagi <strong>{merchantName}</strong>.</div>}
-          <div className="rounded-lg border bg-muted/40 p-3 text-sm"><p className="font-medium">Rekening payout / settlement</p><p className="mt-1 text-muted-foreground">{bankName && accountNumber && accountName ? `${bankName} · ${accountNumber} · ${accountName}` : 'Data rekening payout belum lengkap. Hubungi admin sebelum mengajukan.'}</p><p className="mt-2 text-xs text-muted-foreground">Rekening ini bukan pengaturan metode pembayaran pembeli dan tidak mengubah QRIS Dinamis di checkout.</p></div>
+          <div className="rounded-lg border bg-muted/40 p-3 text-sm"><p className="font-medium">Rekening payout / settlement</p><p className="mt-1 text-muted-foreground">{bankName && accountNumber && accountName ? `${bankName} · ${accountNumber} · ${accountName}` : 'Lengkapi data rekening pada bagian payout di atas, lalu simpan pengaturan toko.'}</p><p className="mt-2 text-xs text-muted-foreground">{payoutDetailsVerified ? 'Nama, bank, dan nomor rekening telah dikonfirmasi oleh GDC.' : 'Simpan rekening lalu gunakan tombol verifikasi GDC pada bagian payout sebelum mengirim pengajuan.'} Rekening ini bukan pengaturan metode pembayaran pembeli dan tidak mengubah QRIS Dinamis di checkout.</p></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2"><Label>Kriteria Bisnis (UMKM atau bukan)</Label><Select value={criteria} onValueChange={setCriteria}><SelectTrigger><SelectValue placeholder="Pilih kriteria bisnis" /></SelectTrigger><SelectContent>
               <SelectItem value="UMI">UMI — Usaha Mikro (UMKM; aset maks. Rp50 juta; omzet maks. Rp300 juta)</SelectItem>

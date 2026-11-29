@@ -5,6 +5,7 @@ import { normalizeGdcBankOptions } from '@/lib/gdcBankCatalog';
 
 const adapter = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-payout/index.ts'), 'utf8');
 const snap = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
+const payoutVerificationSql = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/211_20261129200000_merchant_gdc_payout_account_verification.sql'), 'utf8');
 
 describe('GDC dynamic bank list contract', () => {
   it('normalizes only provider bank entries with three-digit codes', () => {
@@ -26,5 +27,26 @@ describe('GDC dynamic bank list contract', () => {
     expect(adapter).not.toContain('GDC_BANK_CODES');
     expect(snap).toContain('export async function gdcGet');
     expect(snap).toContain('`GET:${path}:${token}:${payloadHash}:${now}`');
+  });
+
+  it('verifies merchant settlement accounts with the existing GDC inquiry for IDR 10,000', () => {
+    const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
+    expect(merchantInquiry).toContain('API.accountInquiry');
+    expect(merchantInquiry).toContain('amount: { value: "10000.00", currency: "IDR" }');
+    expect(merchantInquiry).toContain('beneficiaryBankCode: bankCode');
+    expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
+    expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
+    expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
+    expect(merchantInquiry).toContain('.eq("bank_account_number", merchant.bank_account_number)');
+    expect(merchantInquiry).not.toContain('API.transferBank');
+  });
+
+  it('invalidates stale account verification and gates QRIS submission against the verified merchant record', () => {
+    expect(payoutVerificationSql).toContain('NEW.bank_account_verified_at := NULL');
+    expect(payoutVerificationSql).toContain("COALESCE(auth.role(), '') <> 'service_role'");
+    expect(payoutVerificationSql).toContain('NEW.status = \'SUBMITTED\'');
+    expect(payoutVerificationSql).toContain('merchant.bank_account_verified_at IS NOT NULL');
+    expect(payoutVerificationSql).toContain('btrim(NEW.default_account_number) = btrim(merchant.bank_account_number)');
+    expect(payoutVerificationSql).toContain('btrim(NEW.default_account_name) = btrim(merchant.bank_account_name)');
   });
 });
