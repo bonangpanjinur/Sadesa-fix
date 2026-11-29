@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 424,
-  "bundle_count": 218,
+  "migration_count": 425,
+  "bundle_count": 219,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1953,6 +1953,14 @@
       ],
       "sha256": "4cbe2fb81f508f327cddbfe0e2970c5ef1dca9154db7173b2e4913fdccc97d69",
       "bytes": 2799
+    },
+    {
+      "file": "209_20261129141000_tourism_gdc_beneficiary_policy.sql",
+      "source_files": [
+        "209_20261129141000_tourism_gdc_beneficiary_policy.sql"
+      ],
+      "sha256": "d63290935c305058e113f6bb7268c5b144e016e420260b459cd85fb18e0f8d58",
+      "bytes": 35766
     }
   ]
 }

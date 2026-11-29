@@ -86,3 +86,14 @@ Setiap transisi membutuhkan alasan 5–500 karakter, mengunci row pesanan, menca
 Dashboard Ojek dipisahkan dari daftar perjalanan. Route `/admin/ojek-dashboard` menyajikan jumlah perjalanan berdasarkan hitungan database `exact` untuk 7/30 hari, status perjalanan aktif, pembatalan, serta ringkasan profil pengendara; daftar `/admin/rides` menjadi halaman Perjalanan Ojek berpaginasi 50 baris dengan total hasil exact. `/admin/ojek-settings` membaca kunci existing `registration_courier` dan menyimpan perubahan lewat `updateAppSetting`. Semua route tetap admin-only.
 
 Tidak ada perubahan schema/RLS/RPC, tidak ada mutasi status perjalanan, dan tidak ada KPI atau menu keuangan Ojek. Definisi online mengikuti `isCourierOnline` dan batas kesegaran lokasi 90 detik. Karena `couriers` dipakai bersama pada perjalanan Ojek dan penugasan kurir pesanan serta belum ada penanda layanan khusus, dashboard mengungkap cakupan agregasi ini alih-alih mengklaim hitungan Ojek-only. Pengaturan tarif/komisi/saldo, pemisahan kurir per layanan, dan cakupan wilayah tetap di luar implementasi.
+
+
+## Prioritas P0 — beneficiary dan kebijakan pembayaran wisata GDC
+
+Untuk pilot wisata, beneficiary dipilih **per desa**: setiap `village_id` memiliki satu mapping active pada `tourism_gdc_village_accounts` yang berisi MID/account GDC terverifikasi. Payment selalu mengambil mapping dari `tourism_bookings.village_id` di server; browser tidak dapat mengirim atau memilih MID, account, nominal, beneficiary, atau status. Model merchant/operator induk, split payment, dan payout otomatis ke desa berada di luar pilot sampai Finance/Ops membuat keputusan settlement terpisah.
+
+Booking hold tetap 24 jam, sedangkan setiap QRIS attempt berlaku 15 menit. QR expired tidak otomatis meng-expire booking yang masih valid: buyer dapat membuat attempt baru selama booking tetap `CONFIRMED`, `UNPAID`, dan hold belum habis. Setelah hold habis, booking menjadi `EXPIRED` dan kuota dilepas. Pembayaran terlambat, amount/reference mismatch, atau hasil provider yang ambigu tidak menjadi `PAID`; payment masuk `PAID_REVIEW` atau `UNKNOWN`, tidak menerbitkan tiket, dan masuk antrean Finance/Ops. Refund/cancellation paid harus melalui workflow review, void tiket, dan refund idempoten; admin desa tidak dapat mark-paid atau refund.
+
+Implementasi dilakukan forward-only dan additive: pertahankan `tourism_gdc_settings`, `tourism_gdc_village_accounts`, `gdc_tourism_payments`, RPC wisata, serta `_shared/gdcSnap.ts`; tambahkan payment deadline, review/refund metadata, audit event, dan RPC admin-only untuk verifikasi mapping bila belum tersedia. `TOURISM_GDC_SANDBOX_ENABLED` tetap false sampai mapping sandbox terverifikasi dan UAT staging disetujui. Checkout Merchant, `orders`, ledger Merchant, dan settlement marketplace tidak diubah.
+
+Rincian kontrak, state policy, konfigurasi, acceptance criteria, dan urutan pengerjaan ada pada `docs/plans/rancangan-prioritas-p0-beneficiary-policy-gdc-wisata.md`.
