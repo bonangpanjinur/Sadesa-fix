@@ -1,14 +1,11 @@
-const allowedOrigins = new Set(['https://sadesa.id', 'https://www.sadesa.id']);
+import { getWilayahProxyCorsHeaders } from './cors.ts';
 
 function getCorsHeaders(req: Request): Record<string, string> {
-  const origin = req.headers.get('Origin');
-  return {
-    'Access-Control-Allow-Origin': origin && allowedOrigins.has(origin) ? origin : 'https://www.sadesa.id',
-    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, accept, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version, x-requested-with',
-    'Access-Control-Allow-Methods': 'GET, OPTIONS',
-    'Access-Control-Max-Age': '86400',
-    'Vary': 'Origin',
-  };
+  const configuredOrigins = (Deno.env.get('ALLOWED_ORIGINS') || '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return getWilayahProxyCorsHeaders(req.headers.get('Origin'), configuredOrigins);
 }
 
 const EMSIFA_URL = 'https://www.emsifa.com/api-wilayah-indonesia/v2';

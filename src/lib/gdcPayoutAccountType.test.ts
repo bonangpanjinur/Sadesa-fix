@@ -22,4 +22,11 @@ describe('GDC payout account type', () => {
     expect(edgeFunction).toContain('accountTypeFromInquiry(confirmed.accountType)');
     expect(edgeFunction).toContain('findHistoryReference(attempt, inquiryAccountType)');
   });
+
+  it('allows only the trusted Sadesa Vercel preview domain for CORS', () => {
+    expect(edgeFunction).toContain('SADESA_PREVIEW_ORIGIN');
+    expect(edgeFunction).toContain('SADESA_PREVIEW_ORIGIN.test(origin)');
+    expect(edgeFunction).toContain('bonang-panji-nurs-projects\\.vercel\\.app');
+    expect(edgeFunction).toContain('isAllowedOrigin(origin, allowed)');
+  });
 });

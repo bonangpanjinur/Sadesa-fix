@@ -17,6 +17,7 @@ const CORS_HEADERS = {
   "Vary": "Origin",
 };
 const DEFAULT_ORIGINS = ["https://sadesa.id", "https://www.sadesa.id"];
+const SADESA_PREVIEW_ORIGIN = /^https:\/\/sadesa-[a-z0-9][a-z0-9-]*-bonang-panji-nurs-projects\.vercel\.app$/i;
 type AdminClient = SupabaseClient;
 type Withdrawal = {
   id: string;
@@ -72,6 +73,9 @@ function allowedOrigins(): Set<string> {
   const configured = (Deno.env.get("ALLOWED_ORIGINS") || "").split(",").map((v) => v.trim()).filter(Boolean);
   return new Set([...DEFAULT_ORIGINS, ...configured]);
 }
+function isAllowedOrigin(origin: string, allowed: Set<string>): boolean {
+  return allowed.has(origin) || SADESA_PREVIEW_ORIGIN.test(origin);
+}
 function json(req: Request, payload: unknown, status = 200): Response {
   const origin = req.headers.get("origin") || "";
   const allowed = allowedOrigins();
@@ -79,7 +83,7 @@ function json(req: Request, payload: unknown, status = 200): Response {
     status,
     headers: {
       ...CORS_HEADERS,
-      "Access-Control-Allow-Origin": allowed.has(origin) ? origin : DEFAULT_ORIGINS[0],
+      "Access-Control-Allow-Origin": isAllowedOrigin(origin, allowed) ? origin : DEFAULT_ORIGINS[0],
       "Content-Type": "application/json",
     },
   });
@@ -87,7 +91,7 @@ function json(req: Request, payload: unknown, status = 200): Response {
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") || "";
   const allowed = allowedOrigins();
-  return { ...CORS_HEADERS, "Access-Control-Allow-Origin": allowed.has(origin) ? origin : DEFAULT_ORIGINS[0] };
+  return { ...CORS_HEADERS, "Access-Control-Allow-Origin": isAllowedOrigin(origin, allowed) ? origin : DEFAULT_ORIGINS[0] };
 }
 function validUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
