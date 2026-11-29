@@ -33,7 +33,7 @@ AS $$
     ELSE '/buyer/chat?conversationId=' || p_conversation_id::text
   END
   FROM public.chat_conversations c
-  WHERE c.id = p_conversation_id);
+  WHERE c.id = p_conversation_id;
 $$$bootstrap_sql_5e3316414fde$;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;

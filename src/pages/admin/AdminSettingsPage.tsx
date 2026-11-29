@@ -1,7 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Save, ToggleLeft, Globe, CreditCard, AlertCircle, Truck, Percent, Plus, Trash2, ShieldCheck, Palette, Package, ArrowDown, ArrowUp } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ImageUpload } from '@/components/ui/ImageUpload';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -18,7 +17,6 @@ import { supabase } from '@/integrations/supabase/client';
 import type { 
   AppSetting, 
   RegistrationSettings, 
-  PaymentSettings, 
   ShippingFeeSettings,
   PlatformFeeSettings,
   ShippingZonesSettings,
@@ -44,10 +42,15 @@ export default function AdminSettingsPage() {
   const [shippingAudit, setShippingAudit] = useState<ShippingPricingAuditEntry[]>([]);
   const [shippingAuditLoading, setShippingAuditLoading] = useState(true);
   const [shippingAuditError, setShippingAuditError] = useState(false);
+  const [courierPolicy, setCourierPolicy] = useState({ ride: '5', delivery: '5', limit: '25000' });
 
   useEffect(() => {
     loadSettings();
     void loadShippingAudit();
+    void supabase.from('courier_financial_policy' as never).select('ride_commission_percent,delivery_commission_percent,max_negative_balance_rupiah' as never).eq('id' as never, true as never).maybeSingle().then(({ data }) => {
+      const row = data as { ride_commission_percent?: number; delivery_commission_percent?: number; max_negative_balance_rupiah?: number } | null;
+      if (row) setCourierPolicy({ ride: String(row.ride_commission_percent ?? 5), delivery: String(row.delivery_commission_percent ?? 5), limit: String(row.max_negative_balance_rupiah ?? 25000) });
+    });
   }, []);
 
   const loadSettings = async () => {
@@ -109,28 +112,13 @@ export default function AdminSettingsPage() {
     setSaving(null);
   };
 
-  const handleSavePayment = async (key: string, values: PaymentSettings) => {
-    setSaving(key);
-    const success = await updateAppSetting(key, values as unknown as Record<string, unknown>);
-    if (success) {
-      toast.success('Pengaturan payment gateway berhasil disimpan');
-      loadSettings();
-    } else {
-      toast.error('Gagal menyimpan pengaturan');
-    }
-    setSaving(null);
-  };
-
   const registrationVillage = getSetting('registration_village')?.value as unknown as RegistrationSettings | undefined;
   const registrationMerchant = getSetting('registration_merchant')?.value as unknown as RegistrationSettings | undefined;
   const registrationCourier = getSetting('registration_courier')?.value as unknown as RegistrationSettings | undefined;
-  const paymentMidtrans = getSetting('payment_midtrans')?.value as unknown as PaymentSettings | undefined;
-  const paymentXendit = getSetting('payment_xendit')?.value as unknown as PaymentSettings | undefined;
   const shippingBaseFee = getSetting('shipping_base_fee')?.value as unknown as ShippingFeeSettings | undefined;
   const platformFee = getSetting('platform_fee')?.value as unknown as PlatformFeeSettings | undefined;
   const shippingZones = getSetting('shipping_zones')?.value as unknown as ShippingZonesSettings | undefined;
   const codSettings = getSetting('cod_settings')?.value as unknown as CODSettings | undefined;
-  const adminPaymentInfo = getSetting('admin_payment_info')?.value as unknown as { bank_name: string; bank_account_number: string; bank_account_name: string; qris_image_url: string } | undefined;
   const freeTierQuota = getSetting('free_tier_quota')?.value as unknown as { limit: number } | undefined;
   const courierMinBalance = getSetting('courier_minimum_balance')?.value as unknown as { amount: number } | undefined;
   const helpFaqValue = getSetting('help_faq')?.value as unknown;
@@ -309,7 +297,7 @@ export default function AdminSettingsPage() {
                   </CardContent>
                 </Card>
 
-                {/* Courier commission is configured in the authoritative wallet settings page. */}
+                {/* Courier commission is configured in the canonical payout policy page. */}
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
@@ -317,16 +305,16 @@ export default function AdminSettingsPage() {
                       Komisi Kurir
                     </CardTitle>
                     <CardDescription>
-                      Pengaturan komisi kurir dikelola bersama konfigurasi wallet dan payout aktual
+                      Pengaturan komisi kurir dikelola bersama policy payout canonical
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="space-y-3">
                     <p className="text-sm text-muted-foreground">
-                      Pengaturan legacy tidak lagi digunakan. Payout membaca tarif, status aktif, dan cakupan
-                      pengiriman dari <code>commission_fee_settings</code>.
+                      Wallet legacy tidak lagi menjadi sumber komisi transaksi baru. Payout membaca snapshot tarif
+                      courier dari <code>payout_commission_settings</code> berdasarkan jenis earning.
                     </p>
                     <Button asChild variant="outline">
-                      <Link to="/admin/wallet-commissions">Buka pengaturan komisi wallet</Link>
+                      <Link to="/admin/commission-settings">Buka policy komisi &amp; payout</Link>
                     </Button>
                   </CardContent>
                 </Card>
@@ -517,101 +505,65 @@ export default function AdminSettingsPage() {
 
               {/* Payment & API Tab */}
               <TabsContent value="payment" className="space-y-6">
-                {/* Admin Default Payment Info */}
                 <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2"><Percent className="h-5 w-5" />Kebijakan Ojek &amp; Kurir</CardTitle>
+                    <CardDescription>Tarif komisi dipisah dan perubahan dicatat ke audit log. Batas default saldo negatif adalah Rp25.000.</CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4">
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div><Label htmlFor="ride-commission">Komisi Ojek (%)</Label><Input id="ride-commission" type="number" min="0" max="100" step="0.01" value={courierPolicy.ride} onChange={(e) => setCourierPolicy((v) => ({ ...v, ride: e.target.value }))} /></div>
+                      <div><Label htmlFor="delivery-commission">Komisi Kurir (%)</Label><Input id="delivery-commission" type="number" min="0" max="100" step="0.01" value={courierPolicy.delivery} onChange={(e) => setCourierPolicy((v) => ({ ...v, delivery: e.target.value }))} /></div>
+                      <div><Label htmlFor="negative-limit">Batas minus (Rp)</Label><Input id="negative-limit" type="number" min="0" step="1000" value={courierPolicy.limit} onChange={(e) => setCourierPolicy((v) => ({ ...v, limit: e.target.value }))} /></div>
+                    </div>
+                    <Button onClick={async () => {
+                      setSaving('courier_financial_policy');
+                      const { error } = await supabase.rpc('admin_configure_courier_financial_policy' as never, { p_ride_commission_percent: Number(courierPolicy.ride), p_delivery_commission_percent: Number(courierPolicy.delivery), p_max_negative_balance_rupiah: Number(courierPolicy.limit) } as never);
+                      if (error) toast.error(error.message || 'Gagal menyimpan kebijakan'); else toast.success('Kebijakan Ojek & Kurir disimpan dan dicatat di audit log');
+                      setSaving(null);
+                    }} disabled={saving === 'courier_financial_policy'}><Save className="mr-2 h-4 w-4" />Simpan kebijakan</Button>
+                  </CardContent>
+                </Card>
+                <Card className="border-primary/30 bg-primary/5">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                       <CreditCard className="h-5 w-5" />
-                      Rekening & QRIS Default Admin
+                      Payment Gateway GDC — QRIS Dinamis
                     </CardTitle>
                     <CardDescription>
-                      Rekening dan QRIS ini digunakan untuk merchant yang belum mengatur pembayaran sendiri
+                      Pembayaran pelanggan dibuat per transaksi melalui QRIS dinamis GDC. Nominal, reference, status,
+                      webhook, dan rekonsiliasi dikelola oleh backend payment gateway.
                     </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-4 text-sm">
+                    <div className="rounded-lg border bg-background p-4">
+                      <p className="font-medium">Konfigurasi provider tidak dikelola dari form admin</p>
+                      <p className="mt-1 text-muted-foreground">
+                        Credential GDC, signing secret, webhook, dan environment harus disimpan sebagai secret Edge
+                        Function. Jangan memasukkan rekening, QRIS statis, API key, atau secret provider ke halaman ini.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      <Button asChild>
+                        <Link to="/admin/qris-applications">Buka pengajuan &amp; mapping QRIS GDC</Link>
+                      </Button>
+                      <Button asChild variant="outline">
+                        <Link to="/admin/payment-history">Buka riwayat &amp; rekonsiliasi QRIS</Link>
+                      </Button>
+                    </div>
+                  </CardContent>
+                </Card>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>Pengaturan yang sudah dihentikan</CardTitle>
+                    <CardDescription>Item berikut sengaja tidak lagi tersedia sebagai editor admin.</CardDescription>
                   </CardHeader>
                   <CardContent>
-                    <AdminPaymentInfoForm
-                      initialValues={adminPaymentInfo}
-                      onSave={async (values) => {
-                        setSaving('admin_payment_info');
-                        const success = await updateAppSetting('admin_payment_info', values as unknown as Record<string, unknown>);
-                        if (success) {
-                          toast.success('Rekening default berhasil disimpan');
-                          loadSettings();
-                        } else {
-                          toast.error('Gagal menyimpan');
-                        }
-                        setSaving(null);
-                      }}
-                      isSaving={saving === 'admin_payment_info'}
-                    />
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <Globe className="h-5 w-5" />
-                      API Alamat Wilayah
-                    </CardTitle>
-                    <CardDescription>Sumber data wilayah Indonesia yang digunakan seluruh formulir alamat</CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-2 text-sm">
-                    <p><span className="font-medium">Provider:</span> EMSIFA API v2</p>
-                    <p><span className="font-medium">Base URL:</span> https://www.emsifa.com/api-wilayah-indonesia/v2</p>
-                    <p className="text-muted-foreground">Data dimuat melalui Supabase Edge Function dengan fallback langsung ke EMSIFA v2. Provider ini dikunci agar semua formulir memakai sumber data yang sama.</p>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                      <CreditCard className="h-5 w-5" />
-                      Payment Gateway
-                    </CardTitle>
-                    <CardDescription>
-                      Konfigurasi gateway pembayaran (Midtrans & Xendit)
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-6">
-                    <div className="border border-border rounded-lg p-4">
-                      <div className="flex items-center justify-between mb-4">
-                        <div>
-                          <h3 className="font-medium">Midtrans</h3>
-                        </div>
-                        <Switch
-                          checked={paymentMidtrans?.enabled ?? false}
-                          onCheckedChange={(checked) => handleSavePayment('payment_midtrans', { ...paymentMidtrans, enabled: checked } as PaymentSettings)}
-                          disabled={saving === 'payment_midtrans'}
-                        />
-                      </div>
-                      {paymentMidtrans?.enabled && (
-                        <PaymentMidtransForm
-                          initialValues={paymentMidtrans}
-                          onSave={(values) => handleSavePayment('payment_midtrans', values)}
-                          isSaving={saving === 'payment_midtrans'}
-                        />
-                      )}
-                    </div>
-
-                    <div className="border border-border rounded-lg p-4">
-                      <div className="flex items-center justify-between mb-4">
-                        <div>
-                          <h3 className="font-medium">Xendit</h3>
-                        </div>
-                        <Switch
-                          checked={paymentXendit?.enabled ?? false}
-                          onCheckedChange={(checked) => handleSavePayment('payment_xendit', { ...paymentXendit, enabled: checked } as PaymentSettings)}
-                          disabled={saving === 'payment_xendit'}
-                        />
-                      </div>
-                      {paymentXendit?.enabled && (
-                        <PaymentXenditForm
-                          initialValues={paymentXendit}
-                          onSave={(values) => handleSavePayment('payment_xendit', values)}
-                          isSaving={saving === 'payment_xendit'}
-                        />
-                      )}
-                    </div>
+                    <ul className="list-disc space-y-2 pl-5 text-sm text-muted-foreground">
+                      <li>Rekening dan QRIS statis default admin untuk pembayaran manual.</li>
+                      <li>Toggle dan credential gateway Midtrans/Xendit lama.</li>
+                      <li>Upload bukti transfer sebagai jalur pembayaran marketplace utama.</li>
+                    </ul>
                   </CardContent>
                 </Card>
               </TabsContent>
@@ -672,42 +624,6 @@ function HelpCenterSettingsForm({ initialValues, onSave, isSaving }: { initialVa
         ))}
       </div>
       <Button type="submit" disabled={isSaving || !values.email.trim() || !values.faqs.some(item => item.question.trim() && item.answer.trim())}><Save className="mr-2 h-4 w-4" />{isSaving ? 'Menyimpan...' : 'Simpan Informasi Bantuan'}</Button>
-    </form>
-  );
-}
-
-function PaymentMidtransForm({ initialValues, onSave, isSaving }: { initialValues?: PaymentSettings; onSave: (values: PaymentSettings) => Promise<void>; isSaving: boolean; }) {
-  const [serverKey, setServerKey] = useState(initialValues?.server_key || '');
-  const [clientKey, setClientKey] = useState(initialValues?.client_key || '');
-  const [isProduction, setIsProduction] = useState(initialValues?.is_production || false);
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); onSave({ enabled: true, server_key: serverKey, client_key: clientKey, is_production: isProduction }); };
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2"><Label>Server Key</Label><Input type="password" value={serverKey} onChange={(e) => setServerKey(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Client Key</Label><Input value={clientKey} onChange={(e) => setClientKey(e.target.value)} /></div>
-      </div>
-      <div className="flex items-center gap-2"><Switch checked={isProduction} onCheckedChange={setIsProduction} /><Label className="text-sm">Mode Production</Label></div>
-      <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
-    </form>
-  );
-}
-
-function PaymentXenditForm({ initialValues, onSave, isSaving }: { initialValues?: PaymentSettings; onSave: (values: PaymentSettings) => Promise<void>; isSaving: boolean; }) {
-  const [secretKey, setSecretKey] = useState(initialValues?.secret_key || '');
-  const [publicKey, setPublicKey] = useState(initialValues?.public_key || '');
-  const [callbackToken, setCallbackToken] = useState(initialValues?.callback_token || '');
-  const [isProduction, setIsProduction] = useState(initialValues?.is_production || false);
-  const handleSubmit = (e: React.FormEvent) => { e.preventDefault(); onSave({ enabled: true, secret_key: secretKey, public_key: publicKey, callback_token: callbackToken, is_production: isProduction }); };
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-2">
-        <div className="space-y-2"><Label>Secret Key</Label><Input type="password" value={secretKey} onChange={(e) => setSecretKey(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Public Key</Label><Input value={publicKey} onChange={(e) => setPublicKey(e.target.value)} /></div>
-        <div className="space-y-2"><Label>Callback Token</Label><Input type="password" value={callbackToken} onChange={(e) => setCallbackToken(e.target.value)} /></div>
-      </div>
-      <div className="flex items-center gap-2"><Switch checked={isProduction} onCheckedChange={setIsProduction} /><Label className="text-sm">Mode Production</Label></div>
-      <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
     </form>
   );
 }
@@ -846,57 +762,6 @@ function CODSettingsForm({ initialValues, onSave, isSaving }: { initialValues?: 
     <form onSubmit={handleSubmit} className="space-y-6">
       <div className="flex items-center justify-between p-4 bg-secondary/50 rounded-lg"><div><p className="font-medium text-sm">Aktifkan Fitur COD</p></div><Switch checked={enabled} onCheckedChange={setEnabled} /></div>
       {enabled && <div className="grid gap-4 md:grid-cols-2"><div className="space-y-2"><Label>Maksimal Nominal COD (Rp)</Label><Input type="number" value={maxAmount} onChange={(e) => setMaxAmount(e.target.value)} /></div><div className="space-y-2"><Label>Maksimal Jarak (KM)</Label><Input type="number" value={maxDistance} onChange={(e) => setMaxDistance(e.target.value)} /></div></div>}
-      <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
-    </form>
-  );
-}
-
-interface AdminPaymentInfoValues {
-  bank_name: string;
-  bank_account_number: string;
-  bank_account_name: string;
-  qris_image_url: string;
-}
-
-function AdminPaymentInfoForm({ initialValues, onSave, isSaving }: { initialValues?: AdminPaymentInfoValues; onSave: (values: AdminPaymentInfoValues) => Promise<void>; isSaving: boolean; }) {
-  const [bankName, setBankName] = useState(initialValues?.bank_name || '');
-  const [bankAccountNumber, setBankAccountNumber] = useState(initialValues?.bank_account_number || '');
-  const [bankAccountName, setBankAccountName] = useState(initialValues?.bank_account_name || '');
-  const [qrisImageUrl, setQrisImageUrl] = useState(initialValues?.qris_image_url || '');
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    onSave({ bank_name: bankName, bank_account_number: bankAccountNumber, bank_account_name: bankAccountName, qris_image_url: qrisImageUrl });
-  };
-
-  return (
-    <form onSubmit={handleSubmit} className="space-y-4">
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="space-y-2">
-          <Label>Nama Bank</Label>
-          <Input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="BRI, BCA, Mandiri" />
-        </div>
-        <div className="space-y-2">
-          <Label>Nomor Rekening</Label>
-          <Input value={bankAccountNumber} onChange={(e) => setBankAccountNumber(e.target.value)} placeholder="Nomor rekening admin" />
-        </div>
-        <div className="space-y-2">
-          <Label>Atas Nama</Label>
-          <Input value={bankAccountName} onChange={(e) => setBankAccountName(e.target.value)} placeholder="Nama pemilik" />
-        </div>
-      </div>
-      <div className="space-y-2">
-        <Label>Gambar QRIS Admin</Label>
-        <ImageUpload
-          value={qrisImageUrl || null}
-          onChange={(url) => setQrisImageUrl(url || '')}
-          bucket="admin-assets"
-          path="qris"
-          aspectRatio="square"
-          placeholder="Upload gambar QRIS"
-          maxSizeMB={3}
-        />
-      </div>
       <Button type="submit" disabled={isSaving}><Save className="h-4 w-4 mr-2" /> {isSaving ? 'Menyimpan...' : 'Simpan'}</Button>
     </form>
   );

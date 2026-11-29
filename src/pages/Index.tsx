@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
-import { VillageCard } from '@/components/VillageCard';
-import { ProductCard } from '@/components/ProductCard';
+import { VillageCard } from '@/components/common/VillageCard';
+import { ProductCard } from '@/components/commerce/ProductCard';
 import { HeroCarousel, type BannerSlide } from '@/components/home/HeroCarousel';
 import { MealTimeReminder } from '@/components/home/MealTimeReminder';
 import { TourismCarousel } from '@/components/home/TourismCarousel';
@@ -773,7 +773,9 @@ const Index = () => {
       <main className="flex-1 overflow-y-auto">
         <>
           <h1 className="sr-only">Belanja kuliner dan layanan lokal di SaDesa</h1>
-          <div className="mt-6 space-y-6 pb-6">
+          <div className="mt-4 space-y-5 pb-6 sm:mt-5 sm:space-y-6">
+          <HomeServiceCards />
+          <MealTimeReminder />
           {activeOrder && (
             <Dialog>
               <DialogTrigger asChild>
@@ -808,17 +810,12 @@ const Index = () => {
               </DialogContent>
             </Dialog>
           )}
-          {orderedSections.filter((section) => section.id !== 'contextual-recommendation').map((section) => {
+          {orderedSections.filter((section) => section.id !== 'contextual-recommendation' && section.id !== 'categories').map((section) => {
             const content = renderSection(section.id);
             if (!content) return null;
             return (
               <div key={section.id}>
                 {content}
-                {section.id === 'categories' && (
-                  <div className="mt-5">
-                    <MealTimeReminder />
-                  </div>
-                )}
               </div>
             );
           })}

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { ArrowLeft, MapPin, Truck, Package, Loader2, CheckCircle, CreditCard, AlertTriangle, Clock, Ticket } from 'lucide-react';
+import { ArrowLeft, MapPin, Truck, Package, Loader2, CheckCircle, CreditCard, QrCode, AlertTriangle, Clock, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -18,19 +18,18 @@ import { createPaymentInvoice, isXenditEnabled } from '@/lib/paymentApi';
 import { createGdcQrisPayment } from '@/lib/gdcQrisApi';
 import { CheckoutAddressForm, type CheckoutAddressData } from '@/components/checkout/CheckoutAddressForm';
 import { createEmptyCheckoutAddress } from '@/components/checkout/checkoutAddressDefaults';
-import { formatFullAddress } from '@/components/AddressSelector';
+import { formatFullAddress } from '@/components/common/AddressSelector';
 import { validatePhone } from '@/lib/phoneValidation';
 import { getMerchantOperatingStatus, formatTime, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
 import { getDeliveryRestriction, MAX_LOCAL_DELIVERY_DISTANCE_KM } from '@/lib/deliveryRestriction';
-import { getGuestCheckoutSessionKey, guestOrderUrl, rememberGuestOrderAccess } from '@/lib/guestCheckout';
-import { useGuestCheckoutEnabled } from '@/hooks/useGuestCheckoutEnabled';
 import { getCartStockDemand } from '@/lib/productAvailability';
 import { getCartItemSubtotal, getCartItemsSubtotal } from '@/lib/cartPricing';
-import { isCheckoutPaymentMethodAvailable, isCheckoutPaymentSettingsReady, type CheckoutPaymentSettingsStatus } from '@/lib/checkoutPaymentReadiness';
+import { isCheckoutPaymentSettingsReady, type CheckoutPaymentSettingsStatus } from '@/lib/checkoutPaymentReadiness';
 import { normalizeCheckoutProductQuantities } from '@/lib/normalizeCheckoutItems';
 import { getCheckoutMerchantIds, hasMultipleCheckoutMerchants } from '@/lib/cartSelection';
 import { getCartItemKey } from '@/lib/cartItemIdentity';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
+import { getPaymentAppDeepLink, PAYMENT_APP_OPTIONS, type PaymentAppId } from '@/lib/paymentAppLinks';
 
 type PaymentMethod = 'TRANSFER' | 'ONLINE' | 'QRIS_DYNAMIC';
 
@@ -41,13 +40,6 @@ interface MerchantOperatingInfo {
   openTime: string | null;
   closeTime: string | null;
   weeklySchedule: OperatingDaySchedule[];
-}
-
-interface MerchantPaymentSettings {
-  transferEnabled: boolean;
-  bankName: string | null;
-  bankAccountNumber: string | null;
-  bankAccountName: string | null;
 }
 
 interface ShippingZoneEstimate {
@@ -83,7 +75,6 @@ interface MarketplaceCheckoutQuote {
 export default function CheckoutPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { enabled: guestCheckoutEnabled, loading: guestCheckoutFlagLoading } = useGuestCheckoutEnabled(Boolean(user));
   const { selectedItems, removeFromCart } = useCart();
   const items = selectedItems;
   const { t } = useTranslation();
@@ -91,13 +82,13 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
-  const [guestToken, setGuestToken] = useState<string | null>(null);
   const [deliveryType, setDeliveryType] = useState<'PICKUP' | 'INTERNAL' | 'EXPEDITION'>('INTERNAL');
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TRANSFER');
+  const paymentMethod: PaymentMethod = 'QRIS_DYNAMIC';
+  const [preferredPaymentApp, setPreferredPaymentApp] = useState<PaymentAppId | null>(null);
   // The first available options are visibly selected by default, so the step
   // indicator and CTA should not pretend the buyer still needs to choose them.
   const [hasChosenDelivery, setHasChosenDelivery] = useState(true);
-  const [hasChosenPayment, setHasChosenPayment] = useState(true);
+  const configuredPaymentApps = PAYMENT_APP_OPTIONS.filter((app) => Boolean(getPaymentAppDeepLink(app.id)));
   const [xenditAvailable, setXenditAvailable] = useState(false);
   const [gdcAvailable, setGdcAvailable] = useState(false);
   const [onlineProvider, setOnlineProvider] = useState<'XENDIT' | 'GDC'>('XENDIT');
@@ -111,7 +102,6 @@ export default function CheckoutPage() {
   // Keep the same key while a checkout attempt is retried after a timeout or
   // invoice-provider failure. The database then returns the original order.
   const checkoutKeyRef = useRef<string | null>(null);
-  const guestSessionKeyRef = useRef<string | null>(null);
   const checkoutSummaryRef = useRef<HTMLDivElement | null>(null);
   const [checkoutSummaryHeight, setCheckoutSummaryHeight] = useState(0);
 
@@ -155,16 +145,9 @@ export default function CheckoutPage() {
     status: CheckoutPaymentSettingsStatus;
   }>({ merchantId: null, status: 'loading' });
 
-  useEffect(() => {
-    if (!user && !guestCheckoutFlagLoading && !guestCheckoutEnabled) {
-      navigate('/auth', { replace: true });
-    }
-  }, [guestCheckoutEnabled, guestCheckoutFlagLoading, navigate, user]);
-
   // Check if Xendit is enabled
   useEffect(() => {
     isXenditEnabled().then(setXenditAvailable);
-    if (!user) guestSessionKeyRef.current = getGuestCheckoutSessionKey();
     // Load the distance formula and the optional difficult-road zone surcharge.
     supabase.from('app_settings').select('key, value').in('key', ['shipping_base_fee', 'shipping_zones']).then(({ data }) => {
       const settings = (data || []) as Array<{ key: string; value: unknown }>;
@@ -409,11 +392,14 @@ export default function CheckoutPage() {
     let cancelled = false;
     if (!firstMerchantId) {
       setMerchantPaymentSettings(null);
+      setDynamicQrisAvailable(false);
       setPaymentSettingsLoadState({ merchantId: null, status: 'error' });
       return () => { cancelled = true; };
     }
 
     setMerchantPaymentSettings(null);
+    setDynamicQrisAvailable(false);
+    setDynamicQrisCapabilityError(false);
     setPaymentSettingsLoadState({ merchantId: firstMerchantId, status: 'loading' });
     // Do not let a previous merchant's coordinates be used while the next
     // merchant is loading (for example after changing the cart).
@@ -422,12 +408,18 @@ export default function CheckoutPage() {
     const fetchMerchantData = async () => {
       try {
         // Get location and payment settings of first merchant (simplified - assumes single merchant checkout)
-        const { data, error } = await supabase
+        const [{ data, error }, { data: hasActiveGdcQris, error: qrisCapabilityError }] = await Promise.all([
+          supabase
           .from('merchants')
           .select('location_lat, location_lng, province, city, district, payment_transfer_enabled, bank_name, bank_account_number, bank_account_name')
           .eq('id', firstMerchantId)
-          .maybeSingle();
+          .maybeSingle(),
+          Promise.resolve(supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never))
+            .catch((capabilityError: unknown) => ({ data: false, error: capabilityError })),
+        ]);
         if (error) throw error;
+        setDynamicQrisCapabilityError(Boolean(qrisCapabilityError));
+        if (qrisCapabilityError) console.warn('Dynamic QRIS capability is unavailable; checkout is blocked.');
         if (!data) throw new Error('Pengaturan merchant tidak ditemukan');
 
         if (Number.isFinite(Number(data.location_lat)) && Number.isFinite(Number(data.location_lng)) && !cancelled) {
@@ -573,9 +565,6 @@ export default function CheckoutPage() {
   const isDeliveryReady = deliveryType === 'PICKUP' || (hasCompleteDeliveryAddress && hasValidDeliveryLocation);
   const contactStepComplete = Boolean(addressData.name.trim().length >= 2 && validatePhone(addressData.phone).isValid);
   const addressStepComplete = contactStepComplete && isDeliveryReady;
-  const deliveryStepComplete = addressStepComplete && hasChosenDelivery;
-  const paymentStepComplete = deliveryStepComplete && hasChosenPayment;
-  const currentStepIndex = !items.length ? 0 : !addressStepComplete ? 1 : !deliveryStepComplete ? 2 : !paymentStepComplete ? 3 : 3;
   const paymentSettingsReady = isCheckoutPaymentSettingsReady(
     paymentSettingsLoadState.status,
     paymentSettingsLoadState.merchantId,
@@ -658,6 +647,19 @@ export default function CheckoutPage() {
         description: paymentSettingsLoadState.status === 'error'
           ? 'Pengaturan pembayaran toko gagal dimuat. Muat ulang halaman sebelum membuat pesanan.'
           : 'Tunggu sampai pengaturan pembayaran toko selesai dimuat sebelum membuat pesanan.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!paymentReady) {
+      toast({
+        title: 'QRIS Dinamis belum tersedia',
+        description: !user
+          ? 'Masuk ke akun terlebih dahulu. Pembayaran hanya tersedia melalui QRIS Dinamis.'
+          : hasMultipleMerchants
+            ? 'QRIS Dinamis hanya tersedia untuk checkout satu toko. Pisahkan produk berdasarkan toko.'
+            : 'Toko belum mengaktifkan QRIS Dinamis atau statusnya belum dapat diverifikasi. Coba lagi nanti.',
         variant: 'destructive',
       });
       return;
@@ -793,32 +795,28 @@ export default function CheckoutPage() {
         // runs; merchant QRIS is supplied from the active application snapshot.
         p_payment_channel: paymentMethod === 'QRIS_DYNAMIC' ? 'QRIS_MPM_GDC' : null,
         p_voucher_id: user ? appliedVoucher?.id ?? null : null,
+        p_distance_km: distanceKm,
         // The server derives distance from the submitted destination and the
         // merchant's stored coordinates; never trust a client-supplied rate input.
         p_checkout_key: checkoutKeyRef.current,
-        ...(user ? {} : { p_guest_checkout_key: guestSessionKeyRef.current ?? getGuestCheckoutSessionKey() }),
+      };
+      const rpcPayload = {
+        ...checkoutPayload,
+        p_payment_channel: 'QRIS_MPM_GDC',
+        p_checkout_key: checkoutKeyRef.current,
       };
       const { data: checkoutResult, error: checkoutError } = await supabase.rpc(
-        (user ? 'create_marketplace_checkout' : 'create_guest_marketplace_checkout') as never,
-        checkoutPayload as never,
+        'create_marketplace_checkout' as never,
+        rpcPayload as never,
       );
       if (checkoutError) {
         console.error('Authoritative checkout error:', checkoutError);
         throw new Error(checkoutError.message || 'Checkout gagal divalidasi server');
       }
 
-      const typedCheckoutResult = checkoutResult as { primary_order_id?: string; order_ids?: string[]; guest_access_token?: string; guest_token_expires_at?: string } | null;
+      const typedCheckoutResult = checkoutResult as { primary_order_id?: string } | null;
       const authoritativeOrderId = typedCheckoutResult?.primary_order_id;
       if (!authoritativeOrderId) throw new Error('Checkout tidak menghasilkan order');
-      if (!user) {
-        if (!typedCheckoutResult.guest_access_token || !typedCheckoutResult.guest_token_expires_at) throw new Error('Token akses guest tidak diterima');
-        setGuestToken(typedCheckoutResult.guest_access_token);
-        rememberGuestOrderAccess({
-          orderIds: typedCheckoutResult.order_ids?.length ? typedCheckoutResult.order_ids : [authoritativeOrderId],
-          token: typedCheckoutResult.guest_access_token,
-          expiresAt: typedCheckoutResult.guest_token_expires_at,
-        });
-      }
       let paymentNeedsRecovery = false;
 
       if (user && paymentMethod === 'ONLINE' && (xenditAvailable || gdcAvailable)) {
@@ -856,7 +854,6 @@ export default function CheckoutPage() {
           setPaymentRecoveryProvider(onlineProvider === 'GDC' && gdcAvailable ? 'GDC' : 'XENDIT');
         }
       }
-
       selectedItems.forEach(item => {
         if (item.toppings?.length) removeFromCart(item.product.id, item.toppings);
         else removeFromCart(item.product.id);
@@ -870,14 +867,7 @@ export default function CheckoutPage() {
         navigate(user ? `/payment/${authoritativeOrderId}` : guestOrderUrl(authoritativeOrderId, typedCheckoutResult?.guest_access_token || guestToken || '', 'payment'));
         return;
       }
-      setOrderId(authoritativeOrderId);
-      setSuccess(true);
-      toast({
-        title: paymentNeedsRecovery ? 'Pesanan dibuat, pembayaran tertunda' : 'Pesanan berhasil dibuat!',
-        description: paymentNeedsRecovery
-            ? 'Gunakan tombol coba lagi untuk membuat invoice pembayaran.'
-            : 'Pesanan Anda telah masuk ke sistem',
-      });
+      navigate(`/payment/${authoritativeOrderId}?provider=gdc-mpm${preferredPaymentApp ? `&preferred=${encodeURIComponent(preferredPaymentApp)}` : ''}`);
       return;
 
       } catch (error: unknown) {
@@ -890,7 +880,7 @@ export default function CheckoutPage() {
         if (rawMessage.includes('violates row-level security')) {
           errorMessage = user
             ? 'Anda tidak memiliki izin untuk membuat pesanan. Silakan coba lagi.'
-            : 'Checkout guest tidak dapat diproses. Periksa data pesanan lalu coba lagi.';
+            : 'Masuk ke akun diperlukan untuk membuat pesanan dan membayar dengan QRIS Dinamis.';
         } else if (rawMessage.includes('violates foreign key')) {
           errorMessage = 'Data merchant atau produk tidak valid.';
         } else if (rawMessage.includes('null value')) {
@@ -960,7 +950,7 @@ export default function CheckoutPage() {
                 {retryingPayment ? (paymentRecoveryProvider === 'GDC' ? 'Membuat QRIS...' : 'Mencoba membuat invoice...') : 'Coba Bayar Lagi'}
               </Button>
             )}
-            <Button onClick={() => navigate(user ? '/orders' : (orderId && guestToken ? guestOrderUrl(orderId, guestToken) : '/'))} className="w-full">
+            <Button onClick={() => navigate(user ? '/orders' : '/auth')} className="w-full">
               {user ? 'Lihat Pesanan Saya' : 'Lihat Status Pesanan'}
             </Button>
             <Button onClick={() => navigate('/')} variant="outline" className="w-full">
@@ -1358,19 +1348,12 @@ export default function CheckoutPage() {
                   <p className="font-bold text-sm">QRIS Dinamis</p>
                   <p className="text-xs text-muted-foreground">Nominal otomatis, pembayaran langsung ke merchant</p>
                 </div>
-              </label>
+                <Button type="button" variant="ghost" size="sm" className="h-7 px-0 text-xs text-muted-foreground" onClick={() => setPreferredPaymentApp(null)}>
+                  Gunakan QRIS universal
+                </Button>
+              </div>
             )}
-          </RadioGroup>
-
-          {/* Bank Transfer Info */}
-          {paymentMethod === 'TRANSFER' && merchantPaymentSettings?.bankName && (
-            <div className="mt-3 p-3 bg-secondary/50 rounded-lg space-y-1">
-              <p className="text-xs font-medium text-foreground">{t('checkout.payment.accountInfo')}</p>
-              <p className="text-sm font-bold">{merchantPaymentSettings.bankName}</p>
-              <p className="text-sm font-mono">{merchantPaymentSettings.bankAccountNumber}</p>
-              <p className="text-xs text-muted-foreground">a.n. {merchantPaymentSettings.bankAccountName}</p>
-            </div>
-          )}
+          </div>
 
           {merchantPaymentSettings && paymentMethod === 'TRANSFER' && !transferDetailsAvailable && (
             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="alert">
@@ -1489,7 +1472,7 @@ export default function CheckoutPage() {
           form="checkout-form"
           className="w-full shadow-brand font-bold transition-all"
           size="lg"
-          disabled={loading || checkoutQuoteLoading || !checkoutQuoteReady || routeCalculationPending || !distanceReady || knownStockConflict || Boolean(stockConflict) || items.length === 0 || hasMultipleMerchants || operatingHoursLoading || !allMerchantsOpen || !isDeliveryReady || !paymentSettingsReady || !paymentReady || (!user && (guestCheckoutFlagLoading || !guestCheckoutEnabled))}
+          disabled={loading || checkoutQuoteLoading || !checkoutQuoteReady || routeCalculationPending || !distanceReady || knownStockConflict || Boolean(stockConflict) || items.length === 0 || hasMultipleMerchants || operatingHoursLoading || !allMerchantsOpen || !isDeliveryReady || !paymentSettingsReady || !paymentReady || !user}
         >
           {loading ? (
             <>
@@ -1511,7 +1494,7 @@ export default function CheckoutPage() {
           ) : knownStockConflict || stockConflict ? (
             t('checkout.cta.stockUnavailable')
           ) : (
-            user ? t('checkout.cta.placeOrder') : t('checkout.cta.guestOrder')
+            user ? t('checkout.cta.placeOrder') : 'Masuk untuk checkout QRIS'
           )}
         </Button>
         {!isDeliveryReady && (
@@ -1525,7 +1508,7 @@ export default function CheckoutPage() {
               ? 'Pengaturan pembayaran gagal dimuat. Muat ulang halaman untuk mencoba lagi.'
               : !paymentSettingsReady
                 ? 'Menyiapkan metode pembayaran toko...'
-                : 'Pilih metode pembayaran yang tersedia untuk melanjutkan.'}
+                : !user ? 'Masuk ke akun untuk melanjutkan dengan QRIS Dinamis.' : hasMultipleMerchants ? 'Checkout QRIS Dinamis hanya mendukung satu toko.' : 'QRIS Dinamis belum aktif atau belum dapat diverifikasi untuk toko ini.'}
           </p>
         )}
         {hasMultipleMerchants && (

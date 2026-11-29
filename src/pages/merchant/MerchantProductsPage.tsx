@@ -4,6 +4,7 @@ import { Package, Plus, Edit, Trash2, MoreHorizontal, ImageIcon, Images, Eye, Sh
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
@@ -51,6 +52,11 @@ interface ProductSummary {
   promo: number;
 }
 
+interface ModerationRequest {
+  id: string; product_id: string; product_name: string; action_type: 'NEEDS_REVISION' | 'TEMPORARY_DEACTIVATION' | 'OWNER_CHANGE_REQUEST';
+  status: 'OPEN' | 'ACKNOWLEDGED' | 'RESOLVED' | 'CANCELLED'; reason: string; owner_response: string | null; created_at: string;
+}
+
 interface MissingPhotoProduct {
   id: string;
   name: string;
@@ -80,12 +86,17 @@ interface Category {
   icon: string | null;
 }
 
+interface MerchantProductsWorkspaceProps {
+  embedded?: boolean;
+  merchantIdOverride?: string;
+}
+
 const defaultForm: ProductForm = {
   name: '', description: '', price: '', stock: '0', shipping_weight_kg: '1', category: '', image_url: null, is_active: true, is_promo: false,
 };
 
 
-export default function MerchantProductsPage() {
+export function MerchantProductsWorkspace({ embedded = false, merchantIdOverride }: MerchantProductsWorkspaceProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { merchantId: guardMerchantId, loading: guardLoading } = useMerchantGuard();
@@ -100,7 +111,7 @@ export default function MerchantProductsPage() {
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
 
-  const merchantId = guardMerchantId;
+  const merchantId = merchantIdOverride ?? guardMerchantId;
 
   // Fetch categories
   const { data: categories = [] } = useQuery<Category[]>({
@@ -151,7 +162,7 @@ export default function MerchantProductsPage() {
         promo: promoRes.count || 0,
       };
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
     staleTime: 60_000,
   });
 
@@ -214,9 +225,38 @@ export default function MerchantProductsPage() {
         total: count || 0,
       };
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
     staleTime: 60_000,
   });
+
+  const { data: moderationRequests = [], refetch: refetchModerationRequests } = useQuery<ModerationRequest[]>({
+    queryKey: ['merchant-bumdes-product-moderation', merchantId],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('merchant_list_bumdes_product_moderation' as never);
+      if (error) throw error;
+      return (data || []) as unknown as ModerationRequest[];
+    },
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
+    staleTime: 30_000,
+  });
+
+  const respondToModeration = async (request: ModerationRequest, status: 'ACKNOWLEDGED' | 'RESOLVED') => {
+    const response = window.prompt(status === 'RESOLVED' ? 'Tuliskan perubahan yang sudah dilakukan (minimal 5 karakter):' : 'Catatan penerimaan (opsional):', request.owner_response || '');
+    if (response === null) return;
+    if (status === 'RESOLVED' && response.trim().length < 5) {
+      toast.error('Respons penyelesaian minimal 5 karakter');
+      return;
+    }
+    const { error } = await supabase.rpc('merchant_respond_bumdes_product_moderation' as never, {
+      p_request_id: request.id, p_status: status, p_owner_response: response.trim() || null,
+    } as never);
+    if (error) {
+      toast.error(error.message || 'Gagal memperbarui permintaan');
+      return;
+    }
+    toast.success(status === 'RESOLVED' ? 'Permintaan ditandai selesai' : 'Permintaan diterima');
+    await refetchModerationRequests();
+  };
 
   const { data: missingPhotoProducts = [] } = useQuery<MissingPhotoProduct[]>({
     queryKey: ['merchant-products-missing-photos', merchantId],
@@ -237,14 +277,14 @@ export default function MerchantProductsPage() {
         .filter((row) => !row.image_url?.trim() && !galleryProductIds.has(row.id))
         .map((row) => ({ id: row.id, name: row.name }));
     },
-    enabled: !!merchantId && !guardLoading,
+    enabled: !!merchantId && (Boolean(merchantIdOverride) || !guardLoading),
     staleTime: 60_000,
   });
 
   const products = productsPage.rows;
   const totalProducts = productsPage.total;
   const totalPages = Math.max(1, Math.ceil(totalProducts / PAGE_SIZE));
-  const loading = guardLoading || productsLoading;
+  const loading = (!merchantIdOverride && guardLoading) || productsLoading;
 
   useEffect(() => {
     setCurrentPage((page) => Math.min(page, totalPages));
@@ -261,7 +301,7 @@ export default function MerchantProductsPage() {
       const parsed = productFormSchema.safeParse(form);
       if (!parsed.success) {
         const nextErrors: Record<string, string> = {};
-        parsed.error.errors.forEach((issue) => {
+        parsed.error.issues.forEach((issue) => {
           const field = issue.path[0];
           if (typeof field === 'string' && !nextErrors[field]) nextErrors[field] = issue.message;
         });
@@ -481,8 +521,9 @@ export default function MerchantProductsPage() {
     setFormErrors(previous => ({ ...previous, category: '' }));
   };
 
-  return (
-    <MerchantLayout title="Katalog Produk" subtitle="Sumber katalog untuk marketplace dan POS">
+  const content = (
+    <>
+      <MerchantLayout title="Katalog Produk" subtitle="Sumber katalog untuk marketplace dan POS">
       <div className="mb-4 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex items-center gap-2">
           <Package className="h-5 w-5 text-primary" />
@@ -490,6 +531,13 @@ export default function MerchantProductsPage() {
         </div>
         <Button onClick={openCreateDialog} className="w-full sm:w-auto"><Plus className="h-4 w-4 mr-2" />Tambah Produk</Button>
       </div>
+
+      {moderationRequests.some((request) => ['OPEN', 'ACKNOWLEDGED'].includes(request.status)) && (
+        <Card className="mb-4 border-amber-200 bg-amber-50/50">
+          <CardHeader className="pb-2"><CardTitle className="text-base">Permintaan koreksi katalog BUMDes</CardTitle></CardHeader>
+          <CardContent className="space-y-3"><p className="text-sm text-muted-foreground">Admin Desa tidak mengubah harga, stok, foto, varian, atau kepemilikan. Tinjau alasan berikut dan perbarui produk dari akun pemilik.</p>{moderationRequests.filter((request) => ['OPEN', 'ACKNOWLEDGED'].includes(request.status)).map((request) => <div key={request.id} className="rounded-lg border bg-background p-3"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{request.product_name}</p><Badge variant={request.status === 'ACKNOWLEDGED' ? 'secondary' : 'outline'}>{request.status === 'ACKNOWLEDGED' ? 'Sudah diterima' : 'Perlu ditinjau'}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{request.reason}</p><div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" onClick={() => void respondToModeration(request, 'ACKNOWLEDGED')}>Terima permintaan</Button><Button size="sm" onClick={() => void respondToModeration(request, 'RESOLVED')}>Tandai selesai</Button></div></div>)}</CardContent>
+        </Card>
+      )}
 
       {missingPhotoProducts.length > 0 && (
         <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
@@ -728,6 +776,12 @@ export default function MerchantProductsPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </MerchantLayout>
+      </MerchantLayout>
+    </>
   );
+  return embedded ? content : content;
+}
+
+export default function MerchantProductsPage() {
+  return <MerchantProductsWorkspace />;
 }

@@ -9,7 +9,7 @@ import { useChatUnread } from '@/hooks/useChatUnread';
 import { useAuth } from '@/contexts/AuthContext';
 import { OrderAlarmSettingsControl } from '@/components/notifications/OrderAlarmSettingsControl';
 import { supabase } from '@/integrations/supabase/client';
-import { CourierLocationUpdater } from '@/components/CourierLocationUpdater';
+import { CourierLocationUpdater } from '@/components/courier/CourierLocationUpdater';
 import { AlarmActivationDialog } from '@/components/notifications/AlarmActivationDialog';
 
 interface CourierLayoutProps { children: ReactNode; title: string; subtitle?: string; }

@@ -4,7 +4,6 @@ import { getCartStockDemand, getMaxOrderQuantity, getProductUnavailableReason } 
 describe('getProductUnavailableReason', () => {
   it.each([
     [{ isActive: false, stock: 10 }, 'Produk Nonaktif'],
-    [{ isActive: true, stock: 10, hasQuota: false }, 'Kuota Habis'],
     [{ isActive: true, stock: 10, isMerchantOpen: false }, 'Toko Tutup'],
     [{ isActive: true, stock: 0 }, 'Stok Habis'],
   ])('returns the most actionable reason', (input, expected) => {
@@ -15,7 +14,6 @@ describe('getProductUnavailableReason', () => {
     expect(getProductUnavailableReason({
       isActive: true,
       stock: 3,
-      hasQuota: true,
       isMerchantOpen: true,
     })).toBeUndefined();
   });

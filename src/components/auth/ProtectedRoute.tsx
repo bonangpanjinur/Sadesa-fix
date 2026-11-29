@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { useUserRoles } from '@/hooks/useUserRoles';
+import { useAdminPageAccess } from '@/hooks/useAdminPageAccess';
+import { isAdminDashboardPath } from '@/lib/adminPageAccess';
 import type { AppRole } from '@/types/auth';
 import { Loader2 } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
@@ -12,6 +14,7 @@ interface ProtectedRouteProps {
   allowedRoles?: AppRole[];
   redirectTo?: string;
   exclusiveRegistration?: boolean;
+  allowBumdesStoreRegistration?: boolean;
 }
 
 export function ProtectedRoute({ 
@@ -19,10 +22,14 @@ export function ProtectedRoute({
   allowedRoles,
   redirectTo = '/auth',
   exclusiveRegistration = false,
+  allowBumdesStoreRegistration = false,
 }: ProtectedRouteProps) {
   const { user, loading: authLoading } = useAuth();
   const { roles, loading: rolesLoading, merchantRoleRecoveryLoading, hasAnyRole } = useUserRoles();
   const location = useLocation();
+  const isAdminDashboardRoute = isAdminDashboardPath(location.pathname);
+  const hasAdminDashboardRole = hasAnyRole(['admin', 'super_admin']);
+  const adminPageAccess = useAdminPageAccess(isAdminDashboardRoute && !hasAdminDashboardRole);
   const posRouteRoles: AppRole[] = ['admin', 'merchant'];
   const isPOSRoute = location.pathname === '/pos' || location.pathname.startsWith('/pos/');
   const isMerchantWorkspaceRoute = location.pathname === '/merchant'
@@ -36,8 +43,14 @@ export function ProtectedRoute({
   const routeRequiredRoles = requiredRoles
     ?? (isCourierWorkspaceRoute ? ['courier'] : undefined);
   const registeredBusinessRole = roles.find((role) => ['merchant', 'courier', 'service_provider'].includes(role));
+  const isAuthorizedBumdesStoreRegistration = allowBumdesStoreRegistration
+    && location.pathname === '/register/merchant'
+    && Boolean(new URLSearchParams(location.search).get('bumdes_id')?.trim())
+    && hasAnyRole(['admin', 'admin_desa']);
   const [merchantAccessLoading, setMerchantAccessLoading] = useState(false);
   const [merchantAccessAllowed, setMerchantAccessAllowed] = useState(true);
+  const [serviceProviderAccessLoading, setServiceProviderAccessLoading] = useState(false);
+  const [serviceProviderAccessAllowed, setServiceProviderAccessAllowed] = useState(false);
   const [addressStatus, setAddressStatus] = useState<'checking' | 'complete' | 'incomplete' | 'error'>('checking');
   const requiresAddressCompletion = Boolean(addressUserId)
     && location.pathname !== '/account'
@@ -101,10 +114,43 @@ export function ProtectedRoute({
     };
   }, [location.pathname, requiresApprovedMerchant, roles, rolesLoading, user]);
 
+  const isServiceProviderWorkspaceRoute = location.pathname.startsWith('/services/provider-')
+    || location.pathname === '/services/provider/payout';
+
+  useEffect(() => {
+    if (!isServiceProviderWorkspaceRoute || !user || rolesLoading) {
+      setServiceProviderAccessLoading(false);
+      setServiceProviderAccessAllowed(roles.includes('service_provider'));
+      return;
+    }
+    if (roles.includes('service_provider')) {
+      setServiceProviderAccessAllowed(true);
+      setServiceProviderAccessLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setServiceProviderAccessLoading(true);
+    void supabase
+      .from('service_profiles')
+      .select('id')
+      .eq('provider_id', user.id)
+      .eq('verification_status', 'VERIFIED')
+      .eq('is_active', true)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (cancelled) return;
+        setServiceProviderAccessAllowed(!error && Boolean(data));
+        setServiceProviderAccessLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [isServiceProviderWorkspaceRoute, roles, rolesLoading, user]);
+
   // Show loading while checking auth state
   const waitingForRequiredRoles = (Boolean(routeRequiredRoles?.length) && rolesLoading)
     || (isMerchantWorkspaceRoute && !roles.includes('merchant') && merchantRoleRecoveryLoading)
-    || merchantAccessLoading;
+    || merchantAccessLoading
+    || serviceProviderAccessLoading
+    || adminPageAccess.loading;
 
   if (authLoading || waitingForRequiredRoles || (requiresAddressCompletion && addressStatus === 'checking')) {
     return (
@@ -126,7 +172,7 @@ export function ProtectedRoute({
     return <Navigate to="/account?completeAddress=1" state={{ from: location, reason: 'profile_address_required' }} replace />;
   }
 
-  if (exclusiveRegistration && registeredBusinessRole) {
+  if (exclusiveRegistration && registeredBusinessRole && !isAuthorizedBumdesStoreRegistration) {
     const destination = registeredBusinessRole === 'merchant'
       ? '/merchant'
       : registeredBusinessRole === 'courier'
@@ -137,7 +183,9 @@ export function ProtectedRoute({
 
   // If specific roles are required, check them
   if (routeRequiredRoles && routeRequiredRoles.length > 0) {
-    if (!hasAnyRole(routeRequiredRoles)) {
+    const hasAdminRouteAccess = isAdminDashboardRoute
+      && (hasAdminDashboardRole || adminPageAccess.canAccess(location.pathname));
+    if (!hasAnyRole(routeRequiredRoles) && !hasAdminRouteAccess && !(isServiceProviderWorkspaceRoute && serviceProviderAccessAllowed)) {
       // User doesn't have required role - redirect to appropriate dashboard
       return <Navigate to="/unauthorized" replace />;
     }

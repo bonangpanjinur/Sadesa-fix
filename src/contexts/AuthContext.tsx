@@ -363,7 +363,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return checkRoles.some(role => roles.includes(role));
   }, [roles]);
 
-  const isAdmin = hasRole('admin');
+  const isAdmin = hasAnyRole(['admin', 'super_admin']);
   const isVerifikator = hasRole('verifikator');
   const isMerchant = hasRole('merchant');
   const isCourier = hasRole('courier');

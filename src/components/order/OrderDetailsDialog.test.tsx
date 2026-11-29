@@ -5,8 +5,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const mocks = vi.hoisted(() => ({
   getPaymentProofSignedUrl: vi.fn(),
   rpc: vi.fn(),
-  onVerifyPayment: vi.fn().mockResolvedValue(true),
-  onRejectPayment: vi.fn().mockResolvedValue(true),
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
@@ -67,8 +65,6 @@ function renderOrderDetails(items = orderItems, orderOverride: Partial<typeof or
         onOpenAssignCourier={vi.fn()}
         getStatusBadge={() => <span>Selesai</span>}
         getPaymentBadge={() => <span>Lunas</span>}
-        onVerifyPayment={mocks.onVerifyPayment}
-        onRejectPayment={mocks.onRejectPayment}
       />
     </QueryClientProvider>,
   );
@@ -135,26 +131,12 @@ describe('OrderDetailsDialog payment proof', () => {
     expect(mocks.toast.success).toHaveBeenCalledWith('Bukti pembayaran berhasil diunduh');
   });
 
-  it('lets an admin confirm a pending transfer with uploaded proof', async () => {
+  it('keeps legacy proof visible as read-only and directs payment confirmation to GDC', () => {
     renderOrderDetails([], { status: 'PENDING_PAYMENT', payment_status: 'PENDING_TRANSFER' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Konfirmasi Pembayaran' }));
-
-    await waitFor(() => expect(mocks.onVerifyPayment).toHaveBeenCalledWith(order.id));
-  });
-
-  it('requires a reason before rejecting the uploaded payment proof', async () => {
-    renderOrderDetails([], { status: 'PENDING_PAYMENT', payment_status: 'PENDING_TRANSFER' });
-
-    fireEvent.click(screen.getByRole('button', { name: 'Tolak Bukti Pembayaran' }));
-    const reason = screen.getByRole('textbox', { name: 'Alasan penolakan (wajib)' });
-    const submit = screen.getByRole('button', { name: 'Konfirmasi Penolakan' });
-    expect(submit).toBeDisabled();
-
-    fireEvent.change(reason, { target: { value: 'Nominal transfer tidak sesuai' } });
-    fireEvent.click(submit);
-
-    await waitFor(() => expect(mocks.onRejectPayment).toHaveBeenCalledWith(order.id, 'Nominal transfer tidak sesuai'));
+    expect(screen.getByRole('note')).toHaveTextContent('Status pembayaran dikonfirmasi otomatis oleh GDC');
+    expect(screen.queryByRole('button', { name: 'Konfirmasi Pembayaran' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Tolak Bukti Pembayaran' })).not.toBeInTheDocument();
   });
 
   it('does not show payment review actions when no proof is uploaded', () => {
@@ -167,7 +149,7 @@ describe('OrderDetailsDialog payment proof', () => {
   it('waits for a replacement proof after the current proof has been rejected', () => {
     renderOrderDetails([], { status: 'PENDING_PAYMENT', payment_status: 'FAILED' });
 
-    expect(screen.getByText('Bukti sebelumnya ditolak. Menunggu pembeli mengunggah bukti pembayaran baru.')).toBeInTheDocument();
+    expect(screen.getByText('Pembayaran QRIS belum dikonfirmasi berhasil oleh GDC. Bukti transfer manual tidak dapat digunakan.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Konfirmasi Pembayaran' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tolak Bukti Pembayaran' })).not.toBeInTheDocument();
   });

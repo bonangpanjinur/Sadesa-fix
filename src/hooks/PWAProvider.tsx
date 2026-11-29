@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { allowsPwaDeviceRegistration, canRegisterPwaDeviceForSession, heartbeatPwaDevice, registerPwaDevice, shouldForcePwaDeviceLogout, type PwaDeviceSession } from '@/lib/pwaDevice';
+import { allowsPwaDeviceRegistration, canRegisterPwaDeviceForSession, getLocalPwaDeviceId, getPwaDeviceLimit, heartbeatPwaDevice, isPwaDeviceLimitError, registerPwaDevice, shouldForcePwaDeviceLogout, type PwaDeviceSession } from '@/lib/pwaDevice';
 import { PWAContext, type PWAContextValue } from './PWAContext';
 import { reportObservability } from '@/lib/observability';
 import { supabase } from '@/integrations/supabase/client';
@@ -144,7 +144,14 @@ function usePWAController(): PWAContextValue {
         return device;
       })
       .catch((error: unknown) => {
-        reportObservability('device', 'register_failed', 'warn', { hasTenant: Boolean(tenantId) }, error);
+        if (isPwaDeviceLimitError(error)) {
+          reportObservability('device', 'register_skipped', 'info', {
+            hasTenant: Boolean(tenantId),
+            reason: 'pos_device_limit_reached',
+          });
+        } else {
+          reportObservability('device', 'register_failed', 'warn', { hasTenant: Boolean(tenantId) }, error);
+        }
         return null;
       })
       .finally(() => {
@@ -319,6 +326,7 @@ function usePWAController(): PWAContextValue {
 
     const registerWhenEntitled = async () => {
       try {
+        let deviceLimit: number | null = 1;
         const { data: merchant, error: merchantError } = await supabase
           .from('merchants')
           .select('id')
@@ -336,6 +344,30 @@ function usePWAController(): PWAContextValue {
             reportObservability('device', 'register_skipped', 'info', {
               hasTenant: true,
               reason: 'pos_device_entitlement_disabled',
+            });
+            return;
+          }
+          deviceLimit = getPwaDeviceLimit(data);
+        }
+
+        const { data: existingDevice, error: existingDeviceError } = await supabase
+          .from('pwa_device_sessions')
+          .select('id')
+          .eq('user_id', scope.userId)
+          .eq('device_id', getLocalPwaDeviceId())
+          .maybeSingle();
+        if (existingDeviceError) throw existingDeviceError;
+        if (!existingDevice && deviceLimit !== null) {
+          const { count, error: deviceCountError } = await supabase
+            .from('pwa_device_sessions')
+            .select('id', { count: 'exact', head: true })
+            .eq('user_id', scope.userId)
+            .neq('status', 'revoked');
+          if (deviceCountError) throw deviceCountError;
+          if ((count ?? 0) >= deviceLimit) {
+            reportObservability('device', 'register_skipped', 'info', {
+              hasTenant: true,
+              reason: 'pos_device_limit_reached',
             });
             return;
           }

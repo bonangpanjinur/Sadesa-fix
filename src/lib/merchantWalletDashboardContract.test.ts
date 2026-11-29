@@ -9,27 +9,26 @@ const sidebar = read('src/components/merchant/MerchantSidebar.tsx');
 const featureTour = read('src/lib/featureTour.ts');
 
 describe('merchant wallet dashboard contract', () => {
-  it('shows the live wallet balance and links to the detailed balance page', () => {
+  it('shows the canonical payout balance and links to withdrawal/statement', () => {
     expect(dashboard).toContain('data-testid="merchant-quick-actions"');
     expect(dashboard).toContain("label: 'Pesanan'");
     expect(dashboard).toContain("label: 'Produk'");
     expect(dashboard).toContain("label: 'Stok'");
-    expect(dashboard).toContain("queryKey: ['merchant-wallet-dashboard', merchant?.id]");
-    expect(dashboard).toContain('data-testid="merchant-wallet-balance"');
-    expect(dashboard).toContain("navigate('/merchant/wallet')");
-    expect(sidebar).toContain("label: 'Saldo', href: '/merchant/wallet'");
-    expect(walletPage).toContain("ownerType === 'MERCHANT' ? 'Saldo' : 'Saldo Komisi Ojek'");
+    expect(dashboard).toContain("queryKey: ['merchant-payout-dashboard', merchant?.id]");
+    expect(dashboard).toContain('data-testid="merchant-payout-balance"');
+    expect(dashboard).toContain("navigate('/merchant/withdrawal')");
+    expect(dashboard).toContain("navigate('/merchant/financial-statement')");
+    expect(sidebar).not.toContain("label: 'Commission Wallet', href: '/merchant/wallet'");
+    expect(walletPage).toContain("ownerType === 'MERCHANT' ? 'Commission Wallet' : 'Commission Wallet Ojek'");
     expect(dashboard).not.toContain('<QuotaAlertBanner />');
     expect(dashboard).not.toContain('<QuotaStatusCard />');
   });
 
-  it('explains debt, low balance, fee-off and unavailable-wallet states', () => {
-    expect(dashboard).toContain('Pesanan baru ditahan sampai tagihan lunas');
-    expect(dashboard).toContain('Saldo mulai menipis');
-    expect(dashboard).toContain('Saat tarif komisi aktif, wallet harus memiliki saldo positif');
-    expect(dashboard).toContain('Tarif komisi belum aktif; saldo tetap dapat dipantau');
-    expect(dashboard).toContain('Saldo belum dapat dimuat');
-    expect(featureTour).toContain("title: 'Saldo'");
+  it('explains GDC settlement and removes the obsolete merchant wallet tour step', () => {
+    expect(dashboard).toContain('Pembayaran pembeli memakai QRIS Dinamis GDC');
+    expect(dashboard).toContain('Merchant tidak perlu melakukan top-up wallet');
+    expect(dashboard).toContain('Saldo payout belum dapat dimuat');
+    expect(featureTour).not.toContain("title: 'Commission Wallet'");
   });
 
   it('keeps quick actions and the POS card readable in the compact sidebar', () => {

@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { safeGoBack } from '@/lib/utils';
 
 const policies = [
-  { icon: CreditCard, title: 'Pembayaran', body: 'Total pembayaran ditampilkan di checkout sebelum konfirmasi. Metode yang tersedia dapat meliputi transfer bank, QRIS, COD untuk area tertentu, dan pembayaran online melalui penyedia pembayaran yang aktif.' },
+  { icon: CreditCard, title: 'Pembayaran', body: 'Untuk checkout produk marketplace, pembayaran dilakukan melalui QRIS Dinamis GDC yang dibuat khusus untuk pesanan dan diverifikasi otomatis. Pembeli harus masuk ke akun; satu checkout hanya dapat memuat produk dari satu merchant yang QRIS Dinamis GDC-nya aktif. Transfer manual, QRIS statis, COD, dan pembayaran di luar instruksi aplikasi bukan opsi checkout marketplace. Jika QRIS Dinamis tidak tersedia, pesanan tidak dapat dibuat.' },
   { icon: Truck, title: 'Pengiriman dan layanan antar', body: 'Biaya pengiriman atau layanan dihitung berdasarkan tipe layanan, jarak, wilayah, dan detail pesanan. Estimasi dapat berubah mengikuti ketersediaan merchant dan kurir.' },
   { icon: CircleAlert, title: 'Pembatalan', body: 'Pembatalan dapat diajukan sebelum merchant memproses pesanan. Setelah pesanan diproses atau kurir berangkat, pembatalan dapat dikenai ketentuan sesuai status pesanan.' },
   { icon: RefreshCcw, title: 'Refund dan pengembalian', body: 'Refund dapat diajukan bila produk tidak sesuai, rusak, kurang, atau layanan tidak terlaksana. Sertakan nomor pesanan, alasan, dan bukti foto/video bila diperlukan. Refund diproses setelah pemeriksaan dan persetujuan.' },

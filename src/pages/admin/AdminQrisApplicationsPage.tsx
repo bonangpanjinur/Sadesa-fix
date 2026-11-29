@@ -10,7 +10,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
-import { ImageUpload } from '@/components/ui/ImageUpload';
+import { QRCodeSVG } from 'qrcode.react';
+import { previewGdcQrisMpm, type GdcQrisMpmPreview } from '@/lib/gdcQrisMpmApi';
+import { AdminCopyButton } from '@/components/admin/AdminCopyButton';
+import { copyAdminApplicationValue, downloadAdminApplicationSummary, downloadPrivateStorageDocument } from '@/lib/adminApplicationData';
 
 type AppStatus = 'SUBMITTED' | 'IN_REVIEW' | 'NEEDS_CORRECTION' | 'REJECTED' | 'APPROVED_PENDING_ISSUANCE' | 'ISSUED_PENDING_ACTIVATION' | 'ACTIVE';
 type QrisApplication = { id: string; application_number: string; merchant_id: string; applicant_user_id: string; default_account_id: string | null; default_bank_name: string | null; default_account_number: string | null; default_account_name: string | null; business_criteria_code: string; business_age_code: string; qris_merchant_name_short: string; qris_merchant_name: string; documents: Record<string,string>; status: AppStatus; decision_note: string | null; qris_reference: string | null; qris_asset_key: string | null; gdc_merchant_id: string | null; gdc_account_number: string | null; nmid: string | null; submitted_at: string; revision_number: number; merchant?: { name: string; city: string | null } | null };
@@ -28,7 +31,7 @@ export default function AdminQrisApplicationsPage() {
   const [applications, setApplications] = useState<QrisApplication[]>([]);
   const [legacyProfiles, setLegacyProfiles] = useState<LegacyProfile[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [documentUrls, setDocumentUrls] = useState<Record<string,string>>({});
+  const [documentUrls, setDocumentUrls] = useState<Record<string, string>>({});
   const [correctionNote, setCorrectionNote] = useState('');
   const [qrisReference, setQrisReference] = useState('');
   const [qrisImageUrl, setQrisImageUrl] = useState<string | null>(null);
@@ -49,7 +52,7 @@ export default function AdminQrisApplicationsPage() {
   const [saving, setSaving] = useState(false);
   const [selectedLegacyMerchantIds, setSelectedLegacyMerchantIds] = useState<string[]>([]);
   const selected = applications.find((item) => item.id === selectedId) || null;
-  const pendingCount = useMemo(() => applications.filter((item) => ['SUBMITTED','IN_REVIEW'].includes(item.status)).length, [applications]);
+  const pendingCount = useMemo(() => applications.filter((item) => displayStatusFor(item.status) === 'WAITING_ADMIN_ACTIVATION').length, [applications]);
 
   const load = async () => {
     setLoading(true);
@@ -73,12 +76,17 @@ export default function AdminQrisApplicationsPage() {
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Daftar pengajuan QRIS gagal dimuat.'); }
     finally { setLoading(false); }
   };
+
   useEffect(() => { void load(); }, []);
+
   useEffect(() => {
     let active = true;
     const loadDocuments = async () => {
-      if (!selected) { setDocumentUrls({}); return; }
-      const pairs = await Promise.all(Object.entries(selected.documents || {}).map(async ([type,path]) => {
+      if (!selected) {
+        setDocumentUrls({});
+        return;
+      }
+      const pairs = await Promise.all(Object.entries(selected.documents || {}).map(async ([type, path]) => {
         const { data } = await supabase.storage.from('qris-applications').createSignedUrl(path, 300);
         return [type, data?.signedUrl || ''] as const;
       }));
@@ -98,6 +106,7 @@ export default function AdminQrisApplicationsPage() {
       setNmid(selected.nmid || '');
       setQrisImageUrl(null);
       setCorrectionNote('');
+      setQrisPreview(null);
     };
     void loadDocuments();
     return () => { active = false; };
@@ -125,16 +134,22 @@ export default function AdminQrisApplicationsPage() {
     if (!user) return;
     setSaving(true);
     try {
-      const patch: Record<string,unknown> = { status, updated_at: new Date().toISOString() };
-      if (['REJECTED','NEEDS_CORRECTION'].includes(status)) patch.decision_note = note?.trim();
+      const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
+      if (['REJECTED', 'NEEDS_CORRECTION'].includes(status)) patch.decision_note = note?.trim();
       if (status === 'IN_REVIEW') patch.assigned_admin_id = user.id;
-      if (status === 'REJECTED' || status === 'APPROVED_PENDING_ISSUANCE') { patch.decision_by_admin_id = user.id; patch.decision_note = note?.trim() || null; }
+      if (status === 'REJECTED' || status === 'APPROVED_PENDING_ISSUANCE') {
+        patch.decision_by_admin_id = user.id;
+        patch.decision_note = note?.trim() || null;
+      }
       const { error } = await db.from('qris_applications').update(patch).eq('id', application.id);
       if (error) throw error;
       toast.success(`Status diperbarui: ${labels[status]}`);
       await load();
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Perubahan status gagal disimpan.'); }
-    finally { setSaving(false); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Perubahan status gagal disimpan.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const saveApplicationDetails = async (application: QrisApplication) => {
@@ -171,10 +186,54 @@ export default function AdminQrisApplicationsPage() {
     try {
       const { error } = await db.rpc('admin_issue_qris_mpm', { p_application_id: application.id, p_qris_reference: qrisReference.trim(), p_qris_asset_key: qrisImageUrl, p_gdc_merchant_id: gdcMerchantId.trim(), p_gdc_account_number: gdcAccountNumber.trim(), p_nmid: nmid.trim() || null });
       if (error) throw error;
-      toast.success('QRIS Sadesa dicatat dan menunggu aktivasi akhir.');
+      toast.success('MID dan Account Number GDC tersimpan. Pengajuan menunggu aktivasi admin untuk QRIS dinamis.');
       await load();
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Penerbitan QRIS gagal disimpan.'); }
-    finally { setSaving(false); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Mapping GDC gagal disimpan.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const previewGdcMpm = async (application: QrisApplication) => {
+    if (!application.gdc_merchant_id?.trim() || !application.gdc_account_number?.trim()) {
+      toast.error('Simpan MID dan Account Number GDC terlebih dahulu sebelum uji QR.');
+      return;
+    }
+    setPreviewing(true);
+    setQrisPreview(null);
+    try {
+      const payment = await previewGdcQrisMpm(application.id);
+      setQrisPreview({ applicationId: application.id, payment });
+      toast.success('QR uji GDC sandbox berhasil dibuat. QR ini bukan untuk pembayaran produksi.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Preview QRIS dinamis gagal dibuat.');
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const setGdcMpmEnabled = async (application: QrisApplication, enabled: boolean) => {
+    if (!user) return;
+    if (enabled && (!application.gdc_merchant_id?.trim() || !application.gdc_account_number?.trim())) {
+      toast.error('Simpan MID dan Account Number GDC yang sudah disetujui provider sebelum mengaktifkan.');
+      return;
+    }
+    if (enabled && !window.confirm(`Pastikan MID dan Account Number GDC yang disetujui provider sudah cocok dengan toko ${application.merchant?.name || 'ini'}. Aktifkan QRIS MPM Dinamis?`)) return;
+    setSaving(true);
+    try {
+      const { error } = await db.rpc('admin_set_qris_mpm_enabled', {
+        p_application_id: application.id,
+        p_enabled: enabled,
+      });
+      if (error) throw error;
+      toast.success(enabled ? 'QRIS MPM Dinamis diaktifkan untuk toko ini.' : 'QRIS MPM Dinamis dinonaktifkan untuk toko ini.');
+      await load();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Status QRIS MPM Dinamis gagal diperbarui.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const saveActiveMpmIdentity = async (application: QrisApplication) => {
@@ -196,14 +255,21 @@ export default function AdminQrisApplicationsPage() {
 
   const activate = async (application: QrisApplication) => {
     if (!user) return;
+    if (!application.gdc_merchant_id?.trim() || !application.gdc_account_number?.trim()) {
+      toast.error('Simpan MID dan Account Number GDC yang telah disetujui sebelum mengaktifkan QRIS dinamis.');
+      return;
+    }
     setSaving(true);
     try {
       const { error } = await db.rpc('admin_activate_qris', { p_application_id: application.id });
       if (error) throw error;
-      toast.success('QRIS Sadesa aktif untuk merchant.');
+      toast.success('QRIS Sadesa aktif untuk merchant. QRIS MPM Dinamis dapat diaktifkan secara terpisah oleh admin.');
       await load();
-    } catch (error) { toast.error(error instanceof Error ? error.message : 'Aktivasi QRIS gagal.'); }
-    finally { setSaving(false); }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Aktivasi QRIS gagal.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const runLegacyImport = async (profile: LegacyProfile) => {
@@ -284,5 +350,5 @@ export default function AdminQrisApplicationsPage() {
         {selected.status === 'ACTIVE' && <div className="space-y-3 rounded-lg border border-emerald-300 bg-emerald-50 p-4"><p className="text-sm font-medium text-emerald-800">QRIS sudah aktif. Penetapan QRIS tetap dikelola oleh admin.</p><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label>NMID (dari payment gateway)</Label><Input value={nmid} onChange={(event) => setNmid(event.target.value)} maxLength={160} autoComplete="off" /></div><div className="space-y-2"><Label>GDC Merchant ID</Label><Input value={gdcMerchantId} onChange={(event) => setGdcMerchantId(event.target.value)} autoComplete="off" /></div><div className="space-y-2"><Label>Nomor akun/e-wallet (GDC Account Number)</Label><Input value={gdcAccountNumber} onChange={(event) => setGdcAccountNumber(event.target.value)} autoComplete="off" /></div></div><p className="text-xs text-emerald-900">{selected.gdc_merchant_id && selected.gdc_account_number ? 'Identitas GDC sudah disiapkan.' : 'Belum ada identitas GDC; simpan data yang diberikan acquirer agar QRIS dinamis tersedia.'}</p><Button disabled={saving} onClick={() => void saveActiveMpmIdentity(selected)}>Simpan Identitas GDC</Button></div>}
       </CardContent></Card>}
     </div>
-  </AdminLayout>;
+  );
 }

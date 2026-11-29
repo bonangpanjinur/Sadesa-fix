@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest';
 const page = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminWalletCommissionPage.tsx'), 'utf8');
 
 describe('admin commission wallet UX contract', () => {
-  it('guides admins through legacy reconciliation, wallet funding, and fee setup', () => {
-    expect(page).toContain('Alur aman sebelum komisi diaktifkan');
-    expect(page).toContain('Top-up dianjurkan lebih dulu');
-    expect(page).toContain('Tinjau permintaan lama');
+  it('guides admins through legacy reconciliation and wallet funding without exposing transaction rate controls', () => {
+    expect(page).toContain('Alur komisi transaksi');
+    expect(page).toContain('Rate dipotong dari hasil transaksi');
+    expect(page).toContain('Rate per transaksi');
     expect(page).toContain('Lihat antrean top-up');
-    expect(page).toContain('Atur tarif');
-    expect(page).toContain('Saldo kuota lama tidak dikonversi');
+    expect(page).toContain('Halaman legacy');
+    expect(page).toContain('Buka pengaturan komisi');
+    expect(page).not.toContain('Default merchant QRIS adalah 0,7%');
   });
 
   it('explains debt consequences and distinguishes funded wallets from low or empty wallets', () => {

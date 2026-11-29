@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { ChevronLeft, ChevronRight, Search, Filter, X, Download } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,7 +14,7 @@ import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 
 interface Column<T> {
   key: string;
-  header: string;
+  header: React.ReactNode;
   render?: (item: T) => React.ReactNode;
   sortable?: boolean;
 }
@@ -42,6 +42,8 @@ interface DataTableProps<T> {
   onRetry?: () => void;
   mobileCardRender?: (item: T) => React.ReactNode;
   mobileCardAriaLabel?: string;
+  getRowClassName?: (item: T) => string | undefined;
+  onFilteredDataChange?: (data: T[]) => void;
 }
 
 export function DataTable<T extends { id: string }>({
@@ -61,6 +63,8 @@ export function DataTable<T extends { id: string }>({
   onRetry,
   mobileCardRender,
   mobileCardAriaLabel = 'Daftar versi kartu',
+  getRowClassName,
+  onFilteredDataChange,
 }: DataTableProps<T>) {
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
@@ -99,6 +103,10 @@ export function DataTable<T extends { id: string }>({
 
     return result;
   }, [data, search, searchKeys, activeFilters]);
+
+  useEffect(() => {
+    onFilteredDataChange?.(filteredData);
+  }, [filteredData, onFilteredDataChange]);
 
   // Pagination
   const totalPages = Math.ceil(filteredData.length / pageSize);
@@ -189,7 +197,7 @@ export function DataTable<T extends { id: string }>({
       {mobileCardRender && !loading && paginatedData.length > 0 && (
         <div className="space-y-3 sm:hidden" aria-label={mobileCardAriaLabel}>
           {paginatedData.map((item) => (
-            <div key={item.id} onClick={() => onRowClick?.(item)} className={cn('rounded-xl border border-border bg-card p-3', onRowClick && 'cursor-pointer')}>
+            <div key={item.id} onClick={() => onRowClick?.(item)} className={cn('rounded-xl border border-border bg-card p-3', onRowClick && 'cursor-pointer', getRowClassName?.(item))}>
               {mobileCardRender(item)}
             </div>
           ))}
@@ -236,7 +244,8 @@ export function DataTable<T extends { id: string }>({
                     onClick={() => onRowClick?.(item)}
                     className={cn(
                       'hover:bg-secondary/20 transition-colors group',
-                      onRowClick && 'cursor-pointer'
+                      onRowClick && 'cursor-pointer',
+                      getRowClassName?.(item),
                     )}
                   >
                     {columns.map((col) => (

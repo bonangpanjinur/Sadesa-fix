@@ -8,6 +8,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
+import { useUserRoles } from '@/hooks/useUserRoles';
+import { useAdminPageAccess } from '@/hooks/useAdminPageAccess';
 
 interface AdminLayoutProps {
   children: ReactNode;
@@ -28,6 +30,8 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [statsUpdatedAt, setStatsUpdatedAt] = useState<Date | null>(null);
   const queryClient = useQueryClient();
+  const { roles } = useUserRoles();
+  const { permissions: pagePermissions } = useAdminPageAccess(true);
 
   const loadStats = useCallback(async () => {
     try {
@@ -37,7 +41,7 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
       setPendingCouriers(stats.pendingCouriers);
 
       const [merchantWithdrawals, verifikatorWithdrawals, ordersCount, refundsCount] = await Promise.all([
-        supabase.from('withdrawal_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
+        supabase.from('payout_withdrawals').select('id', { count: 'exact', head: true }).in('status', ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED']),
         supabase.from('verifikator_withdrawals').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
         supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'NEW'),
         supabase.from('refund_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
@@ -97,6 +101,8 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
           pendingRefunds={pendingRefunds}
           pendingWithdrawals={pendingWithdrawals}
           pendingVerifikatorWithdrawals={pendingVerifikatorWithdrawals}
+          userRoles={roles}
+          pagePermissions={pagePermissions}
           onClose={() => setSidebarOpen(false)}
         />
       </div>

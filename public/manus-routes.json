@@ -37,6 +37,10 @@
       "title": "Belanja"
     },
     {
+      "path": "/bumdes",
+      "title": "Toko BUMDes"
+    },
+    {
       "path": "/search",
       "title": "search"
     },
@@ -393,12 +397,28 @@
       "title": "admin · villages"
     },
     {
+      "path": "/admin/village-dashboard",
+      "title": "Dashboard Desa Wisata"
+    },
+    {
+      "path": "/admin/tourism",
+      "title": "Kelola Wisata"
+    },
+    {
       "path": "/admin/villages/:id",
       "title": "admin · villages · id"
     },
     {
       "path": "/admin/couriers",
       "title": "admin · couriers"
+    },
+    {
+      "path": "/admin/ojek-dashboard",
+      "title": "Dashboard Ojek"
+    },
+    {
+      "path": "/admin/ojek-settings",
+      "title": "Pengaturan Operasional Ojek"
     },
     {
       "path": "/admin/expeditions",
@@ -469,8 +489,40 @@
       "title": "admin · finance"
     },
     {
+      "path": "/admin/finance/merchants",
+      "title": "Keuangan Pedagang"
+    },
+    {
+      "path": "/admin/finance/villages",
+      "title": "Keuangan Desa"
+    },
+    {
+      "path": "/admin/finance/couriers",
+      "title": "Keuangan Ojek"
+    },
+    {
+      "path": "/admin/finance/services",
+      "title": "Keuangan Penyedia Jasa"
+    },
+    {
       "path": "/admin/services",
       "title": "admin · services"
+    },
+    {
+      "path": "/admin/services/reviews",
+      "title": "Moderasi Ulasan Jasa"
+    },
+    {
+      "path": "/admin/services/operations",
+      "title": "Operasional Jasa"
+    },
+    {
+      "path": "/admin/services/catalog",
+      "title": "admin · services · catalog"
+    },
+    {
+      "path": "/admin/services/requirements",
+      "title": "admin · services · requirements"
     },
     {
       "path": "/admin/banners",
@@ -663,6 +715,10 @@
     {
       "path": "/merchant/finance",
       "title": "merchant · finance"
+    },
+    {
+      "path": "/merchant/financial-statement",
+      "title": "merchant · financial statement"
     },
     {
       "path": "/merchant/stock",
@@ -1003,6 +1059,22 @@
     {
       "path": "/qrpay/:token",
       "title": "qrpay · token"
+    },
+    {
+      "path": "/services/provider/register",
+      "title": "Daftar Penyedia Jasa"
+    },
+    {
+      "path": "/bumdes/admin",
+      "title": "Admin BUMDes"
+    },
+    {
+      "path": "/bumdes/admin/products",
+      "title": "Produk BUMDes"
+    },
+    {
+      "path": "/bumdes/admin/orders",
+      "title": "Pesanan BUMDes"
     }
   ]
 }

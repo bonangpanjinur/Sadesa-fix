@@ -128,7 +128,7 @@ export function MerchantProductDetailEditor({ productId, merchantId, onBack }: M
     });
     if (!parsed.success) {
       const nextErrors: Record<string, string> = {};
-      parsed.error.errors.forEach((issue) => {
+      parsed.error.issues.forEach((issue) => {
         const field = issue.path[0];
         if (typeof field === 'string' && !nextErrors[field]) nextErrors[field] = issue.message;
       });

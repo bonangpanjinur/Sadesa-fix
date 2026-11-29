@@ -11,7 +11,10 @@ import { toast } from '@/hooks/use-toast';
 export default function EmailConfirmationPage() {
   const navigate = useNavigate();
   const location = useLocation();
-  const initialEmail = (location.state as { email?: string })?.email || '';
+  const confirmationState = location.state as { email?: string; from?: { pathname: string; search?: string } } | null;
+  const initialEmail = confirmationState?.email || '';
+  const from = confirmationState?.from;
+  const returnToAuth = () => navigate('/auth', { state: from ? { from } : undefined });
   const [email] = useState(normalizeEmail(initialEmail));
   const [resending, setResending] = useState(false);
   const [resent, setResent] = useState(false);
@@ -47,7 +50,7 @@ export default function EmailConfirmationPage() {
     <div className="mobile-shell bg-background flex flex-col min-h-screen">
       <div className="p-4">
         <button
-          onClick={() => navigate('/auth')}
+          onClick={returnToAuth}
           className="w-8 h-8 rounded-full hover:bg-secondary flex items-center justify-center"
           aria-label="Kembali ke masuk"
         >
@@ -102,7 +105,7 @@ export default function EmailConfirmationPage() {
               <><RefreshCw className={`h-4 w-4 mr-2 ${resending ? 'animate-spin' : ''}`} />{resending ? 'Mengirim...' : 'Kirim ulang email verifikasi'}</>
             )}
           </Button>
-          <Button className="w-full" onClick={() => navigate('/auth')}>
+          <Button className="w-full" onClick={returnToAuth}>
             Saya sudah memverifikasi email
           </Button>
         </div>

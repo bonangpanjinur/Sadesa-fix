@@ -32,7 +32,9 @@ describe('merchant operational feedback contract', () => {
   });
 
   it('does not turn finance query failures into a valid zero report and provides retry', () => {
-    expect(financePage).toContain('if (error) throw error;');
+    expect(financePage).toContain('if (ordersRes.error) throw ordersRes.error;');
+    expect(financePage).toContain('if (summaryRes.error) throw summaryRes.error;');
+    expect(financePage).toContain('if (ledgerRes.error) throw ledgerRes.error;');
     expect(financePage).toContain('if (query.isError)');
     expect(financePage).toContain('<MerchantCardError');
     expect(financePage).toContain('onRetry={() => void query.refetch()}');

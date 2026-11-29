@@ -38,6 +38,8 @@ import { CourierAssignDialog } from '@/components/admin/CourierAssignDialog';
 import { MERCHANT_ORDER_STATUS_FILTER_OPTIONS, orderStatusLabel } from '@/lib/orderStatus';
 import { MerchantCardError, MerchantCardLoading } from '@/components/merchant/MerchantDataState';
 import { downloadCsv } from '@/lib/csv';
+import { formatServerTimestamp, getPaymentStatusPresentation } from '@/lib/orderPaymentStatus';
+import { isPaymentNewlyPaid } from '@/lib/orderPaymentHighlight';
 
 interface OrderItem {
   id: string;
@@ -79,6 +81,8 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [dateFilterOpen, setDateFilterOpen] = useState(false);
+  const [recentlyPaidOrderIds, setRecentlyPaidOrderIds] = useState<Set<string>>(() => new Set());
+  const recentlyPaidTimers = useRef<Map<string, number>>(new Map());
   const invoiceRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -98,9 +102,35 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     setDetailDialogOpen(false);
   }, []);
 
+  const highlightRecentlyPaid = useCallback((orderId: string) => {
+    setRecentlyPaidOrderIds((current) => new Set(current).add(orderId));
+    const previousTimer = recentlyPaidTimers.current.get(orderId);
+    if (previousTimer) window.clearTimeout(previousTimer);
+    const timer = window.setTimeout(() => {
+      setRecentlyPaidOrderIds((current) => {
+        const next = new Set(current);
+        next.delete(orderId);
+        return next;
+      });
+      recentlyPaidTimers.current.delete(orderId);
+    }, 10_000);
+    recentlyPaidTimers.current.set(orderId, timer);
+  }, []);
+
+  useEffect(() => () => {
+    recentlyPaidTimers.current.forEach((timer) => window.clearTimeout(timer));
+  }, []);
+
+  const handleOrderUpdate = useCallback((order: OrderRow, previousOrder?: OrderRow) => {
+    if (previousOrder && isPaymentNewlyPaid(previousOrder.payment_status, order.payment_status)) {
+      highlightRecentlyPaid(order.id);
+    }
+  }, [highlightRecentlyPaid]);
+
   const { orders, loading, updateOrderStatus, refetch, loadMore, loadingMore, hasMore, realtimeStatus } = useRealtimeOrders({
     merchantId,
     onNewOrder: handleNewOrder,
+    onOrderUpdate: handleOrderUpdate,
   });
 
   const orderItemsQuery = useQuery<OrderItem[]>({
@@ -269,23 +299,6 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     }
   };
 
-  const handleVerifyPayment = async (orderId: string) => {
-    try {
-      const { error } = await supabase.rpc('merchant_verify_order_payment', {
-        p_order_id: orderId,
-      });
-
-      if (error) throw error;
-      
-      toast.success('Pembayaran berhasil diverifikasi');
-      setDetailDialogOpen(false);
-      refetch();
-    } catch (error) {
-      console.error('Error verifying payment:', error);
-      toast.error('Gagal memverifikasi pembayaran');
-    }
-  };
-
   const openRejectDialog = (order: OrderRow) => {
     setSelectedOrder(order);
     setRejectDialogOpen(true);
@@ -324,18 +337,8 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   };
 
   const getPaymentBadge = (status: string | null, method: string | null) => {
-    if (method === 'COD') {
-      return <Badge variant="pending">COD</Badge>;
-    }
-    const statusMap: Record<string, { label: string; variant: 'default' | 'success' | 'warning' | 'destructive' }> = {
-      'PAID': { label: 'Lunas', variant: 'success' },
-      'PENDING': { label: 'Menunggu', variant: 'warning' },
-      'PENDING_TRANSFER': { label: 'Menunggu verifikasi', variant: 'warning' },
-      'FAILED': { label: 'Bukti ditolak', variant: 'destructive' },
-      'UNPAID': { label: 'Belum Bayar', variant: 'destructive' },
-    };
-    const config = statusMap[status || 'UNPAID'] || { label: status || '-', variant: 'outline' as const };
-    return <Badge variant={config.variant}>{config.label}</Badge>;
+    const config = getPaymentStatusPresentation(status, method);
+    return <Badge variant={config.tone}>{config.label}</Badge>;
   };
 
   const columns = [
@@ -383,6 +386,11 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
       key: 'status',
       header: 'Status',
       render: (item: OrderRow) => getStatusBadge(item.status),
+    },
+    {
+      key: 'payment_paid_at',
+      header: 'Dibayar pada',
+      render: (item: OrderRow) => item.payment_paid_at ? formatServerTimestamp(item.payment_paid_at) : '-',
     },
     {
       key: 'created_at',
@@ -437,23 +445,10 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               Cetak Struk
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            {/* Payment verification for PENDING_PAYMENT orders */}
-            {item.status === 'PENDING_PAYMENT' && item.payment_proof_url && item.payment_status !== 'FAILED' && (
-              <DropdownMenuItem onClick={() => handleVerifyPayment(item.id)}>
-                <Check className="h-4 w-4 mr-2" />
-                Verifikasi Pembayaran
-              </DropdownMenuItem>
-            )}
-            {item.status === 'PENDING_PAYMENT' && item.payment_status === 'FAILED' && (
+            {item.status === 'PENDING_PAYMENT' && (
               <DropdownMenuItem disabled className="text-muted-foreground">
                 <Clock className="h-4 w-4 mr-2" />
-                Menunggu Bukti Baru
-              </DropdownMenuItem>
-            )}
-            {item.status === 'PENDING_PAYMENT' && !item.payment_proof_url && (
-              <DropdownMenuItem disabled className="text-muted-foreground">
-                <Clock className="h-4 w-4 mr-2" />
-                Menunggu Bukti Bayar
+                Menunggu konfirmasi otomatis GDC
               </DropdownMenuItem>
             )}
             {(item.status === 'NEW' || item.status === 'PENDING_CONFIRMATION') && (
@@ -499,6 +494,19 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
       key: 'status',
       label: 'Status',
       options: MERCHANT_ORDER_STATUS_FILTER_OPTIONS,
+    },
+    {
+      key: 'payment_status',
+      label: 'Pembayaran',
+      options: [
+        { value: 'PAID', label: 'Sudah Dibayar' },
+        { value: 'PENDING_VERIFICATION', label: 'Sedang Diverifikasi' },
+        { value: 'PENDING_TRANSFER', label: 'Belum Dibayar' },
+        { value: 'UNPAID', label: 'Belum Dibayar' },
+        { value: 'FAILED', label: 'Pembayaran Gagal' },
+        { value: 'EXPIRED', label: 'Kedaluwarsa' },
+        { value: 'REFUNDED', label: 'Dana Dikembalikan' },
+      ],
     },
     {
       key: 'delivery_type',
@@ -580,7 +588,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               {realtimeStatus === 'live' ? 'Live' : realtimeStatus === 'reconnecting' ? 'Menyambung ulang' : realtimeStatus === 'connecting' ? 'Menghubungkan' : 'Offline'}
             </span>
           </div>
-          <Button variant="outline" size="sm" onClick={refetch}>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
@@ -621,13 +629,14 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
         filters={filters}
         loading={loading}
         onExport={handleExport}
+        getRowClassName={(item) => recentlyPaidOrderIds.has(item.id) ? 'ring-2 ring-inset ring-emerald-400 bg-emerald-50/60' : undefined}
         emptyMessage="Belum ada pesanan"
         mobileCardAriaLabel="Daftar pesanan versi kartu"
         mobileCardRender={(item) => (
           <div className="space-y-3">
-            <div className="flex items-start justify-between gap-3"><div><p className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</p><p className="mt-1 font-medium">{item.delivery_name || 'Pelanggan'}</p></div>{getStatusBadge(item.status)}</div>
+            <div className="flex items-start justify-between gap-3"><div><p className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</p><p className="mt-1 font-medium">{item.delivery_name || 'Pelanggan'}</p>{recentlyPaidOrderIds.has(item.id) && <p className="mt-1 text-xs font-semibold text-emerald-700" role="status">Pembayaran baru diterima</p>}</div>{getStatusBadge(item.status)}</div>
             <div className="flex items-center justify-between text-sm"><span className="text-muted-foreground">Total</span><strong>{formatPrice(item.total)}</strong></div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{item.delivery_type === 'EXPEDITION' ? 'Ekspedisi' : item.delivery_type === 'PICKUP' ? 'Ambil sendiri' : 'Diantar'}</span>{getPaymentBadge(item.payment_status, item.payment_method)}<span>{new Date(item.created_at).toLocaleDateString('id-ID')}</span></div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground"><span>{item.delivery_type === 'EXPEDITION' ? 'Ekspedisi' : item.delivery_type === 'PICKUP' ? 'Ambil sendiri' : 'Diantar'}</span>{getPaymentBadge(item.payment_status, item.payment_method)}<span>{item.payment_paid_at ? `Dibayar ${formatServerTimestamp(item.payment_paid_at)}` : new Date(item.created_at).toLocaleDateString('id-ID')}</span></div>
             <div className="grid grid-cols-2 gap-2">
               <Button size="sm" variant="outline" onClick={() => viewOrderDetail(item)}><Eye className="mr-1.5 h-3.5 w-3.5" />Detail</Button>
               {(item.status === 'NEW' || item.status === 'PENDING_CONFIRMATION') && <Button size="sm" onClick={() => handleUpdateStatus(item.id, 'PROCESSED')}><Check className="mr-1.5 h-3.5 w-3.5" />Terima</Button>}
@@ -669,6 +678,11 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                   {getPaymentBadge(selectedOrder.payment_status, selectedOrder.payment_method)}
                 </div>
               </div>
+              {selectedOrder.payment_paid_at && (
+                <p className="text-xs text-muted-foreground">
+                  Pembayaran diterima pada {formatServerTimestamp(selectedOrder.payment_paid_at)}
+                </p>
+              )}
 
               {/* Customer Info */}
               <div className="bg-secondary/50 rounded-lg p-4 space-y-2">
@@ -811,28 +825,12 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               </div>
 
               {/* Actions */}
-              {/* Payment Verification for PENDING_PAYMENT */}
+              {/* Payment confirmation is provider-controlled; proofs are read-only history. */}
               {selectedOrder.status === 'PENDING_PAYMENT' && (
                 <div className="space-y-3">
-                  {selectedOrder.payment_status === 'FAILED' ? (
-                    <div role="status" className="w-full rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-center">
-                      <p className="text-xs text-muted-foreground">Bukti pembayaran ditolak. Menunggu pembeli mengunggah bukti baru.</p>
-                    </div>
-                  ) : selectedOrder.payment_proof_url ? (
-                    <Button 
-                      className="w-full"
-                      onClick={() => handleVerifyPayment(selectedOrder.id)}
-                    >
-                      <Check className="h-4 w-4 mr-2" />
-                      Verifikasi Pembayaran
-                    </Button>
-                  ) : (
-                    <div className="w-full bg-muted/50 rounded-lg p-3 text-center">
-                      <p className="text-xs text-muted-foreground">
-                        Menunggu pembeli mengunggah bukti pembayaran
-                      </p>
-                    </div>
-                  )}
+                  <div role="status" className="w-full rounded-lg border border-border bg-muted/40 p-3 text-center">
+                    <p className="text-xs text-muted-foreground">Menunggu konfirmasi pembayaran otomatis dari GDC. Bukti transfer historis hanya untuk arsip.</p>
+                  </div>
                   <Button 
                     variant="destructive"
                     className="w-full"

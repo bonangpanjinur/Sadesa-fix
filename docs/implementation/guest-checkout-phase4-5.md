@@ -60,11 +60,11 @@ Integration test terhadap database staging dijalankan hanya bila `SUPABASE_TEST_
 
 Skrip [`scripts/advance-guest-checkout-rollout.py`](../../scripts/advance-guest-checkout-rollout.py) menaikkan rollout satu tahap per hari dengan urutan default `0,1,5,10,25,50,75,100`. Skrip bersifat idempotent per tanggal UTC, tidak mengubah flag jika `enabled=false`, dan mendukung `--dry-run`, `--force`, serta `--max-percent`.
 
-Environment yang diperlukan:
+Environment yang diperlukan (masukkan secret secara interaktif agar tidak tersimpan di shell history atau repo):
 
 ```bash
 export SUPABASE_URL="https://<project>.supabase.co"
-export SUPABASE_SERVICE_ROLE_KEY="<service-role-key>"
+read -rsp 'Supabase service-role key: ' SUPABASE_SERVICE_ROLE_KEY && export SUPABASE_SERVICE_ROLE_KEY
 ```
 
 Uji tanpa menulis:

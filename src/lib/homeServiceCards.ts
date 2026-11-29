@@ -1,7 +1,9 @@
 export const HOMEPAGE_SERVICE_CARDS = [
   { id: 'food', title: 'Makanan & Minuman', href: '/products?type=kuliner', imageAlt: 'Aneka makanan dan minuman' },
-  { id: 'ojek', title: 'Ojek', href: '/ride', imageAlt: 'Layanan ojek desa' },
-  { id: 'shopping', title: 'Belanja', href: '/products?type=belanja', imageAlt: 'Kebutuhan belanja' },
+  { id: 'ojek', title: 'Transportasi', href: '/ride', imageAlt: 'Layanan transportasi desa' },
+  { id: 'shopping', title: 'UMKM Lokal', href: '/products?type=belanja', imageAlt: 'Produk unggulan UMKM lokal' },
+  { id: 'tourism', title: 'Wisata Desa', href: '/tourism', imageAlt: 'Jelajahi wisata desa' },
+  { id: 'services', title: 'Jasa & Sewa', href: '/services', imageAlt: 'Cari penyedia jasa dan sewa lokal' },
 ] as const;
 
 export type HomepageServiceCardId = (typeof HOMEPAGE_SERVICE_CARDS)[number]['id'];
@@ -11,6 +13,8 @@ export const EMPTY_HOMEPAGE_SERVICE_CARD_IMAGE_OVERRIDES: HomepageServiceCardIma
   food: null,
   ojek: null,
   shopping: null,
+  tourism: null,
+  services: null,
 };
 
 export function parseHomepageServiceCardImageOverrides(value: unknown): HomepageServiceCardImageOverrides {
@@ -26,5 +30,7 @@ export function parseHomepageServiceCardImageOverrides(value: unknown): Homepage
     food: readImage('food'),
     ojek: readImage('ojek'),
     shopping: readImage('shopping'),
+    tourism: readImage('tourism'),
+    services: readImage('services'),
   };
 }

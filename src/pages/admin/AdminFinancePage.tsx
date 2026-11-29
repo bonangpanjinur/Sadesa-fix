@@ -26,6 +26,8 @@ import { calculateAdminFinancials, calculateOrderPlatformFee } from '@/lib/admin
 import { SalesAreaChart } from '@/components/admin/SalesChart';
 import { loadPdfExportLibraries } from '@/lib/loadPdfExport';
 
+const db = supabase as unknown as { from: typeof supabase.from };
+
 interface FinancialData {
   totalRevenue: number;
   platformFees: number;
@@ -45,6 +47,21 @@ interface OrderFinance {
   payment_method: string | null;
   created_at: string;
   merchant_name: string;
+}
+
+interface MerchantLedgerEntry {
+  id: string;
+  merchant_id: string;
+  entry_type: string;
+  source_type: string;
+  source_id: string | null;
+  amount_delta_rupiah: number;
+  base_amount_rupiah: number | null;
+  rate_percent: number | null;
+  payment_reference: string | null;
+  calculation: Record<string, unknown> | null;
+  note: string | null;
+  created_at: string;
 }
 
 export default function AdminFinancePage() {
@@ -119,6 +136,36 @@ export default function AdminFinancePage() {
       }));
     },
     staleTime: 60_000,
+  });
+
+  const { data: ledgerEntries = [], isLoading: ledgerLoading, error: ledgerError, refetch: refetchLedger } = useQuery<MerchantLedgerEntry[]>({
+    queryKey: ['admin-merchant-payout-ledger', dateRange, customStart?.toISOString(), customEnd?.toISOString()],
+    enabled: dateRange !== 'custom' || (!!customStart && !!customEnd && customStart <= customEnd),
+    queryFn: async () => {
+      const { start, end } = getDateRange();
+      let query = db
+        .from('payout_ledger')
+        .select('id,merchant_id,entry_type,source_type,source_id,amount_delta_rupiah,base_amount_rupiah,rate_percent,payment_reference,calculation,note,created_at')
+        .eq('owner_type', 'MERCHANT')
+        .order('created_at', { ascending: false })
+        .limit(1000);
+      if (start) query = query.gte('created_at', start.toISOString());
+      if (end) query = query.lte('created_at', end.toISOString());
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data || []) as unknown as MerchantLedgerEntry[];
+    },
+    staleTime: 60_000,
+  });
+
+  const { data: merchantNames = {}, error: merchantNamesError } = useQuery<Record<string, string>>({
+    queryKey: ['admin-merchant-ledger-names'],
+    queryFn: async () => {
+      const { data, error } = await db.from('merchants').select('id,name').order('name').limit(2000);
+      if (error) throw error;
+      return Object.fromEntries((data || []).map((merchant) => [merchant.id, merchant.name]));
+    },
+    staleTime: 300_000,
   });
 
   const financials = useMemo<FinancialData>(() => {
@@ -215,7 +262,10 @@ export default function AdminFinancePage() {
   };
 
   return (
-    <AdminLayout title="Laporan Keuangan" subtitle="Analisis pendapatan dan fee platform">
+    <AdminLayout title="Keuangan Pedagang" subtitle="Ringkasan omzet pesanan marketplace dan estimasi pembagian fee">
+      <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        Angka fee dan pendapatan bersih di halaman ini dihitung dari tarif komisi saat ini, bukan ledger penyelesaian per pesanan atau bukti bahwa dana sudah dicairkan. Gunakan halaman Wallet & Komisi untuk memeriksa pencatatan saldo aktual.
+      </div>
       {/* Date Range & Export */}
       <div className="flex flex-col sm:flex-row justify-between gap-4 mb-6">
         <div className="flex items-center gap-2">
@@ -340,6 +390,45 @@ export default function AdminFinancePage() {
             </div>
           )}
 
+          <Card className="mb-6">
+            <CardHeader>
+              <CardTitle>Pencatatan saldo merchant (payout ledger)</CardTitle>
+              <p className="text-sm text-muted-foreground">Setiap baris adalah posting saldo aktual yang dicatat server, termasuk kredit, komisi, penahanan, pelepasan, refund, dan penarikan. Nilai positif menambah saldo; nilai negatif mengurangi saldo. Waktu yang tampil adalah waktu posting ledger, bukan waktu transaksi provider.</p>
+            </CardHeader>
+            <CardContent>
+              {dateRange === 'custom' && (!customStart || !customEnd || customStart > customEnd) ? (
+                <AdminStatePanel type="empty" title="Periode belum lengkap" description="Pilih tanggal mulai dan tanggal akhir yang valid untuk melihat posting ledger." />
+              ) : ledgerLoading ? (
+                <AdminStatePanel type="loading" title="Memuat posting ledger" description="Mengambil pencatatan saldo merchant pada periode yang dipilih." />
+              ) : ledgerError ? (
+                <AdminStatePanel type="error" title="Ledger merchant gagal dimuat" description="Data estimasi pesanan tetap terpisah. Periksa akses admin ke payout ledger." actionLabel="Coba lagi" onAction={() => void refetchLedger()} />
+              ) : ledgerEntries.length === 0 ? (
+                <AdminStatePanel type="empty" title="Belum ada posting ledger pada periode ini" description="Ini tidak berarti tidak ada pesanan. Ledger payout hanya memuat pencatatan saldo yang benar-benar diposting." />
+              ) : (
+                <>
+                  <div className="mb-3 rounded-lg border border-sky-200 bg-sky-50 p-3 text-xs text-sky-950">Menampilkan maksimal 1.000 posting terbaru untuk periode ini. Riwayat ledger tidak mengimpor transaksi sebelum fitur ledger diaktifkan.</div>
+                  {merchantNamesError && <div role="status" className="mb-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-950">Nama merchant tidak dapat dimuat; ID merchant tetap ditampilkan agar catatan tidak keliru diatribusikan.</div>}
+                  <div className="overflow-x-auto">
+                    <Table>
+                      <TableHeader><TableRow><TableHead>Waktu tercatat</TableHead><TableHead>Merchant</TableHead><TableHead>Jenis / sumber</TableHead><TableHead>Referensi transaksi</TableHead><TableHead className="text-right">Dasar / tarif</TableHead><TableHead className="text-right">Perubahan saldo</TableHead><TableHead>Catatan</TableHead></TableRow></TableHeader>
+                      <TableBody>{ledgerEntries.map((entry) => (
+                        <TableRow key={entry.id}>
+                          <TableCell className="whitespace-nowrap">{format(new Date(entry.created_at), 'dd MMM yyyy, HH:mm', { locale: idLocale })}<span className="block text-xs text-muted-foreground">ID: {entry.id.slice(0, 8)}</span></TableCell>
+                          <TableCell>{merchantNames[entry.merchant_id] || 'Merchant tidak ditemukan'}<span className="block font-mono text-xs text-muted-foreground">{entry.merchant_id.slice(0, 8)}…</span></TableCell>
+                          <TableCell><span className="font-medium">{entry.entry_type}</span><span className="block text-xs text-muted-foreground">{entry.source_type}</span></TableCell>
+                          <TableCell className="font-mono text-xs">{entry.source_id || '—'}{entry.payment_reference && <span className="block break-all text-muted-foreground">Ref: {entry.payment_reference}</span>}</TableCell>
+                          <TableCell className="text-right">{entry.base_amount_rupiah == null ? '—' : formatPrice(Number(entry.base_amount_rupiah))}{entry.rate_percent != null && <span className="block text-xs text-muted-foreground">Tarif snapshot {entry.rate_percent}%</span>}</TableCell>
+                          <TableCell className={`text-right font-semibold ${Number(entry.amount_delta_rupiah) < 0 ? 'text-destructive' : 'text-emerald-700'}`}>{Number(entry.amount_delta_rupiah) > 0 ? '+' : ''}{formatPrice(Number(entry.amount_delta_rupiah))}</TableCell>
+                          <TableCell className="max-w-[240px] whitespace-normal">{entry.note || '—'}{entry.calculation && Object.keys(entry.calculation).length > 0 && <details className="mt-1 text-xs text-muted-foreground"><summary className="cursor-pointer">Lihat rincian hitungan</summary><pre className="mt-1 max-w-[300px] overflow-auto whitespace-pre-wrap">{JSON.stringify(entry.calculation, null, 2)}</pre></details>}</TableCell>
+                        </TableRow>
+                      ))}</TableBody>
+                    </Table>
+                  </div>
+                </>
+              )}
+            </CardContent>
+          </Card>
+
           {/* Transactions Table */}
           <Card>
             <CardHeader>
@@ -357,13 +446,14 @@ export default function AdminFinancePage() {
                       <TableHead className="text-right">Fee Platform</TableHead>
                       <TableHead className="text-right">Total</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead>Pembayaran</TableHead>
                       <TableHead>Tanggal</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {orders.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={8} className="text-center py-10 text-muted-foreground">
+                        <TableCell colSpan={9} className="text-center py-10 text-muted-foreground">
                           Tidak ada transaksi
                         </TableCell>
                       </TableRow>
@@ -385,6 +475,7 @@ export default function AdminFinancePage() {
                               {order.status}
                             </span>
                           </TableCell>
+                          <TableCell><span>{order.payment_status || 'Belum tercatat'}</span><span className="block text-xs text-muted-foreground">{order.payment_method || 'Metode tidak tersedia'}</span></TableCell>
                           <TableCell className="text-muted-foreground">
                             {format(new Date(order.created_at), 'dd MMM, HH:mm', { locale: idLocale })}
                           </TableCell>

@@ -130,6 +130,28 @@ function json(data: Record<string, unknown>, status = 200) {
   });
 }
 
+async function recordWorkerRun(input: {
+  startedAt: Date;
+  finishedAt: Date;
+  outcome: "OK" | "PARTIAL" | "FAILED";
+  counts: Record<string, number>;
+  errorCategory?: "BATCH_FAILED";
+}) {
+  const durationMs = Math.max(0, Math.floor(input.finishedAt.getTime() - input.startedAt.getTime()));
+  const { error } = await supabase.from("notification_worker_runs").insert({
+    started_at: input.startedAt.toISOString(),
+    finished_at: input.finishedAt.toISOString(),
+    duration_ms: durationMs,
+    outcome: input.outcome,
+    counts: input.counts,
+    error_category: input.errorCategory ?? null,
+  });
+  if (error) {
+    // Metrics are best-effort and must never change delivery behavior.
+    console.warn(JSON.stringify({ event: "notification_worker_run_metric_insert_failed" }));
+  }
+}
+
 function isAuthorized(req: Request) {
   const suppliedSecret = req.headers.get("x-worker-secret");
   const auth = req.headers.get("authorization") ?? "";
@@ -326,8 +348,10 @@ async function processBatch() {
   let failed = 0;
   let claimed = 0;
   let cancelled = 0;
+  let claimErrors = 0;
   for (const candidate of candidates ?? []) {
     const { data: job, error: claimError } = await supabase.rpc("claim_notification_delivery_job", { p_job_id: candidate.id });
+    if (claimError) claimErrors++;
     if (claimError || !job) continue;
     claimed++;
     try {
@@ -379,16 +403,37 @@ async function processBatch() {
       console.error(JSON.stringify({ event: "notification_delivery_failed", job_id: job.id, channel: job.channel, attempts: job.attempts, error: message }));
     }
   }
-  return { candidates: candidates?.length ?? 0, claimed, sent, failed, cancelled, recovered: recoveredJobs ?? 0 };
+  return { candidates: candidates?.length ?? 0, claimed, sent, failed, cancelled, claim_errors: claimErrors, recovered: Number(recoveredJobs) || 0 };
 }
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
   if (!isAuthorized(req)) return json({ error: "Worker authentication required" }, 401);
+  const startedAt = new Date();
   try {
-    return json({ ok: true, ...(await processBatch()) });
-  } catch (error) {
-    console.error(JSON.stringify({ event: "notification_worker_failed", error: error instanceof Error ? error.message : "Unknown error" }));
+    const result = await processBatch();
+    const finishedAt = new Date();
+    const outcome = result.failed > 0 || result.claim_errors > 0 ? "PARTIAL" : "OK";
+    try {
+      await recordWorkerRun({ startedAt, finishedAt, outcome, counts: result });
+    } catch {
+      console.warn(JSON.stringify({ event: "notification_worker_run_metric_insert_failed" }));
+    }
+    return json({ ok: true, ...result });
+  } catch {
+    const finishedAt = new Date();
+    console.error(JSON.stringify({ event: "notification_worker_failed", error_category: "BATCH_FAILED" }));
+    try {
+      await recordWorkerRun({
+        startedAt,
+        finishedAt,
+        outcome: "FAILED",
+        counts: { candidates: 0, claimed: 0, sent: 0, failed: 0, cancelled: 0, claim_errors: 0, recovered: 0 },
+        errorCategory: "BATCH_FAILED",
+      });
+    } catch {
+      console.warn(JSON.stringify({ event: "notification_worker_run_metric_insert_failed" }));
+    }
     return json({ error: "Notification worker failed" }, 500);
   }
 });
