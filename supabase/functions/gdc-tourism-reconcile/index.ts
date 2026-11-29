@@ -82,6 +82,18 @@ async function markReview(admin: ReturnType<typeof createClient>, payment: Touri
   if (error) throw error;
 }
 
+async function markUnknown(admin: ReturnType<typeof createClient>, payment: TourismPayment) {
+  const { error } = await admin.from("gdc_tourism_payments")
+    .update({
+      status: "UNKNOWN",
+      error_code: "GDC_RECONCILIATION_OUTCOME_UNKNOWN",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", payment.id)
+    .in("status", ["PENDING", "UNKNOWN"]);
+  if (error) throw error;
+}
+
 async function reconcileOne(admin: ReturnType<typeof createClient>, payment: TourismPayment): Promise<Outcome> {
   let queried: GdcResponse;
   try {
@@ -184,6 +196,13 @@ async function run(admin: ReturnType<typeof createClient>) {
       counts.errors += 1;
       const category = safeErrorCategory(error);
       errorCategories[category] = (errorCategories[category] || 0) + 1;
+      if (category === "PROVIDER_TIMEOUT" || category === "PROVIDER_OR_DATABASE_ERROR") {
+        try {
+          await markUnknown(admin, payment);
+        } catch (markError) {
+          console.error("Unable to retain unknown tourism payment outcome", { paymentId: payment.id, message: markError instanceof Error ? markError.message : "unknown" });
+        }
+      }
       console.error("GDC tourism reconciliation item failed", { paymentId: payment.id, category });
     }
     await new Promise((resolve) => setTimeout(resolve, 100));

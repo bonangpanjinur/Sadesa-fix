@@ -28,6 +28,7 @@ describe('GDC tourism reconciliation worker contract', () => {
     expect(worker).toContain('last_status_queried_at');
     expect(worker).toContain('GDC tourism response reference mismatch');
     expect(worker).toContain('GDC_RECONCILIATION_AMOUNT_MISMATCH');
+    expect(worker).toContain('GDC_RECONCILIATION_OUTCOME_UNKNOWN');
     expect(worker).toContain('PAID_REVIEW');
     expect(worker).toContain('LATE_PAYMENT_WINDOW_HOURS');
   });
