@@ -63,6 +63,7 @@ const NotFound = lazy(() => import("./pages/NotFound"));
 const CourierDashboardPage = lazy(() => import("./pages/CourierDashboardPage"));
 const CourierEarningsPage = lazy(() => import("./pages/courier/CourierEarningsPage"));
 const CourierDepositPage = lazy(() => import("./pages/courier/CourierDepositPage"));
+const CourierQrisApplicationPage = lazy(() => import("./pages/courier/CourierQrisApplicationPage"));
 const CourierCommissionWalletPage = lazy(() => import("./pages/CommissionWalletPage").then((m) => ({ default: m.CourierCommissionWalletPage })));
 const OrderTrackingPage = lazy(() => import("./pages/OrderTrackingPage"));
 const UnauthorizedPage = lazy(() => import("./pages/UnauthorizedPage"));
@@ -716,6 +717,11 @@ const App = () => (
               <Route path="/courier/deposit" element={
                 <ProtectedRoute>
                   <CourierDepositPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/courier/qris-application" element={
+                <ProtectedRoute>
+                  <CourierQrisApplicationPage />
                 </ProtectedRoute>
               } />
               <Route path="/courier/commission-wallet" element={

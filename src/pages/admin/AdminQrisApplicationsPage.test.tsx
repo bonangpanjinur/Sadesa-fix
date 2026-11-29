@@ -58,14 +58,14 @@ function application(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function arrange(selectedApplication: ReturnType<typeof application>) {
+function arrange(selectedApplication: ReturnType<typeof application>, signedUrl: string | null = null) {
   mocks.from.mockImplementation(() => ({
     select: vi.fn(() => ({ order: vi.fn().mockResolvedValue({ data: [selectedApplication], error: null }) })),
     update: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
   }));
   mocks.rpc.mockResolvedValue({ error: null });
   mocks.invoke.mockResolvedValue({ data: { status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: 'sandbox-emv-payload', reference_no: 'sandbox-ref-1' }, error: null });
-  mocks.createSignedUrl.mockResolvedValue({ data: null, error: null });
+  mocks.createSignedUrl.mockResolvedValue({ data: signedUrl ? { signedUrl } : null, error: null });
   render(<AdminQrisApplicationsPage />);
 }
 
@@ -98,6 +98,22 @@ describe('Admin QRIS GDC mapping controls', () => {
     expect(screen.getByRole('option', { name: 'Ditolak' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'QRIS Aktif' })).toBeInTheDocument();
     expect(screen.getAllByRole('option')).toHaveLength(5);
+  });
+
+  it('offers copy and download controls for merchant data and signed private documents', async () => {
+    const clipboardWrite = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: clipboardWrite } });
+    arrange(application({ documents: { OWNER_ID: 'admin-user/application-1/owner_id.jpg' } }),
+      'https://project.supabase.co/storage/v1/object/sign/qris-applications/admin-user/application-1/owner_id.jpg?token=short');
+    await selectApplication();
+
+    expect(screen.getByRole('button', { name: 'Salin semua data' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unduh data (.txt)' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Salin nama merchant' }).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('link', { name: 'Lihat dokumen' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Unduh' })).toBeInTheDocument();
+    await clickAndFlush(screen.getByRole('button', { name: 'Salin semua data' }));
+    expect(clipboardWrite).toHaveBeenCalledWith(expect.stringContaining('Nama merchant: Toko Uji'));
   });
 
   it('does not allow approval while any required merchant document is missing', async () => {

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, Clock3, FileText, Loader2, QrCode, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, ClipboardCopy, Clock3, Download, FileText, Loader2, QrCode, RefreshCw, ShieldCheck, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { supabase } from '@/integrations/supabase/client';
@@ -12,6 +12,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { QRCodeSVG } from 'qrcode.react';
 import { previewGdcQrisMpm, type GdcQrisMpmPreview } from '@/lib/gdcQrisMpmApi';
+import { AdminCopyButton } from '@/components/admin/AdminCopyButton';
+import { copyAdminApplicationValue, downloadAdminApplicationSummary, downloadPrivateStorageDocument } from '@/lib/adminApplicationData';
 
 type AppStatus = 'SUBMITTED' | 'IN_REVIEW' | 'NEEDS_CORRECTION' | 'REJECTED' | 'APPROVED_PENDING_ISSUANCE' | 'ISSUED_PENDING_ACTIVATION' | 'ACTIVE';
 type QrisApplication = {
@@ -98,6 +100,7 @@ export default function AdminQrisApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState(false);
+  const [downloadingDocument, setDownloadingDocument] = useState<string | null>(null);
   const [qrisPreview, setQrisPreview] = useState<{ applicationId: string; payment: GdcQrisMpmPreview } | null>(null);
   const selected = applications.find((item) => item.id === selectedId) || null;
   const pendingCount = useMemo(() => applications.filter((item) => displayStatusFor(item.status) === 'WAITING_ADMIN_ACTIVATION').length, [applications]);
@@ -137,6 +140,51 @@ export default function AdminQrisApplicationsPage() {
     void loadDocuments();
     return () => { active = false; };
   }, [selected]);
+
+  const applicationSummary = (application: QrisApplication) => [
+    'DATA PENGAJUAN QRIS DINAMIS GDC',
+    `Nomor pengajuan: ${application.application_number}`,
+    `Nama merchant: ${application.merchant?.name || '-'}`,
+    `Kota: ${application.merchant?.city || '-'}`,
+    `ID merchant Sadesa: ${application.merchant_id}`,
+    `ID pemohon: ${application.applicant_user_id}`,
+    `Nama QRIS singkat: ${application.qris_merchant_name_short || '-'}`,
+    `Nama QRIS: ${application.qris_merchant_name || '-'}`,
+    `Kriteria bisnis: ${businessCriteriaLabels[application.business_criteria_code] ?? application.business_criteria_code}`,
+    `Lama usaha: ${application.business_age_code || '-'}`,
+    `Bank default: ${application.default_bank_name || '-'}`,
+    `Nomor akun: ${application.default_account_number || '-'}`,
+    `Nama pemilik akun: ${application.default_account_name || '-'}`,
+    `Status: ${labels[application.status]}`,
+    `Diajukan: ${new Date(application.submitted_at).toLocaleString('id-ID')}`,
+  ].join('\n');
+
+  const copyAllApplicationData = async (application: QrisApplication) => {
+    try {
+      await copyAdminApplicationValue(applicationSummary(application));
+      toast.success('Data pengajuan merchant disalin.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Data pengajuan gagal disalin.');
+    }
+  };
+
+  const downloadApplicationDocument = async (application: QrisApplication, type: string, path: string) => {
+    setDownloadingDocument(type);
+    try {
+      const extension = path.match(/\.([a-zA-Z0-9]+)$/)?.[1] || 'jpg';
+      await downloadPrivateStorageDocument(
+        'qris-applications',
+        path,
+        `${application.application_number}-${type.toLowerCase()}.${extension}`,
+        `${application.applicant_user_id}/${application.id}/`,
+      );
+      toast.success(`Dokumen ${docLabels[type] || type} selesai diunduh.`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Dokumen gagal diunduh.');
+    } finally {
+      setDownloadingDocument(null);
+    }
+  };
 
   const setStatus = async (application: QrisApplication, status: AppStatus, note?: string) => {
     if (!user) return;
@@ -293,18 +341,30 @@ export default function AdminQrisApplicationsPage() {
         ) : (
           <Card>
             <CardHeader>
-              <CardTitle>{selected.merchant?.name || 'Merchant'} <span className="text-sm font-normal text-muted-foreground">· {selected.application_number}</span></CardTitle>
+              <div className="flex items-center justify-between gap-2">
+                <CardTitle>{selected.merchant?.name || 'Merchant'} <span className="text-sm font-normal text-muted-foreground">· {selected.application_number}</span></CardTitle>
+                <AdminCopyButton label="nama merchant" value={selected.merchant?.name || ''} />
+              </div>
               <CardDescription>Revisi {selected.revision_number} · Diajukan {new Date(selected.submitted_at).toLocaleString('id-ID')}</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <div className="grid gap-3 rounded-lg bg-muted/50 p-4 text-sm sm:grid-cols-2">
-                <p><strong>Kriteria bisnis:</strong> {businessCriteriaLabels[selected.business_criteria_code] ?? selected.business_criteria_code}</p>
-                <p><strong>Lama usaha:</strong> {selected.business_age_code}</p>
-                <p><strong>Nama QRIS (25):</strong> {selected.qris_merchant_name_short}</p>
-                <p><strong>Nama QRIS (50):</strong> {selected.qris_merchant_name}</p>
-                <p><strong>Bank default:</strong> {selected.default_bank_name || '—'}</p>
-                <p><strong>Nomor akun:</strong> {selected.default_account_number || '—'}</p>
-                <p><strong>Atas nama:</strong> {selected.default_account_name || '—'}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => void copyAllApplicationData(selected)}><ClipboardCopy className="mr-2 h-4 w-4" />Salin semua data</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => downloadAdminApplicationSummary(`${selected.application_number}-data`, applicationSummary(selected))}><Download className="mr-2 h-4 w-4" />Unduh data (.txt)</Button>
+              </div>
+              <div className="grid gap-2 rounded-lg bg-muted/50 p-3 text-sm sm:grid-cols-2">
+                <CopyableField label="Nama merchant" value={selected.merchant?.name || ''} />
+                <CopyableField label="Kota" value={selected.merchant?.city || ''} />
+                <CopyableField label="Nomor pengajuan" value={selected.application_number} />
+                <CopyableField label="ID merchant Sadesa" value={selected.merchant_id} />
+                <CopyableField label="ID pemohon" value={selected.applicant_user_id} />
+                <CopyableField label="Kriteria bisnis" value={businessCriteriaLabels[selected.business_criteria_code] ?? selected.business_criteria_code} />
+                <CopyableField label="Lama usaha" value={selected.business_age_code} />
+                <CopyableField label="Nama QRIS singkat" value={selected.qris_merchant_name_short} />
+                <CopyableField label="Nama QRIS" value={selected.qris_merchant_name} />
+                <CopyableField label="Bank default" value={selected.default_bank_name || ''} />
+                <CopyableField label="Nomor akun" value={selected.default_account_number || ''} />
+                <CopyableField label="Atas nama akun" value={selected.default_account_name || ''} />
               </div>
 
               <div>
@@ -318,7 +378,7 @@ export default function AdminQrisApplicationsPage() {
                   {Object.entries(docLabels).map(([type, label]) => (
                     <div key={type} className="rounded-lg border p-3">
                       <p className="mb-2 text-sm font-medium">{label}</p>
-                      {documentUrls[type] ? <a href={documentUrls[type]} target="_blank" rel="noreferrer" className="text-sm text-primary underline">Lihat dokumen (tautan berlaku 5 menit)</a> : <p className="text-xs text-destructive">Dokumen tidak ditemukan</p>}
+                      {documentUrls[type] ? <div className="flex flex-wrap items-center gap-2"><a href={documentUrls[type]} target="_blank" rel="noreferrer" className="text-sm text-primary underline">Lihat dokumen</a><Button type="button" variant="outline" size="sm" disabled={downloadingDocument === type} onClick={() => void downloadApplicationDocument(selected, type, selected.documents[type])}>{downloadingDocument === type ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Unduh</Button></div> : <p className="text-xs text-destructive">Dokumen tidak ditemukan</p>}
                     </div>
                   ))}
                 </div>
@@ -426,5 +486,17 @@ export default function AdminQrisApplicationsPage() {
         )}
       </div>
     </AdminLayout>
+  );
+}
+
+function CopyableField({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex min-w-0 items-center justify-between gap-2 rounded-md border bg-background/70 px-3 py-2">
+      <div className="min-w-0">
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="break-all font-medium">{value || '—'}</p>
+      </div>
+      <AdminCopyButton label={label} value={value} />
+    </div>
   );
 }
