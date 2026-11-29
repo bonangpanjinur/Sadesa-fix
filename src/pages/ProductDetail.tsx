@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { fetchProduct } from '@/lib/api';
 import { useCart } from '@/contexts/CartContext';
 import { formatPrice, safeGoBack } from '@/lib/utils';
-import { WishlistButton } from '@/components/WishlistButton';
+import { WishlistButton } from '@/components/common/WishlistButton';
 import { ShareProduct } from '@/components/product/ShareProduct';
 import { MerchantClosedBanner, MerchantStatusBadge } from '@/components/merchant/MerchantClosedBanner';
 import { getMerchantOperatingStatus, formatTime, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';

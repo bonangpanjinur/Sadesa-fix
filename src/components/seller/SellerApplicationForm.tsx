@@ -16,7 +16,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { AddressSelector, AddressData, createEmptyAddressData } from "@/components/AddressSelector";
+import { AddressSelector, AddressData, createEmptyAddressData } from "@/components/common/AddressSelector";
 import { supabase } from "@/integrations/supabase/client";
 import { useNavigate } from "react-router-dom";
 

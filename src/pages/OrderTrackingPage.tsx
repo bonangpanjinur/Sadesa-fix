@@ -27,7 +27,7 @@ import { safeGoBack } from '@/lib/utils';
 import { RefundRequestDialog } from '@/components/order/RefundRequestDialog';
 import { OrderCancelDialog } from '@/components/order/OrderCancelDialog';
 import { OrderChat, ChatType } from '@/components/chat/OrderChat';
-import { CourierMap } from '@/components/CourierMap';
+import { CourierMap } from '@/components/courier/CourierMap';
 import { getDeliveryEstimate, type VehicleType } from '@/lib/etaCalculation';
 import { useReorder } from '@/hooks/useReorder';
 import { useChatUnread } from '@/hooks/useChatUnread';

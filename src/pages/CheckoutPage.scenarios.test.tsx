@@ -119,7 +119,7 @@ vi.mock('@/components/checkout/CheckoutAddressForm', () => ({
   ),
 }));
 
-vi.mock('@/components/AddressSelector', () => ({
+vi.mock('@/components/common/AddressSelector', () => ({
   createEmptyAddressData: () => ({
     province: '', provinceName: '', city: '', cityName: '', district: '', districtName: '',
     village: '', villageName: '', postalCode: '',

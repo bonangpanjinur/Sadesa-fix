@@ -25,7 +25,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
-import { TourismCard } from '@/components/TourismCard';
+import { TourismCard } from '@/components/common/TourismCard';
 import { TourismMap } from '@/components/village/TourismMap';
 import { VerifiedBadge } from '@/components/merchant/VerifiedBadge';
 import { VillageGuides } from '@/components/village/VillageGuides';

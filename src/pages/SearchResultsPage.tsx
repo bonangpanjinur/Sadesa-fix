@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, Search } from 'lucide-react';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { SearchBar } from '@/components/ui/SearchBar';
-import { ProductCard } from '@/components/ProductCard';
+import { ProductCard } from '@/components/commerce/ProductCard';
 import { ProductCardHorizontal } from '@/components/explore/ProductCardHorizontal';
 import { TourismCardCompact } from '@/components/explore/TourismCardCompact';
 import { VillageCardLarge } from '@/components/explore/VillageCardLarge';

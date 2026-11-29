@@ -21,7 +21,7 @@ import {
 import { Button } from '../components/ui/button';
 import { Badge } from '../components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '../components/ui/tabs';
-import { ProductCard } from '../components/ProductCard';
+import { ProductCard } from '@/components/commerce/ProductCard';
 import { ReviewImageGallery } from '@/components/reviews/ReviewImageGallery';
 import { supabase } from '../integrations/supabase/client';
 import { VerifiedBadge } from '../components/merchant/VerifiedBadge';

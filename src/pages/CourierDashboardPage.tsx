@@ -37,7 +37,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { CourierLocationUpdater } from '@/components/CourierLocationUpdater';
+import { CourierLocationUpdater } from '@/components/courier/CourierLocationUpdater';
 import { NavigationButton } from '@/components/courier/NavigationButton';
 import { DeliveryOfferCard, type DeliveryOfferCardData } from '@/components/courier/DeliveryOfferCard';
 import { CourierDeliveryEarnings } from '@/components/courier/CourierDeliveryEarnings';
