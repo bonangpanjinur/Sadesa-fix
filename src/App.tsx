@@ -126,6 +126,7 @@ const AdminServiceOperationsPage = lazy(() => import("./pages/admin/AdminService
 const AdminBannersPage = lazy(() => import("./pages/admin/AdminBannersPage"));
 const AdminBroadcastPage = lazy(() => import("./pages/admin/AdminBroadcastPage"));
 const AdminRolesPage = lazy(() => import("./pages/admin/AdminRolesPage"));
+const AdminRoleAccessPage = lazy(() => import("./pages/admin/AdminRoleAccessPage"));
 const AdminVerifikatorTeamsPage = lazy(() => import("./pages/admin/AdminVerifikatorTeamsPage"));
 const AdminBackupPage = lazy(() => import("./pages/admin/AdminBackupPage"));
 const AdminCategoriesPage = lazy(() => import("./pages/admin/AdminCategoriesPage"));
@@ -1058,8 +1059,13 @@ const App = () => (
               } />
 
               <Route path="/admin/roles" element={
-                <ProtectedRoute allowedRoles={['admin']}>
+                <ProtectedRoute allowedRoles={['admin', 'super_admin']}>
                   <AdminRolesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/role-access" element={
+                <ProtectedRoute allowedRoles={['admin', 'super_admin']}>
+                  <AdminRoleAccessPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/verifikator-teams" element={
