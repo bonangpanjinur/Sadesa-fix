@@ -275,6 +275,98 @@ async function processServicePayment(
   }
 }
 
+
+async function processCourierTopup(
+  action: 'courier_topup_create' | 'courier_topup_status',
+  amountRupiah: number | undefined,
+  topupId: string | undefined,
+  userId: string,
+  userClient: ReturnType<typeof createClient>,
+  admin: ReturnType<typeof createClient>,
+): Promise<{ body: unknown; status: number }> {
+  let id = topupId;
+  if (action === 'courier_topup_create' && !id) {
+    if (!Number.isSafeInteger(amountRupiah) || !amountRupiah || amountRupiah < 1000) {
+      return { body: { error: 'Nominal top-up minimal Rp1.000 dan harus berupa rupiah bulat.' }, status: 400 };
+    }
+    const { data, error } = await userClient.rpc('create_courier_qris_topup', { p_amount_rupiah: amountRupiah });
+    if (error || !data?.topup_id) return { body: { error: error?.message || 'Top-up QRIS belum dapat dibuat.' }, status: 409 };
+    id = String(data.topup_id);
+  }
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return { body: { error: 'Top-up tidak valid.' }, status: 400 };
+  const { data: topup, error: topupError } = await admin.from('courier_qris_topups')
+    .select('id, courier_id, partner_reference_no, amount_rupiah, qr_content, provider_reference, status, paid_at, error_code')
+    .eq('id', id).maybeSingle();
+  if (topupError || !topup) return { body: { error: 'Top-up tidak ditemukan.' }, status: 404 };
+  const { data: courier } = await admin.from('couriers').select('id, user_id, registration_status, status').eq('id', topup.courier_id).maybeSingle();
+  if (!courier || courier.user_id !== userId || courier.registration_status !== 'APPROVED' || courier.status !== 'ACTIVE') {
+    return { body: { error: 'Akses top-up ditolak.' }, status: 403 };
+  }
+  if (topup.status === 'PAID' || topup.status === 'EXPIRED' || topup.status === 'FAILED') {
+    return { body: { topup_id: topup.id, status: topup.status, amount: Number(topup.amount_rupiah), qr_content: topup.qr_content, reference_no: topup.provider_reference, paid_at: topup.paid_at } , status: 200 };
+  }
+  const { data: account } = await admin.from('courier_qris_accounts')
+    .select('provider, provider_merchant_reference, provider_account_number, status, is_enabled')
+    .eq('courier_id', topup.courier_id).maybeSingle();
+  if (!account || account.provider !== 'GDC_QRIS_MPM' || account.status !== 'ACTIVE' || !account.is_enabled
+    || !account.provider_merchant_reference || !account.provider_account_number) {
+    return { body: { error: 'Mapping merchant ID dan account number QRIS courier belum lengkap.' }, status: 409 };
+  }
+  const amount = Number(topup.amount_rupiah);
+  if (!Number.isSafeInteger(amount) || amount < 1000) return { body: { error: 'Nominal top-up tidak valid.' }, status: 409 };
+  const credentials = getCredentials();
+  if (action === 'courier_topup_create' && (!topup.qr_content || topup.status === 'CREATING')) {
+    try {
+      const generated = await gdcPost(credentials, API_PATHS.generate, {
+        partnerReferenceNo: topup.partner_reference_no,
+        amount: { value: moneyValue(amount), currency: 'IDR' },
+        ['merchant' + 'Id']: String(account.provider_merchant_reference),
+        additionalInfo: { ['account' + 'Number']: String(account.provider_account_number) },
+      }, String(topup.id));
+      if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== topup.partner_reference_no
+        || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) throw new Error('Provider tidak mengembalikan QR top-up yang valid.');
+      const { data: saved, error: saveError } = await admin.from('courier_qris_topups').update({
+        provider_reference: generated.referenceNo, qr_content: generated.qrContent, status: 'PENDING', updated_at: new Date().toISOString(), error_code: null,
+      }).eq('id', topup.id).eq('status', 'CREATING').select('id, amount_rupiah, qr_content, provider_reference, status, paid_at').single();
+      if (saveError || !saved) throw new Error('QR top-up belum dapat disimpan.');
+      return { body: { topup_id: saved.id, status: saved.status, amount: Number(saved.amount_rupiah), qr_content: saved.qr_content, reference_no: saved.provider_reference, paid_at: saved.paid_at }, status: 200 };
+    } catch (error) {
+      await admin.from('courier_qris_topups').update({ status: 'FAILED', error_code: 'QR_CREATE_FAILED', updated_at: new Date().toISOString() }).eq('id', topup.id).eq('status', 'CREATING');
+      console.error('GDC courier top-up QR create failed', error instanceof Error ? error.message : 'unknown');
+      return { body: { error: error instanceof Error ? error.message : 'QR top-up gagal dibuat.' }, status: 502 };
+    }
+  }
+  if (!topup.provider_reference || !topup.qr_content) return { body: { error: 'QR top-up belum tersedia.' }, status: 409 };
+  const queried = await gdcPost(credentials, API_PATHS.query, {
+    originalReferenceNo: topup.provider_reference,
+    originalPartnerReferenceNo: topup.partner_reference_no,
+    originalExternalId: topup.id,
+    serviceCode: '47',
+    additionalInfo: {},
+  }, String(topup.id));
+  if (queried.responseCode !== '2005100' || queried.originalReferenceNo !== topup.provider_reference
+    || queried.originalPartnerReferenceNo !== topup.partner_reference_no || queried.originalExternalId !== topup.id) {
+    return { body: { error: 'Respons status QRIS courier tidak cocok.' }, status: 502 };
+  }
+  if (queried.latestTransactionStatus === '00') {
+    const paidAmountCents = parseAmount(queried.amount?.value);
+    const paidAmount = paidAmountCents === null ? null : paidAmountCents / 100;
+    if (queried.amount?.currency !== 'IDR' || paidAmount !== amount) return { body: { error: 'Nominal settlement QRIS tidak cocok.' }, status: 409 };
+    const { data: settled, error: settleError } = await admin.rpc('settle_courier_qris_topup', {
+      p_topup_id: topup.id, p_partner_reference_no: topup.partner_reference_no, p_provider_reference: topup.provider_reference,
+      p_paid_amount_rupiah: paidAmount, p_paid_at: queried.paidTime || null,
+    });
+    if (settleError) return { body: { error: 'Top-up terdeteksi tetapi belum dapat direkonsiliasi.' }, status: 503 };
+    const { data: refreshed } = await admin.from('courier_qris_topups').select('id, amount_rupiah, qr_content, provider_reference, status, paid_at').eq('id', topup.id).single();
+    return { body: { topup_id: topup.id, status: refreshed?.status || 'PAID', amount, qr_content: refreshed?.qr_content || topup.qr_content, reference_no: refreshed?.provider_reference || topup.provider_reference, paid_at: refreshed?.paid_at || queried.paidTime, duplicate: settled?.duplicate || false }, status: 200 };
+  }
+  if (queried.latestTransactionStatus === '06') {
+    await admin.from('courier_qris_topups').update({ status: 'FAILED', error_code: 'PROVIDER_FAILED', updated_at: new Date().toISOString() }).eq('id', topup.id).eq('status', 'PENDING');
+    return { body: { topup_id: topup.id, status: 'FAILED', amount, qr_content: topup.qr_content, reference_no: topup.provider_reference, paid_at: null }, status: 200 };
+  }
+  return { body: { topup_id: topup.id, status: topup.status, amount, qr_content: topup.qr_content, reference_no: topup.provider_reference, paid_at: topup.paid_at }, status: 200 };
+}
+
 async function processRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsFor(req) });
@@ -307,9 +399,13 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk kembali lalu coba lagi.' }, 401, req);
   }
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const input = await req.json().catch(() => null) as { action?: string; order_id?: string; service_request_id?: string; application_id?: string } | null;
-  if (!input || !['create', 'status', 'admin_preview', 'service_create', 'service_status'].includes(input.action || '')) {
+  const input = await req.json().catch(() => null) as { action?: string; order_id?: string; service_request_id?: string; application_id?: string; topup_id?: string; amount_rupiah?: number } | null;
+  if (!input || !['create', 'status', 'admin_preview', 'service_create', 'service_status', 'courier_topup_create', 'courier_topup_status'].includes(input.action || '')) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
+  }
+  if (input.action === 'courier_topup_create' || input.action === 'courier_topup_status') {
+    const result = await processCourierTopup(input.action, input['amount_rupiah'], input.topup_id, authData.user.id, userClient, admin);
+    return json(result.body, result.status, req);
   }
   if (input.action === 'service_create' || input.action === 'service_status') {
     if (!input.service_request_id || !/^[0-9a-f-]{36}$/i.test(input.service_request_id)) {
