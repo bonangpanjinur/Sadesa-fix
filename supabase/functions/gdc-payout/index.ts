@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -37,6 +37,7 @@ type Attempt = {
   created_at: string;
 };
 type GdcPayoutResponse = GdcResponse & {
+  accountType?: string;
   beneficiaryAccountName?: string;
   beneficiaryAccountNumber?: string;
   beneficiaryBankCode?: string;
@@ -99,7 +100,6 @@ function requiredString(value: string | undefined, key: string): string {
 function sourceAccountConfig() {
   return {
     customerNumber: requiredString(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER"), "GDC_PAYOUT_CUSTOMER_NUMBER"),
-    accountType: requiredString(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE"), "GDC_PAYOUT_ACCOUNT_TYPE"),
   };
 }
 function rupiah(value: number): string {
@@ -312,7 +312,7 @@ async function recordResult(
   });
   if (error) throw new Error("Unable to persist GDC transfer outcome");
 }
-async function findHistoryReference(attempt: Attempt): Promise<string | null> {
+async function findHistoryReference(attempt: Attempt, inquiryAccountType: string): Promise<string | null> {
   if (attempt.provider_reference_no) return attempt.provider_reference_no;
   const account = sourceAccountConfig();
   const created = new Date(attempt.created_at);
@@ -323,12 +323,12 @@ async function findHistoryReference(attempt: Attempt): Promise<string | null> {
     const listing = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyList, {
       fromDateTime: start.toISOString(),
       toDateTime: end.toISOString(),
-      pageSize: 25,
-      pageNumber,
-      additionalInfo: {
-        accountNumber: account.customerNumber,
-        accountType: account.accountType,
-        type: "WITHDRAWAL",
+        pageSize: 25,
+        pageNumber,
+        additionalInfo: {
+          accountNumber: account.customerNumber,
+          accountType: inquiryAccountType,
+          type: "WITHDRAWAL",
         status: "",
       },
     }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
@@ -346,13 +346,18 @@ async function findHistoryReference(attempt: Attempt): Promise<string | null> {
 }
 async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<string> {
   if (["SUCCEEDED", "FAILED"].includes(attempt.status)) return attempt.status;
+  const withdrawal = await loadWithdrawal(admin, attempt.withdrawal_id);
+  if (!withdrawal) throw new Error("Payout withdrawal is unavailable for reconciliation");
+  const inquiryResult = await inquiry(withdrawal);
+  const inquiryAccountType = accountTypeFromInquiry(inquiryResult.accountType);
+  if (!inquiryAccountType) throw new Error("GDC inquiry did not return account type for reconciliation");
   const account = sourceAccountConfig();
   let referenceNo: string | null = null;
   let detail: GdcPayoutResponse | null = null;
   if (attempt.provider_reference_no) {
     referenceNo = attempt.provider_reference_no;
   } else {
-    referenceNo = await findHistoryReference(attempt);
+    referenceNo = await findHistoryReference(attempt, inquiryAccountType);
   }
   if (referenceNo) {
     detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
@@ -360,7 +365,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
       originalReferenceNo: referenceNo,
       additionalInfo: {
         accountNumber: account.customerNumber,
-        accountType: account.accountType,
+        accountType: inquiryAccountType,
         type: "WITHDRAWAL",
       },
     }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
@@ -434,6 +439,7 @@ async function handle(req: Request): Promise<Response> {
       return json(req, {
         status: "INQUIRY_CONFIRMED",
         beneficiary_name: result.beneficiaryAccountName,
+        account_type: accountTypeFromInquiry(result.accountType),
         bank_name: result.beneficiaryBankName || null,
         bank_code: result.beneficiaryBankCode,
         account_number_masked: `${withdrawal.destination_account.slice(0, 2)}••••${withdrawal.destination_account.slice(-3)}`,
@@ -464,6 +470,10 @@ async function handle(req: Request): Promise<Response> {
     if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
       return json(req, { error: "GDC account name does not match the saved withdrawal destination; no transfer was submitted." }, 409);
     }
+    const inquiryAccountType = accountTypeFromInquiry(confirmed.accountType);
+    if (!inquiryAccountType) {
+      return json(req, { error: "GDC inquiry did not return account type; no transfer was submitted." }, 409);
+    }
     const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawal.id });
     if (claimError || !Array.isArray(claimRows) || !claimRows[0]) {
       return json(req, { error: "Unable to claim a one-time GDC transfer attempt." }, 409);
@@ -477,7 +487,7 @@ async function handle(req: Request): Promise<Response> {
       const transfer = await gdcPost(getGdcCredentials(), API.transferBank, {
         partnerReferenceNo: claim.partner_reference_no,
         customerNumber: account.customerNumber,
-        accountType: account.accountType,
+        accountType: inquiryAccountType,
         beneficiaryAccountNumber: withdrawal.destination_account,
         beneficiaryBankCode: withdrawal.destination_provider,
         amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },

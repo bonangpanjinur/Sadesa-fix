@@ -15,6 +15,13 @@ export function redactGdcEvidence(value: unknown, key = ""): unknown {
   return value;
 }
 
+/** Return only a non-empty account type explicitly supplied by GDC inquiry. */
+export function accountTypeFromInquiry(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const accountType = value.trim();
+  return accountType || null;
+}
+
 /** Only safe, read-only lookups may use this retry helper. Never wrap transfer submission. */
 export async function boundedReadRetry<T>(operation: () => Promise<T>, maxAttempts = 3, delay: (ms: number) => Promise<void> = sleep): Promise<T> {
   const attempts = Math.max(1, Math.min(3, Math.floor(maxAttempts) || 1));
