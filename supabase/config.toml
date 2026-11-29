@@ -54,6 +54,11 @@ verify_jwt = false
 # Buyer authentication is required; the function also validates user ownership itself.
 verify_jwt = true
 
+[functions.gdc-tourism-reconcile]
+# Scheduler authentication uses the dedicated CRON_SECRET header; the worker creates
+# its own service-role client and must not accept a service-role JWT from the scheduler.
+verify_jwt = false
+
 [functions.gdc-payout]
 # Finance/admin JWT is required; handler repeats user/admin checks before any provider call.
 verify_jwt = true
