@@ -267,6 +267,11 @@ export default function MerchantSettingsPage() {
     }));
   }, []);
 
+  const payoutDetailsSaved = !!merchant
+    && formData.bank_name.trim() === (merchant.bank_name || '').trim()
+    && formData.bank_account_number.trim() === (merchant.bank_account_number || '').trim()
+    && formData.bank_account_name.trim() === (merchant.bank_account_name || '').trim();
+
   const loading = guardLoading || fetchLoading;
 
   if (loading) {
@@ -484,6 +489,32 @@ export default function MerchantSettingsPage() {
             <CardDescription>Ajukan atau pantau aktivasi QRIS Dinamis GDC. Rekening yang ditampilkan digunakan untuk settlement/payout dan bukan untuk mengatur QRIS statis.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
+            <div className="space-y-4 rounded-lg border p-4">
+              <div>
+                <h3 className="text-sm font-semibold">Rekening payout / settlement</h3>
+                <p className="mt-1 text-xs text-muted-foreground">Isi rekening tujuan pencairan QRIS. Setelah mengisi, simpan pengaturan toko sebelum mengirim pengajuan.</p>
+              </div>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <div className="space-y-2">
+                  <Label htmlFor="payout-bank-name">Nama bank</Label>
+                  <Input id="payout-bank-name" value={formData.bank_name} onChange={(event) => setFormData((prev) => ({ ...prev, bank_name: event.target.value }))} maxLength={100} placeholder="Contoh: BCA" />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="payout-account-number">Nomor rekening</Label>
+                  <Input id="payout-account-number" value={formData.bank_account_number} onChange={(event) => setFormData((prev) => ({ ...prev, bank_account_number: event.target.value }))} maxLength={50} inputMode="numeric" placeholder="Nomor rekening" />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="payout-account-name">Nama pemilik rekening</Label>
+                  <Input id="payout-account-name" value={formData.bank_account_name} onChange={(event) => setFormData((prev) => ({ ...prev, bank_account_name: event.target.value }))} maxLength={150} placeholder="Sesuai buku rekening" />
+                </div>
+              </div>
+              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening belum disimpan. Klik tombol “Simpan rekening & pengaturan” sebelum mengajukan QRIS.</p>}
+              <div className="flex justify-end">
+                <Button type="submit" disabled={saveMutation.isPending}>
+                  {saveMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Menyimpan...</> : 'Simpan rekening & pengaturan'}
+                </Button>
+              </div>
+            </div>
             <div role="status" className="rounded-lg border border-warning/30 bg-warning/5 p-3">
               <p className="text-sm font-medium">Pembayaran marketplace melalui QRIS Dinamis GDC</p>
               <p className="mt-1 text-xs text-muted-foreground">
@@ -501,9 +532,10 @@ export default function MerchantSettingsPage() {
               <MerchantQrisApplicationCard
                 merchantId={merchant.id}
                 merchantName={merchant.name}
-                bankName={merchant.bank_name}
-                accountNumber={merchant.bank_account_number}
-                accountName={merchant.bank_account_name}
+                bankName={formData.bank_name}
+                accountNumber={formData.bank_account_number}
+                accountName={formData.bank_account_name}
+                payoutDetailsSaved={payoutDetailsSaved}
               />
             </div>
           </CardContent>
