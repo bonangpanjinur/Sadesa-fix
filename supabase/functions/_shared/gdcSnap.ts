@@ -55,7 +55,7 @@ async function sha256(value: string) {
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
-function timestamp() { return new Date().toISOString(); }
+function timestamp() { return new Date().toISOString().replace(/\.\d{3}Z$/, "Z"); }
 async function timedJson(input: string, init: RequestInit, timeoutMs = 12_000): Promise<{ response: Response; data: GdcResponse }> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -96,7 +96,20 @@ async function getAccessToken(credentials: GdcCredentials) {
     headers: { "Content-Type": "application/json", "X-Timestamp": now, "Client-Key": credentials.clientKey, "X-Signature": base64(new Uint8Array(signature)) },
     body: JSON.stringify({ grantType: "client_credentials" }),
   });
-  if (!result.ok || data.responseCode !== "2007300" || !data.accessToken) throw new Error("Gagal menghubungkan ke layanan QRIS.");
+  if (!result.ok || data.responseCode !== "2007300" || !data.accessToken) {
+    const providerMessage = (data.responseMessage || "").toLowerCase();
+    const rejectionReason = providerMessage.includes("signature") ? "signature_rejected"
+      : providerMessage.includes("timestamp") ? "timestamp_rejected"
+      : providerMessage.includes("unknown client") || providerMessage.includes("client") ? "client_rejected"
+      : "unclassified";
+    console.warn("GDC access-token B2B request rejected", {
+      httpStatus: result.status,
+      responseCode: data.responseCode || null,
+      rejectionReason,
+      hasAccessToken: Boolean(data.accessToken),
+    });
+    throw new Error("Gagal menghubungkan ke layanan QRIS.");
+  }
   tokenCache = { token: data.accessToken, expiresAt: Date.now() + Math.max(60, Number(data.expiresIn || 900)) * 1000 };
   return data.accessToken;
 }

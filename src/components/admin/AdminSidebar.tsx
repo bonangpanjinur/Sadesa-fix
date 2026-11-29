@@ -43,6 +43,8 @@ import {
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { canAccessAdminPage, type RolePageAccess } from '@/lib/adminPageAccess';
+import type { AppRole } from '@/types/auth';
 
 interface SidebarItem {
   label: string;
@@ -66,6 +68,8 @@ interface AdminSidebarProps {
   pendingRefunds?: number;
   pendingWithdrawals?: number;
   pendingVerifikatorWithdrawals?: number;
+  userRoles?: AppRole[];
+  pagePermissions?: RolePageAccess[];
   onClose?: () => void;
 }
 
@@ -81,6 +85,8 @@ export function AdminSidebar({
   pendingRefunds = 0,
   pendingWithdrawals = 0,
   pendingVerifikatorWithdrawals = 0,
+  userRoles = [],
+  pagePermissions = [],
   onClose,
 }: AdminSidebarProps) {
   const location = useLocation();
@@ -194,7 +200,8 @@ export function AdminSidebar({
       items: [
         { label: 'Pengguna', href: '/admin/users', icon: <Users className="h-4 w-4" /> },
         { label: 'Sebaran Pengguna', href: '/admin/users/geography', icon: <MapPin className="h-4 w-4" /> },
-        { label: 'Role & Permission', href: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
+        { label: 'Role Pengguna', href: '/admin/roles', icon: <Shield className="h-4 w-4" /> },
+        { label: 'Pengaturan Akses Role', href: '/admin/role-access', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Tim Verifikator', href: '/admin/verifikator-teams', icon: <Users className="h-4 w-4" /> },
         { label: 'Sertifikasi Halal', href: '/admin/halal', icon: <ShieldCheck className="h-4 w-4" /> },
         { label: 'Regulasi Halal', href: '/admin/halal-regulation', icon: <FileText className="h-4 w-4" /> },
@@ -238,9 +245,10 @@ export function AdminSidebar({
   const visibleGroups = groups
     .map((group) => ({
       ...group,
-      items: normalizedSearch
-        ? group.items.filter((item) => item.label.toLowerCase().includes(normalizedSearch))
-        : group.items,
+      items: group.items.filter((item) => (
+        canAccessAdminPage(userRoles, pagePermissions, item.href)
+        && (!normalizedSearch || item.label.toLowerCase().includes(normalizedSearch))
+      )),
     }))
     .filter((group) => group.items.length > 0);
 
@@ -279,16 +287,18 @@ export function AdminSidebar({
             className="w-full h-9 rounded-lg bg-secondary pl-9 pr-3 text-xs outline-none ring-offset-background transition focus-visible:ring-2 focus-visible:ring-primary/40"
           />
         </div>
-        <Link
-          to="/admin/approval-center"
-          onClick={onClose}
-          className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-xs hover:border-primary/50 hover:bg-primary/5 transition-colors"
-        >
-          <span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-primary" /> Tugas perlu ditinjau</span>
-          <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', pendingCount > 0 ? 'bg-destructive text-destructive-foreground' : 'bg-muted text-muted-foreground')}>
-            {pendingCount}
-          </span>
-        </Link>
+        {canAccessAdminPage(userRoles, pagePermissions, '/admin/approval-center') && (
+          <Link
+            to="/admin/approval-center"
+            onClick={onClose}
+            className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-xs hover:border-primary/50 hover:bg-primary/5 transition-colors"
+          >
+            <span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-primary" /> Tugas perlu ditinjau</span>
+            <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-semibold', pendingCount > 0 ? 'bg-destructive text-destructive-foreground' : 'bg-muted text-muted-foreground')}>
+              {pendingCount}
+            </span>
+          </Link>
+        )}
       </div>
 
       <nav className="min-h-0 flex-1 p-2 sm:p-3 space-y-2 overflow-y-auto overscroll-contain scrollbar-subtle" aria-label="Navigasi admin">

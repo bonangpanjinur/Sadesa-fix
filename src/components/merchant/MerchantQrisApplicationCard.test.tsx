@@ -34,6 +34,8 @@ const merchantProps = {
   bankName: 'BCA',
   accountNumber: '1234567890',
   accountName: 'Pemilik Toko',
+  payoutDetailsSaved: true,
+  payoutDetailsVerified: true,
 };
 
 function renderCard() {
@@ -76,6 +78,26 @@ describe('Merchant dynamic QRIS document upload', () => {
     expect(mocks.toastError).toHaveBeenCalledWith('Ukuran setiap dokumen maksimal 2 MB. Pilih foto yang lebih kecil.');
     expect(input.value).toBe('');
     expect(screen.getByRole('heading', { name: 'Pengajuan QRIS Dinamis GDC' })).toBeInTheDocument();
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('blocks QRIS submission until updated payout details are saved', async () => {
+    render(<MerchantQrisApplicationCard {...merchantProps} payoutDetailsSaved={false} />);
+    await screen.findByLabelText('Foto KTP Pemilik');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim Pengajuan QRIS Dinamis' }));
+
+    expect(mocks.toastError).toHaveBeenCalledWith('Simpan data rekening payout terlebih dahulu sebelum mengajukan QRIS.');
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('blocks QRIS submission until the saved payout account passes GDC inquiry', async () => {
+    render(<MerchantQrisApplicationCard {...merchantProps} payoutDetailsVerified={false} />);
+    await screen.findByLabelText('Foto KTP Pemilik');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim Pengajuan QRIS Dinamis' }));
+
+    expect(mocks.toastError).toHaveBeenCalledWith('Verifikasi nama bank, nomor rekening, dan pemilik melalui GDC sebelum mengajukan QRIS.');
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 

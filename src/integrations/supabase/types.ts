@@ -53,6 +53,27 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_role_page_access: {
+        Row: {
+          created_at: string
+          page_path: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          page_path: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          page_path?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           category: string
@@ -3820,6 +3841,29 @@ export type Database = {
       }
     }
     Functions: {
+      admin_replace_role_page_access: {
+        Args: {
+          p_page_paths: string[]
+          p_role: Database["public"]["Enums"]["app_role"]
+        }
+        Returns: {
+          created_at: string
+          page_path: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_by: string | null
+        }[]
+      }
+      admin_replace_user_roles: {
+        Args: {
+          p_roles: Database["public"]["Enums"]["app_role"][]
+          p_target_user_id: string
+        }
+        Returns: {
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }[]
+      }
       get_push_delivery_hourly_stats: {
         Args: { p_since: string; p_until: string }
         Returns: { attempt_count: number; hour_bucket: string; status: string }[]
@@ -4009,11 +4053,13 @@ export type Database = {
     Enums: {
       app_role:
         | "admin"
+        | "super_admin"
         | "buyer"
         | "verifikator"
         | "merchant"
         | "courier"
         | "admin_desa"
+        | "service_provider"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -4143,11 +4189,13 @@ export const Constants = {
     Enums: {
       app_role: [
         "admin",
+        "super_admin",
         "buyer",
         "verifikator",
         "merchant",
         "courier",
         "admin_desa",
+        "service_provider",
       ],
     },
   },

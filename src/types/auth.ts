@@ -26,8 +26,8 @@ export const ROLE_CONFIGS: Record<AppRole, RoleConfig> = {
   super_admin: {
     role: 'super_admin',
     label: 'Super Admin',
-    redirectPath: '/admin/orders',
-    allowedPaths: ['/admin/orders'],
+    redirectPath: '/admin',
+    allowedPaths: ['/admin', '/admin/*'],
   },
   admin_desa: {
     role: 'admin_desa',

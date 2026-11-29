@@ -27,6 +27,7 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [Audit fitur jasa dan penyedia jasa — 23 November 2026](audits/audit-fitur-jasa-penyedia-jasa-2026-11-23.md)
 - [Rencana implementasi penyedia jasa — 23 November 2026](plans/rencana-implementasi-penyedia-jasa-2026-11-23.md)
 - [API autentikasi](api/api-authentication.md)
+- [Rancangan kesiapan skala 1.000+ pengguna](architecture/arsitektur-kesiapan-skala-1000-pengguna.md)
 - [API marketplace jasa, escrow, dan sengketa](api/api-service-escrow-disputes.md)
 - [Wallet komisi — ringkasan fitur dan dokumentasi API](api/wallet-komisi-api.md)
 - [Pentest transaksi end-to-end](pentest/pentest-transaksi-e2e-2026-09-11.md)

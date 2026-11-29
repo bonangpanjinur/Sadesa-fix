@@ -42,7 +42,8 @@ describe('static merchant QRIS contract', () => {
     expect(settingsPage).toContain('QRIS Dinamis & rekening payout');
     expect(settingsPage).toContain('bukan untuk mengatur QRIS statis');
     expect(settingsPage).toContain('MerchantQrisApplicationCard');
-    expect(settingsPage).toContain('bankName={merchant.bank_name}');
+    expect(settingsPage).toContain('bankName={formData.bank_name}');
+    expect(settingsPage).toContain('payoutDetailsVerified={payoutDetailsVerified}');
     expect(dynamicQrisApplication).toContain('Pengajuan QRIS Dinamis GDC');
     expect(dynamicQrisApplication).toContain('Rekening payout / settlement');
     expect(dynamicQrisApplication).toContain('bukan pengaturan metode pembayaran pembeli');
