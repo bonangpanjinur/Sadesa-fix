@@ -109,7 +109,9 @@ export function AdminSidebar({
       items: [
         { label: 'Pesanan', href: '/admin/orders', icon: <Receipt className="h-4 w-4" />, badge: pendingOrders },
         { label: 'Pedagang', href: '/admin/merchants', icon: <Store className="h-4 w-4" />, badge: pendingMerchants },
-        { label: 'Pengajuan QRIS', href: '/admin/qris-applications', icon: <QrCode className="h-4 w-4" /> },
+        { label: 'QRIS Merchant', href: '/admin/qris-applications', icon: <QrCode className="h-4 w-4" /> },
+        { label: 'Desa Wisata', href: '/admin/villages', icon: <MapPin className="h-4 w-4" />, badge: pendingVillages },
+        { label: 'Ojek', href: '/admin/couriers', icon: <Bike className="h-4 w-4" />, badge: pendingCouriers },
         { label: 'Master Ekspedisi', href: '/admin/expeditions', icon: <Truck className="h-4 w-4" /> },
         { label: 'Kasir POS', href: '/admin/pos', icon: <Receipt className="h-4 w-4" /> },
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
