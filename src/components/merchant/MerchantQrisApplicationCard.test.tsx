@@ -35,6 +35,7 @@ const merchantProps = {
   accountNumber: '1234567890',
   accountName: 'Pemilik Toko',
   payoutDetailsSaved: true,
+  payoutDetailsVerified: true,
 };
 
 function renderCard() {
@@ -87,6 +88,16 @@ describe('Merchant dynamic QRIS document upload', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Kirim Pengajuan QRIS Dinamis' }));
 
     expect(mocks.toastError).toHaveBeenCalledWith('Simpan data rekening payout terlebih dahulu sebelum mengajukan QRIS.');
+    expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('blocks QRIS submission until the saved payout account passes GDC inquiry', async () => {
+    render(<MerchantQrisApplicationCard {...merchantProps} payoutDetailsVerified={false} />);
+    await screen.findByLabelText('Foto KTP Pemilik');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim Pengajuan QRIS Dinamis' }));
+
+    expect(mocks.toastError).toHaveBeenCalledWith('Verifikasi nama bank, nomor rekening, dan pemilik melalui GDC sebelum mengajukan QRIS.');
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 
