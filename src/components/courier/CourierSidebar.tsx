@@ -12,6 +12,7 @@ import {
   PiggyBank,
   Search,
   ShoppingBag,
+  QrCode,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
@@ -40,6 +41,7 @@ export function CourierSidebar({ onNavigate, chatUnreadCount = 0 }: CourierSideb
     { label: 'Pendapatan', href: '/courier/earnings', icon: <Wallet className="h-4 w-4" /> },
     { label: 'Saldo Komisi & Top-up', href: '/courier/commission-wallet', icon: <Wallet className="h-4 w-4" /> },
     { label: 'Setor Saldo', href: '/courier/deposit', icon: <PiggyBank className="h-4 w-4" /> },
+    { label: 'Pengajuan QRIS', href: '/courier/qris-application', icon: <QrCode className="h-4 w-4" /> },
     { label: 'Penarikan Saldo', href: '/courier/withdrawal', icon: <Banknote className="h-4 w-4" /> },
   ];
   const normalizedSearch = searchTerm.trim().toLowerCase();
