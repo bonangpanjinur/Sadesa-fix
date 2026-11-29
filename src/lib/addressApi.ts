@@ -1,8 +1,6 @@
-// Wilayah.id API for Indonesian regions
-// Source: https://wilayah.id/
-// Uses the application proxy first, then Supabase Edge Function, then the
-// public upstream as a last resort so address selectors remain usable even
-// when one deployment's proxy is unavailable.
+// EMSIFA v2 region data. Proxy and direct fallback are normalized to the
+// same { code, name } client contract.
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/integrations/supabase/client';
 
 export interface Region {
   code: string;
@@ -10,15 +8,12 @@ export interface Region {
 }
 
 interface WilayahResponse {
-  data: Region[];
-  meta?: {
-    administrative_area_level: number;
-    updated_at: string;
-  };
+  data: Array<{ id?: string; code?: string; name: string }>;
+  meta?: Record<string, unknown>;
 }
 
 // Persistent cache using localStorage
-const CACHE_PREFIX = 'address_cache_';
+const CACHE_PREFIX = 'address_cache_v2_';
 const CACHE_DURATION = 24 * 60 * 60 * 1000; // 24 hours
 
 function getCacheKey(type: string, code?: string): string {
@@ -52,60 +47,7 @@ function setCache(key: string, data: Region[]): void {
   }
 }
 
-// Static fallback data for provinces
-const STATIC_PROVINCES: Region[] = [
-  { code: "11", name: "Aceh" },
-  { code: "12", name: "Sumatera Utara" },
-  { code: "13", name: "Sumatera Barat" },
-  { code: "14", name: "Riau" },
-  { code: "15", name: "Jambi" },
-  { code: "16", name: "Sumatera Selatan" },
-  { code: "17", name: "Bengkulu" },
-  { code: "18", name: "Lampung" },
-  { code: "19", name: "Kepulauan Bangka Belitung" },
-  { code: "21", name: "Kepulauan Riau" },
-  { code: "31", name: "DKI Jakarta" },
-  { code: "32", name: "Jawa Barat" },
-  { code: "33", name: "Jawa Tengah" },
-  { code: "34", name: "DI Yogyakarta" },
-  { code: "35", name: "Jawa Timur" },
-  { code: "36", name: "Banten" },
-  { code: "51", name: "Bali" },
-  { code: "52", name: "Nusa Tenggara Barat" },
-  { code: "53", name: "Nusa Tenggara Timur" },
-  { code: "61", name: "Kalimantan Barat" },
-  { code: "62", name: "Kalimantan Tengah" },
-  { code: "63", name: "Kalimantan Selatan" },
-  { code: "64", name: "Kalimantan Timur" },
-  { code: "65", name: "Kalimantan Utara" },
-  { code: "71", name: "Sulawesi Utara" },
-  { code: "72", name: "Sulawesi Tengah" },
-  { code: "73", name: "Sulawesi Selatan" },
-  { code: "74", name: "Sulawesi Tenggara" },
-  { code: "75", name: "Gorontalo" },
-  { code: "76", name: "Sulawesi Barat" },
-  { code: "81", name: "Maluku" },
-  { code: "82", name: "Maluku Utara" },
-  { code: "91", name: "Papua" },
-  { code: "92", name: "Papua Barat" },
-  { code: "93", name: "Papua Selatan" },
-  { code: "94", name: "Papua Tengah" },
-  { code: "95", name: "Papua Pegunungan" },
-  { code: "96", name: "Papua Barat Daya" },
-];
-
-let BASE_URL = 'https://wilayah.id/api';
-const EMSIFA_API_URL = 'https://www.emsifa.com/api-wilayah-indonesia/api';
-
-// Try to load custom API URL from localStorage (cached from system settings)
-try {
-  const customApiUrl = localStorage.getItem('custom_address_api_url');
-  if (customApiUrl) {
-    BASE_URL = customApiUrl;
-  }
-} catch (e) {
-  // Ignore localStorage errors
-}
+const EMSIFA_V2_API_URL = 'https://www.emsifa.com/api-wilayah-indonesia/v2';
 
 function toTitleCase(str: string): string {
   if (!str) return str;
@@ -116,62 +58,58 @@ function toTitleCase(str: string): string {
   return str;
 }
 
-export function setBaseUrl(url: string) {
-  BASE_URL = url;
-  try {
-    localStorage.setItem('custom_address_api_url', url);
-  } catch (err) { console.warn('[address] gagal menyimpan URL API wilayah:', err); }
+function toEmsifaV2Code(code: string): string {
+  if (/^\d{2}(?:\.\d{2}){1,2}(?:\.\d{4})?$/.test(code)) return code;
+  if (/^\d{10}$/.test(code)) return code.replace(/^(\d{2})(\d{2})(\d{2})(\d{4})$/, '$1.$2.$3.$4');
+  if (/^\d{6}$/.test(code)) return code.replace(/^(\d{2})(\d{2})(\d{2})$/, '$1.$2.$3');
+  if (/^\d{4}$/.test(code)) return code.replace(/^(\d{2})(\d{2})$/, '$1.$2');
+  return code;
 }
 
-async function fetchViaLocalProxy(type: string, code: string | undefined, signal?: AbortSignal): Promise<Response | null> {
+function toLegacyRegionCode(code: string): string {
+  return /^\d{2}(?:\.\d{2}){1,2}(?:\.\d{4})?$/.test(code) ? code.replace(/\./g, '') : code;
+}
+
+async function fetchViaSupabaseProxy(type: string, code: string | undefined, signal?: AbortSignal): Promise<Response | null> {
   const params = new URLSearchParams({ type });
-  if (code) params.append('code', code);
-
+  if (code) params.append('code', toEmsifaV2Code(code));
   try {
-    // Prefer the application's own proxy when the host provides one.
-    const localResponse = await fetch(`/api/wilayah?${params.toString()}`, { signal });
-    const contentType = localResponse.headers.get('content-type') || '';
-    if (localResponse.ok && contentType.includes('application/json')) return localResponse;
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') throw error;
-  }
-
-  try {
-    const projectId = import.meta.env.VITE_SUPABASE_PROJECT_ID;
-    if (projectId) {
-      const response = await fetch(
-        `https://${projectId}.supabase.co/functions/v1/wilayah-proxy?${params.toString()}`,
-        {
-          // GET plus apikey is sufficient for a public Edge Function and avoids
-          // the unnecessary Content-Type preflight from the old implementation.
-          headers: { apikey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ?? '' },
-          signal,
-        },
-      );
-      if (response.ok && (response.headers.get('content-type') || '').includes('application/json')) {
-        return response;
-      }
+    const response = await fetch(`${SUPABASE_URL}/functions/v1/wilayah-proxy?${params.toString()}`, {
+      headers: { apikey: SUPABASE_PUBLISHABLE_KEY },
+      signal,
+    });
+    if (response.ok && (response.headers.get('content-type') || '').includes('application/json')) {
+      return response;
     }
   } catch (error) {
     if ((error as Error).name === 'AbortError') throw error;
   }
-
-  try {
-    // The upstream explicitly allows browser requests. Keep this as the final
-    // fallback for deployments where the local or Supabase proxy is missing,
-    // stale, or temporarily returning an error.
-    const upstreamUrl = `${EMSIFA_API_URL}/${type === 'provinces' ? 'provinces' : `${type}/${code}`}.json`;
-    const response = await fetch(upstreamUrl, {
-      headers: { Accept: 'application/json' },
-      signal,
-    });
-    const contentType = response.headers.get('content-type') || '';
-    if (response.ok && contentType.includes('application/json')) return response;
-  } catch (error) {
-    if ((error as Error).name === 'AbortError') throw error;
-  }
-
   return null;
+}
+
+function normalizeRegionPayload(json: unknown): Region[] {
+  const items = Array.isArray(json) ? json : (json as WilayahResponse | null)?.data;
+  if (!Array.isArray(items)) return [];
+
+  return items.flatMap((item) => {
+    if (!item || typeof item !== 'object' || typeof item.name !== 'string') return [];
+    const code = item.code ?? item.id;
+    if (typeof code !== 'string') return [];
+    return [{ code, name: toTitleCase(item.name) }];
+  });
+}
+
+function hasV2Codes(type: string, data: Region[]): boolean {
+  if (data.length === 0) return false;
+  if (type === 'provinces') return data.length >= 38 && data.every(({ code }) => /^\d{2}$/.test(code));
+
+  const codePatterns: Record<string, RegExp> = {
+    regencies: /^\d{2}\.\d{2}$/,
+    districts: /^\d{2}\.\d{2}\.\d{2}$/,
+    villages: /^\d{2}\.\d{2}\.\d{2}\.\d{4}$/,
+  };
+  const pattern = codePatterns[type];
+  return Boolean(pattern && data.every(({ code }) => pattern.test(code)));
 }
 
 async function fetchWithFallbacks(type: string, code?: string): Promise<Region[]> {
@@ -184,25 +122,29 @@ async function fetchWithFallbacks(type: string, code?: string): Promise<Region[]
   const timeout = setTimeout(() => controller.abort(), 10000);
 
   try {
-    // Prefer controlled proxy flows, with the public upstream retained as a
-    // last-resort fallback for production deployments that have no proxy.
-    const response = await fetchViaLocalProxy(type, code, signal);
-    if (!response) throw new Error('Wilayah proxy unavailable');
-    const json = await response.json();
-    const result = Array.isArray(json)
-      ? json.map((item: { id?: string; code?: string; name: string }) => ({
-          code: item.code ?? item.id ?? '',
-          name: toTitleCase(item.name),
-        }))
-      : ((json as WilayahResponse).data || []);
-    if (result.length === 0) throw new Error('Wilayah proxy returned an empty result');
+    // Prefer the Supabase function, then request EMSIFA v2 directly if the
+    // function is not deployed or still serves the old, undotted v1 codes.
+    const response = await fetchViaSupabaseProxy(type, code, signal);
+    let result: Region[] = response ? normalizeRegionPayload(await response.json()) : [];
+    if (!hasV2Codes(type, result)) {
+      const v2Code = code ? toEmsifaV2Code(code) : '';
+      const endpoint = type === 'provinces' ? 'provinces' : `${type}/${encodeURIComponent(v2Code)}`;
+      const v2Response = await fetch(`${EMSIFA_V2_API_URL}/${endpoint}.json`, {
+        headers: { Accept: 'application/json' },
+        signal,
+      });
+      if (!v2Response.ok) throw new Error(`EMSIFA v2 returned ${v2Response.status}`);
+      result = normalizeRegionPayload(await v2Response.json());
+    }
+    if (!hasV2Codes(type, result)) throw new Error('EMSIFA v2 returned an invalid or empty region list');
+    // Keep existing database/form IDs stable. Only the lookup source is v2.
+    result = result.map(({ code: regionCode, name }) => ({ code: toLegacyRegionCode(regionCode), name }));
 
     clearTimeout(timeout);
     controller.abort();
     return result;
   } catch {
     clearTimeout(timeout);
-    if (type === 'provinces') return STATIC_PROVINCES;
     console.warn(`All fetch strategies failed for ${type}/${code}`);
     return [];
   }
@@ -219,7 +161,7 @@ export async function fetchProvinces(): Promise<Region[]> {
     return data;
   } catch (error) {
     console.error('Error fetching provinces:', error);
-    return STATIC_PROVINCES;
+    return [];
   }
 }
 

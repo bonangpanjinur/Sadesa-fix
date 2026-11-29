@@ -118,7 +118,8 @@ export const BottomNav = React.forwardRef<HTMLElement, React.HTMLAttributes<HTML
       <FloatingCartButton />
       <nav ref={ref} aria-label="Navigasi utama" className="safe-area-bottom fixed bottom-3 left-3 right-3 z-30 mx-auto flex max-w-[480px] gap-1 rounded-[1.75rem] border border-white/80 bg-white/90 px-2 pt-2 shadow-[0_18px_45px_-18px_rgba(20,45,35,0.38)] backdrop-blur-2xl">
         {navItems.map(({ path, icon: Icon, label }) => {
-        const isActive = location.pathname === path;
+        const isActive = location.pathname === path
+          || (path === '/products' && (location.pathname.startsWith('/products/') || location.pathname.startsWith('/tourism')));
         const badgeCount = getBadgeCount(path);
 
         return (

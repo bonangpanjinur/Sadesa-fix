@@ -12,7 +12,7 @@ import { getRedirectPathForRoles } from '@/types/auth';
 import { normalizeEmail, signupEmailSchema } from '@/lib/emailValidation';
 import { checkPersistentRateLimit, RATE_LIMITS } from '@/lib/rateLimit';
 import { createOtpExpiration, getOtpExpirationKey } from '@/lib/otp';
-import { AddressSelector, createEmptyAddressData, type AddressData } from '@/components/AddressSelector';
+import { AddressSelector, createEmptyAddressData, type AddressData } from '@/components/common/AddressSelector';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { isValidIndonesianPhone } from '@/lib/phoneValidation';
 import { z } from 'zod';
@@ -80,7 +80,7 @@ export default function AuthPage() {
     }
 
     const fieldErrors: Record<string, string> = {};
-    result.error.errors.forEach((err) => {
+    result.error.issues.forEach((err) => {
       const field = err.path[0];
       if (typeof field === 'string' && !fieldErrors[field]) {
         fieldErrors[field] = err.message;
@@ -103,7 +103,7 @@ export default function AuthPage() {
     const result = schema.safeParse(formData);
     const fieldError = result.success
       ? undefined
-      : result.error.errors.find((error) => error.path[0] === field)?.message;
+      : result.error.issues.find((error) => error.path[0] === field)?.message;
     setErrors(prev => ({ ...prev, [field]: fieldError ?? '' }));
   };
 
@@ -163,7 +163,12 @@ export default function AuthPage() {
             } catch {
               // The verification flow remains protected by Supabase's token expiry.
             }
-            navigate('/email-confirmation', { state: { email: normalizeEmail(formData.email) } });
+            navigate('/email-confirmation', {
+              state: {
+                email: signupEmail,
+                from: (location.state as { from?: { pathname: string; search?: string } })?.from,
+              },
+            });
           }
         }
       }

@@ -8,6 +8,7 @@ const migration = readFileSync(
 );
 const servicesPage = readFileSync(resolve(process.cwd(), 'src/pages/ServicesPage.tsx'), 'utf8');
 const requesterPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceRequestsPage.tsx'), 'utf8');
+const offeringDetailsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceOfferingDetailsPage.tsx'), 'utf8');
 
 describe('service marketplace enhancement contract', () => {
   it('adds independent domain status and authoritative immutable ledger', () => {
@@ -24,8 +25,9 @@ describe('service marketplace enhancement contract', () => {
     expect(migration).toContain('rental_end_at');
     expect(migration).toContain('rental_deposit');
     expect(migration).toContain('rental_late_fee_per_day');
-    expect(servicesPage).toContain("p_service_type: 'JOB'");
-    expect(servicesPage).toContain('Penyewaan (belum tersedia)');
+    expect(servicesPage).toContain('>Detail</Link>');
+    expect(offeringDetailsPage).toContain("rpc('service_create_request_v4'");
+    expect(offeringDetailsPage).toContain('Penyewaan belum tersedia');
     expect(requesterPage).toContain("request.service_type === 'RENTAL'");
   });
 

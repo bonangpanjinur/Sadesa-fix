@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
-import { VillageCard } from '@/components/VillageCard';
-import { ProductCard } from '@/components/ProductCard';
+import { VillageCard } from '@/components/common/VillageCard';
+import { ProductCard } from '@/components/commerce/ProductCard';
 import { HeroCarousel, type BannerSlide } from '@/components/home/HeroCarousel';
 import { MealTimeReminder } from '@/components/home/MealTimeReminder';
 import { TourismCarousel } from '@/components/home/TourismCarousel';
@@ -18,12 +18,9 @@ import {
 } from '@/lib/api';
 import { fetchBannerPromotions, incrementPromotionView, incrementPromotionClick } from '@/lib/promotions';
 import {
-  filterOpenMerchantProducts,
-  getHomepageProductCutoffISO,
   getHomepageRotationBucket,
   hasEnoughBestSellingHistory,
   selectRotatingProducts,
-  selectShoppingProductsWithFallback,
   selectTopSellingProducts,
 } from '@/lib/homepageProducts';
 import { getShoppingCategoryQueryFilter, groupNewestProductsByCategory, selectNewestFoodDrinkProducts } from '@/lib/homepageProductCategories';
@@ -169,13 +166,12 @@ const Index = () => {
       rotationHours: 1,
       newestProductWindowDays: 14,
     }, () =>
-      // The homepage rotates a deterministic sample every hour. The server-side
-      // cutoff keeps the candidate pool limited to products from the last 14 days.
+      // Fetch a broad pool so each category can fall back independently when it
+      // has no product from the last fourteen days.
       fetchProducts({
-        limit: 48,
+        limit: 200,
         includeReviews: false,
         cacheKey: 'homepage-products-rotating',
-        createdAfter: getHomepageProductCutoffISO(),
       })
     ),
     staleTime: 60_000,
@@ -340,11 +336,12 @@ const Index = () => {
     const highlightedProductIds = promoSectionEnabled
       ? new Set(promoProducts.map((product) => product.id))
       : new Set<string>();
-    // Filter before rotation so closed merchants do not consume homepage slots.
+    // Keep closed-merchant products in the pool so a category can fall back to
+    // them when no open merchant has a product to show.
     let selectedNewest = selectRotatingProducts(
-      filterOpenMerchantProducts(products),
+      products,
       highlightedProductIds,
-      { limit: 48, rotationBucket },
+      { limit: 200, rotationBucket, windowMs: Number.MAX_SAFE_INTEGER },
     );
     // Keep freshness as the candidate pool, then prioritize nearby merchants
     // within that pool when we know the user's actual location.
@@ -362,7 +359,7 @@ const Index = () => {
     const sourceProducts = shoppingCategoryCandidatesLoading || shoppingCategoryCandidatesError
       ? newestProducts
       : shoppingCategoryCandidates;
-    let candidates = filterOpenMerchantProducts(sourceProducts);
+    let candidates = sourceProducts;
     if (promoSectionEnabled) {
       const promotedIds = new Set(promoProducts.map((product) => product.id));
       candidates = candidates.filter((product) => !promotedIds.has(product.id));
@@ -372,7 +369,7 @@ const Index = () => {
         calculateDistance(userLocation.lat, userLocation.lng, product.locationLat, product.locationLng) <= Number(newestMaxDistance)
       ));
     }
-    return selectShoppingProductsWithFallback(candidates, { limit: 48 });
+    return candidates;
   }, [
     shoppingCategoryCandidates,
     shoppingCategoryCandidatesError,
@@ -381,12 +378,15 @@ const Index = () => {
     newestMaxDistance,
     promoProducts,
     promoSectionEnabled,
-    rotationBucket,
     userLocation,
   ]);
   const newestProductRows = useMemo(
-    () => groupNewestProductsByCategory(newestProducts, activeProductCategories, 4, shoppingProductsForHomepage),
-    [newestProducts, activeProductCategories, shoppingProductsForHomepage],
+    () => groupNewestProductsByCategory(newestProducts, activeProductCategories, 4, shoppingProductsForHomepage, {
+      now: Date.now(),
+      windowMs: 14 * 24 * 60 * 60 * 1000,
+      rotationBucket,
+    }),
+    [newestProducts, activeProductCategories, shoppingProductsForHomepage, rotationBucket],
   );
   const productsAlreadyHighlighted = useMemo(() => new Set([
     ...(promoSectionEnabled ? promoProducts.map((product) => product.id) : []),
@@ -591,7 +591,7 @@ const Index = () => {
                 </div>
                 <div>
                   <h2 id="newest-products-title" className="font-heading text-base font-bold text-foreground">Produk terbaru</h2>
-                  <p className="mt-0.5 text-[9px] text-muted-foreground">Pilihan berganti setiap jam · produk baru 14 hari · Belanja memakai produk terakhir bila kosong</p>
+                  <p className="mt-0.5 text-[9px] text-muted-foreground">Pilihan berganti setiap jam · produk baru 14 hari · kategori kosong memakai produk lain</p>
                   <label className="mt-1 flex items-center gap-1.5 text-[10px] text-muted-foreground">
                     <MapPin className="h-3 w-3" />
                     Maks. jarak
@@ -766,17 +766,16 @@ const Index = () => {
   };
 
   return (
-    <div className="mobile-shell flex min-h-screen flex-col bg-background font-body">
+    <div className="mobile-shell flex min-h-screen flex-col bg-[#f5faf6] font-body">
       <Header />
 
       {/* Scrollable Content */}
       <main className="flex-1 overflow-y-auto">
         <>
           <h1 className="sr-only">Belanja kuliner dan layanan lokal di SaDesa</h1>
-          <div className="pt-3">
-            <MealTimeReminder />
-          </div>
-          <div className="mt-6 space-y-6 pb-6">
+          <div className="mt-4 space-y-5 pb-6 sm:mt-5 sm:space-y-6">
+          <HomeServiceCards />
+          <MealTimeReminder />
           {activeOrder && (
             <Dialog>
               <DialogTrigger asChild>
@@ -811,9 +810,14 @@ const Index = () => {
               </DialogContent>
             </Dialog>
           )}
-          {orderedSections.filter((section) => section.id !== 'contextual-recommendation').map((section) => {
+          {orderedSections.filter((section) => section.id !== 'contextual-recommendation' && section.id !== 'categories').map((section) => {
             const content = renderSection(section.id);
-            return content ? <div key={section.id}>{content}</div> : null;
+            if (!content) return null;
+            return (
+              <div key={section.id}>
+                {content}
+              </div>
+            );
           })}
           {/* Empty state when all data is empty */}
           {!loading && products.length === 0 && villages.length === 0 && tourismSpots.length === 0 && (

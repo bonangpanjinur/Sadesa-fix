@@ -25,7 +25,7 @@ import {
   DialogTitle,
   DialogFooter,
 } from '@/components/ui/dialog';
-import { CourierMap } from '@/components/CourierMap';
+import { CourierMap } from '@/components/courier/CourierMap';
 import { OrderChat } from '@/components/chat/OrderChat';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';

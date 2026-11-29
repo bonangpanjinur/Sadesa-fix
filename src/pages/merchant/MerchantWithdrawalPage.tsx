@@ -7,7 +7,7 @@ export default function MerchantWithdrawalPage() {
 
   if (loading) {
     return (
-      <MerchantLayout title="Penarikan Saldo" subtitle="Tarik pendapatan Anda">
+      <MerchantLayout title="Payout Earnings" subtitle="Tarik pendapatan merchant dari payout ledger">
         <div className="flex items-center justify-center py-20">
           <div className="animate-spin rounded-full h-10 w-10 border-2 border-primary border-t-transparent" />
         </div>
@@ -20,8 +20,8 @@ export default function MerchantWithdrawalPage() {
   }
 
   return (
-    <MerchantLayout title="Penarikan Saldo" subtitle="Tarik pendapatan Anda">
-      <WithdrawalManager merchantId={merchantId} />
+    <MerchantLayout title="Payout Earnings" subtitle="Tarik pendapatan merchant dari payout ledger">
+      <WithdrawalManager ownerId={merchantId} ownerType="MERCHANT" />
     </MerchantLayout>
   );
 }

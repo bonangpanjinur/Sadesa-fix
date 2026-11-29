@@ -13,6 +13,13 @@ interface CategorizedProduct {
   category: string;
   categoryId?: string | null;
   createdAt?: string | null;
+  isMerchantOpen?: boolean | null;
+}
+
+export interface HomepageCategorySelectionOptions {
+  now?: number;
+  windowMs?: number;
+  rotationBucket?: number;
 }
 
 export interface HomepageProductCategoryRow<T extends CategorizedProduct> {
@@ -23,6 +30,16 @@ export interface HomepageProductCategoryRow<T extends CategorizedProduct> {
 }
 
 const normalizeSlug = (slug: string) => slug.trim().toLowerCase();
+
+function rotationScore(productId: string, rotationBucket: number) {
+  let hash = 2166136261;
+  const key = `${rotationBucket}:${productId}`;
+  for (let index = 0; index < key.length; index += 1) {
+    hash ^= key.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return hash >>> 0;
+}
 
 function matchesCategoryIds(
   product: CategorizedProduct,
@@ -167,6 +184,7 @@ export function groupNewestProductsByCategory<T extends CategorizedProduct>(
   categories: ProductCategory[],
   productsPerCategory = 4,
   shoppingProducts: T[] = products,
+  selectionOptions: HomepageCategorySelectionOptions = {},
 ): HomepageProductCategoryRow<T>[] {
   const rows: HomepageProductCategoryRow<T>[] = [];
   const assignedProductIds = new Set<string>();
@@ -199,13 +217,31 @@ export function groupNewestProductsByCategory<T extends CategorizedProduct>(
     ));
     matchingProducts.forEach((product) => assignedProductIds.add(product.id));
     if (matchingProducts.length > 0 || keepVisibleWhenEmpty) {
-      const orderedProducts = newestFirst
-        ? [...matchingProducts].sort((a, b) => {
-          const aTimestamp = Date.parse(a.createdAt || '');
-          const bTimestamp = Date.parse(b.createdAt || '');
-          return (Number.isFinite(bTimestamp) ? bTimestamp : 0) - (Number.isFinite(aTimestamp) ? aTimestamp : 0);
+      // Prefer products from open merchants, but do not leave a category blank
+      // when every merchant in that category is currently closed. ProductCard
+      // still presents the closed status and prevents an invalid order flow.
+      const openMerchantProducts = matchingProducts.filter((product) => product.isMerchantOpen !== false);
+      const merchantAwareProducts = openMerchantProducts.length > 0 ? openMerchantProducts : matchingProducts;
+      const now = selectionOptions.now;
+      const windowMs = selectionOptions.windowMs;
+      const rotationBucket = selectionOptions.rotationBucket;
+      const hasFreshnessRule = now !== undefined && windowMs !== undefined;
+      const recentProducts = hasFreshnessRule
+        ? merchantAwareProducts.filter((product) => {
+          const timestamp = Date.parse(product.createdAt || '');
+          return Number.isFinite(timestamp) && timestamp >= now - windowMs && timestamp <= now;
         })
-        : matchingProducts;
+        : merchantAwareProducts;
+      const candidates = recentProducts.length > 0 ? recentProducts : merchantAwareProducts;
+      const orderedProducts = recentProducts.length > 0 || rotationBucket === undefined
+        ? (newestFirst
+          ? [...candidates].sort((a, b) => {
+            const aTimestamp = Date.parse(a.createdAt || '');
+            const bTimestamp = Date.parse(b.createdAt || '');
+            return (Number.isFinite(bTimestamp) ? bTimestamp : 0) - (Number.isFinite(aTimestamp) ? aTimestamp : 0);
+          })
+          : candidates)
+        : [...candidates].sort((a, b) => rotationScore(a.id, rotationBucket) - rotationScore(b.id, rotationBucket));
       rows.push({
         id,
         label,

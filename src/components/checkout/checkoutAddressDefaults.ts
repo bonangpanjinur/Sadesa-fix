@@ -1,4 +1,4 @@
-import { createEmptyAddressData, type AddressData } from '@/components/AddressSelector';
+import { createEmptyAddressData, type AddressData } from '@/components/common/AddressSelector';
 import type { CheckoutAddressData } from './CheckoutAddressForm';
 
 export function createEmptyCheckoutAddress(): CheckoutAddressData {

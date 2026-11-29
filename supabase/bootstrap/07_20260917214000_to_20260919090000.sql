@@ -1321,7 +1321,8 @@ END $bootstrap_do_15e0bf1f9250$;
 
 DO $bootstrap_do_6f585aee9e2b$
 BEGIN
-  EXECUTE $bootstrap_sql_6f585aee9e2b$-- ===== END BUNDLE: 86_20260918220000_checkout_idempotency_and_payment_guard.sql =====
+  IF to_regprocedure('public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)') IS NOT NULL THEN
+    EXECUTE $bootstrap_sql_6f585aee9e2b$-- ===== END BUNDLE: 86_20260918220000_checkout_idempotency_and_payment_guard.sql =====
 
 -- ===== BEGIN BUNDLE: 87_20260918230000_checkout_p1_hardening.sql =====
 -- Checkout P1 hardening:
@@ -1333,14 +1334,17 @@ BEGIN
 
 REVOKE ALL ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)
   FROM PUBLIC, anon, authenticated$bootstrap_sql_6f585aee9e2b$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_6f585aee9e2b$;
 
 DO $bootstrap_do_70844ae32875$
 BEGIN
-  EXECUTE $bootstrap_sql_70844ae32875$GRANT EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)
+  IF to_regprocedure('public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)') IS NOT NULL THEN
+    EXECUTE $bootstrap_sql_70844ae32875$GRANT EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric)
   TO service_role$bootstrap_sql_70844ae32875$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_70844ae32875$;

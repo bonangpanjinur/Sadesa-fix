@@ -1,2 +1,2 @@
-// Nonaktifkan onboarding penyedia jasa sementara; ubah ke true untuk membukanya kembali.
-export const SERVICE_PROVIDER_REGISTRATION_ENABLED = false;
+// Pendaftaran penyedia jasa tersedia setelah role eksklusif dan verifikasi backend aktif.
+export const SERVICE_PROVIDER_REGISTRATION_ENABLED = true;

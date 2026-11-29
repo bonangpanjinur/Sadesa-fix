@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bike, ChevronRight, ShoppingBasket, UtensilsCrossed, type LucideIcon } from 'lucide-react';
+import { Bike, Mountain, ShoppingBasket, UtensilsCrossed, Wrench, type LucideIcon } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
+import { cn } from '@/lib/utils';
 import {
   EMPTY_HOMEPAGE_SERVICE_CARD_IMAGE_OVERRIDES,
   HOMEPAGE_SERVICE_CARDS,
@@ -14,7 +15,44 @@ const serviceCardIcons: Record<HomepageServiceCardId, LucideIcon> = {
   food: UtensilsCrossed,
   ojek: Bike,
   shopping: ShoppingBasket,
+  tourism: Mountain,
+  services: Wrench,
 };
+
+const serviceCardDescriptions: Record<HomepageServiceCardId, string> = {
+  food: 'Hidangan lokal',
+  ojek: 'Antar & jemput',
+  shopping: 'Produk unggulan warga',
+  tourism: 'Jelajahi desa',
+  services: 'Temukan jasa warga',
+};
+
+const serviceCardStyles: Record<HomepageServiceCardId, { tile: string; icon: string }> = {
+  food: {
+    tile: 'hover:bg-orange-50/70 active:bg-orange-100/70',
+    icon: 'bg-orange-50 text-orange-700 ring-orange-100',
+  },
+  ojek: {
+    tile: 'hover:bg-emerald-50/70 active:bg-emerald-100/70',
+    icon: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
+  },
+  shopping: {
+    tile: 'hover:bg-amber-50/70 active:bg-amber-100/70',
+    icon: 'bg-amber-50 text-amber-700 ring-amber-100',
+  },
+  tourism: {
+    tile: 'hover:bg-cyan-50/70 active:bg-cyan-100/70',
+    icon: 'bg-cyan-50 text-cyan-700 ring-cyan-100',
+  },
+  services: {
+    tile: 'hover:bg-violet-50/70 active:bg-violet-100/70',
+    icon: 'bg-violet-50 text-violet-700 ring-violet-100',
+  },
+};
+
+function isSvgUrl(url: string) {
+  return /\.svg(?:[?#]|$)/i.test(url) || url.includes('/service-icons/');
+}
 
 export function HomeServiceCards() {
   const { data: imageOverrides = EMPTY_HOMEPAGE_SERVICE_CARD_IMAGE_OVERRIDES } = useQuery({
@@ -40,40 +78,55 @@ export function HomeServiceCards() {
   });
 
   return (
-    <section className="mx-4" aria-label="Kategori utama" data-feature-tour="buyer-discover">
-      <div className="grid grid-cols-3 gap-2.5">
+    <section className="mx-4" aria-labelledby="homepage-services-title" data-feature-tour="buyer-discover">
+      <div className="mb-2 flex items-end justify-between px-1">
+        <div>
+          <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Jelajah lokal</p>
+          <h2 id="homepage-services-title" className="font-heading text-base font-extrabold tracking-[-0.02em] text-foreground">Temukan yang dekat</h2>
+        </div>
+        <span className="text-[10px] text-muted-foreground">Pilihan untuk Anda</span>
+      </div>
+      <div className="grid grid-cols-5 overflow-hidden rounded-[1.55rem] border border-[#dfece1] bg-white shadow-[0_18px_40px_-26px_rgba(1,87,48,0.44)]">
         {HOMEPAGE_SERVICE_CARDS.map((card) => {
           const Icon = serviceCardIcons[card.id];
           const imageUrl = imageOverrides[card.id];
+          const svgIcon = imageUrl ? isSvgUrl(imageUrl) : false;
+          const descriptionId = `homepage-service-description-${card.id}`;
+          const cardStyle = serviceCardStyles[card.id];
 
           return (
             <Link
               key={card.id}
               to={card.href}
               aria-label={card.title}
-              className="group relative aspect-[1.12/1] min-w-0 overflow-hidden rounded-2xl bg-emerald-800 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary active:scale-[0.98]"
-            >
-              <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center bg-gradient-to-br from-emerald-700 to-emerald-950 text-white/75">
-                <Icon className="h-12 w-12" />
-              </span>
-              {imageUrl && (
-                <img
-                  src={optimizeSupabaseImage(imageUrl, 480)}
-                  srcSet={getOptimizedImageSrcSet(imageUrl, [240, 360, 480, 640])}
-                  sizes="(min-width: 768px) 300px, 31vw"
-                  alt={card.imageAlt}
-                  loading={card.id === 'food' ? 'eager' : 'lazy'}
-                  decoding="async"
-                  onError={(event) => { event.currentTarget.hidden = true; }}
-                  className="absolute inset-0 z-[1] h-full w-full object-cover object-right transition-transform duration-300 group-hover:scale-[1.03]"
-                />
+              aria-describedby={descriptionId}
+              className={cn(
+                'group relative flex min-h-[8.9rem] min-w-0 flex-col items-center justify-between gap-2 border-r border-[#e4ece5] px-1 py-4 text-center transition-[background-color,transform] duration-200 last:border-r-0 focus-visible:z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#44a31b] sm:min-h-[9.65rem] sm:px-2 sm:py-5',
+                cardStyle.tile,
               )}
-              <span aria-hidden="true" className="absolute inset-0 z-[2] bg-gradient-to-t from-black/65 via-black/10 to-transparent" />
-              <span className="absolute bottom-3 left-3 right-10 z-[3] text-left text-sm font-extrabold leading-tight text-white drop-shadow sm:text-base">
-                {card.title}
+            >
+              <span aria-hidden="true" className={cn('relative flex h-14 w-14 shrink-0 items-center justify-center rounded-full ring-1 transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:scale-[1.04] group-active:scale-95 sm:h-[4.4rem] sm:w-[4.4rem]', cardStyle.icon)}>
+                <Icon className="h-6 w-6 stroke-[1.8] sm:h-8 sm:w-8" />
+                {imageUrl && (
+                  <img
+                    src={svgIcon ? imageUrl : optimizeSupabaseImage(imageUrl, 240)}
+                    {...(!svgIcon && { srcSet: getOptimizedImageSrcSet(imageUrl, [240, 360, 480, 640]) })}
+                    sizes="4.4rem"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    onError={(event) => { event.currentTarget.hidden = true; }}
+                    className={cn('absolute h-14 w-14 rounded-full object-contain p-3 sm:h-[4.4rem] sm:w-[4.4rem]', cardStyle.icon)}
+                  />
+                )}
               </span>
-              <span aria-hidden="true" className="absolute bottom-2.5 right-2.5 z-[3] flex h-8 w-8 items-center justify-center rounded-full bg-white text-primary shadow-sm transition-transform group-hover:translate-x-0.5">
-                <ChevronRight className="h-5 w-5" />
+              <span className="flex min-h-[2.65rem] flex-col items-center justify-center px-0.5">
+                <span className="line-clamp-2 text-[11px] font-extrabold leading-[1.18] tracking-[-0.025em] text-[#153c2c] sm:text-[13px]">
+                  {card.title}
+                </span>
+                <span id={descriptionId} className="sr-only text-[10px] leading-tight text-[#5b7767] sm:not-sr-only sm:mt-1 sm:line-clamp-1">
+                  {serviceCardDescriptions[card.id]}
+                </span>
               </span>
             </Link>
           );

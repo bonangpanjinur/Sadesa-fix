@@ -9,13 +9,14 @@ describe('admin courier commission source contract', () => {
   it('does not expose the legacy app_settings courier commission as an editable source', () => {
     expect(page).not.toContain("getSetting('courier_commission')");
     expect(page).not.toContain("updateAppSetting('courier_commission'");
-    expect(page).toContain('/admin/wallet-commissions');
-    expect(page).toContain('commission_fee_settings');
+    expect(page).toContain('/admin/commission-settings');
+    expect(page).toContain('payout_commission_settings');
   });
 
-  it('keeps the wallet commission page on the payout source of truth', () => {
-    expect(walletPage).toContain("supabase.from('commission_fee_settings' as never).select('*')");
-    expect(walletPage).toContain("supabase.from('commission_fee_settings' as never)");
-    expect(walletPage).toContain('charge_courier_delivery');
+  it('keeps the wallet page read-only for transaction commission policy', () => {
+    expect(walletPage).toContain('Halaman legacy');
+    expect(walletPage).toContain('payout ledger');
+    expect(walletPage).not.toContain("supabase.from('commission_fee_settings' as never)");
+    expect(walletPage).not.toContain('Simpan tarif');
   });
 });

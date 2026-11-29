@@ -1,0 +1,113 @@
+-- Sprint 4 Stage A: ensure every QRIS settlement requiring manual review is visible
+-- in the same reconciliation case queue used by the operations dashboard.
+-- This migration never initiates refunds, transfers, or external provider actions.
+
+CREATE OR REPLACE FUNCTION public.settle_service_qris_mpm_payment(
+  p_request_id uuid,
+  p_partner_reference_no uuid,
+  p_reference_no text,
+  p_external_id uuid,
+  p_currency text,
+  p_paid_amount numeric,
+  p_paid_at timestamptz DEFAULT NULL
+)
+RETURNS jsonb
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_payment public.service_qris_mpm_payments%ROWTYPE;
+  v_request public.service_requests%ROWTYPE;
+  v_proof public.service_payment_proofs%ROWTYPE;
+  v_paid_at timestamptz := COALESCE(p_paid_at, now());
+  v_reference_key text;
+BEGIN
+  IF COALESCE(auth.role(), '') <> 'service_role' AND session_user NOT IN ('postgres', 'supabase_admin') THEN
+    RAISE EXCEPTION 'Service QRIS settlement requires service role' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_payment FROM public.service_qris_mpm_payments WHERE request_id = p_request_id FOR UPDATE;
+  IF NOT FOUND OR v_payment.partner_reference_no IS DISTINCT FROM p_partner_reference_no
+     OR (v_payment.reference_no IS NOT NULL AND v_payment.reference_no IS DISTINCT FROM p_reference_no)
+     OR v_payment.external_id IS DISTINCT FROM p_external_id OR NULLIF(trim(p_reference_no), '') IS NULL THEN
+    RAISE EXCEPTION 'Service QRIS payment identity or amount mismatch' USING ERRCODE = '23P01';
+  END IF;
+  SELECT * INTO v_request FROM public.service_requests WHERE id = p_request_id FOR UPDATE;
+  IF NOT FOUND OR v_request.requester_id IS DISTINCT FROM v_payment.requester_id THEN
+    RAISE EXCEPTION 'Service payment requester mismatch' USING ERRCODE = '42501';
+  END IF;
+  IF v_payment.status = 'PAID' AND EXISTS (
+    SELECT 1 FROM public.service_payment_proofs WHERE request_id = p_request_id AND status = 'VERIFIED'
+  ) THEN
+    RETURN jsonb_build_object('success', true, 'duplicate', true, 'status', 'PAID', 'request_id', p_request_id);
+  END IF;
+  IF v_payment.status = 'PAID_REVIEW'
+     AND v_payment.reference_no IS NOT DISTINCT FROM p_reference_no
+     AND v_payment.paid_amount IS NOT DISTINCT FROM p_paid_amount
+     AND EXISTS (
+       SELECT 1 FROM public.service_payment_reconciliation_cases c WHERE c.payment_id = v_payment.id
+     ) THEN
+    RETURN jsonb_build_object('success', true, 'duplicate', true, 'status', 'PAID_REVIEW', 'request_id', p_request_id);
+  END IF;
+  IF v_payment.status = 'CANCELLED' THEN
+    INSERT INTO public.service_payment_reconciliation_cases (payment_id, request_id, requester_id, amount, reason, note)
+    VALUES (v_payment.id, p_request_id, v_request.requester_id, v_payment.amount,
+      'SETTLEMENT_AFTER_REQUEST_CANCELLED',
+      'Pembayaran diterima setelah request dibatalkan; refund wajib diproses.')
+    ON CONFLICT (payment_id) DO UPDATE SET updated_at = now();
+    UPDATE public.service_qris_mpm_payments SET reference_no = p_reference_no, paid_amount = p_paid_amount,
+      status = 'PAID_REVIEW', paid_at = v_paid_at, provider_response_code = '00',
+      error_code = 'PAID_AFTER_CANCEL_REFUND_REQUIRED', updated_at = now()
+    WHERE id = v_payment.id;
+    PERFORM public.service_record_ledger(p_request_id, 'QRIS_PAID_AFTER_CANCEL_REFUND_REQUIRED', NULL, v_payment.amount, p_reference_no,
+      jsonb_build_object('payment_id', v_payment.id, 'reconciliation_required', true));
+    RETURN jsonb_build_object('success', true, 'status', 'PAID_REVIEW', 'refund_required', true, 'request_id', p_request_id);
+  END IF;
+  IF v_payment.status NOT IN ('PENDING', 'CREATING') THEN
+    RAISE EXCEPTION 'Service QRIS payment is not eligible for settlement' USING ERRCODE = '22023';
+  END IF;
+  v_reference_key := 'GDC-' || upper(regexp_replace(trim(p_reference_no), '\s+', '', 'g'));
+  IF length(v_reference_key) > 200 THEN RAISE EXCEPTION 'Service QRIS reference is too long' USING ERRCODE = '22023'; END IF;
+  IF p_currency IS DISTINCT FROM 'IDR' OR v_payment.currency IS DISTINCT FROM p_currency
+     OR p_paid_amount IS NULL OR p_paid_amount <= 0 OR p_paid_amount IS DISTINCT FROM v_payment.amount
+     OR v_paid_at > now() + interval '5 minutes' OR v_request.status <> 'WAITING_PAYMENT'
+     OR v_request.agreed_price IS DISTINCT FROM v_payment.amount
+     OR v_request.offer_expires_at IS NOT NULL AND v_paid_at > v_request.offer_expires_at
+     OR v_request.payment_due_at IS NOT NULL AND v_paid_at > v_request.payment_due_at
+     OR v_request.payment_due_at IS NOT NULL AND v_request.payment_due_at <= now()
+     OR round(COALESCE(v_request.platform_fee, -1), 2) IS DISTINCT FROM v_payment.platform_fee
+     OR round(COALESCE(v_request.transfer_fee, -1), 2) IS DISTINCT FROM v_payment.transfer_fee
+     OR round(COALESCE(v_request.provider_payout, -1), 2) IS DISTINCT FROM v_payment.provider_payout
+     OR v_payment.amount <> round(v_payment.platform_fee + v_payment.transfer_fee + v_payment.provider_payout, 2)
+     OR EXISTS (SELECT 1 FROM public.service_payment_proofs WHERE request_id = p_request_id AND status IN ('PENDING', 'VERIFIED')) THEN
+    UPDATE public.service_qris_mpm_payments SET reference_no = p_reference_no, paid_amount = p_paid_amount,
+      status = 'PAID_REVIEW', paid_at = v_paid_at, provider_response_code = '00',
+      error_code = 'PAID_BUT_REQUEST_REQUIRES_REVIEW', updated_at = now() WHERE id = v_payment.id;
+    INSERT INTO public.service_payment_reconciliation_cases (payment_id, request_id, requester_id, amount, reason, note)
+    VALUES (v_payment.id, p_request_id, v_request.requester_id, v_payment.amount,
+      'SETTLEMENT_REQUIRES_REVIEW',
+      'Provider mengonfirmasi settlement, tetapi pemeriksaan request/payment tidak lolos; rekonsiliasi manual diperlukan.')
+    ON CONFLICT (payment_id) DO UPDATE SET updated_at = now();
+    PERFORM public.service_record_ledger(p_request_id, 'QRIS_PAID_REQUIRES_REVIEW', NULL, v_payment.amount, p_reference_no,
+      jsonb_build_object('payment_id', v_payment.id, 'platform_fee', v_payment.platform_fee, 'provider_payout', v_payment.provider_payout));
+    RETURN jsonb_build_object('success', true, 'status', 'PAID_REVIEW', 'request_id', p_request_id);
+  END IF;
+  INSERT INTO public.service_payment_proofs (request_id, uploaded_by, amount, transfer_reference, normalized_transfer_reference,
+    payment_reference, proof_url, proof_path, status, admin_note)
+  VALUES (p_request_id, v_request.requester_id, v_payment.amount, 'GDC QRIS: ' || p_reference_no, v_reference_key,
+    encode(gen_random_bytes(12), 'hex'), NULL, NULL, 'PENDING', 'Pembayaran QRIS GDC menunggu konfirmasi settlement.') RETURNING * INTO v_proof;
+  UPDATE public.service_payment_proofs SET status = 'VERIFIED', admin_note = 'Pembayaran QRIS GDC tervalidasi otomatis.', verified_at = v_paid_at WHERE id = v_proof.id;
+  UPDATE public.service_requests SET status = 'APPROVED_TO_START', updated_at = now() WHERE id = p_request_id;
+  UPDATE public.service_qris_mpm_payments SET reference_no = p_reference_no, paid_amount = p_paid_amount,
+    status = 'PAID', paid_at = v_paid_at, provider_response_code = '00', error_code = NULL, updated_at = now()
+  WHERE id = v_payment.id AND status IN ('PENDING','CREATING');
+  PERFORM public.service_record_ledger(p_request_id, 'QRIS_SERVICE_PAYMENT_SETTLED', NULL, v_payment.amount, p_reference_no,
+    jsonb_build_object('payment_id', v_payment.id, 'proof_id', v_proof.id, 'platform_fee', v_payment.platform_fee,
+      'transfer_fee', v_payment.transfer_fee, 'provider_payout', v_payment.provider_payout));
+  RETURN jsonb_build_object('success', true, 'status', 'PAID', 'request_id', p_request_id, 'proof_id', v_proof.id);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.settle_service_qris_mpm_payment(uuid,uuid,text,uuid,text,numeric,timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.settle_service_qris_mpm_payment(uuid,uuid,text,uuid,text,numeric,timestamptz) TO service_role;
+NOTIFY pgrst, 'reload schema';

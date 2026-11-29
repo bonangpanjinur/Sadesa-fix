@@ -6,512 +6,280 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Check, X, Eye, Loader2, Wallet, Building, RefreshCw } from 'lucide-react';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
-interface WithdrawalRequest {
+type PayoutStatus = 'PENDING' | 'APPROVED' | 'PROCESSING' | 'PAID' | 'REJECTED' | 'CANCELLED' | 'FAILED';
+type PayoutAction = 'APPROVE' | 'PROCESS' | 'REJECT' | 'CANCEL' | 'FAIL';
+type Filter = 'all' | PayoutStatus;
+
+interface PayoutWithdrawal {
   id: string;
+  owner_type: string;
   merchant_id: string;
-  amount: number;
-  bank_name: string;
-  account_number: string;
-  account_holder: string;
-  status: string;
-  admin_notes: string | null;
+  principal_amount_rupiah: number;
+  fee_amount_rupiah: number;
+  transfer_amount_rupiah: number;
+  status: PayoutStatus;
+  destination_type: string;
+  destination_provider: string;
+  destination_account: string;
+  destination_name: string;
+  admin_note: string | null;
+  transfer_reference: string | null;
+  proof_path: string | null;
   created_at: string;
-  processed_at: string | null;
-  merchant: {
-    name: string;
-    phone: string | null;
-    available_balance: number | null;
-  } | null;
+  updated_at: string;
+  paid_at: string | null;
+  merchant: { name: string; phone: string | null } | null;
+}
+
+interface PayoutWithdrawalEvent {
+  id: string;
+  from_status: string | null;
+  to_status: string;
+  note: string | null;
+  transfer_reference: string | null;
+  proof_path: string | null;
+  actor_id: string | null;
+  created_at: string;
+}
+
+const STATUS_LABELS: Record<PayoutStatus, string> = {
+  PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', PAID: 'Dibayar',
+  REJECTED: 'Ditolak', CANCELLED: 'Dibatalkan', FAILED: 'Gagal / review',
+};
+
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', minimumFractionDigits: 0 }).format(amount);
+}
+
+function maskDestination(account: string) {
+  const value = account.trim();
+  return value.length <= 4 ? value : `•••• ${value.slice(-4)}`;
+}
+
+function getStatusBadge(status: PayoutStatus) {
+  if (status === 'PAID') return <Badge variant="success">{STATUS_LABELS[status]}</Badge>;
+  if (status === 'REJECTED' || status === 'CANCELLED') return <Badge variant="destructive">{STATUS_LABELS[status]}</Badge>;
+  if (status === 'PENDING' || status === 'FAILED') return <Badge variant="pending">{STATUS_LABELS[status]}</Badge>;
+  return <Badge variant="info">{STATUS_LABELS[status]}</Badge>;
 }
 
 export default function AdminWithdrawalsPage() {
   const { toast } = useToast();
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRequest[]>([]);
+  const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
   const [loading, setLoading] = useState(true);
-  const [filter, setFilter] = useState<'all' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'COMPLETED'>('all');
+  const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
-  const [selectedWithdrawal, setSelectedWithdrawal] = useState<WithdrawalRequest | null>(null);
+  const [selectedWithdrawal, setSelectedWithdrawal] = useState<PayoutWithdrawal | null>(null);
+  const [dialogAction, setDialogAction] = useState<PayoutAction | null>(null);
   const [showDetailDialog, setShowDetailDialog] = useState(false);
-  const [showApproveDialog, setShowApproveDialog] = useState(false);
-  const [showRejectDialog, setShowRejectDialog] = useState(false);
-  const [adminNotes, setAdminNotes] = useState('');
+  const [withdrawalEvents, setWithdrawalEvents] = useState<PayoutWithdrawalEvent[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
+  const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchWithdrawals = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
     try {
-      let query = supabase
-        .from('withdrawal_requests')
-        .select(`
-          *,
-          merchant:merchants(name, phone, available_balance)
-        `)
-        .order('created_at', { ascending: false });
-
-      if (filter !== 'all') {
-        query = query.eq('status', filter);
-      }
-
+      let query = supabase.from('payout_withdrawals').select(`
+        id,owner_type,merchant_id,principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,status,
+        destination_type,destination_provider,destination_account,destination_name,admin_note,transfer_reference,
+        proof_path,created_at,updated_at,paid_at,merchant:merchants(name,phone)
+      `).order('created_at', { ascending: false });
+      if (filter !== 'all') query = query.eq('status', filter);
       const { data, error } = await query;
-
       if (error) throw error;
-
-      setWithdrawals((data || []).map(w => ({
-        ...w,
-        merchant: w.merchant as WithdrawalRequest['merchant'],
-      })));
+      setWithdrawals((data ?? []).map((row) => ({ ...row, merchant: row.merchant as unknown as PayoutWithdrawal['merchant'] })) as PayoutWithdrawal[]);
     } catch (error) {
-      console.error('Error fetching withdrawals:', error);
-      setErrorMessage('Gagal memuat data penarikan. Periksa koneksi dan permission database, lalu coba lagi.');
-      toast({
-        title: 'Error',
-        description: 'Gagal memuat data penarikan',
-        variant: 'destructive',
-      });
+      console.error('Error fetching payout withdrawals:', error);
+      setErrorMessage('Gagal memuat antrean payout. Periksa koneksi dan permission database, lalu coba lagi.');
+      toast({ title: 'Error', description: 'Gagal memuat antrean payout', variant: 'destructive' });
     } finally {
       setLoading(false);
     }
   }, [filter, toast]);
 
-  useEffect(() => {
-    void fetchWithdrawals();
-  }, [fetchWithdrawals]);
+  useEffect(() => { void fetchWithdrawals(); }, [fetchWithdrawals]);
 
-  const handleApprove = async () => {
-    if (!selectedWithdrawal) return;
+  const runAction = async () => {
+    if (!selectedWithdrawal || !dialogAction) return;
+    if (dialogAction === 'REJECT' && !adminNote.trim()) return;
     setProcessing(true);
-
     try {
-      const { error } = await supabase.rpc('process_merchant_withdrawal', {
+      const { error } = await supabase.rpc('process_payout_withdrawal', {
         p_withdrawal_id: selectedWithdrawal.id,
-        p_action: 'APPROVE',
-        p_admin_notes: adminNotes || null,
+        p_action: dialogAction,
+        p_note: adminNote.trim() || null,
+        p_transfer_reference: null,
+        p_proof_path: null,
       });
       if (error) throw error;
-
-      toast({
-        title: 'Berhasil',
-        description: 'Penarikan disetujui',
-      });
-
-      setShowApproveDialog(false);
-      setAdminNotes('');
+      toast({ title: 'Berhasil', description: `Payout ${STATUS_LABELS[selectedWithdrawal.status]} diproses ke status baru.` });
+      closeActionDialog();
+      if (dialogAction === 'PROCESS') {
+        await submitToGdc({ ...selectedWithdrawal, status: 'PROCESSING' });
+      }
       await fetchWithdrawals();
     } catch (error) {
-      console.error('Error approving withdrawal:', error);
-      toast({
-        title: 'Error',
-        description: 'Gagal menyetujui penarikan',
-        variant: 'destructive',
-      });
+      console.error('Error processing payout withdrawal:', error);
+      toast({ title: 'Error', description: error instanceof Error ? error.message : 'Gagal memproses payout', variant: 'destructive' });
     } finally {
       setProcessing(false);
     }
   };
 
-  const handleReject = async () => {
-    if (!selectedWithdrawal || !adminNotes.trim()) return;
-    setProcessing(true);
+  const openActionDialog = (withdrawal: PayoutWithdrawal, action: PayoutAction) => {
+    setSelectedWithdrawal(withdrawal);
+    setDialogAction(action);
+    setAdminNote('');
+  };
 
+  const openWithdrawalDetail = async (withdrawal: PayoutWithdrawal) => {
+    setSelectedWithdrawal(withdrawal);
+    setWithdrawalEvents([]);
+    setEventsError(null);
+    setEventsLoading(true);
+    setShowDetailDialog(true);
     try {
-      const { error } = await supabase.rpc('process_merchant_withdrawal', {
-        p_withdrawal_id: selectedWithdrawal.id,
-        p_action: 'REJECT',
-        p_admin_notes: adminNotes,
-      });
+      const { data, error } = await supabase
+        .from('payout_withdrawal_events')
+        .select('id,from_status,to_status,note,transfer_reference,proof_path,actor_id,created_at')
+        .eq('withdrawal_id', withdrawal.id)
+        .order('created_at', { ascending: true });
       if (error) throw error;
-
-      toast({
-        title: 'Berhasil',
-        description: 'Penarikan ditolak',
-      });
-
-      setShowRejectDialog(false);
-      setAdminNotes('');
-      await fetchWithdrawals();
-    } catch (error) {
-      console.error('Error rejecting withdrawal:', error);
-      toast({
-        title: 'Error',
-        description: 'Gagal menolak penarikan',
-        variant: 'destructive',
-      });
+      setWithdrawalEvents((data || []) as unknown as PayoutWithdrawalEvent[]);
+    } catch {
+      setEventsError('Riwayat perubahan status gagal dimuat. Informasi status saat ini tetap tersedia di atas.');
     } finally {
-      setProcessing(false);
+      setEventsLoading(false);
     }
   };
 
-  const handleComplete = async (withdrawal: WithdrawalRequest) => {
+  const closeActionDialog = () => {
+    setDialogAction(null);
+    setAdminNote('');
+  };
+
+  const invokeGdcPayout = async (action: 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
+    const { data, error } = await supabase.functions.invoke<{
+      status?: string;
+      message?: string;
+      error?: string;
+      provider_reference_no?: string | null;
+    }>('gdc-payout', { body: { action, withdrawal_id: withdrawal.id } });
+    if (error) throw error;
+    if (data?.status === 'NEEDS_REVIEW') {
+      throw new Error(data.message || data.error || 'Hasil transfer belum dapat dipastikan. Rekonsiliasi manual diperlukan.');
+    }
+    if (!['SUBMITTED', 'SUCCEEDED', 'PENDING', 'FAILED'].includes(data?.status || '')) {
+      throw new Error(data?.message || data?.error || `GDC ${action} gagal diproses.`);
+    }
+    return data;
+  };
+
+  const submitToGdc = async (withdrawal: PayoutWithdrawal) => {
+    setInquiringId(withdrawal.id);
     try {
-      const { error } = await supabase.rpc('process_merchant_withdrawal', {
-        p_withdrawal_id: withdrawal.id,
-        p_action: 'COMPLETE',
-      });
-      if (error) throw error;
-
-      toast({
-        title: 'Berhasil',
-        description: 'Transfer telah dikonfirmasi',
-      });
-
+      const data = await invokeGdcPayout('submit', withdrawal);
+      toast({ title: 'Transfer dikirim ke GDC', description: data.provider_reference_no ? `Reference: ${data.provider_reference_no}` : 'Status transfer menunggu rekonsiliasi.' });
       await fetchWithdrawals();
     } catch (error) {
-      console.error('Error completing withdrawal:', error);
-      toast({
-        title: 'Error',
-        description: 'Gagal mengkonfirmasi transfer',
-        variant: 'destructive',
-      });
+      toast({ title: 'Transfer belum dikirim', description: error instanceof Error ? error.message : 'Periksa status transfer dan lakukan rekonsiliasi.', variant: 'destructive' });
+    } finally {
+      setInquiringId(null);
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('id-ID', {
-      style: 'currency',
-      currency: 'IDR',
-      minimumFractionDigits: 0,
-    }).format(amount);
-  };
-
-  const getStatusBadge = (status: string) => {
-    switch (status) {
-      case 'PENDING':
-        return <Badge variant="pending">Menunggu</Badge>;
-      case 'APPROVED':
-        return <Badge variant="info">Disetujui</Badge>;
-      case 'COMPLETED':
-        return <Badge variant="success">Selesai</Badge>;
-      case 'REJECTED':
-        return <Badge variant="destructive">Ditolak</Badge>;
-      default:
-        return <Badge variant="secondary">{status}</Badge>;
+  const reconcileWithGdc = async (withdrawal: PayoutWithdrawal) => {
+    setInquiringId(withdrawal.id);
+    try {
+      const data = await invokeGdcPayout('reconcile', withdrawal);
+      toast({ title: data.status === 'SUCCEEDED' ? 'Transfer terkonfirmasi' : 'Rekonsiliasi selesai', description: data.status === 'SUCCEEDED' ? 'Payout ditandai PAID oleh server.' : `Status provider: ${data.status}` });
+      await fetchWithdrawals();
+    } catch (error) {
+      toast({ title: 'Rekonsiliasi belum selesai', description: error instanceof Error ? error.message : 'Status provider belum dapat dikonfirmasi.', variant: 'destructive' });
+    } finally {
+      setInquiringId(null);
     }
   };
 
-  const filteredWithdrawals = withdrawals.filter(w =>
-    w.merchant?.name.toLowerCase().includes(search.toLowerCase()) ||
-    w.account_holder.toLowerCase().includes(search.toLowerCase()) ||
-    w.bank_name.toLowerCase().includes(search.toLowerCase())
-  );
+  const inquireDestination = async (withdrawal: PayoutWithdrawal) => {
+    setInquiringId(withdrawal.id);
+    try {
+      const { data, error } = await supabase.functions.invoke<{
+        status?: string;
+        beneficiary_name?: string;
+        bank_code?: string;
+        bank_name?: string | null;
+        error?: string;
+      }>('gdc-payout', { body: { action: 'inquire', withdrawal_id: withdrawal.id } });
+      if (error) throw error;
+      if (data?.status !== 'INQUIRY_CONFIRMED' || !data.beneficiary_name || !data.bank_code) {
+        throw new Error(data?.error || 'Rekening tujuan belum dapat dikonfirmasi GDC.');
+      }
+      toast({ title: 'Inquiry berhasil', description: `Rekening terdaftar atas nama ${data.beneficiary_name}.` });
+    } catch (error) {
+      toast({ title: 'Inquiry gagal', description: error instanceof Error ? error.message : 'Rekening tujuan belum dapat dikonfirmasi GDC.', variant: 'destructive' });
+    } finally {
+      setInquiringId(null);
+    }
+  };
 
-  const pendingCount = withdrawals.filter(w => w.status === 'PENDING').length;
+  const filteredWithdrawals = withdrawals.filter((withdrawal) => {
+    const needle = search.toLowerCase();
+    return !needle || withdrawal.merchant?.name.toLowerCase().includes(needle) || withdrawal.destination_name.toLowerCase().includes(needle) || withdrawal.destination_provider.toLowerCase().includes(needle) || withdrawal.destination_account.toLowerCase().includes(needle);
+  });
+
+  const pendingCount = withdrawals.filter((withdrawal) => ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED'].includes(withdrawal.status)).length;
+  const dialogTitle = dialogAction === 'APPROVE' ? 'Setujui payout' : dialogAction === 'PROCESS' ? 'Mulai proses transfer GDC' : 'Tolak payout';
 
   return (
-    <AdminLayout
-      title="Manajemen Penarikan"
-      subtitle="Kelola permintaan penarikan saldo merchant"
-    >
-      <Tabs value={filter} onValueChange={(v) => setFilter(v as typeof filter)}>
-        <div className="mb-4 overflow-x-auto">
-          <TabsList>
-            <TabsTrigger value="all">Semua</TabsTrigger>
-            <TabsTrigger value="PENDING" className="gap-2">
-              Menunggu
-              {pendingCount > 0 && <Badge variant="destructive" className="h-5 px-1.5">{pendingCount}</Badge>}
-            </TabsTrigger>
-            <TabsTrigger value="APPROVED">Disetujui</TabsTrigger>
-            <TabsTrigger value="COMPLETED">Selesai</TabsTrigger>
-            <TabsTrigger value="REJECTED">Ditolak</TabsTrigger>
-          </TabsList>
-        </div>
-        <AdminFilterBar
-          search={search}
-          onSearchChange={setSearch}
-          searchPlaceholder="Cari merchant, pemilik rekening, atau bank..."
-          hasFilters={Boolean(search)}
-          onReset={() => setSearch('')}
-          actions={<Button variant="outline" size="sm" onClick={() => void fetchWithdrawals()} disabled={loading} className="gap-2"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /> Segarkan</Button>}
-        />
-
-        <div className="bg-card rounded-xl border border-border overflow-hidden">
-          {loading ? (
-            <AdminStatePanel type="loading" title="Memuat permintaan penarikan" description="Menyiapkan saldo merchant, rekening tujuan, dan status transfer." />
-          ) : errorMessage ? (
-            <AdminStatePanel type="error" description={errorMessage} actionLabel="Coba lagi" onAction={() => void fetchWithdrawals()} />
-          ) : filteredWithdrawals.length === 0 ? (
-            <AdminStatePanel type="empty" title={search ? 'Tidak ada hasil yang cocok' : 'Tidak ada permintaan penarikan'} description={search ? 'Ubah kata kunci pencarian untuk melihat data lain.' : 'Belum ada data penarikan pada status ini.'} />
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Merchant</TableHead>
-                  <TableHead>Jumlah</TableHead>
-                  <TableHead>Bank</TableHead>
-                  <TableHead>Rekening</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Tanggal</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filteredWithdrawals.map((withdrawal) => (
-                  <TableRow key={withdrawal.id}>
-                    <TableCell className="font-medium">
-                      {withdrawal.merchant?.name || 'Unknown'}
-                    </TableCell>
-                    <TableCell className="font-semibold text-primary">
-                      {formatCurrency(withdrawal.amount)}
-                    </TableCell>
-                    <TableCell>{withdrawal.bank_name}</TableCell>
-                    <TableCell>
-                      <div className="text-sm">
-                        <p>{withdrawal.account_number}</p>
-                        <p className="text-muted-foreground text-xs">
-                          {withdrawal.account_holder}
-                        </p>
-                      </div>
-                    </TableCell>
-                    <TableCell>{getStatusBadge(withdrawal.status)}</TableCell>
-                    <TableCell className="text-sm text-muted-foreground">
-                      {format(new Date(withdrawal.created_at), 'dd MMM yyyy', { locale: id })}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex justify-end gap-1">
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            setSelectedWithdrawal(withdrawal);
-                            setShowDetailDialog(true);
-                          }}
-                        >
-                          <Eye className="h-4 w-4" />
-                        </Button>
-                        {withdrawal.status === 'PENDING' && (
-                          <>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="text-success hover:text-success hover:bg-success/10"
-                              onClick={() => {
-                                setSelectedWithdrawal(withdrawal);
-                                setShowApproveDialog(true);
-                              }}
-                            >
-                              <Check className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="text-destructive hover:text-destructive hover:bg-destructive/10"
-                              onClick={() => {
-                                setSelectedWithdrawal(withdrawal);
-                                setShowRejectDialog(true);
-                              }}
-                            >
-                              <X className="h-4 w-4" />
-                            </Button>
-                          </>
-                        )}
-                        {withdrawal.status === 'APPROVED' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="text-success"
-                            onClick={() => handleComplete(withdrawal)}
-                          >
-                            Konfirmasi Transfer
-                          </Button>
-                        )}
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+    <AdminLayout title="Manajemen Payout" subtitle="Kelola antrean payout merchant dari payout_ledger dan payout_withdrawals">
+      <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
+        <div className="mb-4 overflow-x-auto"><TabsList>
+          <TabsTrigger value="all">Semua</TabsTrigger>
+          <TabsTrigger value="PENDING" className="gap-2">Menunggu{pendingCount > 0 && <Badge variant="destructive" className="h-5 px-1.5">{pendingCount}</Badge>}</TabsTrigger>
+          <TabsTrigger value="APPROVED">Disetujui</TabsTrigger>
+          <TabsTrigger value="PROCESSING">Diproses</TabsTrigger>
+          <TabsTrigger value="PAID">Dibayar</TabsTrigger>
+          <TabsTrigger value="FAILED">Review</TabsTrigger>
+          <TabsTrigger value="REJECTED">Ditolak</TabsTrigger>
+        </TabsList></div>
+        <AdminFilterBar search={search} onSearchChange={setSearch} searchPlaceholder="Cari merchant, pemilik, provider, atau rekening..." hasFilters={Boolean(search)} onReset={() => setSearch('')} actions={<Button variant="outline" size="sm" onClick={() => void fetchWithdrawals()} disabled={loading} className="gap-2"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />Segarkan</Button>} />
+        <div className="overflow-hidden rounded-xl border border-border bg-card">
+          {loading ? <AdminStatePanel type="loading" title="Memuat antrean payout" description="Menyiapkan ledger, tujuan payout, dan status transfer." /> : errorMessage ? <AdminStatePanel type="error" description={errorMessage} actionLabel="Coba lagi" onAction={() => void fetchWithdrawals()} /> : filteredWithdrawals.length === 0 ? <AdminStatePanel type="empty" title={search ? 'Tidak ada hasil yang cocok' : 'Tidak ada payout'} description={search ? 'Ubah kata kunci pencarian.' : 'Belum ada data pada status ini.'} /> : <Table>
+            <TableHeader><TableRow><TableHead>Merchant</TableHead><TableHead>Pokok / Transfer</TableHead><TableHead>Tujuan</TableHead><TableHead>Status</TableHead><TableHead>Tanggal</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
+            <TableBody>{filteredWithdrawals.map((withdrawal) => <TableRow key={withdrawal.id}>
+              <TableCell className="font-medium">{withdrawal.merchant?.name || 'Unknown'}<p className="text-xs text-muted-foreground">{withdrawal.merchant?.phone}</p></TableCell>
+              <TableCell><p className="font-semibold text-primary">{formatCurrency(Number(withdrawal.principal_amount_rupiah))}</p><p className="text-xs text-muted-foreground">Transfer {formatCurrency(Number(withdrawal.transfer_amount_rupiah))}</p></TableCell>
+              <TableCell><p>{withdrawal.destination_provider}</p><p className="text-xs text-muted-foreground">{maskDestination(withdrawal.destination_account)} · {withdrawal.destination_name}</p></TableCell>
+              <TableCell>{getStatusBadge(withdrawal.status)}</TableCell>
+              <TableCell className="text-sm text-muted-foreground">{format(new Date(withdrawal.created_at), 'dd MMM yyyy', { locale: id })}</TableCell>
+              <TableCell><div className="flex justify-end gap-1">
+                <Button variant="ghost" size="icon" onClick={() => void openWithdrawalDetail(withdrawal)} aria-label="Lihat detail"><Eye className="h-4 w-4" /></Button>
+                {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
+                {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
+                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
+                {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
+              </div></TableCell>
+            </TableRow>)}</TableBody>
+          </Table>}
         </div>
       </Tabs>
 
-      {/* Detail Dialog */}
-      <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Detail Penarikan</DialogTitle>
-          </DialogHeader>
-          {selectedWithdrawal && (
-            <div className="space-y-4">
-              <div className="bg-muted/50 rounded-lg p-4 space-y-3">
-                <div className="flex items-center gap-3">
-                  <Building className="h-8 w-8 text-muted-foreground" />
-                  <div>
-                    <p className="font-semibold">{selectedWithdrawal.merchant?.name}</p>
-                    <p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone}</p>
-                  </div>
-                </div>
-              </div>
+      <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}><DialogContent><DialogHeader><DialogTitle>Detail payout</DialogTitle></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg bg-muted/50 p-4"><div className="flex items-center gap-3"><Building className="h-8 w-8 text-muted-foreground" /><div><p className="font-semibold">{selectedWithdrawal.merchant?.name}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone}</p></div></div></div><div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Pokok</p><p className="text-lg font-bold text-primary">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Transfer bersih</p><p className="font-bold">{formatCurrency(Number(selectedWithdrawal.transfer_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Status</p><div className="mt-1">{getStatusBadge(selectedWithdrawal.status)}</div></div><div><p className="text-muted-foreground">Tujuan</p><p className="font-medium">{selectedWithdrawal.destination_provider}</p></div><div><p className="text-muted-foreground">Rekening / HP</p><p className="font-medium">{maskDestination(selectedWithdrawal.destination_account)}</p></div><div><p className="text-muted-foreground">Atas nama</p><p className="font-medium">{selectedWithdrawal.destination_name}</p></div><div className="col-span-2"><p className="text-muted-foreground">Diajukan</p><p className="font-medium">{format(new Date(selectedWithdrawal.created_at), 'dd MMMM yyyy, HH:mm', { locale: id })}</p></div></div>{selectedWithdrawal.transfer_reference && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Reference transfer</p><p className="font-medium">{selectedWithdrawal.transfer_reference}</p></div>}{selectedWithdrawal.admin_note && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Catatan admin saat ini</p><p>{selectedWithdrawal.admin_note}</p></div>}<section className="border-t pt-4"><h3 className="mb-3 font-semibold">Timeline pencatatan status</h3>{eventsLoading ? <p className="text-sm text-muted-foreground">Memuat riwayat perubahan…</p> : eventsError ? <p role="alert" className="text-sm text-destructive">{eventsError}</p> : withdrawalEvents.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada riwayat transisi yang tersimpan.</p> : <ol className="space-y-3">{withdrawalEvents.map((event) => <li key={event.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{event.from_status ? `${STATUS_LABELS[event.from_status as PayoutStatus] || event.from_status} → ` : ''}{STATUS_LABELS[event.to_status as PayoutStatus] || event.to_status}</p><time className="text-xs text-muted-foreground">{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}</time></div>{event.actor_id && <p className="mt-1 text-xs text-muted-foreground">Aktor: {event.actor_id}</p>}{event.note && <p className="mt-2 whitespace-pre-wrap">Catatan: {event.note}</p>}{event.transfer_reference && <p className="mt-1 break-all text-xs">Reference transfer: {event.transfer_reference}</p>}{event.proof_path && <p className="mt-1 break-all text-xs text-muted-foreground">Referensi bukti: {event.proof_path}</p>}</li>)}</ol>}</section></div>}</DialogContent></Dialog>
 
-              <div className="grid grid-cols-2 gap-4 text-sm">
-                <div>
-                  <p className="text-muted-foreground">Jumlah Penarikan</p>
-                  <p className="font-bold text-lg text-primary">
-                    {formatCurrency(selectedWithdrawal.amount)}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Status</p>
-                  <div className="mt-1">{getStatusBadge(selectedWithdrawal.status)}</div>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Bank</p>
-                  <p className="font-medium">{selectedWithdrawal.bank_name}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">No. Rekening</p>
-                  <p className="font-medium">{selectedWithdrawal.account_number}</p>
-                </div>
-                <div className="col-span-2">
-                  <p className="text-muted-foreground">Atas Nama</p>
-                  <p className="font-medium">{selectedWithdrawal.account_holder}</p>
-                </div>
-                <div>
-                  <p className="text-muted-foreground">Tanggal Pengajuan</p>
-                  <p className="font-medium">
-                    {format(new Date(selectedWithdrawal.created_at), 'dd MMMM yyyy, HH:mm', { locale: id })}
-                  </p>
-                </div>
-                {selectedWithdrawal.processed_at && (
-                  <div>
-                    <p className="text-muted-foreground">Tanggal Diproses</p>
-                    <p className="font-medium">
-                      {format(new Date(selectedWithdrawal.processed_at), 'dd MMMM yyyy, HH:mm', { locale: id })}
-                    </p>
-                  </div>
-                )}
-              </div>
-
-              {selectedWithdrawal.admin_notes && (
-                <div className="bg-muted/50 rounded-lg p-3">
-                  <p className="text-sm text-muted-foreground mb-1">Catatan Admin:</p>
-                  <p className="text-sm">{selectedWithdrawal.admin_notes}</p>
-                </div>
-              )}
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-
-      {/* Approve Dialog */}
-      <Dialog open={showApproveDialog} onOpenChange={setShowApproveDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Setujui Penarikan</DialogTitle>
-            <DialogDescription>
-              Pastikan Anda sudah memverifikasi data rekening sebelum menyetujui.
-            </DialogDescription>
-          </DialogHeader>
-          {selectedWithdrawal && (
-            <div className="space-y-4">
-              <div className="bg-success/10 border border-success/30 rounded-lg p-4">
-                <p className="font-semibold text-success">
-                  {formatCurrency(selectedWithdrawal.amount)}
-                </p>
-                <p className="text-sm text-success/80">
-                  {selectedWithdrawal.bank_name} - {selectedWithdrawal.account_number}
-                </p>
-                <p className="text-sm text-success/80">
-                  a.n. {selectedWithdrawal.account_holder}
-                </p>
-              </div>
-              <div>
-                <label className="text-sm font-medium">Catatan (Opsional)</label>
-                <Textarea
-                  value={adminNotes}
-                  onChange={(e) => setAdminNotes(e.target.value)}
-                  placeholder="Catatan untuk merchant..."
-                  className="mt-1"
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowApproveDialog(false)}>
-              Batal
-            </Button>
-            <Button onClick={handleApprove} disabled={processing}>
-              {processing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Setujui Penarikan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Reject Dialog */}
-      <Dialog open={showRejectDialog} onOpenChange={setShowRejectDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Tolak Penarikan</DialogTitle>
-            <DialogDescription>
-              Saldo akan dikembalikan ke akun merchant.
-            </DialogDescription>
-          </DialogHeader>
-          {selectedWithdrawal && (
-            <div className="space-y-4">
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4">
-                <p className="font-semibold text-destructive">
-                  {formatCurrency(selectedWithdrawal.amount)}
-                </p>
-                <p className="text-sm text-destructive/80">
-                  {selectedWithdrawal.merchant?.name}
-                </p>
-              </div>
-              <div>
-                <label className="text-sm font-medium">Alasan Penolakan *</label>
-                <Textarea
-                  value={adminNotes}
-                  onChange={(e) => setAdminNotes(e.target.value)}
-                  placeholder="Jelaskan alasan penolakan..."
-                  className="mt-1"
-                  required
-                />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowRejectDialog(false)}>
-              Batal
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={handleReject}
-              disabled={processing || !adminNotes.trim()}
-            >
-              {processing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Tolak Penarikan
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}><DialogContent><DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Server akan melakukan inquiry rekening lalu mengirim satu attempt transfer ke GDC. Status PAID hanya ditetapkan oleh rekonsiliasi provider.' : 'Pastikan tindakan ini sesuai hasil verifikasi Finance.'}</DialogDescription></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {maskDestination(selectedWithdrawal.destination_account)}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">Catatan {dialogAction === 'REJECT' ? '*' : '(opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={1000} /></div></div>}<DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim())}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter></DialogContent></Dialog>
     </AdminLayout>
   );
 }

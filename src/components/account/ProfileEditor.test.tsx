@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ProfileEditor } from './ProfileEditor';
 
-vi.mock('@/components/AddressSelector', () => ({
+vi.mock('@/components/common/AddressSelector', () => ({
   AddressSelector: () => null,
   formatFullAddress: () => '',
   createEmptyAddressData: () => ({

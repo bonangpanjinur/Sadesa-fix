@@ -47,7 +47,7 @@ function WalletPanel({ ownerType, ownerId, ownerName, loading: guardLoading }: {
   const [proof, setProof] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [payingAutomatically, setPayingAutomatically] = useState(false);
-  const title = ownerType === 'MERCHANT' ? 'Saldo' : 'Saldo Komisi Ojek';
+  const title = ownerType === 'MERCHANT' ? 'Commission Wallet' : 'Commission Wallet Ojek';
   const queryKey = ['commission-wallet-account', ownerType, ownerId, ledgerFrom, ledgerTo, ledgerPage, ledgerCursor?.created_at ?? null, ledgerCursor?.id ?? null];
   const { data, isLoading, error, refetch } = useQuery<WalletData>({
     queryKey,
@@ -236,6 +236,7 @@ function WalletPanel({ ownerType, ownerId, ownerName, loading: guardLoading }: {
           <CardHeader className="pb-2"><CardDescription>Saldo tersedia</CardDescription><CardTitle className="flex items-center gap-2 text-3xl"><Wallet className="h-7 w-7 text-primary" />{isLoading || guardLoading ? 'Memuat…' : formatPrice(data?.wallet?.balance_rupiah ?? 0)}</CardTitle></CardHeader>
           <CardContent className="space-y-2 text-sm text-muted-foreground">
             <p>{ownerName ? `Akun: ${ownerName}` : title}</p>
+            <p>Wallet komisi ini terpisah dari Payout Earnings merchant.</p>
             <p>Tagihan komisi tertunggak: <strong className={Number(data?.wallet?.debt_rupiah ?? 0) > 0 ? 'text-destructive' : 'text-foreground'}>{formatPrice(data?.wallet?.debt_rupiah ?? 0)}</strong></p>
             <p>Tarif saat ini: {data?.fee?.is_enabled ? `${data.fee.fee_percent}%` : 'belum aktif'}</p>
             {ownerType === 'COURIER' && <p>Potongan pengiriman barang: {data?.fee?.charge_courier_delivery ? 'aktif' : 'nonaktif'}</p>}

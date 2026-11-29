@@ -13,7 +13,8 @@ export function validateUploadFile(
   const extension = file.name.includes('.') ? file.name.split('.').pop()?.toLowerCase() ?? '' : '';
 
   if (file.size <= 0 || file.size > maxBytes) {
-    return { valid: false, error: 'Ukuran file tidak valid atau melebihi batas 5MB' };
+    const maxMb = Math.round((maxBytes / (1024 * 1024)) * 10) / 10;
+    return { valid: false, error: `Ukuran file tidak valid atau melebihi batas ${maxMb}MB` };
   }
   if (!allowedTypes.has(file.type) || !SAFE_EXTENSIONS.has(extension)) {
     return { valid: false, error: options.documents ? 'Format harus JPG, PNG, WebP, atau PDF' : 'Format harus JPG, PNG, atau WebP' };

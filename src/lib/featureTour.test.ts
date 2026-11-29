@@ -29,8 +29,8 @@ describe('feature tour targeting and progress', () => {
     expect(getFeatureTourRole(['verifikator', 'buyer'], '/')).toBeNull();
   });
 
-  it('keeps subscription journeys separated after retiring the merchant quota page', () => {
-    expect(getFeatureTourRole(['merchant'], '/merchant/wallet')).toBe('merchant');
+  it('keeps subscription journeys separated after retiring the merchant wallet page', () => {
+    expect(getFeatureTourRole(['merchant'], '/merchant/wallet')).toBeNull();
     expect(getFeatureTourRole(['merchant'], '/merchant/subscription')).toBeNull();
     expect(getFeatureTourRole(['buyer'], '/langganan')).toBe('buyer');
   });

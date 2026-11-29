@@ -15,7 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
-import { AddressSelector, AddressData, createEmptyAddressData } from '@/components/AddressSelector';
+import { AddressSelector, AddressData, createEmptyAddressData } from '@/components/common/AddressSelector';
 
 const villageSchema = z.object({
   name: z.string().min(3, 'Nama desa minimal 3 karakter').max(100),

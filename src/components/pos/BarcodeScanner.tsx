@@ -10,9 +10,11 @@ interface BarcodeScannerProps {
   open: boolean;
   onClose: () => void;
   onDetect: (barcode: string) => void;
+  title?: string;
+  hint?: string;
 }
 
-export function BarcodeScanner({ open, onClose, onDetect }: BarcodeScannerProps) {
+export function BarcodeScanner({ open, onClose, onDetect, title = 'Scan Barcode Produk', hint = 'Arahkan kamera ke barcode. Produk akan otomatis ditambahkan ke keranjang.' }: BarcodeScannerProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<{ stop: () => void } | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -100,7 +102,7 @@ export function BarcodeScanner({ open, onClose, onDetect }: BarcodeScannerProps)
         <DialogHeader className="p-4 pb-0">
           <DialogTitle className="flex items-center gap-2">
             <Barcode className="h-5 w-5 text-emerald-600" />
-            Scan Barcode Produk
+            {title}
           </DialogTitle>
         </DialogHeader>
 
@@ -172,7 +174,7 @@ export function BarcodeScanner({ open, onClose, onDetect }: BarcodeScannerProps)
           )}
 
           <p className="text-xs text-center text-muted-foreground">
-            Arahkan kamera ke barcode. Produk akan otomatis ditambahkan ke keranjang.
+            {hint}
           </p>
 
           <Button variant="outline" className="w-full h-9" onClick={handleClose}>

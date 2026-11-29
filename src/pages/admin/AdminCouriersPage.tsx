@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bike, Check, X, MoreHorizontal, Edit, Trash2, RefreshCw, UserCheck, Eye } from 'lucide-react';
+import { Bike, Check, X, MoreHorizontal, Edit, Trash2, RefreshCw, UserCheck, Eye, QrCode, Loader2 } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -18,6 +20,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { approveCourier, rejectCourier } from '@/lib/adminApi';
 import { createCourierDocumentSignedUrl } from '@/lib/courierDocuments';
+import { isCourierOnline } from '@/lib/courierPresence';
 
 interface CourierRow {
   id: string;
@@ -53,6 +56,7 @@ export default function AdminCouriersPage() {
   const [selectedCourier, setSelectedCourier] = useState<CourierRow | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [qrisDialogOpen, setQrisDialogOpen] = useState(false);
 
   const fetchCouriersData = async (): Promise<CourierRow[]> => {
     const { data, error } = await supabase
@@ -82,6 +86,7 @@ export default function AdminCouriersPage() {
     queryKey: ['admin-couriers-list'],
     queryFn: fetchCouriersData,
     staleTime: 30_000,
+    refetchInterval: 30_000,
   });
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['admin-couriers-list'] });
@@ -134,10 +139,10 @@ export default function AdminCouriersPage() {
     }
   };
 
-  const getStatusBadge = (regStatus: string, status: string, isAvailable: boolean) => {
+  const getStatusBadge = (regStatus: string, status: string, isAvailable: boolean, lastLocationUpdate: string | null) => {
     if (regStatus === 'PENDING') return <Badge variant="secondary" className="bg-amber-100 text-amber-700 hover:bg-amber-100 border-amber-200">Menunggu</Badge>;
     if (regStatus === 'REJECTED') return <Badge variant="destructive">Ditolak</Badge>;
-    if (status === 'ACTIVE' && isAvailable) return <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-emerald-200">Online</Badge>;
+    if (status === 'ACTIVE' && isCourierOnline(isAvailable, lastLocationUpdate)) return <Badge className="bg-emerald-100 text-emerald-700 hover:bg-emerald-100 border-emerald-200">Online</Badge>;
     if (status === 'ACTIVE') return <Badge variant="outline" className="text-muted-foreground">Offline</Badge>;
     return <Badge variant="outline" className="bg-slate-100 text-slate-500">Nonaktif</Badge>;
   };
@@ -209,7 +214,7 @@ export default function AdminCouriersPage() {
     {
       key: 'status',
       header: 'Status',
-      render: (item: CourierRow) => getStatusBadge(item.registration_status, item.status, item.is_available),
+      render: (item: CourierRow) => getStatusBadge(item.registration_status, item.status, item.is_available, item.last_location_update),
     },
     {
       key: 'last_active',
@@ -238,6 +243,9 @@ export default function AdminCouriersPage() {
             </DropdownMenuItem>
             <DropdownMenuItem onClick={() => { setSelectedCourier(item); setDocumentsOpen(true); }}>
               <Eye className="h-4 w-4 mr-2 text-primary" />Lihat Dokumen
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { setSelectedCourier(item); setQrisDialogOpen(true); }}>
+              <QrCode className="h-4 w-4 mr-2 text-emerald-600" />Konfigurasi QRIS
             </DropdownMenuItem>
             {item.registration_status === 'PENDING' && (
               <>
@@ -297,7 +305,7 @@ export default function AdminCouriersPage() {
           <div className="flex flex-col">
             <h2 className="text-lg font-bold">Daftar Ojek</h2>
             <span className="text-muted-foreground text-xs">
-              {couriers.length} ojek terdaftar • {couriers.filter(c => c.is_available).length} online
+              {couriers.length} ojek terdaftar • {couriers.filter(c => isCourierOnline(c.is_available, c.last_location_update)).length} online
             </span>
           </div>
         </div>
@@ -333,6 +341,7 @@ export default function AdminCouriersPage() {
         open={documentsOpen}
         onOpenChange={setDocumentsOpen}
       />
+      <AdminCourierQrisDialog courier={selectedCourier} open={qrisDialogOpen} onOpenChange={setQrisDialogOpen} onSuccess={fetchCouriers} />
     </AdminLayout>
   );
 }
@@ -382,6 +391,83 @@ function AdminCourierDocumentsDialog({
             ))}
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+
+function AdminCourierQrisDialog({
+  courier,
+  open,
+  onOpenChange,
+  onSuccess,
+}: {
+  courier: CourierRow | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSuccess: () => void;
+}) {
+  const [merchantReference, setMerchantReference] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [status, setStatus] = useState('PENDING');
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open || !courier) return;
+    setLoading(true);
+    void supabase.from('courier_qris_accounts')
+      .select('provider_merchant_reference, provider_account_number, display_name, status, is_enabled')
+      .eq('courier_id', courier.id).maybeSingle()
+      .then(({ data }) => {
+        setMerchantReference(data?.provider_merchant_reference || '');
+        setAccountNumber(data?.provider_account_number || '');
+        setDisplayName(data?.display_name || courier.name);
+        setStatus(data?.status || 'PENDING');
+        setEnabled(Boolean(data?.is_enabled));
+        setLoading(false);
+      }, () => setLoading(false));
+  }, [open, courier]);
+
+  const save = async () => {
+    if (!courier) return;
+    if (status === 'ACTIVE' && (!merchantReference.trim() || !accountNumber.trim())) {
+      toast.error('MID/merchant reference dan account number wajib diisi untuk status ACTIVE');
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.rpc('admin_configure_courier_qris', {
+      p_courier_id: courier.id,
+      p_provider: 'GDC_QRIS_MPM',
+      p_provider_merchant_reference: merchantReference.trim() || null,
+      p_provider_account_number: accountNumber.trim() || null,
+      p_display_name: displayName.trim() || null,
+      p_status: status,
+      p_is_enabled: enabled,
+    });
+    setLoading(false);
+    if (error) { toast.error(error.message || 'Konfigurasi QRIS gagal disimpan'); return; }
+    toast.success('Mapping QRIS courier berhasil disimpan');
+    onOpenChange(false);
+    onSuccess();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Konfigurasi QRIS Courier</DialogTitle>
+          <DialogDescription>{courier?.name || '-'} • Mapping provider GDC per akun courier</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="space-y-2"><Label>Provider merchant reference / MID</Label><Input value={merchantReference} onChange={e => setMerchantReference(e.target.value)} placeholder="MID GDC courier" /></div>
+          <div className="space-y-2"><Label>Provider account number</Label><Input value={accountNumber} onChange={e => setAccountNumber(e.target.value)} placeholder="Account number GDC courier" /></div>
+          <div className="space-y-2"><Label>Nama tampilan</Label><Input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Nama QRIS courier" /></div>
+          <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>Status</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={status} onChange={e => setStatus(e.target.value)}><option value="PENDING">PENDING</option><option value="ACTIVE">ACTIVE</option><option value="SUSPENDED">SUSPENDED</option><option value="REJECTED">REJECTED</option></select></div><label className="flex items-center gap-2 pt-7 text-sm"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Aktifkan akun QRIS</label></div>
+          <Button className="w-full" onClick={() => void save()} disabled={loading}>{loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Simpan konfigurasi</Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

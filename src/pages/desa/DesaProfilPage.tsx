@@ -12,7 +12,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { validateUploadFile } from '@/lib/fileValidation';
-import { AddressSelector, type AddressData } from '@/components/AddressSelector';
+import { AddressSelector, type AddressData } from '@/components/common/AddressSelector';
 
 interface VillageProfile {
   id: string;

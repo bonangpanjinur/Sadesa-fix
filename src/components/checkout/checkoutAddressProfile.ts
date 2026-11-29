@@ -1,4 +1,4 @@
-import { formatFullAddress, type AddressData } from '@/components/AddressSelector';
+import { formatFullAddress, type AddressData } from '@/components/common/AddressSelector';
 import type { CheckoutAddressData } from './CheckoutAddressForm';
 
 export function hasCompleteRegionAddress(address: Pick<AddressData, 'province' | 'city' | 'district' | 'village'>): boolean {

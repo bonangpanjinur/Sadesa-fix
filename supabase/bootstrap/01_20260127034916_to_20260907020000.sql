@@ -1451,7 +1451,7 @@ INSERT INTO public.app_settings (key, value, description, category) VALUES
 ('registration_village', '{"enabled": true}', 'Enable/disable village registration', 'registration'),
 ('registration_merchant', '{"enabled": true}', 'Enable/disable merchant registration', 'registration'),
 ('registration_courier', '{"enabled": true}', 'Enable/disable courier registration', 'registration'),
-('address_api', '{"provider": "emsifa", "base_url": "https://emsifa.github.io/api-wilayah-indonesia/api"}', 'Address API configuration', 'integration'),
+('address_api', '{"provider": "emsifa-v2", "base_url": "https://www.emsifa.com/api-wilayah-indonesia/v2"}', 'Address API configuration', 'integration'),
 ('payment_midtrans', '{"enabled": false, "server_key": "", "client_key": "", "is_production": false}', 'Midtrans payment gateway', 'payment'),
 ('payment_xendit', '{"enabled": false, "secret_key": "", "public_key": ""}', 'Xendit payment gateway', 'payment')
 ON CONFLICT DO NOTHING$bootstrap_sql_d86a5c05bbe6$;
@@ -35011,7 +35011,7 @@ LEFT JOIN public.pos_tenants tenant ON tenant.merchant_id = tx.merchant_id
 LEFT JOIN LATERAL (
   SELECT
     count(*)::integer AS active_outlet_count,
-    min(outlet.id) AS only_outlet_id
+    (array_agg(outlet.id))[1] AS only_outlet_id
   FROM public.pos_outlets outlet
   WHERE outlet.tenant_id = tenant.id AND outlet.is_active = true
 ) outlet_counts ON true
@@ -35766,10 +35766,15 @@ BEGIN
   FOR v_table IN
     SELECT DISTINCT c.table_schema, c.table_name
     FROM information_schema.columns c
+    JOIN pg_catalog.pg_class AS rel ON rel.relname = c.table_name
+    JOIN pg_catalog.pg_namespace AS ns
+      ON ns.oid = rel.relnamespace
+     AND ns.nspname = c.table_schema
     WHERE c.table_schema = 'public'
       AND c.column_name = 'tenant_id'
       AND c.table_name LIKE 'pos_%'
       AND c.table_name <> 'pos_tenants'
+      AND rel.relkind IN ('r', 'p')
   LOOP
     EXECUTE format(
       'DROP TRIGGER IF EXISTS enforce_active_pos_tenant_mutation ON %I.%I',

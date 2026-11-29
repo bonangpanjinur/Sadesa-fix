@@ -23,6 +23,65 @@ export interface PushDeliveryHourlyPoint {
   expired: number;
 }
 
+export interface NotificationQueueMetrics {
+  generated_at: string;
+  window_hours: number;
+  queue: {
+    total: number;
+    by_status: Record<string, number>;
+    queued_due: number;
+    retried_due: number;
+    dead_letter: number;
+    stale_processing: number;
+    oldest_due_created_at: string | null;
+    oldest_due_age_seconds: number | null;
+  };
+  delivery_window: { sent: number; failed: number; expired: number; total: number };
+  worker: {
+    last_run: null | {
+      started_at: string;
+      finished_at: string;
+      duration_ms: number;
+      outcome: 'OK' | 'PARTIAL' | 'FAILED';
+      counts: Record<string, number>;
+      error_category: string | null;
+    };
+    runs_1h: number;
+    failed_runs_1h: number;
+  };
+}
+
+export type QueueAlertSeverity = 'warning' | 'critical';
+export interface QueueAlert { severity: QueueAlertSeverity; message: string }
+
+export function deriveNotificationQueueAlerts(
+  metrics: NotificationQueueMetrics | null | undefined,
+  now: Date = new Date(),
+): QueueAlert[] {
+  if (!metrics) return [];
+  const alerts: QueueAlert[] = [];
+  const due = metrics.queue.queued_due + metrics.queue.retried_due;
+  if (due > 1000) alerts.push({ severity: 'critical', message: `Antrean jatuh tempo tinggi: ${due}.` });
+  else if (due > 100) alerts.push({ severity: 'warning', message: `Antrean jatuh tempo meningkat: ${due}.` });
+  const oldestAge = metrics.queue.oldest_due_age_seconds;
+  if (oldestAge !== null && oldestAge > 1800) alerts.push({ severity: 'critical', message: `Notifikasi tertua jatuh tempo ${Math.floor(oldestAge / 60)} menit.` });
+  else if (oldestAge !== null && oldestAge > 300) alerts.push({ severity: 'warning', message: `Notifikasi tertua jatuh tempo ${Math.floor(oldestAge / 60)} menit.` });
+  if (metrics.queue.dead_letter > 0) alerts.push({ severity: 'critical', message: `Dead-letter: ${metrics.queue.dead_letter}.` });
+  if (metrics.queue.stale_processing > 0) alerts.push({ severity: 'critical', message: `Pemrosesan macet: ${metrics.queue.stale_processing}.` });
+  const lastRun = metrics.worker.last_run;
+  if (!lastRun && metrics.worker.runs_1h === 0) {
+    alerts.push({ severity: 'critical', message: 'Belum ada run worker tercatat dalam satu jam terakhir.' });
+  } else if (lastRun) {
+    const finished = Date.parse(lastRun.finished_at);
+    if (Number.isFinite(finished) && now.getTime() - finished > 180_000) {
+      alerts.push({ severity: 'critical', message: `Worker terakhir stale (${Math.floor((now.getTime() - finished) / 1000)} detik lalu).` });
+    }
+    if (lastRun.outcome === 'PARTIAL') alerts.push({ severity: 'warning', message: 'Run worker terakhir selesai sebagian; periksa kegagalan dan retry.' });
+  }
+  if (metrics.worker.failed_runs_1h > 0) alerts.push({ severity: 'warning', message: `Worker gagal ${metrics.worker.failed_runs_1h} kali dalam satu jam.` });
+  return alerts;
+}
+
 export function calculatePushDeliveryKpis(counts: PushDeliveryCounts): PushDeliveryKpis {
   return {
     successRate: counts.total > 0 ? Math.round((counts.sent / counts.total) * 100) : 0,

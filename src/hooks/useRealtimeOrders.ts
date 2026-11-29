@@ -10,6 +10,7 @@ export interface OrderRow {
   status: string;
   payment_status: string | null;
   payment_method: string | null;
+  payment_paid_at: string | null;
   delivery_type: string;
   delivery_name: string | null;
   delivery_phone: string | null;
@@ -35,7 +36,7 @@ export interface OrderRow {
 interface UseRealtimeOrdersOptions {
   merchantId: string | null;
   onNewOrder?: (order: OrderRow) => void;
-  onOrderUpdate?: (order: OrderRow) => void;
+  onOrderUpdate?: (order: OrderRow, previousOrder?: OrderRow) => void;
 }
 
 const ORDER_PAGE_SIZE = 50;
@@ -55,6 +56,7 @@ export function useRealtimeOrders({
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(false);
   const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'live' | 'reconnecting' | 'offline'>('connecting');
+  const ordersRef = useRef<OrderRow[]>([]);
   
   const onNewOrderRef = useRef(onNewOrder);
   const onOrderUpdateRef = useRef(onOrderUpdate);
@@ -62,36 +64,49 @@ export function useRealtimeOrders({
   useEffect(() => { onNewOrderRef.current = onNewOrder; }, [onNewOrder]);
   useEffect(() => { onOrderUpdateRef.current = onOrderUpdate; }, [onOrderUpdate]);
 
-  const fetchOrders = useCallback(async () => {
+  const fetchOrders = useCallback(async (showLoading = true) => {
     if (!merchantId) {
       setLoading(false);
       return;
     }
 
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const { data, error } = await supabase
         .from('orders')
-        .select('id, buyer_id, status, payment_status, payment_method, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
+        .select('id, buyer_id, status, payment_status, payment_method, payment_paid_at, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
         .eq('merchant_id', merchantId)
         .order('created_at', { ascending: false })
         .order('id', { ascending: false })
         .limit(ORDER_PAGE_SIZE);
 
       if (error) throw error;
-      setOrders((data || []).map((order) => normalizeOrder(order as OrderQueryRow)));
+      const nextOrders = (data || []).map((order) => normalizeOrder(order as OrderQueryRow));
+      ordersRef.current = nextOrders;
+      setOrders(nextOrders);
       setHasMore((data || []).length === ORDER_PAGE_SIZE);
     } catch (error) {
       console.error('Error fetching orders:', error);
       toast.error('Gagal memuat pesanan');
     } finally {
-      setLoading(false);
+      if (showLoading) setLoading(false);
     }
   }, [merchantId]);
 
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
+
+  // Realtime is an acceleration path, not the only source of freshness. When
+  // the channel is reconnecting/offline, refresh silently so payment changes
+  // and newly paid orders still appear without a manual reload.
+  useEffect(() => {
+    if (!merchantId || realtimeStatus === 'live') return;
+    const fallbackInterval = window.setInterval(() => {
+      void fetchOrders(false);
+    }, 15_000);
+    return () => window.clearInterval(fallbackInterval);
+  }, [fetchOrders, merchantId, realtimeStatus]);
 
   const loadMore = useCallback(async () => {
     if (!merchantId || loadingMore || !hasMore || orders.length === 0) return;
@@ -100,7 +115,7 @@ export function useRealtimeOrders({
       setLoadingMore(true);
       const { data, error } = await supabase
         .from('orders')
-        .select('id, buyer_id, status, payment_status, payment_method, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
+        .select('id, buyer_id, status, payment_status, payment_method, payment_paid_at, delivery_type, delivery_name, delivery_phone, delivery_address, delivery_lat, delivery_lng, subtotal, shipping_cost, total, cod_service_fee, notes, created_at, courier_id, is_self_delivery, self_delivery_fee_amount, self_delivery_fee_status, payment_proof_url, expedition_name, tracking_number, merchants(name, location_lat, location_lng)')
         .eq('merchant_id', merchantId)
         .or(buildMerchantOrderCursorFilter(cursor))
         .order('created_at', { ascending: false })
@@ -109,7 +124,9 @@ export function useRealtimeOrders({
       if (error) throw error;
       setOrders((previous) => {
         const known = new Set(previous.map((order) => order.id));
-        return [...previous, ...(data || []).map((order) => normalizeOrder(order as OrderQueryRow)).filter((order) => !known.has(order.id))];
+        const nextOrders = [...previous, ...(data || []).map((order) => normalizeOrder(order as OrderQueryRow)).filter((order) => !known.has(order.id))];
+        ordersRef.current = nextOrders;
+        return nextOrders;
       });
       setHasMore((data || []).length === ORDER_PAGE_SIZE);
     } catch (error) {
@@ -138,8 +155,10 @@ export function useRealtimeOrders({
           filter: `merchant_id=eq.${merchantId}`,
         },
         (payload) => {
-          const newOrder = payload.new as OrderRow;
-          setOrders((prev) => [newOrder, ...prev]);
+          const newOrder = normalizeOrder(payload.new as OrderQueryRow);
+          const nextOrders = [newOrder, ...ordersRef.current];
+          ordersRef.current = nextOrders;
+          setOrders(nextOrders);
           
           onNewOrderRef.current?.(newOrder);
         }
@@ -153,17 +172,26 @@ export function useRealtimeOrders({
           filter: `merchant_id=eq.${merchantId}`,
         },
         (payload) => {
-          const updatedOrder = payload.new as OrderRow;
-          setOrders((prev) =>
-            prev.map((order) =>
-              order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
-            )
+          const updatedOrder = normalizeOrder(payload.new as OrderQueryRow);
+          const previousOrder = ordersRef.current.find((order) => order.id === updatedOrder.id);
+          const nextOrders = ordersRef.current.map((order) =>
+            order.id === updatedOrder.id ? { ...order, ...updatedOrder } : order
           );
-          
-          onOrderUpdateRef.current?.(updatedOrder);
+          ordersRef.current = nextOrders;
+          setOrders(nextOrders);
+
+          onOrderUpdateRef.current?.(updatedOrder, previousOrder);
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setRealtimeStatus('live');
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+          setRealtimeStatus('reconnecting');
+        } else if (status === 'CLOSED') {
+          setRealtimeStatus('offline');
+        }
+      });
 
     return () => {
       supabase.removeChannel(channel);

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Save, Loader2, Image as ImageIcon, Palette, Globe, Type, Upload, CheckCircle2, Info, RefreshCw, Search, Plus, Edit2, Trash2, Eye, EyeOff, Share2, Layout, GripVertical, BarChart3 } from 'lucide-react';
+import { Save, Loader2, Image as ImageIcon, Palette, Globe, Type, Upload, CheckCircle2, Info, RefreshCw, Search, Plus, Edit2, Trash2, Eye, EyeOff, Share2, Layout, GripVertical, BarChart3, FileCode2 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -28,6 +28,7 @@ import {
 import { toast } from 'sonner';
 import { supabase } from '@/integrations/supabase/client';
 import { ImageUpload } from '@/components/ui/ImageUpload';
+import { SvgIconUpload } from '@/components/admin/SvgIconUpload';
 import { useWhitelabel } from '@/hooks/useWhitelabel';
 import {
   EMPTY_HOMEPAGE_SERVICE_CARD_IMAGE_OVERRIDES,
@@ -544,16 +545,16 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
         key: 'homepage_service_card_images',
         category: 'layout',
         value: homepageServiceCardImages as unknown as JsonValue,
-        description: 'Gambar untuk tiga kartu layanan utama di halaman beranda',
+        description: 'Ikon untuk tiga menu utama di halaman beranda',
         updated_at: new Date().toISOString(),
       }, { onConflict: 'key' });
 
       if (error) throw error;
       await queryClient.invalidateQueries({ queryKey: ['homepage-service-card-images'] });
-      toast.success('Gambar menu utama berhasil disimpan');
+      toast.success('Ikon menu utama berhasil disimpan');
     } catch (error) {
       console.error('Error saving homepage service card images:', error);
-      toast.error('Gagal menyimpan gambar menu utama');
+      toast.error('Gagal menyimpan ikon menu utama');
     } finally {
       setSaving(null);
     }
@@ -929,45 +930,37 @@ export function BrandingAppearanceSettings({ isSaving: externalIsSaving, onSave 
           </Card>
           <Card className="mt-6">
             <CardHeader>
-              <CardTitle>Gambar Menu Utama</CardTitle>
-              <CardDescription>Atur gambar untuk kartu Makanan &amp; Minuman, Ojek, dan Belanja di beranda. Tanpa gambar, kartu menampilkan ikon.</CardDescription>
+              <CardTitle className="flex items-center gap-2"><FileCode2 className="h-5 w-5" /> Ikon Menu Utama</CardTitle>
+              <CardDescription>Kelola ikon SVG yang tampil pada menu utama di beranda. File SVG dibersihkan sebelum disimpan agar aman ditampilkan sebagai gambar.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-5">
-              <p className="text-sm text-muted-foreground">Ukuran yang disarankan: <span className="font-semibold text-foreground">1120 × 1000 px</span> (rasio 1,12:1). Unggahan hanya menerima rasio 1,11–1,13:1 agar gambar tampil pas tanpa distorsi atau pemotongan besar; crop gambar terlebih dahulu jika rasionya berbeda.</p>
-              <div className="grid gap-5 md:grid-cols-3">
+              <div className="overflow-hidden rounded-xl border">
+                <div className="hidden grid-cols-[1.4fr_1fr_1fr] gap-4 border-b bg-muted/40 px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground md:grid">
+                  <span>Menu</span><span>Ikon SVG</span><span>Status</span>
+                </div>
                 {HOMEPAGE_SERVICE_CARDS.map((card) => (
-                  <div key={card.id} className="space-y-2">
-                    <Label>{card.title}</Label>
-                    <ImageUpload
-                      bucket="admin-assets"
-                      path={`homepage/service-cards/${card.id}`}
+                  <div key={card.id} className="grid gap-4 border-b p-4 last:border-b-0 md:grid-cols-[1.4fr_1fr_1fr] md:items-center">
+                    <div>
+                      <Label className="text-base">{card.title}</Label>
+                      <p className="mt-1 text-xs text-muted-foreground">Tautan: {card.href}</p>
+                    </div>
+                    <SvgIconUpload
+                      path={`homepage/service-icons/${card.id}`}
                       value={homepageServiceCardImages[card.id]}
                       onChange={(url) => setHomepageServiceCardImages((current) => ({ ...current, [card.id]: url }))}
-                      aspectRatio="home-card"
-                      maxSizeMB={15}
-                      compressionOptions={{ maxWidth: 1120, maxHeight: 1000, quality: 0.82, force: true }}
-                      aspectRatioValidation={{ ratio: 1.12, tolerance: 0.01 }}
-                      placeholder={`Upload gambar ${card.title}`}
+                      placeholder={`Upload SVG ${card.title}`}
                     />
-                    <p className="text-xs text-muted-foreground">Unggah JPG, PNG, WEBP, atau GIF hingga 15 MB. Gambar otomatis dikompres ke JPEG maksimal 1120 × 1000 px; GIF animasi menjadi gambar statis. Hapus gambar untuk menampilkan ikon pada kartu.</p>
-                    {homepageServiceCardImages[card.id] && (
-                      <Button
-                        type="button"
-                        variant="link"
-                        size="sm"
-                        className="h-auto px-0"
-                        onClick={() => setHomepageServiceCardImages((current) => ({ ...current, [card.id]: null }))}
-                      >
-                        Gunakan gambar bawaan
-                      </Button>
-                    )}
+                    <div className="flex items-center gap-2 text-sm">
+                      <span className={`h-2.5 w-2.5 rounded-full ${homepageServiceCardImages[card.id] ? 'bg-emerald-500' : 'bg-slate-300'}`} />
+                      <span>{homepageServiceCardImages[card.id] ? 'SVG aktif' : 'Ikon bawaan'}</span>
+                    </div>
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-muted-foreground">Setelah mengunggah gambar, klik tombol di bawah agar URL gambar baru tersimpan dan tampil di beranda.</p>
+              <p className="text-xs text-muted-foreground">Format yang diterima hanya SVG, maksimal 2 MB. Setelah upload selesai, klik tombol simpan agar ikon tampil di beranda. Jika ikon dihapus, beranda otomatis memakai ikon bawaan.</p>
               <Button onClick={handleSaveHomepageServiceCardImages} disabled={saving === 'service-card-images'} className="w-full">
                 {saving === 'service-card-images' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                Simpan Gambar Menu Utama
+                Simpan Ikon Menu Utama
               </Button>
             </CardContent>
           </Card>

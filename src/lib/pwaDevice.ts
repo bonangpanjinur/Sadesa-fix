@@ -1,5 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
-import { createTraceId, observe, reportObservability } from '@/lib/observability';
+import { createTraceId, getErrorCode, reportObservability } from '@/lib/observability';
 
 export interface PwaDeviceSession {
   id: string;
@@ -55,6 +55,20 @@ export function allowsPwaDeviceRegistration(entitlement: unknown) {
   return value.enabled === true;
 }
 
+export function getPwaDeviceLimit(entitlement: unknown, fallback = 1): number | null {
+  if (!entitlement || typeof entitlement !== 'object' || Array.isArray(entitlement)) return fallback;
+  const value = entitlement as { limit_value?: unknown };
+  if (value.limit_value === null || value.limit_value === undefined) return null;
+  const limit = Number(value.limit_value);
+  return Number.isFinite(limit) && limit >= 0 ? limit : fallback;
+}
+
+export function isPwaDeviceLimitError(error: unknown) {
+  if (!error || typeof error !== 'object') return false;
+  const details = error as { code?: unknown; message?: unknown };
+  return details.code === '54000' || (typeof details.message === 'string' && details.message.toLowerCase().includes('pos device limit exceeded'));
+}
+
 const DEVICE_KEY = 'desamart:pwa-device-id';
 
 function getDeviceId(): string {
@@ -97,7 +111,10 @@ async function getPublicIpAddress(): Promise<string | null> {
 export async function registerPwaDevice(tenantId?: string | null): Promise<PwaDeviceSession | null> {
   const deviceId = getDeviceId();
   const context = { deviceType: getDeviceType(), hasTenant: Boolean(tenantId) };
-  return observe('device', 'register', async () => {
+  const traceId = createTraceId('device');
+  const startedAt = Date.now();
+  reportObservability('device', 'register_started', 'info', context, undefined, { traceId });
+  try {
     const ipAddress = await getPublicIpAddress();
     const { data, error } = await supabase.rpc('register_pwa_device' as never, {
       p_device_id: deviceId,
@@ -109,8 +126,25 @@ export async function registerPwaDevice(tenantId?: string | null): Promise<PwaDe
       p_tenant_id: tenantId || null,
     } as never);
     if (error) throw error;
+    reportObservability('device', 'register_succeeded', 'info', context, undefined, {
+      traceId,
+      durationMs: Date.now() - startedAt,
+    });
     return data as unknown as PwaDeviceSession;
-  }, context);
+  } catch (error: unknown) {
+    if (isPwaDeviceLimitError(error)) {
+      reportObservability('device', 'register_skipped', 'info', {
+        ...context,
+        reason: 'pos_device_limit_reached',
+      }, undefined, { traceId, durationMs: Date.now() - startedAt });
+      return null;
+    }
+    reportObservability('device', 'register_failed', 'error', {
+      ...context,
+      errorCode: getErrorCode(error),
+    }, error, { traceId, durationMs: Date.now() - startedAt });
+    throw error;
+  }
 }
 
 export async function heartbeatPwaDevice(syncAt?: string | null): Promise<PwaDeviceSession | null> {

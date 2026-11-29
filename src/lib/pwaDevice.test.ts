@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allowsPwaDeviceRegistration, canRegisterPwaDeviceForSession, shouldForcePwaDeviceLogout } from './pwaDevice';
+import { allowsPwaDeviceRegistration, canRegisterPwaDeviceForSession, getPwaDeviceLimit, isPwaDeviceLimitError, shouldForcePwaDeviceLogout } from './pwaDevice';
 
 describe('canRegisterPwaDeviceForSession', () => {
   const ready = {
@@ -51,5 +51,18 @@ describe('shouldForcePwaDeviceLogout', () => {
     expect(shouldForcePwaDeviceLogout('revoked')).toBe(true);
     expect(shouldForcePwaDeviceLogout('active')).toBe(false);
     expect(shouldForcePwaDeviceLogout('idle')).toBe(false);
+  });
+});
+
+describe('PWA device limit handling', () => {
+  it('reads finite entitlement limits and preserves unlimited plans', () => {
+    expect(getPwaDeviceLimit({ limit_value: 5 })).toBe(5);
+    expect(getPwaDeviceLimit({ limit_value: null })).toBe(null);
+    expect(getPwaDeviceLimit(null)).toBe(1);
+  });
+
+  it('recognizes the database device-limit error without treating unrelated errors as limits', () => {
+    expect(isPwaDeviceLimitError({ code: '54000', message: 'POS device limit exceeded' })).toBe(true);
+    expect(isPwaDeviceLimitError(new Error('network error'))).toBe(false);
   });
 });

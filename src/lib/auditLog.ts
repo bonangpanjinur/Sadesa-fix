@@ -11,7 +11,7 @@ export async function logAdminAction(
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
 
-    await supabase.from('admin_audit_logs').insert({
+    const { error } = await supabase.from('admin_audit_logs').insert({
       admin_id: user.id,
       action,
       entity_type: entityType,
@@ -19,6 +19,7 @@ export async function logAdminAction(
       old_value: oldValue,
       new_value: newValue,
     });
+    if (error) throw error;
   } catch (error) {
     console.error('Failed to log admin action:', error);
   }

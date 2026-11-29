@@ -43,6 +43,7 @@ import { canAccessPOSPath } from '@/components/pos/posPermissionConfig';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePOS } from '@/contexts/POSContext';
 import { supabase } from '@/integrations/supabase/client';
+import { useMerchantQrisApplicationAccess } from '@/components/merchant/MerchantQrisApplicationAccessGate';
 import { cn } from '@/lib/utils';
 import { isPOSModuleEnabled, isPOSOperational, isPOSSetupStatus, shouldShowPOSNavigation } from '@/lib/posFeatureGate';
 
@@ -95,6 +96,7 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
   const location = useLocation();
   const { user, roles } = useAuth();
   const { tenant, outlets, activeOutlet, setActiveOutlet, posRole } = usePOS();
+  const { isApplicationRequired } = useMerchantQrisApplicationAccess();
   const [pendingOrders, setPendingOrders] = useState(0);
   const [unrepliedReviews, setUnrepliedReviews] = useState(0);
   const [pendingRefunds, setPendingRefunds] = useState(0);
@@ -242,11 +244,11 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
         { label: 'Statistik Pengunjung', href: '/merchant/visitor-stats', icon: <Eye className="h-4 w-4" /> },
         { label: 'Insight Bisnis', href: '/merchant/insight', icon: <Lightbulb className="h-4 w-4" /> },
         { label: 'Riwayat & Laporan Keuangan', href: '/merchant/finance', icon: <TrendingUp className="h-4 w-4" /> },
+        { label: 'Saldo & Statement Ledger', href: '/merchant/financial-statement', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Laporan Pajak', href: '/merchant/pajak', icon: <FileText className="h-4 w-4" /> },
         { label: 'Import / Export', href: '/merchant/import-export', icon: <FileSpreadsheet className="h-4 w-4" /> },
         { label: 'Penarikan', href: '/merchant/withdrawal', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Iuran Kas', href: '/merchant/dues', icon: <CircleDollarSign className="h-4 w-4" /> },
-        { label: 'Saldo', href: '/merchant/wallet', icon: <Wallet className="h-4 w-4" /> },
       ],
     },
     {
@@ -255,23 +257,24 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
       ],
     },
   ], [lowStockCount, pendingOrders, pendingRefunds, unrepliedReviews]);
+  const navigableGroups = isApplicationRequired ? groups.filter((group) => group.id === 'team') : groups;
   const visiblePOSCategories = useMemo(() => POS_MENU_CATEGORIES.map((category) => ({
     ...category,
     // Merchant-scoped POS links can also exist in the main workspace menu.
     // Keep one visible destination when both modules point at the same route.
-    items: category.items.filter((item) => !groups.some((group) => group.items.some((merchantItem) => merchantItem.href === item.href))
+    items: category.items.filter((item) => !navigableGroups.some((group) => group.items.some((merchantItem) => merchantItem.href === item.href))
       && (item.scope === 'merchant' || canAccessPOSPath(roles, item.href, posRole))
       && isPOSModuleEnabled(tenant?.enabled_modules, item.moduleId)),
-  })).filter((category) => POS_UI_ENABLED && shouldShowPOSNavigation(tenant?.status) && category.items.length > 0), [groups, roles, posRole, tenant?.enabled_modules, tenant?.status]);
+  })).filter((category) => !isApplicationRequired && POS_UI_ENABLED && shouldShowPOSNavigation(tenant?.status) && category.items.length > 0), [navigableGroups, roles, posRole, tenant?.enabled_modules, tenant?.status, isApplicationRequired]);
 
-  const activeMerchantGroupId = groups.find((group) => group.items.some((item) => isItemActive(location.pathname, item.href)))?.id;
+  const activeMerchantGroupId = navigableGroups.find((group) => group.items.some((item) => isItemActive(location.pathname, item.href)))?.id;
   const activePOSGroupId = visiblePOSCategories.find((category) => category.items.some((item) => isItemActive(location.pathname, item.href)))?.id;
-  const activeRouteHref = [...groups.flatMap((group) => group.items), ...visiblePOSCategories.flatMap((category) => category.items)]
+  const activeRouteHref = [...navigableGroups.flatMap((group) => group.items), ...visiblePOSCategories.flatMap((category) => category.items)]
     .filter((item) => isItemActive(location.pathname, item.href))
     .sort((a, b) => b.href.length - a.href.length)[0]?.href;
   const normalizedSearch = searchTerm.trim().toLowerCase();
-  const showDashboard = !normalizedSearch || 'dashboard'.includes(normalizedSearch);
-  const visibleGroups = groups
+  const showDashboard = !isApplicationRequired && (!normalizedSearch || 'dashboard'.includes(normalizedSearch));
+  const visibleGroups = navigableGroups
     .map((group) => ({
       ...group,
       items: normalizedSearch
@@ -341,11 +344,11 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
   return (
     <aside className="flex h-dvh w-[min(20rem,calc(100vw-2.5rem))] flex-col border-r border-sidebar-border bg-sidebar font-body text-sidebar-foreground shadow-2xl lg:w-64 lg:shadow-none" aria-label="Navigasi pedagang">
       <div className="flex min-h-16 shrink-0 items-center justify-between border-b border-sidebar-border px-4 sm:px-5">
-        <Link to="/merchant" onClick={onNavigate} className="flex min-w-0 items-center gap-3">
+        <Link to={isApplicationRequired ? '/merchant/settings' : '/merchant'} onClick={onNavigate} className="flex min-w-0 items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-sidebar-primary to-emerald-700 text-sidebar-primary-foreground shadow-sm shadow-sidebar-primary/20">
             <Store className="h-5 w-5" />
           </span>
-          <span className="truncate font-heading text-sm font-semibold">Ruang Kerja Pedagang</span>
+          <span className="truncate font-heading text-sm font-semibold">{isApplicationRequired ? 'Pengaturan Toko' : 'Ruang Kerja Pedagang'}</span>
         </Link>
         <Button type="button" variant="ghost" size="icon" className="h-10 w-10 rounded-xl lg:hidden" onClick={onClose} aria-label="Tutup navigasi">
           <X className="h-5 w-5" />
@@ -368,7 +371,7 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
           </div>
         </div>
         {showDashboard && renderItem({ label: 'Dashboard', href: '/merchant', icon: <LayoutDashboard className="h-4 w-4" /> })}
-        {!normalizedSearch && (
+        {!normalizedSearch && !isApplicationRequired && (
           <section className="mt-4 px-3 sm:px-4" aria-label="Aksi cepat">
             <p className="mb-2 px-1 font-heading text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Aksi cepat</p>
             <div className="grid grid-cols-2 gap-1.5">
@@ -397,7 +400,7 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
           </section>
         )}
 
-        {canSeePOS && POS_UI_ENABLED && (
+        {canSeePOS && POS_UI_ENABLED && !isApplicationRequired && (
           <div className="mx-3 mt-4 rounded-2xl border border-sidebar-border bg-gradient-to-br from-sidebar-accent/70 via-sidebar to-sidebar-accent/30 p-3 shadow-sm sm:mx-4">
             <div className="flex items-center gap-2">
               <span className={cn('h-2 w-2 shrink-0 rounded-full ring-4 ring-background/60', posEnabled ? 'bg-emerald-500' : 'bg-amber-500')} aria-hidden="true" />

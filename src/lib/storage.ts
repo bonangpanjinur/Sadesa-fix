@@ -2,7 +2,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { observe, reportObservability } from '@/lib/observability';
 import { fitImageDimensions, type ImageCompressionOptions } from '@/lib/imageCompression';
 
-export type StorageBucket = 'products' | 'product-images' | 'tourism-images' | 'profile-images' | 'merchant-images' | 'promotions' | 'pod-images' | 'village-images' | 'payment-proofs' | 'admin-assets';
+export type StorageBucket = 'products' | 'product-images' | 'tourism-images' | 'profile-images' | 'merchant-images' | 'qris-merchant-static' | 'promotions' | 'pod-images' | 'village-images' | 'payment-proofs' | 'admin-assets';
 
 interface UploadOptions {
   bucket: StorageBucket;
@@ -51,7 +51,7 @@ export async function uploadFile({ bucket, path, file, fileName, upsert = false 
     }, context);
   } catch (err) {
     reportObservability('upload', 'file_upload_result_error', 'error', context, err);
-    return { url: null, path: null, error: 'Gagal mengupload file' };
+    return { url: null, path: null, error: err instanceof Error ? err.message : 'Gagal mengupload file' };
   }
 }
 
@@ -118,6 +118,8 @@ export async function compressImage(
   const quality = options.quality ?? 0.8;
   const minSizeBytes = options.minSizeBytes ?? 500 * 1024;
   const force = options.force ?? false;
+  const outputFormat = options.outputFormat ?? 'jpeg';
+  const mimeType = outputFormat === 'png' ? 'image/png' : 'image/jpeg';
 
   return new Promise((resolve) => {
     // Keep current behavior for general uploads unless a caller explicitly
@@ -143,7 +145,7 @@ export async function compressImage(
         (blob) => {
           if (blob) {
             const compressedFile = new File([blob], file.name, {
-              type: 'image/jpeg',
+              type: mimeType,
               lastModified: Date.now(),
             });
             resolve(compressedFile);
@@ -151,7 +153,7 @@ export async function compressImage(
             resolve(file);
           }
         },
-        'image/jpeg',
+        mimeType,
         quality
       );
       URL.revokeObjectURL(img.src);

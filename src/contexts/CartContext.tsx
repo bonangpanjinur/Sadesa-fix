@@ -75,7 +75,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, [items]);
 
   const addToCart = useCallback((product: Product, quantity: number = 1, toppings: CartTopping[] = []) => {
-    const reason = getProductUnavailableReason({ isActive: product.isActive, stock: product.stock, hasQuota: product.hasQuota, isMerchantOpen: product.isMerchantOpen });
+    const reason = getProductUnavailableReason({ isActive: product.isActive, stock: product.stock, isMerchantOpen: product.isMerchantOpen });
     if (product.isAvailable === false || reason) {
       toast({ title: 'Tidak dapat menambahkan ke keranjang', description: reason || 'Produk tidak tersedia', variant: 'destructive' });
       return;
