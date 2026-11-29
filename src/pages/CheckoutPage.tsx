@@ -1351,9 +1351,9 @@ export default function CheckoutPage() {
                 <Button type="button" variant="ghost" size="sm" className="h-7 px-0 text-xs text-muted-foreground" onClick={() => setPreferredPaymentApp(null)}>
                   Gunakan QRIS universal
                 </Button>
-              </div>
+              </label>
             )}
-          </div>
+          </RadioGroup>
 
           {merchantPaymentSettings && paymentMethod === 'TRANSFER' && !transferDetailsAvailable && (
             <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900" role="alert">

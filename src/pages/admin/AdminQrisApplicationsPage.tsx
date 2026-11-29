@@ -350,5 +350,5 @@ export default function AdminQrisApplicationsPage() {
         {selected.status === 'ACTIVE' && <div className="space-y-3 rounded-lg border border-emerald-300 bg-emerald-50 p-4"><p className="text-sm font-medium text-emerald-800">QRIS sudah aktif. Penetapan QRIS tetap dikelola oleh admin.</p><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label>NMID (dari payment gateway)</Label><Input value={nmid} onChange={(event) => setNmid(event.target.value)} maxLength={160} autoComplete="off" /></div><div className="space-y-2"><Label>GDC Merchant ID</Label><Input value={gdcMerchantId} onChange={(event) => setGdcMerchantId(event.target.value)} autoComplete="off" /></div><div className="space-y-2"><Label>Nomor akun/e-wallet (GDC Account Number)</Label><Input value={gdcAccountNumber} onChange={(event) => setGdcAccountNumber(event.target.value)} autoComplete="off" /></div></div><p className="text-xs text-emerald-900">{selected.gdc_merchant_id && selected.gdc_account_number ? 'Identitas GDC sudah disiapkan.' : 'Belum ada identitas GDC; simpan data yang diberikan acquirer agar QRIS dinamis tersedia.'}</p><Button disabled={saving} onClick={() => void saveActiveMpmIdentity(selected)}>Simpan Identitas GDC</Button></div>}
       </CardContent></Card>}
     </div>
-  );
+  </AdminLayout>;
 }
