@@ -587,8 +587,10 @@ Vercel hanya membutuhkan variabel browser-safe:
 ```text
 VITE_SUPABASE_URL
 VITE_SUPABASE_PUBLISHABLE_KEY
-VITE_SUPABASE_PROJECT_ID
 ```
+
+`VITE_SUPABASE_PROJECT_ID` opsional dan diturunkan dari host URL HTTPS Supabase;
+jika override disediakan, nilainya harus cocok dengan project ref URL tersebut.
 
 Yang tidak boleh berada di Vercel frontend, GitHub, source code, atau log:
 

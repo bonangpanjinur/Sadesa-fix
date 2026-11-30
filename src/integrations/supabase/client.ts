@@ -7,6 +7,7 @@
 // update payloads, RPC names, views not present in generated types), so the
 // client stays schema-agnostic to keep those call sites valid.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { resolveSupabaseProjectId } from './publicConfig';
 
 // Vite embeds these values at build time. Fail closed instead of silently
 // connecting a staging/UAT build to the production project.
@@ -26,15 +27,10 @@ export const SUPABASE_PUBLISHABLE_KEY = requirePublicRuntimeValue(
   'VITE_SUPABASE_PUBLISHABLE_KEY',
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
 );
-export const SUPABASE_PROJECT_ID = requirePublicRuntimeValue(
-  'VITE_SUPABASE_PROJECT_ID',
+export const SUPABASE_PROJECT_ID = resolveSupabaseProjectId(
+  SUPABASE_URL,
   import.meta.env.VITE_SUPABASE_PROJECT_ID,
 );
-
-const supabaseProjectIdFromUrl = new URL(SUPABASE_URL).hostname.split('.')[0];
-if (supabaseProjectIdFromUrl !== SUPABASE_PROJECT_ID) {
-  throw new Error('VITE_SUPABASE_PROJECT_ID does not match VITE_SUPABASE_URL');
-}
 
 // Store the client on globalThis as well as at module scope. A module-local
 // singleton can still be duplicated when lazy chunks/HMR or a stale service
