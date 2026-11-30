@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { ImageUpload } from '@/components/ui/ImageUpload';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { QRCodeSVG } from 'qrcode.react';
@@ -22,6 +23,20 @@ type LegacyProfile = { merchant_id: string; provider_merchant_id: string; provid
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const db = supabase as any;
 const labels: Record<AppStatus,string> = { SUBMITTED:'Menunggu Verifikasi', IN_REVIEW:'Sedang Diverifikasi', NEEDS_CORRECTION:'Perlu Perbaikan', REJECTED:'Ditolak', APPROVED_PENDING_ISSUANCE:'Disetujui — Menunggu Penerbitan', ISSUED_PENDING_ACTIVATION:'Menunggu Aktivasi', ACTIVE:'QRIS Aktif' };
+type DisplayStatus = 'WAITING_ADMIN_ACTIVATION' | 'NEEDS_CORRECTION' | 'REJECTED' | 'ACTIVE';
+const displayStatusFor = (status: AppStatus): DisplayStatus => {
+  switch (status) {
+    case 'SUBMITTED':
+    case 'IN_REVIEW':
+    case 'APPROVED_PENDING_ISSUANCE':
+    case 'ISSUED_PENDING_ACTIVATION':
+      return 'WAITING_ADMIN_ACTIVATION';
+    case 'NEEDS_CORRECTION':
+    case 'REJECTED':
+    case 'ACTIVE':
+      return status;
+  }
+};
 const docLabels: Record<string,string> = { OWNER_ID:'Foto KTP Pemilik', OWNER_SELFIE:'Foto Selfie Pemilik', BUSINESS_LOCATION:'Foto Lokasi Usaha', PRODUCT:'Foto Produk' };
 const requiredDocumentCodes = Object.keys(docLabels);
 const maskAccountNumber = (value: string) => value.length <= 4 ? '******' + value : '******' + value.slice(-4);
@@ -50,6 +65,8 @@ export default function AdminQrisApplicationsPage() {
   const [filter, setFilter] = useState('ALL');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [qrisPreview, setQrisPreview] = useState<{ applicationId: string; payment: GdcQrisMpmPreview } | null>(null);
   const [selectedLegacyMerchantIds, setSelectedLegacyMerchantIds] = useState<string[]>([]);
   const selected = applications.find((item) => item.id === selectedId) || null;
   const pendingCount = useMemo(() => applications.filter((item) => displayStatusFor(item.status) === 'WAITING_ADMIN_ACTIVATION').length, [applications]);
