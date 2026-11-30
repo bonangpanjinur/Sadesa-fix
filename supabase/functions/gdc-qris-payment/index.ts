@@ -157,7 +157,7 @@ serve(async (req) => {
       const { data: reservation, error: reservationError } = await admin.rpc("reserve_gdc_qris_attempt", { p_order_id: orderId, p_request_key: requestKey });
       if (reservationError || !reservation) return response(req, { error: reservationError?.message || "Unable to reserve payment" }, 409);
       const reserved = reservation as { attempt_id: string; partner_reference_no: string; status: string; existing: boolean };
-      let attempt = await getAttempt(admin, reserved.attempt_id);
+      const attempt = await getAttempt(admin, reserved.attempt_id);
       if (!attempt) return response(req, { error: "Payment attempt not found" }, 500);
       if (attempt.status === "PENDING" && (attempt.qr_content || attempt.qr_url || attempt.qr_image)) return response(req, { success: true, attempt });
       const { data: profileData, error: profileError } = await admin.from("gdc_payment_profiles").select("*").eq("id", attempt.profile_id).single();

@@ -27,6 +27,7 @@ interface PaymentRow {
   merchant_id: string;
   partner_reference_no: string;
   external_id: string;
+  provider_external_id: string;
   reference_no: string | null;
   amount: number;
   currency: string;
@@ -228,7 +229,8 @@ async function processRequest(req: Request): Promise<Response> {
       .eq('id', order.id).eq('buyer_id', authData.user.id);
     if (markError) return json({ error: 'Metode pembayaran QRIS belum dapat disiapkan.' }, 503, req);
   }
-  let { data: payment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
+  const { data: existingPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
+  let payment = existingPayment;
   if (paymentError) return json({ error: 'Data pembayaran tidak dapat dimuat.' }, 503, req);
   if (payment?.status === 'PENDING' || payment?.status === 'PAID') return json(responsePayment(payment as PaymentRow));
   if (payment?.status === 'FAILED' && input.action === 'create' && payment.error_code !== 'QR_CREATE_FAILED') {
@@ -236,13 +238,15 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (input.action === 'status' && !payment) return json({ error: 'QRIS pembayaran belum dibuat.' }, 404, req);
   if (!payment) {
+    const externalId = crypto.randomUUID();
     const { data: inserted, error: insertError } = await admin.from('gdc_qris_mpm_payments').insert({
       order_id: order.id,
       merchant_id: order.merchant_id,
       amount,
       currency: 'IDR',
       partner_reference_no: crypto.randomUUID(),
-      external_id: crypto.randomUUID(),
+      external_id: externalId,
+      provider_external_id: externalId,
       status: 'CREATING',
     }).select('*').single();
     if (insertError) {
@@ -292,7 +296,7 @@ async function processRequest(req: Request): Promise<Response> {
     const queryBody = {
       originalReferenceNo: existingPayment.reference_no,
       originalPartnerReferenceNo: existingPayment.partner_reference_no,
-      originalExternalId: existingPayment.external_id,
+      originalExternalId: existingPayment.provider_external_id,
       serviceCode: '47',
       additionalInfo: {},
     };
@@ -300,7 +304,7 @@ async function processRequest(req: Request): Promise<Response> {
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
-      || queried.originalExternalId !== existingPayment.external_id
+      || queried.originalExternalId !== existingPayment.provider_external_id
       || queried.serviceCode !== '47') {
       throw new Error('Respons status pembayaran GDC tidak cocok dengan order.');
     }
@@ -314,6 +318,8 @@ async function processRequest(req: Request): Promise<Response> {
         p_order_id: order.id,
         p_partner_reference_no: existingPayment.partner_reference_no,
         p_reference_no: existingPayment.reference_no,
+        p_external_id: existingPayment.provider_external_id,
+        p_currency: existingPayment.currency,
         p_paid_amount: paidAmount,
         p_paid_at: queried.paidTime || null,
       });

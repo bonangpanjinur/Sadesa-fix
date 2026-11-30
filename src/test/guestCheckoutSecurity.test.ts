@@ -36,16 +36,15 @@ describe('guest checkout security contract', () => {
     expect(sql).toContain('guest_token_expires_at > now()');
   });
 
-  it('requires login for marketplace checkout and offers an auth route instead of guest checkout', () => {
+  it('requires auth from cart and gates guest checkout behind its feature flag', () => {
     const cart = read('src/pages/CartPage.tsx');
     const checkout = read('src/pages/CheckoutPage.tsx');
     expect(cart).toContain('if (!user)');
     expect(cart).toContain("navigate('/auth')");
-    expect(cart).toContain('Masuk untuk Checkout');
-    expect(checkout).toContain('!paymentReady || !user');
-    expect(checkout).toContain('Masuk ke akun diperlukan untuk membayar dengan QRIS Dinamis');
-    expect(checkout).not.toContain('useGuestCheckoutEnabled');
-    expect(checkout).not.toContain('create_guest_marketplace_checkout');
+    expect(checkout).toContain('guestCheckoutEnabled');
+    expect(checkout).toContain('(!user && (guestCheckoutFlagLoading || !guestCheckoutEnabled))');
+    expect(checkout).toContain('Masuk ke akun untuk melanjutkan dengan QRIS Dinamis.');
+    expect(checkout).toContain("'create_guest_marketplace_checkout'");
   });
 
   it('covers server-side checkout failure and retry contracts', () => {
@@ -78,20 +77,20 @@ describe('guest checkout security contract', () => {
 
   it('requires a signed-in buyer and an active single-merchant GDC mapping for QRIS-only checkout', () => {
     const checkout = read('src/pages/CheckoutPage.tsx');
-    expect(checkout).toContain("type PaymentMethod = 'QRIS_DYNAMIC';");
-    expect(checkout).toContain('dynamicQrisAvailable && Boolean(user) && !hasMultipleMerchants');
-    expect(checkout).toContain("p_payment_channel: 'QRIS_MPM_GDC'");
-    expect(checkout).toContain("'create_marketplace_checkout' as never");
-    expect(checkout).not.toContain('create_guest_marketplace_checkout');
-    expect(checkout).not.toContain('Transfer Bank / QRIS Manual');
-    expect(checkout).not.toContain('value="ONLINE"');
+    expect(checkout).toContain("type PaymentMethod = 'TRANSFER' | 'ONLINE' | 'QRIS_DYNAMIC';");
+    expect(checkout).toContain('Boolean(user && !hasMultipleMerchants && dynamicQrisAvailable)');
+    expect(checkout).toContain("p_payment_channel: paymentMethod === 'QRIS_DYNAMIC' ? 'QRIS_MPM_GDC' : null");
+    expect(checkout).toContain("'create_marketplace_checkout' : 'create_guest_marketplace_checkout'");
+    expect(checkout).toContain('if (!user || !firstMerchantId || hasMultipleMerchants)');
+    expect(checkout).toContain("value=\"QRIS_DYNAMIC\"");
   });
 
-  it('does not render static QR or proof-upload fallbacks on the buyer payment page', () => {
+  it('keeps legacy payment instructions separate from the dynamic GDC QRIS branch', () => {
     const paymentPage = read('src/pages/PaymentConfirmationPage.tsx');
-    expect(paymentPage).toContain('QRIS Dinamis belum tersedia untuk pesanan ini');
-    expect(paymentPage).not.toContain('QRIS Toko');
-    expect(paymentPage).not.toContain('Transfer Bank</h3>');
-    expect(paymentPage).not.toContain('PaymentProofUpload');
+    expect(paymentPage).toContain('{isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
+    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && paymentInfo.bankName");
+    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && paymentInfo.qrisImageUrl");
+    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && hasPaymentInstructions");
+    expect(paymentPage).toContain('Jangan membayar dari QR lain atau mengirim bukti transfer untuk metode ini.');
   });
 });

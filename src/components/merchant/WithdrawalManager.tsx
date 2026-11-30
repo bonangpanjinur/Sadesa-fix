@@ -21,11 +21,21 @@ interface PayoutSummary {
   paid_rupiah: number;
 }
 
+interface PayoutPolicy {
+  fee_type: 'FIXED' | 'PERCENT';
+  fee_value: number;
+  charged_to: 'OWNER' | 'PLATFORM';
+  minimum_amount: number;
+  maximum_amount: number | null;
+  is_enabled: boolean;
+}
+
 interface PayoutWithdrawal {
   id: string;
   principal_amount_rupiah: number;
   fee_amount_rupiah: number;
   transfer_amount_rupiah: number;
+  total_debit_amount_rupiah: number;
   status: string;
   destination_type: 'BANK' | 'E_WALLET';
   destination_provider: string;
@@ -43,7 +53,6 @@ interface WithdrawalManagerProps {
 }
 
 const E_WALLETS = ['Dana', 'OVO', 'GoPay', 'ShopeePay'];
-const MINIMUM_WITHDRAWAL = 10_000;
 
 const STATUS_CONFIG: Record<string, { label: string; color: string; icon: LucideIcon }> = {
   PENDING: { label: 'Menunggu', color: 'bg-warning', icon: Clock },
@@ -67,6 +76,7 @@ function formatError(error: unknown, fallback: string) {
 
 export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: WithdrawalManagerProps) {
   const [summary, setSummary] = useState<PayoutSummary>({ available_rupiah: 0, held_rupiah: 0, paid_rupiah: 0 });
+  const [policy, setPolicy] = useState<PayoutPolicy | null>(null);
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -84,21 +94,36 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     setLoading(true);
     setErrorMessage(null);
     try {
-      const [{ data: summaryData, error: summaryError }, { data: withdrawalData, error: withdrawalError }] = await Promise.all([
+      const [
+        { data: summaryData, error: summaryError },
+        { data: withdrawalData, error: withdrawalError },
+        { data: policyData, error: policyError },
+      ] = await Promise.all([
         supabase.rpc('get_my_payout_summary'),
         supabase.from('payout_withdrawals')
-          .select('id,principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,status,destination_type,destination_provider,destination_account,destination_name,admin_note,transfer_reference,created_at,paid_at')
+          .select('id,principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,total_debit_amount_rupiah,status,destination_type,destination_provider,destination_account,destination_name,admin_note,transfer_reference,created_at,paid_at')
           .eq(ownerType === 'MERCHANT' ? 'merchant_id' : 'courier_id', ownerId)
           .order('created_at', { ascending: false }),
+        supabase.rpc('get_my_payout_withdrawal_policy'),
       ]);
       if (summaryError) throw summaryError;
       if (withdrawalError) throw withdrawalError;
+      if (policyError) throw policyError;
       const row = Array.isArray(summaryData) ? summaryData[0] : summaryData;
+      const policyRow = Array.isArray(policyData) ? policyData[0] : policyData;
       setSummary({
         available_rupiah: Number(row?.available_rupiah ?? 0),
         held_rupiah: Number(row?.held_rupiah ?? 0),
         paid_rupiah: Number(row?.paid_rupiah ?? 0),
       });
+      setPolicy(policyRow ? {
+        fee_type: policyRow.fee_type,
+        fee_value: Number(policyRow.fee_value),
+        charged_to: policyRow.charged_to,
+        minimum_amount: Number(policyRow.minimum_amount),
+        maximum_amount: policyRow.maximum_amount === null ? null : Number(policyRow.maximum_amount),
+        is_enabled: Boolean(policyRow.is_enabled),
+      } as PayoutPolicy : null);
       setWithdrawals((withdrawalData ?? []) as PayoutWithdrawal[]);
     } catch (error) {
       console.error('Error fetching payout data:', error);
@@ -132,12 +157,19 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   }, []);
 
   const destinationType = E_WALLETS.includes(provider) ? 'E_WALLET' : 'BANK';
-  const feeAmount = 3000;
+  const minimumWithdrawal = policy?.minimum_amount ?? 0;
+  const feeAmount = policy && policy.is_enabled && policy.charged_to === 'OWNER'
+    ? Math.round(policy.fee_type === 'PERCENT' ? amount * policy.fee_value / 100 : policy.fee_value)
+    : 0;
   const totalDebit = amount + feeAmount;
+  const minimumFee = policy && policy.is_enabled && policy.charged_to === 'OWNER'
+    ? Math.round(policy.fee_type === 'PERCENT' ? minimumWithdrawal * policy.fee_value / 100 : policy.fee_value)
+    : 0;
 
   const submitWithdrawal = async () => {
-    if (!Number.isInteger(amount) || amount < MINIMUM_WITHDRAWAL) {
-      toast.error('Minimal penarikan Rp 10.000');
+    if (!policy || !Number.isSafeInteger(amount) || amount < minimumWithdrawal
+      || (policy.maximum_amount !== null && amount > policy.maximum_amount)) {
+      toast.error('Jumlah payout di luar batas kebijakan yang berlaku');
       return;
     }
     if (totalDebit > summary.available_rupiah) {
@@ -151,7 +183,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
 
     setSaving(true);
     try {
-      const { error } = await supabase.rpc('create_payout_withdrawal', {
+      const { data: withdrawalId, error } = await supabase.rpc('create_payout_withdrawal', {
         p_principal_amount: amount,
         p_destination_type: destinationType,
         p_destination_provider: provider,
@@ -161,7 +193,15 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       });
       if (error) throw error;
 
-      toast.success('Permintaan payout berhasil diajukan');
+      const { data: snapshot, error: snapshotError } = await supabase.from('payout_withdrawals')
+        .select('principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,total_debit_amount_rupiah')
+        .eq('id', withdrawalId)
+        .single();
+      if (!snapshotError && snapshot) {
+        toast.success(`Permintaan payout berhasil. Transfer ${formatPrice(snapshot.transfer_amount_rupiah)}; fee ${formatPrice(snapshot.fee_amount_rupiah)}; total debit ${formatPrice(snapshot.total_debit_amount_rupiah)}.`);
+      } else {
+        toast.success('Permintaan payout sudah tercatat oleh server. Muat ulang riwayat untuk melihat rincian snapshot fee.');
+      }
       setShowDialog(false);
       resetForm();
       await fetchData();
@@ -203,7 +243,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
             <div className="rounded-lg border border-info/30 bg-info/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Sudah dibayar</p><p className="text-xl font-bold text-info">{formatPrice(summary.paid_rupiah)}</p></div>
           </div>
 
-          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={summary.available_rupiah < MINIMUM_WITHDRAWAL + feeAmount}>
+          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!policy || summary.available_rupiah < minimumWithdrawal + minimumFee}>
             <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout
           </Button>
 
@@ -233,12 +273,12 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
           <DialogHeader><DialogTitle>Ajukan Payout Earnings</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
-            <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={MINIMUM_WITHDRAWAL} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Penerima menerima {formatPrice(amount || 0)}. Fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Saldo di-hold oleh server saat request dibuat.</p></div>
+            <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={minimumWithdrawal} max={policy?.maximum_amount ?? undefined} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Batas minimum {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · maksimum ${formatPrice(policy.maximum_amount)}` : ''}. Transfer kepada penerima {formatPrice(amount || 0)}; fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Hold dan fee final dihitung server.</p></div>
             <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={setProvider} disabled={banksLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank GDC</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil langsung dari GDC. Kode bank disimpan dan dikirim ke provider; inquiry rekening dilakukan sebelum transfer.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
             <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div>
             <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} /></div>
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setShowDialog(false)}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || amount < MINIMUM_WITHDRAWAL || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => setShowDialog(false)}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || !policy || amount < minimumWithdrawal || (policy.maximum_amount !== null && amount > policy.maximum_amount) || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </>
