@@ -22,9 +22,11 @@ import { formatFullAddress } from '@/components/common/AddressSelector';
 import { validatePhone } from '@/lib/phoneValidation';
 import { getMerchantOperatingStatus, formatTime, type OperatingDaySchedule } from '@/lib/merchantOperatingHours';
 import { getDeliveryRestriction, MAX_LOCAL_DELIVERY_DISTANCE_KM } from '@/lib/deliveryRestriction';
+import { getGuestCheckoutSessionKey, guestOrderUrl, rememberGuestOrderAccess } from '@/lib/guestCheckout';
+import { useGuestCheckoutEnabled } from '@/hooks/useGuestCheckoutEnabled';
 import { getCartStockDemand } from '@/lib/productAvailability';
 import { getCartItemSubtotal, getCartItemsSubtotal } from '@/lib/cartPricing';
-import { isCheckoutPaymentSettingsReady, type CheckoutPaymentSettingsStatus } from '@/lib/checkoutPaymentReadiness';
+import { isCheckoutPaymentMethodAvailable, isCheckoutPaymentSettingsReady, type CheckoutPaymentSettingsStatus } from '@/lib/checkoutPaymentReadiness';
 import { normalizeCheckoutProductQuantities } from '@/lib/normalizeCheckoutItems';
 import { getCheckoutMerchantIds, hasMultipleCheckoutMerchants } from '@/lib/cartSelection';
 import { getCartItemKey } from '@/lib/cartItemIdentity';
@@ -40,6 +42,13 @@ interface MerchantOperatingInfo {
   openTime: string | null;
   closeTime: string | null;
   weeklySchedule: OperatingDaySchedule[];
+}
+
+interface MerchantPaymentSettings {
+  transferEnabled: boolean;
+  bankName: string | null;
+  bankAccountNumber: string | null;
+  bankAccountName: string | null;
 }
 
 interface ShippingZoneEstimate {
@@ -75,6 +84,7 @@ interface MarketplaceCheckoutQuote {
 export default function CheckoutPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { enabled: guestCheckoutEnabled, loading: guestCheckoutFlagLoading } = useGuestCheckoutEnabled(Boolean(user));
   const { selectedItems, removeFromCart } = useCart();
   const items = selectedItems;
   const { t } = useTranslation();
@@ -82,12 +92,14 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
+  const [guestToken, setGuestToken] = useState<string | null>(null);
   const [deliveryType, setDeliveryType] = useState<'PICKUP' | 'INTERNAL' | 'EXPEDITION'>('INTERNAL');
-  const paymentMethod: PaymentMethod = 'QRIS_DYNAMIC';
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TRANSFER');
   const [preferredPaymentApp, setPreferredPaymentApp] = useState<PaymentAppId | null>(null);
   // The first available options are visibly selected by default, so the step
   // indicator and CTA should not pretend the buyer still needs to choose them.
   const [hasChosenDelivery, setHasChosenDelivery] = useState(true);
+  const [hasChosenPayment, setHasChosenPayment] = useState(true);
   const configuredPaymentApps = PAYMENT_APP_OPTIONS.filter((app) => Boolean(getPaymentAppDeepLink(app.id)));
   const [xenditAvailable, setXenditAvailable] = useState(false);
   const [gdcAvailable, setGdcAvailable] = useState(false);
@@ -102,6 +114,7 @@ export default function CheckoutPage() {
   // Keep the same key while a checkout attempt is retried after a timeout or
   // invoice-provider failure. The database then returns the original order.
   const checkoutKeyRef = useRef<string | null>(null);
+  const guestSessionKeyRef = useRef<string | null>(null);
   const checkoutSummaryRef = useRef<HTMLDivElement | null>(null);
   const [checkoutSummaryHeight, setCheckoutSummaryHeight] = useState(0);
 
@@ -140,14 +153,23 @@ export default function CheckoutPage() {
   const [shippingZones, setShippingZones] = useState<ShippingZoneEstimate[]>([]);
   // Merchant payment settings
   const [merchantPaymentSettings, setMerchantPaymentSettings] = useState<MerchantPaymentSettings | null>(null);
+  const [dynamicQrisAvailable, setDynamicQrisAvailable] = useState(false);
+  const [dynamicQrisCapabilityError, setDynamicQrisCapabilityError] = useState(false);
   const [paymentSettingsLoadState, setPaymentSettingsLoadState] = useState<{
     merchantId: string | null;
     status: CheckoutPaymentSettingsStatus;
   }>({ merchantId: null, status: 'loading' });
 
+  useEffect(() => {
+    if (!user && !guestCheckoutFlagLoading && !guestCheckoutEnabled) {
+      navigate('/auth', { replace: true });
+    }
+  }, [guestCheckoutEnabled, guestCheckoutFlagLoading, navigate, user]);
+
   // Check if Xendit is enabled
   useEffect(() => {
     isXenditEnabled().then(setXenditAvailable);
+    if (!user) guestSessionKeyRef.current = getGuestCheckoutSessionKey();
     // Load the distance formula and the optional difficult-road zone surcharge.
     supabase.from('app_settings').select('key, value').in('key', ['shipping_base_fee', 'shipping_zones']).then(({ data }) => {
       const settings = (data || []) as Array<{ key: string; value: unknown }>;
@@ -419,6 +441,7 @@ export default function CheckoutPage() {
         ]);
         if (error) throw error;
         setDynamicQrisCapabilityError(Boolean(qrisCapabilityError));
+        setDynamicQrisAvailable(Boolean(!qrisCapabilityError && user && !hasMultipleMerchants && hasActiveGdcQris === true));
         if (qrisCapabilityError) console.warn('Dynamic QRIS capability is unavailable; checkout is blocked.');
         if (!data) throw new Error('Pengaturan merchant tidak ditemukan');
 
@@ -472,7 +495,7 @@ export default function CheckoutPage() {
 
     fetchMerchantData();
     return () => { cancelled = true; };
-  }, [firstMerchantId]);
+  }, [firstMerchantId, hasMultipleMerchants, user]);
 
   useEffect(() => {
     if (!merchantPaymentSettings) return;
@@ -565,6 +588,9 @@ export default function CheckoutPage() {
   const isDeliveryReady = deliveryType === 'PICKUP' || (hasCompleteDeliveryAddress && hasValidDeliveryLocation);
   const contactStepComplete = Boolean(addressData.name.trim().length >= 2 && validatePhone(addressData.phone).isValid);
   const addressStepComplete = contactStepComplete && isDeliveryReady;
+  const deliveryStepComplete = addressStepComplete && hasChosenDelivery;
+  const paymentStepComplete = deliveryStepComplete && hasChosenPayment;
+  const currentStepIndex = !items.length ? 0 : !addressStepComplete ? 1 : !deliveryStepComplete ? 2 : !paymentStepComplete ? 3 : 3;
   const paymentSettingsReady = isCheckoutPaymentSettingsReady(
     paymentSettingsLoadState.status,
     paymentSettingsLoadState.merchantId,
@@ -572,7 +598,7 @@ export default function CheckoutPage() {
   ) && merchantPaymentSettings !== null;
   const transferDetailsAvailable = Boolean(merchantPaymentSettings?.bankName && merchantPaymentSettings.bankAccountNumber);
   const paymentReady = paymentSettingsReady && (paymentMethod === 'QRIS_DYNAMIC'
-    ? Boolean(user && !hasMultipleMerchants)
+    ? Boolean(user && !hasMultipleMerchants && dynamicQrisAvailable)
     : isCheckoutPaymentMethodAvailable(
       paymentMethod,
       merchantPaymentSettings?.transferEnabled === true,
@@ -654,12 +680,14 @@ export default function CheckoutPage() {
 
     if (!paymentReady) {
       toast({
-        title: 'QRIS Dinamis belum tersedia',
-        description: !user
-          ? 'Masuk ke akun terlebih dahulu. Pembayaran hanya tersedia melalui QRIS Dinamis.'
-          : hasMultipleMerchants
+        title: paymentMethod === 'QRIS_DYNAMIC' ? 'QRIS Dinamis belum tersedia' : 'Metode pembayaran belum tersedia',
+        description: paymentMethod === 'QRIS_DYNAMIC' && !user
+          ? 'Masuk ke akun terlebih dahulu untuk menggunakan QRIS Dinamis.'
+          : paymentMethod === 'QRIS_DYNAMIC' && hasMultipleMerchants
             ? 'QRIS Dinamis hanya tersedia untuk checkout satu toko. Pisahkan produk berdasarkan toko.'
-            : 'Toko belum mengaktifkan QRIS Dinamis atau statusnya belum dapat diverifikasi. Coba lagi nanti.',
+            : paymentMethod === 'QRIS_DYNAMIC'
+              ? 'Toko belum mengaktifkan QRIS Dinamis atau statusnya belum dapat diverifikasi. Coba lagi nanti.'
+              : 'Metode pembayaran yang dipilih tidak tersedia untuk pesanan ini.',
         variant: 'destructive',
       });
       return;
@@ -799,24 +827,29 @@ export default function CheckoutPage() {
         // The server derives distance from the submitted destination and the
         // merchant's stored coordinates; never trust a client-supplied rate input.
         p_checkout_key: checkoutKeyRef.current,
-      };
-      const rpcPayload = {
-        ...checkoutPayload,
-        p_payment_channel: 'QRIS_MPM_GDC',
-        p_checkout_key: checkoutKeyRef.current,
+        ...(user ? {} : { p_guest_checkout_key: guestSessionKeyRef.current ?? getGuestCheckoutSessionKey() }),
       };
       const { data: checkoutResult, error: checkoutError } = await supabase.rpc(
-        'create_marketplace_checkout' as never,
-        rpcPayload as never,
+        (user ? 'create_marketplace_checkout' : 'create_guest_marketplace_checkout') as never,
+        checkoutPayload as never,
       );
       if (checkoutError) {
         console.error('Authoritative checkout error:', checkoutError);
         throw new Error(checkoutError.message || 'Checkout gagal divalidasi server');
       }
 
-      const typedCheckoutResult = checkoutResult as { primary_order_id?: string } | null;
+      const typedCheckoutResult = checkoutResult as { primary_order_id?: string; order_ids?: string[]; guest_access_token?: string; guest_token_expires_at?: string } | null;
       const authoritativeOrderId = typedCheckoutResult?.primary_order_id;
       if (!authoritativeOrderId) throw new Error('Checkout tidak menghasilkan order');
+      if (!user) {
+        if (!typedCheckoutResult.guest_access_token || !typedCheckoutResult.guest_token_expires_at) throw new Error('Token akses guest tidak diterima');
+        setGuestToken(typedCheckoutResult.guest_access_token);
+        rememberGuestOrderAccess({
+          orderIds: typedCheckoutResult.order_ids?.length ? typedCheckoutResult.order_ids : [authoritativeOrderId],
+          token: typedCheckoutResult.guest_access_token,
+          expiresAt: typedCheckoutResult.guest_token_expires_at,
+        });
+      }
       let paymentNeedsRecovery = false;
 
       if (user && paymentMethod === 'ONLINE' && (xenditAvailable || gdcAvailable)) {
@@ -1472,7 +1505,7 @@ export default function CheckoutPage() {
           form="checkout-form"
           className="w-full shadow-brand font-bold transition-all"
           size="lg"
-          disabled={loading || checkoutQuoteLoading || !checkoutQuoteReady || routeCalculationPending || !distanceReady || knownStockConflict || Boolean(stockConflict) || items.length === 0 || hasMultipleMerchants || operatingHoursLoading || !allMerchantsOpen || !isDeliveryReady || !paymentSettingsReady || !paymentReady || !user}
+          disabled={loading || checkoutQuoteLoading || !checkoutQuoteReady || routeCalculationPending || !distanceReady || knownStockConflict || Boolean(stockConflict) || items.length === 0 || hasMultipleMerchants || operatingHoursLoading || !allMerchantsOpen || !isDeliveryReady || !paymentSettingsReady || !paymentReady || (!user && (guestCheckoutFlagLoading || !guestCheckoutEnabled))}
         >
           {loading ? (
             <>
