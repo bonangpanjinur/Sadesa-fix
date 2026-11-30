@@ -1,4 +1,4 @@
-type AuditAdmin = { from: (table: string) => { insert: (row: Record<string, unknown>) => Promise<{ error: { code?: string } | null }> } };
+type AuditAdmin = { from: (table: string) => { insert: (row: Record<string, unknown>) => PromiseLike<{ error: { code?: string } | null }> } };
 export type GdcSettlementAudit = {
   orderId: string;
   paymentId?: string | null;

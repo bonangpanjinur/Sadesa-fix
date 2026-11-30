@@ -8,6 +8,11 @@ const audit = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gd
 const polling = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
 describe('GDC QRIS observability contract', () => {
+  it('pins staging QRIS requests to the documented GDC sandbox host', () => {
+    expect(polling).toContain('const GDC_SANDBOX_HOST = "neo-sandbox-api.gdc.co.id"');
+    expect(polling).toContain('new URL(API_BASE).hostname !== GDC_SANDBOX_HOST');
+    expect(polling).toContain('import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts"');
+  });
   it('persists the required provider observation and settlement audit fields', () => {
     for (const field of ['order_id', 'payment_id', 'partner_reference_no', 'reference_no', 'external_id', 'requested_amount', 'provider_amount', 'currency', 'gdc_response_code', 'gdc_transaction_status', 'provider_paid_at', 'queried_at', 'settled_at', 'source', 'settlement_result', 'error_code', 'error_summary']) expect(migration).toContain(field);
     expect(migration).toContain("source IN ('polling', 'reconcile', 'webhook')");

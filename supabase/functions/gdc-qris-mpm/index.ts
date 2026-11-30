@@ -1,6 +1,12 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcCredentials } from "../_shared/gdcSnap.ts";
+import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
+
+// The edge function uses runtime tables/RPCs not represented in the frontend's generated schema.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const createGdcClient = createClient<any>;
+type GdcClient = ReturnType<typeof createGdcClient>;
 
 const API_BASE = GDC_API_BASE;
 const GDC_SANDBOX_HOST = "neo-sandbox-api.gdc.co.id";
@@ -63,7 +69,11 @@ function json(data: unknown, status = 200, req?: Request): Response {
   return new Response(JSON.stringify(data), { status, headers: { ...corsFor(req), 'Content-Type': 'application/json' } });
 }
 function getCredentials(): GdcCredentials {
-  return getGdcCredentials();
+  const credentials = getGdcCredentials();
+  if (new URL(API_BASE).hostname !== GDC_SANDBOX_HOST) {
+    throw new Error('GDC staging only permits the documented sandbox API host.');
+  }
+  return credentials;
 }
 
 function moneyValue(value: number): string {
@@ -82,7 +92,7 @@ function responsePayment(row: PaymentRow) {
   };
 }
 async function postMerchantCredit(
-  admin: ReturnType<typeof createClient>,
+  admin: GdcClient,
   paymentId: string,
 ): Promise<void> {
   const { data: event, error: eventError } = await admin.from('financial_transaction_events')
@@ -122,7 +132,7 @@ async function processServicePayment(
   action: 'service_create' | 'service_status',
   requestId: string,
   userId: string,
-  admin: ReturnType<typeof createClient>,
+  admin: GdcClient,
 ): Promise<{ body: unknown; status: number }> {
   const { data: request, error: requestError } = await admin.from('service_requests')
     .select('id,requester_id,agreed_price,platform_fee,transfer_fee,provider_payout,status,requester_approved,payment_due_at,offer_expires_at')
@@ -281,8 +291,8 @@ async function processCourierTopup(
   amountRupiah: number | undefined,
   topupId: string | undefined,
   userId: string,
-  userClient: ReturnType<typeof createClient>,
-  admin: ReturnType<typeof createClient>,
+  userClient: GdcClient,
+  admin: GdcClient,
 ): Promise<{ body: unknown; status: number }> {
   let id = topupId;
   if (action === 'courier_topup_create' && !id) {
@@ -389,7 +399,7 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.' }, 401, req);
   }
   const accessToken = authHeader.replace(/^Bearer\s+/i, '');
-  const userClient = createClient(supabaseUrl, anonKey, {
+  const userClient = createGdcClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: authHeader } },
   });
@@ -398,7 +408,7 @@ async function processRequest(req: Request): Promise<Response> {
     console.warn('GDC QR MPM user session was rejected', { status: authError?.status ?? null });
     return json({ error: 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk kembali lalu coba lagi.' }, 401, req);
   }
-  const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const admin = createGdcClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const input = await req.json().catch(() => null) as { action?: string; order_id?: string; service_request_id?: string; application_id?: string; topup_id?: string; amount_rupiah?: number } | null;
   if (!input || !['create', 'status', 'admin_preview', 'service_create', 'service_status', 'courier_topup_create', 'courier_topup_status'].includes(input.action || '')) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
