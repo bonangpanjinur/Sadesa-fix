@@ -52,3 +52,35 @@ export function mapGdcTransferStatus(status: unknown): GdcTransferResolution {
     default: return "AMBIGUOUS";
   }
 }
+
+export type GdcTransferSubmitResponse = {
+  responseCode?: string;
+  partnerReferenceNo?: string;
+  referenceNo?: string;
+  referenceNumber?: string;
+};
+export type GdcTransferSubmitStatus = "SUBMITTED" | "NEEDS_REVIEW";
+
+/**
+ * Submit a single claimed transfer once. Any uncertain provider or persistence
+ * outcome is retained for reconciliation; this helper never retries transfers.
+ */
+export async function submitGdcTransferOnce<T extends GdcTransferSubmitResponse>(
+  expectedPartnerReferenceNo: string,
+  submit: () => Promise<T>,
+  record: (status: GdcTransferSubmitStatus, referenceNo: string | null, responseCode: string | null, safeErrorCode: string | null) => Promise<void>,
+): Promise<{ status: GdcTransferSubmitStatus; referenceNo: string | null }> {
+  try {
+    const response = await submit();
+    if (response.responseCode === "2004300" && response.partnerReferenceNo === expectedPartnerReferenceNo) {
+      const referenceNo = response.referenceNo || response.referenceNumber || null;
+      await record("SUBMITTED", referenceNo, response.responseCode, null);
+      return { status: "SUBMITTED", referenceNo };
+    }
+    await record("NEEDS_REVIEW", null, response.responseCode || null, "provider_response_unconfirmed");
+    return { status: "NEEDS_REVIEW", referenceNo: null };
+  } catch {
+    await record("NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
+    return { status: "NEEDS_REVIEW", referenceNo: null };
+  }
+}

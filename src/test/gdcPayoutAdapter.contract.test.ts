@@ -29,6 +29,7 @@ describe('GDC payout adapter contract', () => {
     expect(migration).toContain('withdrawal_id uuid NOT NULL UNIQUE');
     expect(migration).toContain("p_withdrawal_id::text, v_withdrawal.transfer_amount_rupiah, 'SUBMITTING'");
     expect(adapter).toContain('gdc_payout_claim_transfer');
+    expect(adapter).toContain('submitGdcTransferOnce(');
     expect(adapter).toContain('reconcile it instead of submitting again');
     expect(adapter).toContain('automatic retry is blocked');
   });

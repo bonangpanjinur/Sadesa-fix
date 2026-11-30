@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -487,8 +487,9 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { status: claim.attempt_status, message: "This withdrawal already has a provider attempt; reconcile it instead of submitting again." }, 409);
     }
     const account = sourceAccountConfig();
-    try {
-      const transfer = await gdcPost(getGdcCredentials(), API.transferBank, {
+    const submission = await submitGdcTransferOnce(
+      claim.partner_reference_no,
+      () => gdcPost(getGdcCredentials(), API.transferBank, {
         partnerReferenceNo: claim.partner_reference_no,
         customerNumber: account.customerNumber,
         accountType: inquiryAccountType,
@@ -497,19 +498,13 @@ async function handle(req: Request): Promise<Response> {
         amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
         sessionId: confirmed.sessionId || "",
         additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-      }, claim.partner_reference_no, 12_000) as GdcPayoutResponse;
-      if (transfer.responseCode !== "2004300" || transfer.partnerReferenceNo !== claim.partner_reference_no) {
-        await recordResult(admin, claim.attempt_id, "NEEDS_REVIEW", null, transfer.responseCode || null, "provider_response_unconfirmed");
-        return json(req, { status: "NEEDS_REVIEW", message: "GDC transfer response was not conclusive; do not resubmit." }, 202);
-      }
-      const referenceNo = transfer.referenceNo || transfer.referenceNumber || null;
-      await recordResult(admin, claim.attempt_id, "SUBMITTED", referenceNo, transfer.responseCode, null);
-      return json(req, { status: "SUBMITTED", partner_reference_no: claim.partner_reference_no, provider_reference_no: referenceNo });
-    } catch (error) {
-      console.error("GDC payout submission outcome is unknown", { withdrawalId: withdrawal.id, name: error instanceof Error ? error.name : "unknown" });
-      await recordResult(admin, claim.attempt_id, "NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
-      return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown. Reconcile before any further action; automatic retry is blocked." }, 202);
+      }, claim.partner_reference_no, 12_000) as Promise<GdcPayoutResponse>,
+      (status, referenceNo, code, safeErrorCode) => recordResult(admin, claim.attempt_id, status, referenceNo, code, safeErrorCode),
+    );
+    if (submission.status === "NEEDS_REVIEW") {
+      return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown or unconfirmed. Reconcile before any further action; automatic retry is blocked." }, 202);
     }
+    return json(req, { status: "SUBMITTED", partner_reference_no: claim.partner_reference_no, provider_reference_no: submission.referenceNo });
   }
   const { data: attemptData, error: attemptError } = await admin.from("gdc_payout_transfer_attempts")
     .select("id,withdrawal_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
