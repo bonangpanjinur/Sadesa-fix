@@ -3841,6 +3841,10 @@ export type Database = {
       }
     }
     Functions: {
+      get_public_site_settings: {
+        Args: Record<string, never>
+        Returns: { key: string; value: Json; category: string | null }[]
+      }
       admin_replace_role_page_access: {
         Args: {
           p_page_paths: string[]

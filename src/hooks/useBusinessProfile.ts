@@ -74,10 +74,7 @@ export function useBusinessProfile() {
   const fetchProfile = useCallback(async () => {
     setLoading(true);
     setError(false);
-    const { data, error: queryError } = await supabase
-      .from('app_settings')
-      .select('key, value')
-      .limit(250);
+    const { data, error: queryError } = await supabase.rpc('get_public_site_settings');
 
     if (queryError) {
       console.error('Error fetching public business profile:', queryError);

@@ -136,9 +136,7 @@ export function useWhitelabelProvider() {
 
   const fetchSettings = useCallback(async () => {
     try {
-      const { data, error } = await supabase
-        .from('app_settings')
-        .select('key, value, category');
+      const { data, error } = await supabase.rpc('get_public_site_settings');
 
       if (error) throw error;
 
