@@ -137,10 +137,6 @@ async function processRequest(req: Request): Promise<Response> {
   }
   const amount = Number(order.total);
   if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: 'Nominal pesanan tidak valid.' }, 409, req);
-  if (!Deno.env.get('GDC_CHANNEL_ID')?.trim()) {
-    console.error('GDC QR MPM configuration is incomplete', { missingChannelId: true });
-    return json({ error: 'Konfigurasi CHANNEL-ID GDC staging belum tersedia. Hubungi administrator.' }, 503, req);
-  }
   if (input.action === 'create') {
     const { error: markError } = await admin.from('orders').update({ payment_channel: 'QRIS_MPM_GDC' })
       .eq('id', order.id).eq('buyer_id', authData.user.id);
