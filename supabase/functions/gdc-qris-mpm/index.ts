@@ -13,6 +13,10 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
+const allowedOrigins = new Set(["https://sadesa.id", "https://www.sadesa.id", "https://staging.sadesa.id"]);
+function getAllowedOrigin(origin: string | null): string {
+  return origin && (allowedOrigins.has(origin) || origin.startsWith("http://localhost:")) ? origin : "https://sadesa.id";
+}
 interface PaymentRow {
   id: string;
   order_id: string;
@@ -29,9 +33,7 @@ interface PaymentRow {
 }
 function json(data: unknown, status = 200, req?: Request): Response {
   const origin = req?.headers.get('origin');
-  const allowedOrigin = origin === 'https://sadesa.id' || origin === 'https://www.sadesa.id' || origin?.startsWith('http://localhost:')
-    ? origin
-    : 'https://sadesa.id';
+  const allowedOrigin = getAllowedOrigin(origin);
   return new Response(JSON.stringify(data), {
     status,
     headers: { ...corsHeaders, 'Access-Control-Allow-Origin': allowedOrigin, 'Content-Type': 'application/json' },
@@ -78,9 +80,7 @@ function parseAmount(value: string | undefined): number | null {
 async function processRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     const origin = req.headers.get('origin');
-    const allowedOrigin = origin === 'https://sadesa.id' || origin === 'https://www.sadesa.id' || origin?.startsWith('http://localhost:')
-      ? origin
-      : 'https://sadesa.id';
+    const allowedOrigin = getAllowedOrigin(origin);
     return new Response(null, { status: 204, headers: { ...corsHeaders, 'Access-Control-Allow-Origin': allowedOrigin } });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405, req);
@@ -133,8 +133,8 @@ async function processRequest(req: Request): Promise<Response> {
       .eq('id', order.id).eq('buyer_id', authData.user.id);
     if (markError) return json({ error: 'Metode pembayaran QRIS belum dapat disiapkan.' }, 503, req);
   }
-  const { data: existingPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
-  let payment = existingPayment;
+  const { data: previouslyStoredPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
+  let payment = previouslyStoredPayment;
   if (paymentError) return json({ error: 'Data pembayaran tidak dapat dimuat.' }, 503, req);
   if (payment && payment.merchant_id !== order.merchant_id) return json({ error: 'Mapping toko pembayaran tidak cocok dengan pesanan.' }, 409, req);
   if (payment?.status === 'PAID' || (payment?.status === 'PENDING' && input.action === 'create')) {
