@@ -35,11 +35,21 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(checkout).toContain('p_currency: existingPayment.currency');
   });
 
+  it('queries provider for an existing pending payment on status and converts provider minor units before canonical settlement', () => {
+    expect(checkout).toContain("payment?.status === 'PENDING' && input.action === 'create'");
+    expect(checkout).toContain("if (input.action === 'create') {\n    const { data: mapping");
+    expect(checkout).toContain('const queried = await gdcPost(credentials, API_PATHS.query, queryBody');
+    expect(checkout).toContain('paidAmount !== Math.round(amount * 100)');
+    expect(checkout).toContain('p_paid_amount: paidAmount / 100');
+  });
+
   it('posts settled marketplace events to the idempotent merchant credit bridge', () => {
     expect(checkout).toContain("from('financial_transaction_events')");
     expect(checkout).toContain(".eq('event_status', 'SETTLED')");
     expect(checkout).toContain("admin.rpc('post_qris_merchant_credit'");
     expect(checkout).toContain('await postMerchantCredit(admin, refreshed?.id || existingPayment.id)');
+    expect(checkout).toContain("if (existing.status === 'PAID' && order.payment_status === 'PAID') await postMerchantCredit(admin, existing.id)");
+    expect(checkout).toContain("if (payment.status === 'PAID') await postMerchantCredit(admin, payment.id)");
   });
 
   it('settles paid marketplace orders to the database-supported PROCESSED lifecycle', () => {
