@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 442,
-  "bundle_count": 236,
+  "migration_count": 444,
+  "bundle_count": 238,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2087,14 +2087,32 @@
       "source_files": [
         "213_20261201014000_gdc_qris_success_evidence.sql"
       ],
-      "sha256": "04a1c7d4c062a08816867c9ff2137fc91b01343f5fcd3cd5f5ca3c21ea557066"
+      "sha256": "04a1c7d4c062a08816867c9ff2137fc91b01343f5fcd3cd5f5ca3c21ea557066",
+      "bytes": 3684
     },
     {
       "file": "213_20261201103000_remove_legacy_withdrawal_overload.sql",
       "source_files": [
         "213_20261201103000_remove_legacy_withdrawal_overload.sql"
       ],
-      "sha256": "05a58510cc6fc4ffb2325e69d10f97d1864f85995b0095edbef636b67fb6f7d6"
+      "sha256": "05a58510cc6fc4ffb2325e69d10f97d1864f85995b0095edbef636b67fb6f7d6",
+      "bytes": 744
+    },
+    {
+      "file": "213_20261201193000_enforce_gdc_qris_only.sql",
+      "source_files": [
+        "213_20261201193000_enforce_gdc_qris_only.sql"
+      ],
+      "sha256": "253bd5b2487d80b7408ab6a3a952e72c42b9aaebdb6c11a9ade58f492abcc6be",
+      "bytes": 1229
+    },
+    {
+      "file": "214_20261201200000_shipping_region_rate_foundation.sql",
+      "source_files": [
+        "214_20261201200000_shipping_region_rate_foundation.sql"
+      ],
+      "sha256": "52987598fafd46db03af4ed4b5f8e9eb377c2c513a3eb9d2bb7560237c9b4287",
+      "bytes": 17007
     }
   ]
 }
