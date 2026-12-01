@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
+import { hasValidSuccessfulEvidence, parseGdcLegacyQrisCallback, parseGdcQrisStatus } from "../_shared/gdcLegacyQrisStatus.ts";
 
 const encoder = new TextEncoder();
 const jsonHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
@@ -65,14 +66,6 @@ function normalisePayload(data: unknown): Record<string, unknown> {
   const nested = root.data && typeof root.data === "object" ? root.data as Record<string, unknown> : root;
   return { ...root, ...nested };
 }
-function normaliseStatus(value: unknown): string {
-  const status = String(value || "").toUpperCase();
-  if (["SUCCESS", "SUCCEEDED", "PAID", "SETTLED", "COMPLETED"].includes(status)) return "SUCCEEDED";
-  if (["EXPIRED", "TIMEOUT"].includes(status)) return "EXPIRED";
-  if (["FAILED", "FAIL", "REJECTED", "CANCELLED", "CANCELED"].includes(status)) return "FAILED";
-  if (["UNKNOWN"].includes(status)) return "UNKNOWN";
-  return "PENDING";
-}
 async function currentUser(req: Request, url: string, anonKey: string) {
   const token = bearer(req); if (!token) return null;
   const client = userClient(url, anonKey, token);
@@ -100,18 +93,20 @@ async function recordEvent(admin: SupabaseClient, attemptId: string | null, even
 }
 async function updateStatus(admin: SupabaseClient, attempt: Attempt, data: unknown) {
   const payload = normalisePayload(data);
-  const status = normaliseStatus(first(payload, ["status", "transactionStatus", "transaction_status", "paymentStatus"]));
-  const paidAmountValue = first(payload, ["paidAmount", "paid_amount", "amount"]);
-  const paidAmount = paidAmountValue === null ? null : Number(paidAmountValue);
+  const parsed = parseGdcQrisStatus(payload);
+  const status = parsed.status;
+  if (status === "SUCCEEDED" && !hasValidSuccessfulEvidence(parsed, attempt)) {
+    throw new Error("GDC successful payment evidence mismatch");
+  }
   const { data: result, error } = await admin.rpc("process_gdc_qris_status", {
     p_attempt_id: attempt.id,
     p_status: status,
-    p_provider_reference_no: text(first(payload, ["referenceNo", "reference_no", "providerReferenceNo", "transactionId"])),
-    p_provider_status: text(first(payload, ["status", "transactionStatus", "transaction_status"])),
+    p_provider_reference_no: parsed.providerReferenceNo,
+    p_provider_status: parsed.providerStatus,
     p_provider_code: text(first(payload, ["responseCode", "response_code", "code"])),
-    p_provider_message: text(first(payload, ["responseMessage", "response_message", "message"])),
-    p_paid_at: text(first(payload, ["paidAt", "paid_at", "transactionDate"])),
-    p_paid_amount: Number.isFinite(paidAmount) ? paidAmount : null,
+    p_provider_message: text(first(payload, ["transactionStatusDesc", "responseMessage", "response_message", "message"])),
+    p_paid_at: parsed.paidAt,
+    p_paid_amount: status === "SUCCEEDED" ? parsed.paidAmount : null,
     p_event_key: null,
   });
   if (error) throw error;
@@ -134,12 +129,21 @@ serve(async (req) => {
       const provided = req.headers.get("x-callback-token");
       if (!expected || !provided || provided !== expected) return response(req, { error: "Unauthorized" }, 401);
       const body = await req.json() as Record<string, unknown>;
+      const callback = parseGdcLegacyQrisCallback(body);
+      if (!callback) {
+        await recordEvent(admin, null, "CALLBACK_REJECTED", { errorCode: "INVALID_CALLBACK_PAYLOAD" });
+        return response(req, { error: "Invalid GDC callback payload" }, 422);
+      }
       const payload = normalisePayload(body);
-      const partnerReference = text(first(payload, ["partnerReferenceNo", "partner_reference_no", "externalId"]));
-      if (!partnerReference) return response(req, { error: "Missing partner reference" }, 400);
-      const { data: attempt } = await admin.from("gdc_qris_payment_attempts").select("*").eq("partner_reference_no", partnerReference).maybeSingle();
+      const { data: attempt } = await admin.from("gdc_qris_payment_attempts").select("*").eq("partner_reference_no", callback.partnerReferenceNo).maybeSingle();
       if (!attempt) { await recordEvent(admin, null, "CALLBACK_REJECTED", { errorCode: "ATTEMPT_NOT_FOUND" }); return response(req, { error: "Attempt not found" }, 404); }
-      const result = await updateStatus(admin, attempt as Attempt, payload);
+      const typedAttempt = attempt as Attempt;
+      if ((typedAttempt.provider_reference_no && callback.providerReferenceNo !== typedAttempt.provider_reference_no)
+        || (callback.status === "SUCCEEDED" && !hasValidSuccessfulEvidence(callback, typedAttempt))) {
+        await recordEvent(admin, typedAttempt.id, "CALLBACK_REJECTED", { errorCode: "PAYMENT_EVIDENCE_MISMATCH" });
+        return response(req, { error: "GDC payment evidence mismatch" }, 422);
+      }
+      const result = await updateStatus(admin, typedAttempt, payload);
       await recordEvent(admin, attempt.id, "CALLBACK_PROCESSED", { internalStatus: result.status });
       return response(req, { success: true, ...result });
     }

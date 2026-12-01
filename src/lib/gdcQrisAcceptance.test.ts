@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 const migration = read('supabase/bootstrap/134_20261031220000_gdc_qris_dynamic_payment.sql');
 const telemetry = read('supabase/bootstrap/135_20261031230000_gdc_qris_rollout_observability.sql');
+const successEvidence = read('supabase/bootstrap/213_20261201014000_gdc_qris_success_evidence.sql');
 const edge = read('supabase/functions/gdc-qris-payment/index.ts');
 const checkout = read('src/pages/CheckoutPage.tsx');
 const paymentPage = read('src/pages/GdcQrisPaymentPage.tsx');
@@ -32,6 +33,14 @@ describe('GDC QRIS Fase 4-5 acceptance contract', () => {
     expect(migration).toContain("payment_status = 'PAID'");
     expect(edge).toContain('x-callback-token');
     expect(edge).toContain('process_gdc_qris_status');
+  });
+
+  it('requires matching GDC success evidence in both the Edge Function and RPC', () => {
+    expect(edge).toContain('parseGdcLegacyQrisCallback');
+    expect(edge).toContain('hasValidSuccessfulEvidence');
+    expect(successEvidence).toContain('p_paid_amount IS NULL OR p_paid_amount <= 0');
+    expect(successEvidence).toContain("p_status = 'SUCCEEDED'");
+    expect(successEvidence).toContain('Provider reference mismatch');
   });
 
   it('records rollout metrics without leaking QR content or provider secrets', () => {
