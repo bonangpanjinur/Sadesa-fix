@@ -9,9 +9,26 @@
 | Fase 3 — Workflow approval | **Selesai** | RPC draft, submit, approve, reject, publish, scheduled activation, archive, override, validasi transisi, row locking, dan audit log sudah tersedia. |
 | Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card dan antrean approval khusus `/admin/shipping-approval`, filter lifecycle/scope, detail band dan audit, aksi approve/reject/publish, simulator kalkulasi ongkir, validasi scope database, serta RLS band dan audit sudah tersedia. |
 | Fase 5 — Verifikator UI | **Selesai** | UI assignment scope, cloning versi baru, editor band/ETA, simulator, status rejection, dan submit approval tersedia di `/verifikator/shipping-rates`. |
-| Fase 6 — Checkout | Belum dikerjakan | Penyempurnaan tampilan fallback, expiry, dan validasi end-to-end masih tersisa. |
-| Fase 7 — Finance dan courier | Belum dikerjakan | Pemisahan payout/subsidi dan dashboard belum diimplementasikan. |
+| Fase 6 — Checkout | **Implementasi frontend selesai; validasi end-to-end pending** | Quote checkout memakai ID wilayah sampai desa, menampilkan sumber/fallback dan breakdown tarif, serta meminta quote baru setelah 5 menit. Final create order tetap menghitung ulang dan menyimpan snapshot server-side; tes integrasi database/staging masih harus dijalankan. |
+| Fase 7 — Finance dan courier | **Audit kontrak selesai; implementasi payout menunggu keputusan finance** | [Draf keputusan Finance Fase 7](draft-keputusan-finance-fase7.md) memetakan pilihan, rekomendasi, dan gerbang implementasi. Belum aman mengubah posting atau menampilkan saldo sebagai final sebelum keputusan disetujui. |
 | Fase 8 — Migrasi dan aktivasi | Belum dikerjakan | Migrasi tarif global, staging test, rollout, dan deaktivasi legacy belum dilakukan. |
+
+### Fase 7 — Temuan audit dan gerbang implementasi
+
+Jangan menyamakan `orders.shipping_cost` (ongkir yang dibebankan pada order) dengan earning kurir. `shipping_pricing_contract` dari resolver menyimpan komponen quote pelanggan, tetapi belum menetapkan alokasi final antara bagian kurir, subsidi platform/merchant, dan bagian platform. Checkout dan resolver tidak boleh menentukan sendiri pembagian akuntansi.
+
+Saat ini terdapat lebih dari satu jalur angka kurir yang harus direkonsiliasi sebelum disebut satu saldo final:
+
+| Jalur | Basis / efek saat ini | Implikasi |
+|---|---|---|
+| Snapshot order | `snapshot_courier_delivery_earnings()` menetapkan `courier_earning_estimate` dari estimasi order dengan fallback ke `shipping_cost`, lalu menyimpan `courier_platform_fee` berdasarkan `commission_fee_settings` saat status selesai. | Snapshot ini dipakai helper/UI breakdown, tetapi tidak membuktikan bahwa nominalnya identik dengan alokasi ongkir pelanggan atau kredit yang dapat ditarik. |
+| `payout_ledger` | Trigger kredit payout kurir memakai `courier_earning_estimate` dengan fallback `shipping_cost`; fungsi ledger menghitung debit komisi dari policy aktif `payout_commission_settings` pada saat posting. | Ini memengaruhi saldo withdrawable. Rate/sumber policy berbeda dari fee snapshot pada order sehingga hasil UI dapat berbeda dari ledger. |
+| `courier_balance_ledger` | Trigger penyelesaian order mem-post debit komisi berdasarkan `courier_financial_policy.delivery_commission_percent` (default skema 5%), dengan key idempotensi sendiri. | Ledger saldo/komisi operasional terpisah dari `payout_ledger`; jangan menganggapnya fee yang sama atau menjumlahkannya sebagai earning tanpa keputusan akuntansi. |
+| Dashboard pendapatan lama | `CourierEarningsPage` membaca `courier_earnings` dan membentuk angka bersih dari earning serta fee snapshot order. | Statistik ini bukan pembacaan langsung saldo withdrawable `payout_ledger`; label dan rekonsiliasi harus dibenahi saat sumber tunggal disepakati. |
+
+Sebelum perubahan nominal diposting, Finance harus menyetujui (1) definisi gross earning kurir dan apakah terpisah dari tarif yang dibayar pelanggan, (2) pihak yang menanggung diskon/subsidi gratis ongkir, surcharge, serta selisih biaya, (3) satu policy komisi delivery dan siapa yang ditagih, termasuk hubungan antara snapshot order dan payout commission, (4) saat pengakuan earning untuk pembayaran QRIS/COD dan penyelesaian order, serta (5) aturan pembatalan, refund, sengketa, dan reversal. Nilai default atau fallback yang ada di kode bukan persetujuan kebijakan.
+
+Implementasi berikutnya sebaiknya menyimpan snapshot alokasi server-authoritative pada order, mem-post earning/fee/reversal ke satu ledger payout append-only dengan key idempotensi, memisahkan rekonsiliasi kas COD dan fee provider, lalu mengubah dashboard agar membaca ledger yang sama. Sampai itu selesai, tampilkan ongkir pelanggan, estimasi gross kurir, fee snapshot, dan net estimasi sebagai kategori terpisah; jangan menyebut estimasi tersebut sebagai saldo payout tersedia. Backfill saldo lama, aktivasi policy, dan perubahan historis tetap memerlukan persetujuan eksplisit serta rekonsiliasi.
 
 ## 1. Tujuan
 
@@ -902,28 +919,29 @@ Status terakhir diperbarui pada 1 Desember 2026. Item bertanda `[x]` sudah terse
 
 ### Fase 6 — Checkout
 
-- Kirim village ID dan data wilayah lengkap.
-- Tampilkan sumber tarif dan fallback.
-- Tampilkan breakdown ongkir.
-- Gunakan quote server sebagai harga display.
-- Validasi ulang pada create order.
-- Simpan snapshot rate card.
+- [x] Kirim ID provinsi, kota/kabupaten, kecamatan, dan desa ke quote server.
+- [x] Tampilkan sumber tarif dan informasi fallback dari resolver.
+- [x] Tampilkan breakdown dasar, komponen jarak, surcharge, subsidi, dan ETA bila tersedia.
+- [x] Gunakan quote server sebagai harga display.
+- [x] Batasi quote di UI selama 5 menit dan minta quote baru setelah kedaluwarsa.
+- [x] Validasi ulang pada create order dan simpan snapshot rate card pada kontrak ongkir order.
+- [ ] Jalankan tes integrasi end-to-end pada database staging untuk expiry, perubahan tarif antara quote/create, dan snapshot order.
 
 ### Fase 7 — Finance dan courier
 
-- Pastikan payout memakai snapshot order.
-- Pisahkan ongkir pelanggan, subsidi, bagian kurir, dan biaya platform.
-- Tampilkan breakdown pada dashboard merchant, courier, dan admin.
+- [ ] Pastikan payout memakai snapshot order.
+- [ ] Pisahkan ongkir pelanggan, subsidi, bagian kurir, dan biaya platform.
+- [ ] Tampilkan breakdown pada dashboard merchant, courier, dan admin.
 
 ### Fase 8 — Migrasi dan aktivasi
 
-- Migrasikan tarif global lama.
-- Uji beberapa wilayah.
-- Uji fallback.
-- Uji konflik rate card.
-- Uji approval dan rollback versi.
-- Aktifkan rate card wilayah secara bertahap.
-- Nonaktifkan sumber legacy setelah stabil.
+- [ ] Migrasikan tarif global lama.
+- [ ] Uji beberapa wilayah.
+- [ ] Uji fallback.
+- [ ] Uji konflik rate card.
+- [ ] Uji approval dan rollback versi.
+- [ ] Aktifkan rate card wilayah secara bertahap.
+- [ ] Nonaktifkan sumber legacy setelah stabil.
 
 ## 24. Test yang wajib dibuat
 
