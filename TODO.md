@@ -1,12 +1,5 @@
 # TODO marketplace jasa
 
-## Arsitektur ongkir berbasis wilayah — Fase 4 Admin UI
-
-- [x] **Konsol manajemen tarif:** sediakan route admin-only `/admin/shipping-rates` dengan daftar rate card, filter status lifecycle dan scope wilayah, ringkasan jumlah total/aktif/menunggu approval/terjadwal, serta state loading/error/empty dan refresh.
-- [x] **Workflow dari UI:** admin dapat membuat draft dengan scope, delivery type, model harga, versi, band jarak, dan kebijakan gratis ongkir; draft dapat diajukan, rate card submitted dapat disetujui/ditolak, dan rate card approved dapat diterbitkan melalui RPC Fase 3.
-- [x] **Detail, audit, dan simulasi:** tampilkan band, periode berlaku, audit lifecycle, serta simulator jarak/subtotal yang menghitung tarif dasar, komponen jarak, surcharge, minimum/maksimum, subsidi gratis ongkir, dan nominal yang dibayar pembeli tanpa mengubah data.
-- [x] **Integrasi navigasi dan route:** selaraskan `App.tsx`, sidebar admin, registry akses halaman, dan `public/manus-routes.json` untuk route manajemen tarif wilayah.
-
 - [x] Hilangkan pilihan **Per selesai** dari katalog publik, form listing provider, detail request, dan review admin.
 
 - [x] Jadikan **Per proyek** sebagai default listing baru provider.
