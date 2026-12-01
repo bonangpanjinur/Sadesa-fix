@@ -102,6 +102,14 @@ vi.mock('@/components/checkout/CheckoutAddressForm', () => ({
     onChange: (value: CheckoutAddressData) => void;
   }) => (
     <div>
+      <button type="button" onClick={() => onChange({
+        ...value,
+        address: {
+          ...value.address,
+          province: '32', provinceName: 'Jawa Barat', city: '3201', cityName: 'Bogor',
+          district: '320101', districtName: 'Megamendung', village: '3201012001', villageName: 'Sukamaju',
+        },
+      })}>Pilih alamat desa uji</button>
       <label>
         Nama penerima
         <input
@@ -260,7 +268,7 @@ beforeEach(() => {
     voucher_discount: 0,
     total: 10_000,
     distance_km: 0,
-    quoted_at: '2026-10-13T00:00:00.000Z',
+    quoted_at: new Date().toISOString(),
   };
   mockCheckout.quoteError = null;
   mockCheckout.checkoutError = null;
@@ -353,7 +361,7 @@ describe('CheckoutPage scenario regressions', () => {
       voucher_discount: 0,
       total: 8_500,
       distance_km: 0,
-      quoted_at: '2026-10-13T00:00:00.000Z',
+      quoted_at: new Date().toISOString(),
     };
     await preparePickupCheckout();
 
@@ -363,6 +371,42 @@ describe('CheckoutPage scenario regressions', () => {
     }));
   });
 
+  it('passes full region IDs to the quote resolver and labels a regional tariff fallback', async () => {
+    mockCheckout.quote = {
+      subtotal: 10_000,
+      shipping_cost: 7_000,
+      voucher_discount: 0,
+      total: 17_000,
+      distance_km: 2,
+      quoted_at: new Date().toISOString(),
+      shipping_contract: {
+        contract: 'LOCAL_REGION_RATE_V1',
+        fallback_used: true,
+        scope_type: 'DISTRICT',
+        scope_id: '320101',
+        scope_name: 'Megamendung',
+        distance_km: 2,
+        base_fee: 4_000,
+        per_km_fee: 1_000,
+        zone_surcharge: 1_000,
+        gross_shipping_cost: 7_000,
+      },
+    };
+    await preparePickupCheckout();
+    fireEvent.click(screen.getByRole('button', { name: 'Pilih alamat desa uji' }));
+
+    await waitFor(() => expect(mockCheckout.rpc).toHaveBeenLastCalledWith('quote_marketplace_checkout', expect.objectContaining({
+      p_delivery: expect.objectContaining({
+        province_id: '32',
+        city_id: '3201',
+        district_id: '320101',
+        village_id: '3201012001',
+      }),
+    })));
+    expect(await screen.findByText('Tarif wilayah lebih spesifik belum tersedia. Menggunakan tarif DISTRICT Megamendung.')).toBeInTheDocument();
+    expect(screen.getByText('Komponen jarak (2 km)')).toBeInTheDocument();
+  });
+
   it('surfaces a server price-change rejection and keeps the cart after the quote becomes stale', async () => {
     mockCheckout.quote = {
       subtotal: 8_500,
@@ -370,7 +414,7 @@ describe('CheckoutPage scenario regressions', () => {
       voucher_discount: 0,
       total: 8_500,
       distance_km: 0,
-      quoted_at: '2026-10-13T00:00:00.000Z',
+      quoted_at: new Date().toISOString(),
     };
     await preparePickupCheckout();
     await waitFor(() => expect(screen.getAllByText(/8\.500/).length).toBeGreaterThan(0));

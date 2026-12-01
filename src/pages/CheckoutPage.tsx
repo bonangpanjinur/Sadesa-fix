@@ -71,6 +71,19 @@ interface MarketplaceCheckoutQuote {
   }>;
   shipping_contract?: {
     contract: string;
+    fallback_used?: boolean;
+    fallback_source?: string;
+    scope_type?: string;
+    scope_id?: string;
+    scope_name?: string;
+    distance_km?: number;
+    base_fee?: number;
+    per_km_fee?: number;
+    zone_surcharge?: number;
+    gross_shipping_cost?: number;
+    free_shipping_discount?: number;
+    eta_min_minutes?: number;
+    eta_max_minutes?: number;
     provider_name?: string;
     service_name?: string;
     weight_kg?: number;
@@ -78,6 +91,8 @@ interface MarketplaceCheckoutQuote {
     eta_max_days?: number;
   };
 }
+
+const SHIPPING_QUOTE_TTL_MS = 5 * 60 * 1000;
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
@@ -141,6 +156,12 @@ export default function CheckoutPage() {
   const [checkoutQuoteLoading, setCheckoutQuoteLoading] = useState(false);
   const [checkoutQuoteError, setCheckoutQuoteError] = useState<string | null>(null);
   const [quoteRetryNonce, setQuoteRetryNonce] = useState(0);
+  const [quoteClock, setQuoteClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setQuoteClock(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Shipping settings from admin
   const [shippingSettings, setShippingSettings] = useState<{ base_fee: number; per_km_fee: number; min_fee: number; max_fee: number; free_shipping_min_order: number } | null>(null);
@@ -250,6 +271,7 @@ export default function CheckoutPage() {
   ])), [items]);
   const deliveryCityId = addressData.address.city || null;
   const deliveryDistrictId = addressData.address.district || null;
+  const deliveryVillageId = addressData.address.village || null;
   const checkoutQuoteKey = useMemo(() => JSON.stringify({
     items: quoteItems,
     deliveryType,
@@ -257,15 +279,24 @@ export default function CheckoutPage() {
     lng: addressData.location?.lng ?? null,
     cityId: deliveryCityId,
     districtId: deliveryDistrictId,
+    villageId: deliveryVillageId,
     voucherId: user ? appliedVoucher?.id ?? null : null,
     merchantId: items[0]?.product.merchantId ?? null,
-  }), [addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, deliveryCityId, deliveryDistrictId, deliveryType, items, quoteItems, user]);
+  }), [addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, items, quoteItems, user]);
   const serverQuote = checkoutQuoteResult?.key === checkoutQuoteKey ? checkoutQuoteResult.quote : null;
+  const quoteExpiresAt = serverQuote ? Date.parse(serverQuote.quoted_at) + SHIPPING_QUOTE_TTL_MS : Number.NaN;
+  const quoteExpired = Boolean(serverQuote) && (!Number.isFinite(quoteExpiresAt) || quoteClock >= quoteExpiresAt);
   const shippingCost = serverQuote?.shipping_cost ?? estimatedShippingCost;
   const displaySubtotal = serverQuote?.subtotal ?? subtotal;
   const displayVoucherDiscount = serverQuote?.voucher_discount ?? voucherDiscount;
   const total = serverQuote?.total ?? (subtotal + estimatedShippingCost - voucherDiscount);
-  const checkoutQuoteReady = Boolean(serverQuote);
+  const checkoutQuoteReady = Boolean(serverQuote) && !quoteExpired;
+
+  useEffect(() => {
+    if (!serverQuote || !quoteExpired) return;
+    setCheckoutQuoteResult(null);
+    setQuoteRetryNonce((value) => value + 1);
+  }, [quoteExpired, serverQuote]);
   const authoritativeLinePrices = useMemo(
     () => new Map((serverQuote?.line_items ?? []).map((line) => [line.product_id, line.unit_price])),
     [serverQuote?.line_items],
@@ -362,8 +393,10 @@ export default function CheckoutPage() {
           p_delivery: {
             lat: addressData.location?.lat ?? null,
             lng: addressData.location?.lng ?? null,
+            province_id: addressData.address.province || null,
             city_id: deliveryCityId,
             district_id: deliveryDistrictId,
+            village_id: deliveryVillageId,
           },
           p_delivery_type: deliveryType,
           p_voucher_id: user ? appliedVoucher?.id ?? null : null,
@@ -390,7 +423,7 @@ export default function CheckoutPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [addressData.location, addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, checkoutQuoteKey, deliveryCityId, deliveryDistrictId, deliveryType, firstMerchantId, hasMultipleMerchants, merchantLocation, merchantLocation?.lat, merchantLocation?.lng, paymentSettingsLoadState.status, quoteItems, quoteRetryNonce, user]);
+  }, [addressData.location, addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, checkoutQuoteKey, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, firstMerchantId, hasMultipleMerchants, merchantLocation, merchantLocation?.lat, merchantLocation?.lng, paymentSettingsLoadState.status, quoteItems, quoteRetryNonce, user]);
 
   // Check merchant operating hours
   const [merchantOperatingInfo, setMerchantOperatingInfo] = useState<Record<string, MerchantOperatingInfo>>({});
@@ -775,6 +808,8 @@ export default function CheckoutPage() {
           city_name: addressData.address.cityName || null,
           district_id: addressData.address.district || null,
           district_name: addressData.address.districtName || null,
+          village_id: addressData.address.village || null,
+          village_name: addressData.address.villageName || null,
           notes: notes || null,
         },
         p_delivery_type: deliveryType,
@@ -1373,6 +1408,33 @@ export default function CheckoutPage() {
           <div className="flex items-center gap-1.5 mb-2 text-xs text-emerald-600 font-medium">
             <CheckCircle className="h-3.5 w-3.5" />
             <span>Ongkir gratis berdasarkan perhitungan server</span>
+          </div>
+        )}
+        {serverQuote?.shipping_contract && (
+          <div className="mb-2 rounded-md bg-muted/50 px-2.5 py-2 text-[11px] leading-4 text-muted-foreground" aria-label="Rincian tarif pengiriman">
+            {serverQuote.shipping_contract.fallback_used ? (
+              <p className="font-medium text-amber-700 dark:text-amber-400">
+                {serverQuote.shipping_contract.scope_name
+                  ? `Tarif wilayah lebih spesifik belum tersedia. Menggunakan tarif ${serverQuote.shipping_contract.scope_type || 'wilayah'} ${serverQuote.shipping_contract.scope_name}.`
+                  : 'Tarif wilayah belum tersedia. Sementara menggunakan tarif global lama.'}
+              </p>
+            ) : serverQuote.shipping_contract.scope_name ? (
+              <p className="font-medium text-foreground">Sumber tarif: {serverQuote.shipping_contract.scope_name}</p>
+            ) : null}
+            {(serverQuote.shipping_contract.base_fee !== undefined
+              || serverQuote.shipping_contract.per_km_fee !== undefined
+              || serverQuote.shipping_contract.zone_surcharge !== undefined) && (
+              <div className="mt-1 space-y-0.5">
+                {serverQuote.shipping_contract.base_fee !== undefined && <p className="flex justify-between"><span>Tarif dasar</span><span>{formatCurrency(serverQuote.shipping_contract.base_fee)}</span></p>}
+                {serverQuote.shipping_contract.per_km_fee !== undefined && <p className="flex justify-between"><span>Komponen jarak ({(serverQuote.shipping_contract.distance_km ?? serverQuote.distance_km).toLocaleString('id-ID')} km)</span><span>{formatCurrency(Math.round((serverQuote.shipping_contract.distance_km ?? serverQuote.distance_km) * serverQuote.shipping_contract.per_km_fee))}</span></p>}
+                {serverQuote.shipping_contract.zone_surcharge !== undefined && serverQuote.shipping_contract.zone_surcharge > 0 && <p className="flex justify-between"><span>Surcharge wilayah</span><span>{formatCurrency(serverQuote.shipping_contract.zone_surcharge)}</span></p>}
+                {(serverQuote.shipping_contract.free_shipping_discount ?? 0) > 0 && <p className="flex justify-between"><span>Subsidi ongkir</span><span>-{formatCurrency(serverQuote.shipping_contract.free_shipping_discount ?? 0)}</span></p>}
+              </div>
+            )}
+            {(serverQuote.shipping_contract.eta_min_minutes !== undefined || serverQuote.shipping_contract.eta_max_minutes !== undefined) && (
+              <p className="mt-1">Estimasi pengiriman: {serverQuote.shipping_contract.eta_min_minutes ?? '—'}–{serverQuote.shipping_contract.eta_max_minutes ?? '—'} menit</p>
+            )}
+            {Number.isFinite(quoteExpiresAt) && <p className="mt-1">Quote berlaku sampai {new Date(quoteExpiresAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}. Ongkir akan diverifikasi ulang saat pesanan dibuat.</p>}
           </div>
         )}
         <div className="flex justify-between items-center mb-1 text-xs sm:text-sm">
