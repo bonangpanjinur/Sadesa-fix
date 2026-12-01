@@ -1,7 +1,7 @@
 # Draf Keputusan Finance — Fase 7 Ongkir, Earning Kurir, dan Payout
 
-**Status:** Draf untuk pembahasan; belum disetujui Finance dan bukan instruksi untuk mengubah nominal transaksi.
-**Tanggal draf:** 1 Desember 2026
+**Status:** Keputusan parsial dikonfirmasi pengguna pada 1 Desember 2026; formula alokasi ongkir/subsidi dan sign-off Finance formal masih terbuka. Bukan instruksi untuk mengaktifkan payout atau mengubah transaksi historis.
+**Tanggal draf/konfirmasi:** 1 Desember 2026
 **Ruang lingkup:** Alokasi ongkir order marketplace, earning kurir, komisi/fee, subsidi, pengakuan earning, refund, dan hubungan ke payout kurir.
 
 ## 1. Tujuan dan batas keputusan
@@ -23,7 +23,27 @@ Audit kode menemukan beberapa jalur yang belum menjadi satu kontrak akuntansi:
 
 Karena basis dan waktu posting beberapa jalur berbeda, saldo UI, net snapshot, komisi yang ditagihkan, dan saldo withdrawable dapat tidak sama. Sampai keputusan di bawah ditandatangani, jangan melakukan perubahan tarif, backfill, atau aktivasi komisi kurir.
 
-## 3. Keputusan yang diminta
+## 3. Keputusan yang telah dikonfirmasi pengguna (1 Desember 2026)
+
+Keputusan berikut berasal dari jawaban pengguna di percakapan terkait task ini dan dikonfirmasi ulang untuk Fase 7. Nama/tanda tangan reviewer Finance kedua dan bukti persetujuan formal organisasi belum dicatat; karena itu keputusan ini menjadi arahan produk untuk implementasi, tetapi tidak membuka feature gate atau mengesampingkan staging/UAT.
+
+| Topik | Keputusan terkonfirmasi | Pemetaan / batas implementasi |
+|---|---|---|
+| Penerima dana QRIS | Settlement masuk ke akun utama. | Catat akun utama sebagai penerima bisnis. Jangan mengubah kredensial/provider atau menganggap nama akun provider tertentu tanpa bukti konfigurasi operasional. |
+| Komisi | Pakai konfigurasi admin yang sudah ada; jangan menanam rate baru di kode. | Untuk `payout_ledger`, repository menandai `payout_commission_settings` sebagai policy canonical yang dikelola admin dan rate-nya disnapshot. Jalur `courier_financial_policy`/`courier_balance_ledger` yang juga dapat mem-post debit delivery harus direkonsiliasi agar tidak terjadi dua potongan ekonomi untuk satu order. |
+| Waktu earning | Earning baru eligible setelah pesanan selesai. | Pertahankan pemeriksaan status final server-side. Kode payout saat ini juga mensyaratkan `payment_status = 'PAID'`; syarat bukti bayar tidak boleh dilonggarkan. Eligibility ini tidak dengan sendirinya membuka withdrawal atau membuktikan settlement ke akun utama. |
+| Refund setelah payout | Refund dapat menimbulkan saldo negatif/utang kurir. | Persetujuan ini menetapkan kemungkinan recovery, bukan formula prorata, batas utang, auto-netting, approval, atau proses penagihan. Jangan post reversal kurir sampai nilai dan aturan recovery dapat direkonstruksi dari transaksi. |
+
+### Blocker yang masih menahan posting nominal kurir
+
+1. **F7-01/F7-02:** belum ada formula gross earning kurir, pembagian ongkir yang dibayar pembeli, diskon/surcharge, payer subsidi, dan rekonsiliasi tiap komponen. Dilarang menggunakan `shipping_cost` sebagai earning tanpa aturan eksplisit.
+2. **F7-03:** nilai komisi harus berasal dari policy admin yang canonical dan hanya dikenakan sekali. Ada jalur terpisah `payout_commission_settings`/`payout_ledger` serta `courier_financial_policy`/`courier_balance_ledger`; ledger kedua dan existing obligations perlu dipetakan sebelum dinonaktifkan atau disatukan.
+3. **F7-05:** saldo negatif/utang boleh terjadi, tetapi besar reversal, prorata refund, batas/limit, auto-netting, dan approval belum ditentukan.
+4. **F7-06/F7-07/F7-08:** versi/snapshot alokasi dan pembulatan, perlakuan saldo historis/cutover, serta payer biaya provider/withdrawal belum mendapat keputusan khusus Fase 7.
+
+Dengan demikian, empat keputusan terkonfirmasi dapat dipakai untuk audit dan menjaga perilaku yang sudah ada, tetapi belum cukup untuk membuat perubahan yang mem-post angka earning, komisi, subsidi, atau reversal baru. Policy payout tetap fail-closed; tidak ada backfill, deployment, atau aktivasi yang diotorisasi dokumen ini.
+
+## 4. Keputusan yang diminta
 
 Isi kolom **Keputusan Finance** pada setiap bagian. Kolom rekomendasi adalah usulan kerja untuk dibahas, bukan nilai yang telah diputuskan.
 
@@ -133,7 +153,7 @@ Tentukan siapa yang berwenang mengubah snapshot, kapan finalisasi terjadi, serta
 
 **Keputusan Finance:** `[disetujui / revisi]`; `[payer provider fee dan bukti sumber]`
 
-## 4. Ringkasan model data yang diusulkan (belum final)
+## 5. Ringkasan model data yang diusulkan (belum final)
 
 Kontrak pengiriman dan ledger sebaiknya memungkinkan rekonstruksi berikut tanpa membaca policy terkini:
 
@@ -144,7 +164,7 @@ Kontrak pengiriman dan ledger sebaiknya memungkinkan rekonstruksi berikut tanpa 
 
 Nama kolom, event status, dan arah debit/kredit baru ditetapkan setelah jawaban F7-01–F7-08 lengkap. Hindari migration yang menambahkan nilai default komisi atau fallback `shipping_cost` sebelum sign-off.
 
-## 5. Urutan implementasi setelah sign-off
+## 6. Urutan implementasi setelah sign-off
 
 1. **Sign-off kebijakan.** Finance mengisi F7-01–F7-08, menandatangani contoh transaksi, menetapkan effective date/cutover date, lalu menunjuk approver Finance kedua. Product/Operations mengonfirmasi matriks status pengiriman/pembayaran, COD, dan refund.
 2. **Spesifikasi akuntansi.** Engineering + Finance menurunkan keputusan menjadi tabel sumber/penggunaan dana per skenario, chart-of-accounts mapping bila diperlukan, definisi earning vs available, aturan rounding, state transition, dan payload snapshot. Setiap contoh harus balance.
@@ -156,7 +176,7 @@ Nama kolom, event status, dan arah debit/kredit baru ditetapkan setelah jawaban 
 8. **Cutover bertahap.** Uji sandbox/staging dengan policy disabled, dry-run ledger, shadow comparison ke jalur lama, canary terbatas, monitoring mismatch/duplicate, rollback gate, baru kemudian enable per cohort. Backfill hanya jika F7-07 disetujui.
 9. **Deaktivasi jalur lama.** Setelah rekonsiliasi dan masa stabilisasi, hentikan trigger/dashboard lama secara terukur. Jangan menonaktifkan sebelum tidak ada entry ganda, saldo opening disahkan, dan Finance menandatangani hasil cutover.
 
-## 6. Kriteria penerimaan sebelum go-live
+## 7. Kriteria penerimaan sebelum go-live
 
 - Finance mengesahkan pilihan F7-01–F7-08, formula, contoh, effective/cutover date, dan pemilik tiap akun.
 - Untuk setiap order, kontrak snapshot menjelaskan sumber setiap rupiah; tidak ada fallback customer shipping sebagai earning kurir.
@@ -167,7 +187,7 @@ Nama kolom, event status, dan arah debit/kredit baru ditetapkan setelah jawaban 
 - Staging reconciliation disetujui Finance dan reviewer kedua; feature gate, alert mismatch, log, dan rollback procedure siap.
 - Backfill atau perubahan historis tidak berjalan tanpa keputusan dan bukti terpisah.
 
-## 7. Sign-off
+## 8. Sign-off
 
 | Peran | Nama | Keputusan / catatan | Tanggal |
 |---|---|---|---|
