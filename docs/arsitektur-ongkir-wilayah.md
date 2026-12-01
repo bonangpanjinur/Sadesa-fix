@@ -883,7 +883,7 @@ Status terakhir diperbarui pada 1 Desember 2026. Item bertanda `[x]` sudah terse
 - [x] Daftar rate card.
 - [x] Filter wilayah/status.
 - [x] Detail versi.
-- [ ] Perbandingan aktif vs draft secara berdampingan masih menjadi penyempurnaan berikutnya.
+- [x] Perbandingan aktif vs draft secara berdampingan, termasuk perubahan biaya, surcharge, batas tarif, ETA, dan minimum gratis ongkir.
 - [x] Approval/rejection melalui konsol tarif dan `/admin/shipping-approval`.
 - [x] Simulasi.
 - [x] Audit log.
