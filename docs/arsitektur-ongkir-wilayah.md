@@ -7,8 +7,8 @@
 | Fase 1 — Fondasi database | **Selesai** | Region, assignment, rate card, band, audit log, override, constraint, RLS, dan validasi scope sudah tersedia. |
 | Fase 2 — Resolver server | **Selesai** | Resolver rate card wilayah, kalkulasi band, fallback legacy, serta integrasi quote checkout sudah tersedia. |
 | Fase 3 — Workflow approval | **Selesai** | RPC draft, submit, approve, reject, publish, scheduled activation, archive, override, validasi transisi, row locking, dan audit log sudah tersedia. |
-| Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card, filter lifecycle/scope, detail band dan audit, aksi approval/publish, serta simulator kalkulasi ongkir sudah tersedia. |
-| Fase 5 — Verifikator UI | Belum dikerjakan | UI assignment dan pengajuan tarif belum diimplementasikan. |
+| Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card, filter lifecycle/scope, detail band dan audit, aksi approval/publish, simulator kalkulasi ongkir, validasi scope database, serta RLS band dan audit sudah tersedia. |
+| Fase 5 — Verifikator UI | **Dalam proses** | API/backend assignment scope dan cloning rate card aktif menjadi draft sudah selesai; UI assignment dan pengajuan tarif belum diimplementasikan. |
 | Fase 6 — Checkout | Belum dikerjakan | Penyempurnaan tampilan fallback, expiry, dan validasi end-to-end masih tersisa. |
 | Fase 7 — Finance dan courier | Belum dikerjakan | Pemisahan payout/subsidi dan dashboard belum diimplementasikan. |
 | Fase 8 — Migrasi dan aktivasi | Belum dikerjakan | Migrasi tarif global, staging test, rollout, dan deaktivasi legacy belum dilakukan. |
@@ -888,6 +888,8 @@ Setelah seluruh alur stabil, `app_settings` tidak lagi menjadi sumber harga fina
 
 ### Fase 5 — Verifikator UI
 
+- **Backend API selesai:** `list_my_shipping_scope_assignments()` dan `clone_shipping_rate_card_to_draft()` tersedia melalui migration `218_20261201233000_shipping_verifier_backend_api.sql`.
+- **Keamanan backend selesai:** cloning hanya menerima rate card `PUBLISHED`, memvalidasi assignment/permission wilayah, mengunci sumber, mencegah konflik versi, menyalin band, dan mencatat audit log.
 - Hanya tampilkan scope assignment.
 - Buat draft dari rate card aktif.
 - Edit band dan ETA.
