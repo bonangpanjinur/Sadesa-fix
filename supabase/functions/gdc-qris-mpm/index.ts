@@ -181,6 +181,10 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
   const credentials = getGdcCredentials();
+  // The GDC sandbox rejects the configured CHANNEL-ID for this MPM contract
+  // (4004702/channel_rejected). Keep the shared adapter's optional support for
+  // other flows, but never forward it from this staging MPM endpoint.
+  const mpmCredentials = { ...credentials, channelId: undefined };
   if (input.action === 'create') {
     try {
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
@@ -191,7 +195,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id);
+      const generated = await gdcPost(mpmCredentials, API_PATHS.generate, requestBody, payment.external_id);
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -220,7 +224,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
+    const queried = await gdcPost(mpmCredentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no

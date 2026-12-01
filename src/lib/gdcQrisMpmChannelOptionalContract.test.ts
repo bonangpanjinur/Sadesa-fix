@@ -9,6 +9,9 @@ const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mp
 describe('GDC QRIS channel configuration contract', () => {
   it('keeps GDC_CHANNEL_ID optional', () => {
     expect(handler).not.toContain('GDC_CHANNEL_ID');
+    expect(handler).toContain('const mpmCredentials = { ...credentials, channelId: undefined };');
+    expect(handler).toContain('gdcPost(mpmCredentials, API_PATHS.generate');
+    expect(handler).toContain('gdcPost(mpmCredentials, API_PATHS.query');
     expect(snap).toContain('channelId: Deno.env.get("GDC_CHANNEL_ID")?.trim() || undefined');
     expect(snap).toContain('...(credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {})');
     expect(snap).not.toMatch(/credentials\.channelId\s*\)|channelId\s*===\s*undefined/);
