@@ -22,6 +22,14 @@ export function accountTypeFromInquiry(value: unknown): string | null {
   return accountType || null;
 }
 
+/** Prefer the provider's value, but allow the documented configured fallback for sandbox responses that omit it. */
+export function resolveGdcAccountType(inquiryValue: unknown, configuredValue: unknown): string | null {
+  const returned = accountTypeFromInquiry(inquiryValue);
+  const configured = accountTypeFromInquiry(configuredValue);
+  if (returned && configured && returned !== configured) return null;
+  return returned || configured;
+}
+
 /** Only safe, read-only lookups may use this retry helper. Never wrap transfer submission. */
 export async function boundedReadRetry<T>(operation: () => Promise<T>, maxAttempts = 3, delay: (ms: number) => Promise<void> = sleep): Promise<T> {
   const attempts = Math.max(1, Math.min(3, Math.floor(maxAttempts) || 1));
