@@ -56,6 +56,17 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     mocks.orderPaymentPaidAt = null;
     mocks.createGdcPayment.mockReset();
     mocks.queryGdcPayment.mockReset();
+    const pendingGdcPayment = {
+      order_id: 'order-1',
+      status: 'PENDING' as const,
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'default-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    };
+    mocks.createGdcPayment.mockResolvedValue(pendingGdcPayment);
+    mocks.queryGdcPayment.mockResolvedValue(pendingGdcPayment);
     const realtimeChannel = { on: vi.fn(), subscribe: vi.fn() };
     realtimeChannel.on.mockReturnValue(realtimeChannel);
     mocks.channel.mockReturnValue(realtimeChannel);
