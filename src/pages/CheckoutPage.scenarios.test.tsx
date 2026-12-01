@@ -12,8 +12,7 @@ const mockCheckout = vi.hoisted(() => ({
   merchantRows: [] as unknown[],
   merchantIsOpen: true,
   transferEnabled: true,
-  dynamicQrisEnabled: false,
-  qrisCapabilityError: false,
+  gdcProfileActive: false,
   xenditEnabled: true,
   quote: null as unknown,
   quoteError: null as string | null,
@@ -44,6 +43,10 @@ vi.mock('@/hooks/use-toast', () => ({ toast: mockCheckout.toast }));
 vi.mock('@/lib/paymentApi', () => ({
   isXenditEnabled: () => Promise.resolve(mockCheckout.xenditEnabled),
   createPaymentInvoice: (args: { orderId: string }) => mockCheckout.createPaymentInvoice(args),
+}));
+
+vi.mock('@/lib/gdcQrisApi', () => ({
+  createGdcQrisPayment: vi.fn().mockResolvedValue({ attempt: { id: 'attempt-1' } }),
 }));
 
 vi.mock('@/lib/merchantOperatingHours', () => ({
@@ -144,6 +147,9 @@ vi.mock('@/integrations/supabase/client', () => ({
               error: null,
             };
           }
+          if (table === 'gdc_payment_profiles') {
+            return { data: mockCheckout.gdcProfileActive ? { id: 'profile-1' } : null, error: null };
+          }
           return { data: null, error: null };
         },
         in: async () => {
@@ -161,10 +167,6 @@ vi.mock('@/integrations/supabase/client', () => ({
       return query;
     },
     rpc: (functionName: string, args: unknown) => {
-      if (functionName === 'merchant_has_active_gdc_qris') {
-        if (mockCheckout.qrisCapabilityError) return Promise.resolve({ data: null, error: { message: 'RPC unavailable' } });
-        return Promise.resolve({ data: mockCheckout.dynamicQrisEnabled, error: null });
-      }
       return mockCheckout.rpc(functionName, args);
     },
   },
@@ -232,8 +234,7 @@ beforeEach(() => {
   mockCheckout.items = [cartItem()];
   mockCheckout.stockRows = [{ id: 'product-1', name: 'Produk Demo', stock: 10 }];
   mockCheckout.merchantIsOpen = true;
-  mockCheckout.dynamicQrisEnabled = true;
-  mockCheckout.qrisCapabilityError = false;
+  mockCheckout.gdcProfileActive = false;
   mockCheckout.merchantRows = [{
     id: 'merchant-1',
     name: 'Toko Demo',
@@ -284,14 +285,15 @@ afterEach(() => {
 });
 
 describe('CheckoutPage scenario regressions', () => {
-  it('does not display a legacy merchant QR before the order is created', async () => {
+  it('hides manual transfer and does not display a legacy merchant QR before the order is created', async () => {
     mockCheckout.merchantRows = [{
       ...(mockCheckout.merchantRows[0] as Record<string, unknown>),
       qris_image_url: 'https://example.com/legacy-merchant-qris.png',
     }];
     await preparePickupCheckout();
 
-    await waitFor(() => expect(screen.getByText('Transfer ke Bank SaDesa')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getAllByText('QRIS Dinamis Universal').length).toBeGreaterThan(0));
+    expect(screen.queryByText('Transfer ke Bank SaDesa')).not.toBeInTheDocument();
     expect(screen.queryByAltText('QRIS')).not.toBeInTheDocument();
   });
 
@@ -384,50 +386,41 @@ describe('CheckoutPage scenario regressions', () => {
     expect(screen.queryByText('Pesanan Berhasil!')).not.toBeInTheDocument();
   });
 
-  it('blocks checkout when dynamic QRIS is unavailable and offers no static/manual option', async () => {
-    mockCheckout.dynamicQrisEnabled = false;
+  it('hides manual transfer for signed-in buyers and blocks universal QRIS when Xendit is disabled', async () => {
+    mockCheckout.xenditEnabled = false;
+    mockCheckout.gdcProfileActive = false;
     await preparePickupCheckout();
 
-    expect(screen.getAllByText('QRIS Dinamis GDC').length).toBeGreaterThan(0);
-    expect(screen.getByRole('alert')).toHaveTextContent('QRIS Dinamis belum aktif untuk toko ini');
-    expect(screen.queryByText(/transfer bank|qris manual|qris statis/i)).not.toBeInTheDocument();
+    expect(screen.queryByText('Transfer ke Bank SaDesa')).not.toBeInTheDocument();
+    expect(screen.getByText('QRIS Dinamis Universal')).toBeInTheDocument();
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
     expect(submitButton?.disabled).toBe(true);
+    fireEvent.click(document.getElementById('qris-dynamic')!);
     submitForm();
     expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_marketplace_checkout')).toBe(false);
   });
 
-  it('blocks checkout when the dynamic QRIS capability RPC fails', async () => {
-    mockCheckout.qrisCapabilityError = true;
-    await preparePickupCheckout();
-
-    expect(screen.getByRole('alert')).toHaveTextContent('Status QRIS Dinamis toko tidak dapat diverifikasi');
-    const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
-    expect(submitButton?.disabled).toBe(true);
-    submitForm();
-    expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_marketplace_checkout')).toBe(false);
-  });
-
-  it('requires login because guest orders cannot use the secure dynamic QRIS flow yet', async () => {
+  it('preserves guest transfer checkout while removing manual transfer from logged-in checkout', async () => {
     mockCheckout.user = null;
     await preparePickupCheckout();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Masuk ke akun diperlukan untuk membayar dengan QRIS Dinamis');
-    expect(screen.getByRole('button', { name: 'Masuk / Daftar' })).toBeInTheDocument();
+    expect(screen.getByText('Transfer ke Bank SaDesa')).toBeInTheDocument();
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
-    expect(submitButton?.disabled).toBe(true);
+    expect(submitButton?.disabled).toBe(false);
     submitForm();
-    expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_guest_marketplace_checkout')).toBe(false);
+    await waitFor(() => expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_guest_marketplace_checkout')).toBe(true));
   });
 
-  it('allows a merchant with only active GDC MPM to pay by dynamic QR without manual payment instructions', async () => {
-    mockCheckout.dynamicQrisEnabled = true;
+  it('creates a GDC QR order even when Xendit is disabled and does not offer manual transfer', async () => {
+    mockCheckout.gdcProfileActive = true;
+    mockCheckout.xenditEnabled = false;
     mockCheckout.merchantRows = [{ ...(mockCheckout.merchantRows[0] as Record<string, unknown>), qris_image_url: null, bank_name: null, bank_account_number: null, bank_account_name: null }];
     await preparePickupCheckout();
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText(/transfer bank|qris manual|qris statis/i)).not.toBeInTheDocument();
-    expect(screen.getByText(/QR akan dibuat setelah pesanan tersimpan/)).toBeInTheDocument();
+    expect(screen.queryByText('Transfer ke Bank SaDesa')).not.toBeInTheDocument();
+    expect(screen.getAllByText('QRIS Dinamis GDC').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Scan QRIS setelah pesanan dibuat/)).toBeInTheDocument();
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
     expect(submitButton?.disabled).toBe(false);
 
@@ -437,6 +430,23 @@ describe('CheckoutPage scenario regressions', () => {
       p_payment_method: 'TRANSFER',
       p_payment_channel: 'QRIS_MPM_GDC',
     }));
+    const { createGdcQrisPayment } = await import('@/lib/gdcQrisApi');
+    expect(createGdcQrisPayment).toHaveBeenCalledWith('order-1');
+  });
+
+  it('routes universal QRIS through Xendit instead of the GDC MPM confirmation page', async () => {
+    mockCheckout.gdcProfileActive = false;
+    mockCheckout.createPaymentInvoice.mockRejectedValueOnce(new Error('invoice unavailable'));
+    await preparePickupCheckout();
+    fireEvent.click(document.getElementById('qris-dynamic')!);
+    submitForm();
+
+    await waitFor(() => expect(mockCheckout.createPaymentInvoice).toHaveBeenCalledWith({ orderId: 'order-1' }));
+    expect(mockCheckout.rpc).toHaveBeenCalledWith('create_marketplace_checkout', expect.objectContaining({
+      p_payment_method: 'ONLINE',
+      p_payment_channel: null,
+    }));
+    expect(await screen.findByText('Pesanan Dibuat, Pembayaran Tertunda')).toBeInTheDocument();
   });
 
   it('rejects checkout when current server stock is lower than the cart demand', async () => {
