@@ -425,6 +425,10 @@
       "title": "admin · expeditions"
     },
     {
+      "path": "/admin/shipping-rates",
+      "title": "Manajemen Tarif Wilayah"
+    },
+    {
       "path": "/admin/promotions",
       "title": "admin · promotions"
     },

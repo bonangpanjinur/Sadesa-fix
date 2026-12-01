@@ -7,7 +7,7 @@
 | Fase 1 — Fondasi database | **Selesai** | Region, assignment, rate card, band, audit log, override, constraint, RLS, dan validasi scope sudah tersedia. |
 | Fase 2 — Resolver server | **Selesai** | Resolver rate card wilayah, kalkulasi band, fallback legacy, serta integrasi quote checkout sudah tersedia. |
 | Fase 3 — Workflow approval | **Selesai** | RPC draft, submit, approve, reject, publish, scheduled activation, archive, override, validasi transisi, row locking, dan audit log sudah tersedia. |
-| Fase 4 — Admin UI | Belum dikerjakan | UI admin rate card dan simulasi belum diimplementasikan. |
+| Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card, filter lifecycle/scope, detail band dan audit, aksi approval/publish, serta simulator kalkulasi ongkir sudah tersedia. |
 | Fase 5 — Verifikator UI | Belum dikerjakan | UI assignment dan pengajuan tarif belum diimplementasikan. |
 | Fase 6 — Checkout | Belum dikerjakan | Penyempurnaan tampilan fallback, expiry, dan validasi end-to-end masih tersisa. |
 | Fase 7 — Finance dan courier | Belum dikerjakan | Pemisahan payout/subsidi dan dashboard belum diimplementasikan. |
@@ -876,7 +876,7 @@ Setelah seluruh alur stabil, `app_settings` tidak lagi menjadi sumber harga fina
 - Tambahkan audit log.
 - Tambahkan validasi state transition.
 
-### Fase 4 — Admin UI
+### Fase 4 — Admin UI — **Selesai**
 
 - Daftar rate card.
 - Filter wilayah/status.
