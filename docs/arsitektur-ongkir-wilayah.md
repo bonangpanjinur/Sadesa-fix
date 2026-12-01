@@ -8,7 +8,7 @@
 | Fase 2 — Resolver server | **Selesai** | Resolver rate card wilayah, kalkulasi band, fallback legacy, serta integrasi quote checkout sudah tersedia. |
 | Fase 3 — Workflow approval | **Selesai** | RPC draft, submit, approve, reject, publish, scheduled activation, archive, override, validasi transisi, row locking, dan audit log sudah tersedia. |
 | Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card, filter lifecycle/scope, detail band dan audit, aksi approval/publish, simulator kalkulasi ongkir, validasi scope database, serta RLS band dan audit sudah tersedia. |
-| Fase 5 — Verifikator UI | **Dalam proses** | API/backend assignment scope dan cloning rate card aktif menjadi draft sudah selesai; UI assignment dan pengajuan tarif belum diimplementasikan. |
+| Fase 5 — Verifikator UI | **Selesai** | UI assignment scope, cloning versi baru, editor band/ETA, simulator, status rejection, dan submit approval tersedia di `/verifikator/shipping-rates`. |
 | Fase 6 — Checkout | Belum dikerjakan | Penyempurnaan tampilan fallback, expiry, dan validasi end-to-end masih tersisa. |
 | Fase 7 — Finance dan courier | Belum dikerjakan | Pemisahan payout/subsidi dan dashboard belum diimplementasikan. |
 | Fase 8 — Migrasi dan aktivasi | Belum dikerjakan | Migrasi tarif global, staging test, rollout, dan deaktivasi legacy belum dilakukan. |
@@ -890,12 +890,13 @@ Setelah seluruh alur stabil, `app_settings` tidak lagi menjadi sumber harga fina
 
 - **Backend API selesai:** `list_my_shipping_scope_assignments()` dan `clone_shipping_rate_card_to_draft()` tersedia melalui migration `218_20261201233000_shipping_verifier_backend_api.sql`.
 - **Keamanan backend selesai:** cloning hanya menerima rate card `PUBLISHED`, memvalidasi assignment/permission wilayah, mengunci sumber, mencegah konflik versi, menyalin band, dan mencatat audit log.
-- Hanya tampilkan scope assignment.
-- Buat draft dari rate card aktif.
-- Edit band dan ETA.
-- Preview simulasi.
-- Submit approval.
-- Lihat histori rejection.
+- **UI selesai:** halaman `/verifikator/shipping-rates` dan menu sidebar verifier tersedia.
+- Hanya menampilkan rate card pada scope assignment aktif verifier.
+- Membuat draft versi baru dari rate card aktif melalui RPC server-side.
+- Mengedit band jarak, tarif dasar, biaya per km, surcharge, batas minimum/maksimum, dan ETA.
+- Preview simulasi ongkir dengan formula yang sama dengan konsol admin.
+- Submit draft/rejected rate card untuk approval admin.
+- Menampilkan status dan alasan rejection pada daftar draft.
 
 ### Fase 6 — Checkout
 

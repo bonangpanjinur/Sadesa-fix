@@ -198,6 +198,7 @@ const VerifikatorEarningsPage = lazy(() => import("./pages/verifikator/Verifikat
 const VerifikatorKasReportPage = lazy(() => import("./pages/verifikator/VerifikatorKasReportPage"));
 const VerifikatorEkonomiPage = lazy(() => import("./pages/verifikator/VerifikatorEkonomiPage"));
 const VerifikatorEventPage = lazy(() => import("./pages/verifikator/VerifikatorEventPage"));
+const VerifikatorShippingRatesPage = lazy(() => import("./pages/verifikator/VerifikatorShippingRatesPage"));
 
 // Merchant Pages
 const MerchantDashboardPage = lazy(() => import("./pages/merchant/MerchantDashboardPage"));
@@ -1257,6 +1258,11 @@ const App = () => (
               <Route path="/verifikator/event-desa" element={
                 <ProtectedRoute allowedRoles={['verifikator', 'admin']}>
                   <VerifikatorEventPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/verifikator/shipping-rates" element={
+                <ProtectedRoute allowedRoles={['verifikator', 'admin']}>
+                  <VerifikatorShippingRatesPage />
                 </ProtectedRoute>
               } />
               <Route path="/verifikator/kas-report" element={

@@ -653,6 +653,10 @@
       "title": "verifikator · event-desa"
     },
     {
+      "path": "/verifikator/shipping-rates",
+      "title": "verifikator · shipping-rates"
+    },
+    {
       "path": "/verifikator/kas-report",
       "title": "verifikator · kas-report"
     },
