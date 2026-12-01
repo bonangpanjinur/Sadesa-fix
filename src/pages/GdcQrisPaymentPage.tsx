@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, CheckCircle, Clock, Copy, ExternalLink, Loader2, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +20,8 @@ function statusText(status: GdcQrisAttempt['status']) {
 export default function GdcQrisPaymentPage() {
   const navigate = useNavigate();
   const { orderId, attemptId } = useParams();
+  const [searchParams] = useSearchParams();
+  const guestAccessToken = searchParams.get('guest_token') || undefined;
   const [attempt, setAttempt] = useState<GdcQrisAttempt | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -29,7 +31,7 @@ export default function GdcQrisPaymentPage() {
     if (!attemptId) return;
     if (initial) setLoading(true); else setRefreshing(true);
     try {
-      const result = await queryGdcQrisPayment(attemptId);
+      const result = await queryGdcQrisPayment(attemptId, guestAccessToken);
       setAttempt(result.attempt);
       setError(null);
     } catch (reason) {
@@ -37,7 +39,7 @@ export default function GdcQrisPaymentPage() {
     } finally {
       if (initial) setLoading(false); else setRefreshing(false);
     }
-  }, [attemptId]);
+  }, [attemptId, guestAccessToken]);
 
   useEffect(() => { void refresh(true); }, [refresh]);
   useEffect(() => {

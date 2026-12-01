@@ -20,7 +20,7 @@ type Profile = {
 function cors(req: Request): Record<string, string> {
   const origin = req.headers.get("origin");
   const allowed = origin === "https://sadesa.id" || origin === "https://www.sadesa.id" ? origin : "https://www.sadesa.id";
-  return { "Access-Control-Allow-Origin": allowed, "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, idempotency-key, x-callback-token", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" };
+  return { "Access-Control-Allow-Origin": allowed, "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, idempotency-key, x-callback-token, x-guest-access-token", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", Vary: "Origin" };
 }
 function response(req: Request, body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { ...cors(req), ...jsonHeaders } });
@@ -49,6 +49,19 @@ async function currentUser(req: Request, url: string, anonKey: string) {
 }
 async function ownedOrder(admin: SupabaseClient, orderId: string, userId: string) {
   const { data, error } = await admin.from("orders").select("id, buyer_id, merchant_id, total, payment_status, status").eq("id", orderId).eq("buyer_id", userId).maybeSingle();
+  if (error || !data) return null;
+  return data;
+}
+async function guestOwnedOrder(admin: SupabaseClient, orderId: string, guestToken: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(guestToken));
+  const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const { data, error } = await admin.from("orders")
+    .select("id, buyer_id, merchant_id, total, payment_status, status")
+    .eq("id", orderId)
+    .is("buyer_id", null)
+    .eq("guest_access_token_hash", tokenHash)
+    .gt("guest_token_expires_at", new Date().toISOString())
+    .maybeSingle();
   if (error || !data) return null;
   return data;
 }
@@ -124,13 +137,16 @@ serve(async (req) => {
     }
 
     const user = await currentUser(req, url, anonKey);
-    if (!user) return response(req, { error: "Unauthorized" }, 401);
+    const guestToken = req.headers.get("x-guest-access-token")?.trim() || null;
+    if (!user && !guestToken) return response(req, { error: "Unauthorized" }, 401);
     const body = req.method === "POST" ? await req.json().catch(() => ({})) as Record<string, unknown> : {};
     const orderId = text(body.order_id);
     const attemptId = text(body.attempt_id);
     if (action === "generate") {
       if (!orderId) return response(req, { error: "order_id is required" }, 400);
-      const order = await ownedOrder(admin, orderId, user.id);
+      const order = user
+        ? await ownedOrder(admin, orderId, user.id)
+        : await guestOwnedOrder(admin, orderId, guestToken as string);
       if (!order) return response(req, { error: "Order not found" }, 404);
       const requestKey = req.headers.get("idempotency-key")?.trim() || `gdc-qris:${orderId}`;
       const { data: reservation, error: reservationError } = await admin.rpc("reserve_gdc_qris_attempt", { p_order_id: orderId, p_request_key: requestKey });
@@ -178,7 +194,9 @@ serve(async (req) => {
       const { data: attemptData } = await admin.from("gdc_qris_payment_attempts").select("*").eq("id", attemptId).maybeSingle();
       if (!attemptData) return response(req, { error: "Attempt not found" }, 404);
       const attempt = attemptData as Attempt;
-      const order = await ownedOrder(admin, attempt.order_id, user.id);
+      const order = user
+        ? await ownedOrder(admin, attempt.order_id, user.id)
+        : await guestOwnedOrder(admin, attempt.order_id, guestToken as string);
       if (!order) return response(req, { error: "Attempt not found" }, 404);
       if (attempt.status === "SUCCEEDED" || attempt.status === "EXPIRED" || attempt.status === "FAILED") return response(req, { success: true, attempt });
       const queryPayload = {
