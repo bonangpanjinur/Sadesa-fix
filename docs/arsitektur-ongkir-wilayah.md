@@ -1,5 +1,18 @@
 # Arsitektur Ongkir Berbasis Wilayah SaDesa
 
+## Status Implementasi
+
+| Fase | Status | Catatan |
+|---|---|---|
+| Fase 1 — Fondasi database | **Selesai** | Region, assignment, rate card, band, audit log, override, constraint, RLS, dan validasi scope sudah tersedia. |
+| Fase 2 — Resolver server | **Selesai** | Resolver rate card wilayah, kalkulasi band, fallback legacy, serta integrasi quote checkout sudah tersedia. |
+| Fase 3 — Workflow approval | Belum dikerjakan | RPC lifecycle dan approval belum diimplementasikan. |
+| Fase 4 — Admin UI | Belum dikerjakan | UI admin rate card dan simulasi belum diimplementasikan. |
+| Fase 5 — Verifikator UI | Belum dikerjakan | UI assignment dan pengajuan tarif belum diimplementasikan. |
+| Fase 6 — Checkout | Belum dikerjakan | Penyempurnaan tampilan fallback, expiry, dan validasi end-to-end masih tersisa. |
+| Fase 7 — Finance dan courier | Belum dikerjakan | Pemisahan payout/subsidi dan dashboard belum diimplementasikan. |
+| Fase 8 — Migrasi dan aktivasi | Belum dikerjakan | Migrasi tarif global, staging test, rollout, dan deaktivasi legacy belum dilakukan. |
+
 ## 1. Tujuan
 
 Membangun sistem ongkir yang:
@@ -844,13 +857,13 @@ Setelah seluruh alur stabil, `app_settings` tidak lagi menjadi sumber harga fina
 
 ## 23. Tahapan implementasi
 
-### Fase 1 — Fondasi database
+### Fase 1 — Fondasi database — **Selesai**
 
 - Buat tabel region, assignment, rate card, band, audit, dan override.
 - Tambahkan index dan constraint.
 - Tambahkan fungsi validasi scope.
 
-### Fase 2 — Resolver server
+### Fase 2 — Resolver server — **Selesai**
 
 - Buat resolver rate card.
 - Buat kalkulator ongkir.
