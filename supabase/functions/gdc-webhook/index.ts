@@ -167,7 +167,7 @@ async function handle(req: Request): Promise<Response> {
     if (callback.latestTransactionStatus === "06") {
       const { data: failedPayment, error: failError } = await admin.from("gdc_qris_mpm_payments")
         .update({ status: "FAILED", provider_response_code: "06", error_code: "GDC_PAYMENT_FAILED", updated_at: new Date().toISOString() })
-        .eq("order_id", payment.order_id)
+        .eq("id", payment.id)
         .eq("status", "PENDING")
         .select("id")
         .maybeSingle();

@@ -14,6 +14,7 @@ const webhookMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap
 describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('authenticates with dedicated CRON_SECRET rather than service-role JWT', () => {
     expect(worker).toContain('Deno.env.get("CRON_SECRET")');
+    expect(worker).toContain('Deno.env.get("GDC_RECONCILE_CRON_SECRET")');
     expect(worker).toContain('x-cron-secret');
     expect(worker).not.toContain('auth !== `Bearer ${serviceRoleKey}`');
   });
@@ -128,6 +129,7 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(webhook).toContain('event_digest: digest');
     expect(webhook).toContain('settle_gdc_qris_mpm_payment');
     expect(webhook).toContain('post_qris_merchant_credit');
+    expect(webhook).toContain('.eq("id", payment.id)');
     expect(webhook).toContain('.eq("status", "PENDING")');
     expect(webhook).toContain('p_external_id: payment.provider_external_id');
     expect(webhookMigration).toContain("provider_external_id SET NOT NULL");

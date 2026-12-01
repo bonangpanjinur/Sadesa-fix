@@ -208,7 +208,7 @@ serve(async (req) => {
   if (req.method !== "POST") return response({ error: "Method not allowed" }, 405);
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const cronSecret = Deno.env.get("CRON_SECRET");
+  const cronSecret = Deno.env.get("CRON_SECRET") || Deno.env.get("GDC_RECONCILE_CRON_SECRET");
   const supplied = req.headers.get("x-cron-secret") || "";
   if (!url || !serviceRoleKey || !cronSecret || supplied !== cronSecret) return response({ error: "CRON_SECRET required" }, 401);
   const startedAt = new Date();
