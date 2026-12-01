@@ -857,46 +857,48 @@ Setelah seluruh alur stabil, `app_settings` tidak lagi menjadi sumber harga fina
 
 ## 23. Tahapan implementasi
 
+Status terakhir diperbarui pada 1 Desember 2026. Item bertanda `[x]` sudah tersedia di repository; item bertanda `[ ]` masih menjadi pekerjaan lanjutan.
+
 ### Fase 1 — Fondasi database — **Selesai**
 
-- Buat tabel region, assignment, rate card, band, audit, dan override.
-- Tambahkan index dan constraint.
-- Tambahkan fungsi validasi scope.
+- [x] Buat tabel region, assignment, rate card, band, audit, dan override.
+- [x] Tambahkan index dan constraint.
+- [x] Tambahkan fungsi validasi scope.
 
 ### Fase 2 — Resolver server — **Selesai**
 
-- Buat resolver rate card.
-- Buat kalkulator ongkir.
-- Integrasikan ke `marketplace_shipping_contract_quote`.
-- Pertahankan fallback global dan legacy sementara.
+- [x] Buat resolver rate card.
+- [x] Buat kalkulator ongkir.
+- [x] Integrasikan ke `marketplace_shipping_contract_quote`.
+- [x] Pertahankan fallback global dan legacy sementara.
 
 ### Fase 3 — Workflow approval — **Selesai**
 
-- Implementasikan RPC create, submit, approve, reject, publish, archive, dan override.
-- Tambahkan audit log.
-- Tambahkan validasi state transition.
+- [x] Implementasikan RPC create, submit, approve, reject, publish, archive, dan override.
+- [x] Tambahkan audit log.
+- [x] Tambahkan validasi state transition.
 
 ### Fase 4 — Admin UI — **Selesai**
 
-- Daftar rate card.
-- Filter wilayah/status.
-- Detail versi.
-- Perbandingan aktif vs draft.
-- Approval/rejection.
-- Simulasi.
-- Audit log.
+- [x] Daftar rate card.
+- [x] Filter wilayah/status.
+- [x] Detail versi.
+- [ ] Perbandingan aktif vs draft secara berdampingan masih menjadi penyempurnaan berikutnya.
+- [x] Approval/rejection melalui konsol tarif dan `/admin/shipping-approval`.
+- [x] Simulasi.
+- [x] Audit log.
 
-### Fase 5 — Verifikator UI
+### Fase 5 — Verifikator UI — **Selesai**
 
-- **Backend API selesai:** `list_my_shipping_scope_assignments()` dan `clone_shipping_rate_card_to_draft()` tersedia melalui migration `218_20261201233000_shipping_verifier_backend_api.sql`.
-- **Keamanan backend selesai:** cloning hanya menerima rate card `PUBLISHED`, memvalidasi assignment/permission wilayah, mengunci sumber, mencegah konflik versi, menyalin band, dan mencatat audit log.
-- **UI selesai:** halaman `/verifikator/shipping-rates` dan menu sidebar verifier tersedia.
-- Hanya menampilkan rate card pada scope assignment aktif verifier.
-- Membuat draft versi baru dari rate card aktif melalui RPC server-side.
-- Mengedit band jarak, tarif dasar, biaya per km, surcharge, batas minimum/maksimum, dan ETA.
-- Preview simulasi ongkir dengan formula yang sama dengan konsol admin.
-- Submit draft/rejected rate card untuk approval admin.
-- Menampilkan status dan alasan rejection pada daftar draft.
+- [x] **Backend API:** `list_my_shipping_scope_assignments()` dan `clone_shipping_rate_card_to_draft()` tersedia melalui migration `218_20261201233000_shipping_verifier_backend_api.sql`.
+- [x] **Keamanan backend:** cloning hanya menerima rate card `PUBLISHED`, memvalidasi assignment/permission wilayah, mengunci sumber, mencegah konflik versi, menyalin band, dan mencatat audit log.
+- [x] **UI:** halaman `/verifikator/shipping-rates` dan menu sidebar verifier tersedia.
+- [x] Hanya menampilkan rate card pada scope assignment aktif verifier.
+- [x] Membuat draft versi baru dari rate card aktif melalui RPC server-side.
+- [x] Mengedit band jarak, tarif dasar, biaya per km, surcharge, batas minimum/maksimum, dan ETA.
+- [x] Preview simulasi ongkir dengan formula yang sama dengan konsol admin.
+- [x] Submit draft/rejected rate card untuk approval admin.
+- [x] Menampilkan status dan alasan rejection pada daftar draft.
 
 ### Fase 6 — Checkout
 
