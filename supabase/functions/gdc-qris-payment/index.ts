@@ -1,8 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { hasValidSuccessfulEvidence, parseGdcLegacyQrisCallback, parseGdcQrisStatus } from "../_shared/gdcLegacyQrisStatus.ts";
+import { hasValidSuccessfulEvidence, parseGdcLegacyQrisCallback, parseGdcQrisStatus } from "./_shared/gdcLegacyQrisStatus.ts";
+import { gdcPost, getGdcCredentials } from "./_shared/gdcSnap.ts";
 
-const encoder = new TextEncoder();
 const jsonHeaders = { "Content-Type": "application/json", "Cache-Control": "no-store" };
 
 type Attempt = {
@@ -31,34 +31,9 @@ function userClient(url: string, key: string, token: string): SupabaseClient { r
 function text(value: unknown) { return typeof value === "string" && value.trim() ? value.trim() : null; }
 function first(obj: Record<string, unknown>, keys: string[]) { for (const key of keys) { const value = obj[key]; if (value !== undefined && value !== null && value !== "") return value; } return null; }
 
-async function hmac(secret: string, value: string) {
-  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  const bytes = new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
-  return Array.from(bytes).map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
 async function gdcRequest(path: string, body: Record<string, unknown>, requestId: string) {
-  const base = Deno.env.get("GDC_API_BASE_URL")?.replace(/\/$/, "");
-  if (!base) throw new Error("GDC_API_BASE_URL is not configured");
-  const timestamp = new Date().toISOString();
-  const rawBody = JSON.stringify(body);
-  const signatureMode = (Deno.env.get("GDC_SIGNATURE_MODE") || "hmac_sha256").toLowerCase();
-  const signatureSecret = Deno.env.get("GDC_SIGNATURE_SECRET") || "";
-  const signature = signatureMode === "none" ? "" : signatureSecret ? await hmac(signatureSecret, `${timestamp}.${rawBody}`) : null;
-  if (signature === null) throw new Error("GDC_SIGNATURE_SECRET is not configured");
-  const headers: Record<string, string> = { "Content-Type": "application/json", "Accept": "application/json", "X-Request-Id": requestId, "X-Timestamp": timestamp };
-  const partnerId = Deno.env.get("GDC_PARTNER_ID");
-  const accessToken = Deno.env.get("GDC_ACCESS_TOKEN");
-  if (partnerId) headers["X-Partner-Id"] = partnerId;
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  if (signature) headers["X-Signature"] = signature;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), Number(Deno.env.get("GDC_TIMEOUT_MS") || 15000));
-  try {
-    const result = await fetch(`${base}${path.startsWith("/") ? path : `/${path}`}`, { method: "POST", headers, body: rawBody, signal: controller.signal });
-    const raw = await result.text();
-    let parsed: unknown = null; try { parsed = raw ? JSON.parse(raw) : null; } catch { parsed = { raw: raw.slice(0, 2000) }; }
-    return { ok: result.ok, status: result.status, data: parsed };
-  } finally { clearTimeout(timer); }
+  const data = await gdcPost(getGdcCredentials(), path, body, requestId, Number(Deno.env.get("GDC_TIMEOUT_MS") || 15000));
+  return { ok: true, status: 200, data };
 }
 function normalisePayload(data: unknown): Record<string, unknown> {
   if (!data || typeof data !== "object") return {};
@@ -169,7 +144,7 @@ serve(async (req) => {
       const profile = profileData as Profile;
       const requestPayload = {
         partnerReferenceNo: attempt.partner_reference_no,
-        amount: { value: String(attempt.amount), currency: attempt.currency },
+        amount: { value: `${attempt.amount}.00`, currency: attempt.currency },
         merchantId: profile.provider_merchant_id,
         additionalInfo: { accountNumber: profile.provider_account_number, ...(profile.store_id ? { storeId: profile.store_id } : {}), ...(profile.terminal_id ? { terminalId: profile.terminal_id } : {}) },
         ...(attempt.service_code || Deno.env.get("GDC_SERVICE_CODE") ? { serviceCode: attempt.service_code || Deno.env.get("GDC_SERVICE_CODE") } : {}),
@@ -206,7 +181,13 @@ serve(async (req) => {
       const order = await ownedOrder(admin, attempt.order_id, user.id);
       if (!order) return response(req, { error: "Attempt not found" }, 404);
       if (attempt.status === "SUCCEEDED" || attempt.status === "EXPIRED" || attempt.status === "FAILED") return response(req, { success: true, attempt });
-      const queryPayload = { partnerReferenceNo: attempt.partner_reference_no, referenceNo: attempt.provider_reference_no, serviceCode: attempt.service_code || Deno.env.get("GDC_SERVICE_CODE") || undefined };
+      const queryPayload = {
+        originalReferenceNo: attempt.provider_reference_no,
+        originalPartnerReferenceNo: attempt.partner_reference_no,
+        originalExternalId: attempt.partner_reference_no,
+        serviceCode: attempt.service_code || Deno.env.get("GDC_SERVICE_CODE") || "47",
+        additionalInfo: {},
+      };
       const startedAt = Date.now();
       const result = await gdcRequest(Deno.env.get("GDC_QUERY_PATH") || "/v1.0/qr/qr-mpm-query", queryPayload, attempt.partner_reference_no);
       const statusResult = await updateStatus(admin, attempt, result.data);
