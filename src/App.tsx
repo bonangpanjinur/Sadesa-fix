@@ -159,6 +159,7 @@ const AdminSupportTicketsPage = lazy(() => import("./pages/admin/AdminSupportTic
 const AdminSEOPage = lazy(() => import("./pages/admin/AdminSEOPage"));
 const AdminExpeditionProvidersPage = lazy(() => import("./pages/admin/AdminExpeditionProvidersPage"));
 const AdminShippingRatesPage = lazy(() => import("./pages/admin/AdminShippingRatesPage"));
+const AdminShippingApprovalPage = lazy(() => import("./pages/admin/AdminShippingApprovalPage"));
 const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
 const ServiceOfferingDetailsPage = lazy(() => import("./pages/ServiceOfferingDetailsPage"));
@@ -915,6 +916,11 @@ const App = () => (
               <Route path="/admin/shipping-rates" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminShippingRatesPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/admin/shipping-approval" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminShippingApprovalPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/promotions" element={

@@ -7,7 +7,7 @@
 | Fase 1 — Fondasi database | **Selesai** | Region, assignment, rate card, band, audit log, override, constraint, RLS, dan validasi scope sudah tersedia. |
 | Fase 2 — Resolver server | **Selesai** | Resolver rate card wilayah, kalkulasi band, fallback legacy, serta integrasi quote checkout sudah tersedia. |
 | Fase 3 — Workflow approval | **Selesai** | RPC draft, submit, approve, reject, publish, scheduled activation, archive, override, validasi transisi, row locking, dan audit log sudah tersedia. |
-| Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card, filter lifecycle/scope, detail band dan audit, aksi approval/publish, simulator kalkulasi ongkir, validasi scope database, serta RLS band dan audit sudah tersedia. |
+| Fase 4 — Admin UI | **Selesai** | Konsol manajemen rate card dan antrean approval khusus `/admin/shipping-approval`, filter lifecycle/scope, detail band dan audit, aksi approve/reject/publish, simulator kalkulasi ongkir, validasi scope database, serta RLS band dan audit sudah tersedia. |
 | Fase 5 — Verifikator UI | **Selesai** | UI assignment scope, cloning versi baru, editor band/ETA, simulator, status rejection, dan submit approval tersedia di `/verifikator/shipping-rates`. |
 | Fase 6 — Checkout | Belum dikerjakan | Penyempurnaan tampilan fallback, expiry, dan validasi end-to-end masih tersisa. |
 | Fase 7 — Finance dan courier | Belum dikerjakan | Pemisahan payout/subsidi dan dashboard belum diimplementasikan. |

@@ -158,6 +158,7 @@ export function AdminSidebar({
       description: 'Antrian yang membutuhkan tindakan admin',
       items: [
         { label: 'Approval Center', href: '/admin/approval-center', icon: <FileCheck2 className="h-4 w-4" /> },
+        { label: 'Approval Tarif Ongkir', href: '/admin/shipping-approval', icon: <Calculator className="h-4 w-4" /> },
         { label: 'Refund', href: '/admin/refunds', icon: <RotateCcw className="h-4 w-4" />, badge: pendingRefunds },
         { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
         { label: 'Sengketa Jasa', href: '/admin/service-disputes', icon: <ShieldCheck className="h-4 w-4" /> },

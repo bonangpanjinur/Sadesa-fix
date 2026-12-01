@@ -457,6 +457,10 @@
       "title": "admin · approval-center"
     },
     {
+      "path": "/admin/shipping-approval",
+      "title": "admin · shipping-approval"
+    },
+    {
       "path": "/admin/disputes",
       "title": "admin · disputes"
     },
