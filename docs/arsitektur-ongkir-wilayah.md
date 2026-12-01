@@ -11,7 +11,7 @@
 | Fase 5 — Verifikator UI | **Selesai** | UI assignment scope, cloning versi baru, editor band/ETA, simulator, status rejection, dan submit approval tersedia di `/verifikator/shipping-rates`. |
 | Fase 6 — Checkout | **Implementasi frontend selesai; validasi end-to-end pending** | Quote checkout memakai ID wilayah sampai desa, menampilkan sumber/fallback dan breakdown tarif, serta meminta quote baru setelah 5 menit. Final create order tetap menghitung ulang dan menyimpan snapshot server-side; tes integrasi database/staging masih harus dijalankan. |
 | Fase 7 — Finance dan courier | **Kebijakan dirangkum; implementasi dan ratifikasi formal masih diperlukan** | [Final Policy Fase 7](plans/2026-12-02-final-policy-phase7-ongkir-kurir-payout.md) mencatat keputusan earning Rp3.000/km, promo/subsidi, komisi, eligibility, refund, snapshot, cutover, dan biaya. Persetujuan pengguna tidak menggantikan ratifikasi Finance, implementasi, UAT, atau otorisasi payout. |
-| Fase 8 — Migrasi dan aktivasi | **Pilot ditentukan; rollout belum dimulai** | Pilot pertama ditetapkan di Kecamatan Taraju, Kabupaten Tasikmalaya; wilayah dipilih dinamis dari data aktif admin. [Runbook pilot ongkir Taraju](operations/phase-8-shipping-taraju-pilot-runbook.md) menetapkan fallback bertingkat, syarat validasi legacy, pengujian, dan fail-closed. Tidak ada rate card atau trafik yang diaktifkan oleh keputusan ini. |
+| Fase 8 — Migrasi dan aktivasi | **Global baseline disetujui sebagai DRAFT; rollout belum dimulai** | Seed idempotent Global DRAFT disiapkan dengan angka yang disetujui; belum diterapkan ke database dan tidak dipakai resolver. Kecamatan Taraju tetap pilot pertama sebagai rate card wilayah `DISTRICT` yang dipilih dinamis dari data aktif admin setelah baseline ditinjau. [Runbook pilot ongkir Taraju](operations/phase-8-shipping-taraju-pilot-runbook.md) menetapkan workflow approval, fallback dan fail-closed. Tidak ada tarif atau trafik yang diaktifkan. |
 
 ### Fase 7 — Temuan audit dan gerbang implementasi
 
@@ -874,7 +874,7 @@ Strategi pemilihan tarif selama pilot dan migrasi:
    nilai default; tahan checkout delivery dan tawarkan pickup bila tersedia.
 ```
 
-Fallback legacy adalah jembatan sementara, bukan tarif wilayah Taraju atau harga final jangka panjang. Forward migration `219_20261202050500_shipping_resolver_fail_closed.sql` menghapus default harga diam-diam, memvalidasi kedua setting legacy, dan menolak jarak di luar zona terakhir. Migration tersebut sudah ada di source/manifest tetapi belum diterapkan ke database; environment yang belum menerima migration masih menjalankan versi lamanya. Validasi format database tidak menggantikan persetujuan operasional Finance/Operations untuk menggunakan legacy. Setelah rate card GLOBAL serta rate card pilot lulus rekonsiliasi, fallback legacy dinonaktifkan melalui perubahan terencana dan diuji. Keputusan lokasi pilot/fallback dicatat lebih rinci dalam [runbook pilot ongkir Taraju](operations/phase-8-shipping-taraju-pilot-runbook.md).
+Fallback legacy adalah jembatan sementara, bukan tarif wilayah Taraju atau harga final jangka panjang. Forward migration `219_20261202050500_shipping_resolver_fail_closed.sql` menghapus default harga diam-diam, memvalidasi kedua setting legacy, dan menolak jarak di luar zona terakhir. Migration `220_20261202053000_seed_global_shipping_rate_draft.sql` menyiapkan baseline Global dari angka seed yang disetujui hanya sebagai `DRAFT`; ia idempotent dan tidak mengubah Global card yang sudah ada. Keduanya tersedia di source/manifest tetapi belum diterapkan ke database. Draft tidak dipilih resolver dan tidak menghilangkan error checkout sampai melalui proses review, approval, dan publish yang berwenang. Validasi format database tidak menggantikan persetujuan operasional Finance/Operations untuk menggunakan legacy. Setelah rate card GLOBAL serta rate card pilot lulus rekonsiliasi, fallback legacy dinonaktifkan melalui perubahan terencana dan diuji. Keputusan lokasi pilot/fallback dicatat lebih rinci dalam [runbook pilot ongkir Taraju](operations/phase-8-shipping-taraju-pilot-runbook.md).
 
 ## 23. Tahapan implementasi
 
@@ -942,7 +942,10 @@ Status terakhir diperbarui pada 2 Desember 2026. Item bertanda `[x]` adalah kepu
 - [x] Tetapkan pilot pertama di Kecamatan Taraju, Kabupaten Tasikmalaya; pemilihan scope harus berasal dari wilayah aktif di konfigurasi admin, bukan hard-code.
 - [x] Tetapkan urutan fallback: rate card PUBLISHED paling spesifik → parent scope hingga GLOBAL → legacy tervalidasi sementara → fail-closed.
 - [x] Tambahkan forward migration `219_20261202050500_shipping_resolver_fail_closed.sql`: validasi eksplisit legacy, tanpa nilai default, dan fail-closed saat legacy/band tidak tersedia.
-- [ ] Migrasikan tarif global lama.
+- [x] Siapkan forward migration `220_20261202053000_seed_global_shipping_rate_draft.sql` untuk membuat baseline Global DRAFT dari nilai yang disetujui; idempotent, tanpa publish, dan tanpa overwrite kartu Global yang sudah ada.
+- [ ] Terapkan seed draft ke staging dan verifikasi bands, audit log, serta status `DRAFT`; penerapan di staging/produksi tetap melalui proses deploy terotorisasi.
+- [ ] Review dan ajukan baseline Global melalui workflow admin; jangan publish sebelum instruksi/otorisasi eksplisit.
+- [ ] Migrasikan/rekonsiliasi tarif global legacy ke baseline Global setelah review.
 - [ ] Pastikan wilayah `DISTRICT` Taraju aktif di `shipping_regions`, parent kabupaten benar, dan kode scope cocok dengan ID alamat checkout.
 - [ ] Terapkan migration ke staging, uji fallback yang valid dan fail-closed (quote serta create order), lalu lakukan deployment produksi hanya setelah approval.
 - [ ] Uji beberapa wilayah.

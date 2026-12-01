@@ -6,7 +6,18 @@
 
 ## 1. Keputusan pilot
 
-Pilot wilayah pertama adalah **Kecamatan Taraju, Kabupaten Tasikmalaya, Jawa Barat** dengan scope rate card `DISTRICT`. Rate card Taraju harus dibuat sebagai draft, disimulasikan, diajukan, disetujui, lalu diterbitkan melalui workflow admin. Dokumen ini tidak menentukan nominal band tarif, subsidi/promo, tanggal aktif, maupun memberi izin untuk menerbitkan tarif produksi; semua itu tetap perlu disepakati dan lolos pemeriksaan staging.
+Pilot wilayah pertama adalah **Kecamatan Taraju, Kabupaten Tasikmalaya, Jawa Barat** dengan scope rate card `DISTRICT`. Rate card khusus Taraju dikelola dinamis dari data admin setelah baseline Global ditinjau; draft Taraju wajib disimulasikan, diajukan, disetujui, lalu diterbitkan melalui workflow admin.
+
+Pengguna menyetujui angka berikut sebagai **baseline Global DRAFT saja**. Forward migration `220_20261202053000_seed_global_shipping_rate_draft.sql` menyiapkan seed idempotent dan mempertahankan status `DRAFT`; migration tidak mengubah atau menerbitkan rate card Global yang sudah ada. Batas band adalah setengah terbuka `[min, max)`, sehingga tepat 50 km dan jarak di atas 50 km tidak tercakup.
+
+| Jarak | Tarif dasar | Tarif per km | Surcharge | Min–maks | Gratis ongkir |
+|---|---:|---:|---:|---:|---|
+| 0–<5 km | Rp5.000 | Rp2.000/km | Rp5.000 | Rp5.000–Rp50.000 | Subtotal ≥Rp100.000 |
+| 5–<15 km | Rp5.000 | Rp2.000/km | Rp10.000 | Rp5.000–Rp50.000 | Subtotal ≥Rp100.000 |
+| 15–<30 km | Rp5.000 | Rp2.000/km | Rp20.000 | Rp5.000–Rp50.000 | Subtotal ≥Rp100.000 |
+| 30–<50 km | Rp5.000 | Rp2.000/km | Rp20.000 | Rp5.000–Rp50.000 | Subtotal ≥Rp100.000 |
+
+Jangan submit, approve, jadwalkan, atau publish baseline ini tanpa instruksi/otorisasi lanjutan. Draft belum dipakai resolver, sehingga tidak memperbaiki quote checkout yang gagal ketika belum ada rate card `PUBLISHED` atau fallback legacy valid. Seed berlaku setelah migration diterapkan; saat ini migration masih artefak repository.
 
 Pemilihan wilayah memang dinamis: `AdminShippingRatesPage.tsx` memuat opsi dari `shipping_regions` dengan filter `is_active = true`, dan scope `DISTRICT` tersedia. Oleh karena itu nama/kode Taraju **tidak ditanam hard-code di UI**. Sebelum rate card dibuat, operator wajib memastikan data `shipping_regions` memiliki satu record aktif bertipe `DISTRICT` untuk Taraju dan parent wilayahnya adalah Kabupaten Tasikmalaya. Tes alamat checkout dalam repo menggunakan `city_id=3206` dan `district_id=320612` untuk Kabupaten Tasikmalaya/Taraju; angka ini adalah petunjuk untuk rekonsiliasi, bukan pengganti verifikasi kode resmi pada data `shipping_regions` dan sumber alamat runtime. Draft memakai `region_code` kanonis dari record aktif itu.
 
@@ -36,7 +47,7 @@ Jika tidak ada rate card wilayah maupun `GLOBAL` yang valid, `app_settings.shipp
 
 Forward migration `219_20261202050500_shipping_resolver_fail_closed.sql` memperbarui `marketplace_shipping_contract_quote`: fallback legacy kini mensyaratkan kedua record pengaturan tersedia dan lolos validator database, tidak mengisi komponen dari `COALESCE` default, tidak memakai surcharge zona terakhir untuk jarak di luar cakupan, dan melempar error terkontrol bila tarif tidak tersedia. Quote berisi `fallback_source=app_settings` serta `legacy_config_validated=true` hanya pada fallback legacy yang lolos validasi.
 
-Perubahan ini sudah ditulis pada migration dan bootstrap manifest repository, tetapi belum diterapkan ke database mana pun. Sebelum pilot, deploy ke staging, jalankan kasus uji pada bagian 4, pastikan quote UI dan pembuatan order sama-sama gagal secara terkendali ketika tidak ada tarif, lalu dapatkan persetujuan sebelum rollout produksi. Sampai deployment dan tes tersebut lulus, pilot tidak boleh menerima checkout delivery produksi.
+Migration 219 dan seed draft 220 tersedia di repository/bootstrap manifest, tetapi belum diterapkan ke database mana pun. Menerapkan seed hanya membuat draft, bukan memulihkan quote checkout. Sebelum pilot, deploy ke staging, jalankan kasus uji pada bagian 4, pastikan quote UI dan pembuatan order sama-sama gagal secara terkendali ketika tidak ada tarif published/fallback valid, lalu dapatkan persetujuan sebelum rollout produksi. Sampai deployment, konfigurasi, approval/publish yang berwenang, dan tes tersebut lulus, pilot tidak boleh menerima checkout delivery produksi.
 
 ## 3. Konfigurasi dan persetujuan
 
@@ -44,10 +55,10 @@ Sebelum membuat draft:
 
 - Validasi record wilayah aktif: `region_type=DISTRICT`, nama Taraju, kode sesuai alamat checkout, dan parent Kabupaten Tasikmalaya; periksa pula kecocokan identitas provinsi Jawa Barat.
 - Rekonsiliasi format kode wilayah pada alamat checkout dengan `shipping_regions.region_code`; jangan menebak atau mengganti kode hanya berdasarkan nama tampilan.
-- Finance/Operations menentukan band jarak, komponen tarif, min/max, surcharge bila ada, ETA, serta kebijakan free-shipping/subsidi yang relevan. Angka tidak diwariskan otomatis dari `EMPTY_BAND` UI.
+- Untuk rate card khusus Taraju, Finance/Operations menentukan komponen, band, min/max, ETA, dan kebijakan wilayah; jangan menyalin angka UI `EMPTY_BAND` tanpa review. Angka Global di atas hanya patokan draft yang telah disetujui, bukan tarif aktif.
 - Buat rate card `INTERNAL` ber-scope `DISTRICT` Taraju sebagai draft berversi. Jalankan simulasi untuk jarak di dalam, tepat pada batas, dan di luar setiap band.
 - Jalankan siklus submit → review/approve → publish sesuai pemisahan kewenangan yang berlaku. Gunakan waktu efektif yang disetujui; jangan publish hanya untuk mencoba.
-- Pastikan tarif global legacy sudah direkonsiliasi ke rate card `GLOBAL` dan legacy yang tervalidasi siap dipakai sementara selama masa migrasi.
+- Tinjau Global baseline DRAFT dari seed migration 220; jika disetujui, lanjutkan melalui workflow admin terpisah. Kehadiran draft tidak membuat resolver memilihnya dan tidak mengesahkan fallback legacy.
 
 ## 4. Rencana uji staging wajib
 
