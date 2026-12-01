@@ -13,6 +13,10 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
+const allowedOrigins = new Set(["https://sadesa.id", "https://www.sadesa.id", "https://staging.sadesa.id"]);
+function getAllowedOrigin(origin: string | null): string {
+  return origin && (allowedOrigins.has(origin) || origin.startsWith("http://localhost:")) ? origin : "https://sadesa.id";
+}
 interface PaymentRow {
   id: string;
   order_id: string;
@@ -29,9 +33,7 @@ interface PaymentRow {
 }
 function json(data: unknown, status = 200, req?: Request): Response {
   const origin = req?.headers.get('origin');
-  const allowedOrigin = origin === 'https://sadesa.id' || origin === 'https://www.sadesa.id' || origin?.startsWith('http://localhost:')
-    ? origin
-    : 'https://sadesa.id';
+  const allowedOrigin = getAllowedOrigin(origin);
   return new Response(JSON.stringify(data), {
     status,
     headers: { ...corsHeaders, 'Access-Control-Allow-Origin': allowedOrigin, 'Content-Type': 'application/json' },
@@ -78,9 +80,7 @@ function parseAmount(value: string | undefined): number | null {
 async function processRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     const origin = req.headers.get('origin');
-    const allowedOrigin = origin === 'https://sadesa.id' || origin === 'https://www.sadesa.id' || origin?.startsWith('http://localhost:')
-      ? origin
-      : 'https://sadesa.id';
+    const allowedOrigin = getAllowedOrigin(origin);
     return new Response(null, { status: 204, headers: { ...corsHeaders, 'Access-Control-Allow-Origin': allowedOrigin } });
   }
   if (req.method !== 'POST') return json({ error: 'Method not allowed' }, 405, req);
@@ -88,13 +88,22 @@ async function processRequest(req: Request): Promise<Response> {
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
   const authHeader = req.headers.get('authorization') || '';
-  if (!supabaseUrl || !serviceRoleKey || !anonKey || !authHeader.startsWith('Bearer ')) return json({ error: 'Unauthorized' }, 401, req);
+  const missingConfig = { supabaseUrl: !supabaseUrl, serviceRoleKey: !serviceRoleKey, anonKey: !anonKey };
+  if (Object.values(missingConfig).some(Boolean)) {
+    console.error('GDC QR MPM Supabase runtime configuration is incomplete', missingConfig);
+    return json({ error: 'Konfigurasi runtime Supabase Edge Function belum lengkap. Hubungi administrator.' }, 500, req);
+  }
+  if (!/^Bearer\s+\S+$/i.test(authHeader)) return json({ error: 'Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.' }, 401, req);
+  const accessToken = authHeader.replace(/^Bearer\s+/i, '');
   const userClient = createClient(supabaseUrl, anonKey, {
     auth: { persistSession: false, autoRefreshToken: false },
     global: { headers: { Authorization: authHeader } },
   });
-  const { data: authData, error: authError } = await userClient.auth.getUser();
-  if (authError || !authData.user) return json({ error: 'Unauthorized' }, 401, req);
+  const { data: authData, error: authError } = await userClient.auth.getUser(accessToken);
+  if (authError || !authData.user) {
+    console.warn('GDC QR MPM user session was rejected', { status: authError?.status ?? null });
+    return json({ error: 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk kembali lalu coba lagi.' }, 401, req);
+  }
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const input = await req.json().catch(() => null) as { action?: string; order_id?: string } | null;
   if (!input || !['create', 'status'].includes(input.action || '') || !input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) {
@@ -133,8 +142,8 @@ async function processRequest(req: Request): Promise<Response> {
       .eq('id', order.id).eq('buyer_id', authData.user.id);
     if (markError) return json({ error: 'Metode pembayaran QRIS belum dapat disiapkan.' }, 503, req);
   }
-  const { data: existingPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
-  let payment = existingPayment;
+  const { data: previouslyStoredPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
+  let payment = previouslyStoredPayment;
   if (paymentError) return json({ error: 'Data pembayaran tidak dapat dimuat.' }, 503, req);
   if (payment && payment.merchant_id !== order.merchant_id) return json({ error: 'Mapping toko pembayaran tidak cocok dengan pesanan.' }, 409, req);
   if (payment?.status === 'PAID' || (payment?.status === 'PENDING' && input.action === 'create')) {
@@ -172,16 +181,21 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
   const credentials = getGdcCredentials();
+  // The GDC sandbox rejects the configured CHANNEL-ID for this MPM contract
+  // (4004702/channel_rejected). Keep the shared adapter's optional support for
+  // other flows, but never forward it from this staging MPM endpoint.
+  const mpmCredentials = { ...credentials, channelId: undefined };
   if (input.action === 'create') {
     try {
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
         amount: { value: moneyValue(amount), currency: 'IDR' },
+        feeAmount: { value: '0.00', currency: 'IDR' },
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id);
+      const generated = await gdcPost(mpmCredentials, API_PATHS.generate, requestBody, payment.external_id);
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -210,7 +224,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
+    const queried = await gdcPost(mpmCredentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no

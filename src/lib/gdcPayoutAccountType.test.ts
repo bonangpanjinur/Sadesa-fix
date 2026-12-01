@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { accountTypeFromInquiry } from '../../supabase/functions/gdc-payout/sandbox';
+import { accountTypeFromInquiry, resolveGdcAccountType } from '../../supabase/functions/gdc-payout/sandbox';
 
 const edgeFunction = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-payout/index.ts'), 'utf8');
 
@@ -16,10 +16,13 @@ describe('GDC payout account type', () => {
     expect(accountTypeFromInquiry(123)).toBeNull();
   });
 
-  it('uses the inquiry result for transfer and reconciliation instead of an environment value', () => {
-    expect(edgeFunction).not.toContain('GDC_PAYOUT_ACCOUNT_TYPE');
+  it('uses the inquiry result, with a configured fallback only when inquiry omits it', () => {
+    expect(resolveGdcAccountType('', 'active_account')).toBe('active_account');
+    expect(resolveGdcAccountType('active_account', 'active_account')).toBe('active_account');
+    expect(resolveGdcAccountType('account', 'active_account')).toBeNull();
+    expect(edgeFunction).toContain('GDC_PAYOUT_ACCOUNT_TYPE');
     expect(edgeFunction).toContain('accountType: inquiryAccountType');
-    expect(edgeFunction).toContain('accountTypeFromInquiry(confirmed.accountType)');
+    expect(edgeFunction).toContain('resolveAccountType(confirmed.accountType)');
     expect(edgeFunction).toContain('findHistoryReference(attempt, inquiryAccountType)');
   });
 

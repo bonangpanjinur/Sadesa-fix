@@ -63,6 +63,8 @@ Default path provider:
 /v1.0/qr/qr-mpm-query
 ```
 
+Kode `latestTransactionStatus` GDC `00` dipetakan ke `SUCCEEDED` dan `06` ke `FAILED`; kode lain tidak dianggap lunas. Untuk memproses sukses, response query maupun callback harus membawa referensi partner dan referensi transaksi provider yang cocok dengan attempt serta nominal `paidAmount.value` dalam mata uang `IDR` yang sama persis dengan order. RPC database menerapkan guard nominal dan referensi provider yang sama.
+
 ### Callback
 
 ```text
@@ -70,7 +72,7 @@ POST /functions/v1/gdc-qris-payment/callback
 X-Callback-Token: <configured token>
 ```
 
-Callback tidak memerlukan JWT user. Handler mencari attempt menggunakan `partnerReferenceNo`, lalu memproses status dan mengubah order hanya setelah amount cocok. Daftarkan callback hanya jika GDC mengonfirmasi bahwa callback tersebut memang berlaku untuk QRIS MPM.
+Callback tidak memerlukan JWT user. Handler menerima kode status resmi `latestTransactionStatus` `00` atau `06`, mencari attempt lewat `originalPartnerReferenceNo`, dan mewajibkan `originalReferenceNo` serta objek `paidAmount` berisi `value` dan `currency: IDR`. Bukti sukses harus cocok tepat dengan amount dan referensi provider pada attempt. Payload tidak lengkap atau tidak cocok ditolak dengan HTTP 422 dan tidak dapat mengubah order menjadi `PAID`. Daftarkan callback hanya jika GDC mengonfirmasi bahwa callback tersebut memang berlaku untuk QRIS MPM.
 
 ## Function secrets
 

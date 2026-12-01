@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -106,6 +106,15 @@ function sourceAccountConfig() {
     customerNumber: requiredString(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER"), "GDC_PAYOUT_CUSTOMER_NUMBER"),
   };
 }
+function configuredAccountType(): string | null {
+  const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || "";
+  return value || null;
+}
+function resolveAccountType(inquiryValue: unknown): string {
+  const accountType = resolveGdcAccountType(inquiryValue, configuredAccountType());
+  if (!accountType) throw new Error("GDC inquiry did not return account type and GDC_PAYOUT_ACCOUNT_TYPE is missing");
+  return accountType;
+}
 function rupiah(value: number): string {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error("Invalid payout amount");
   return `${value}.00`;
@@ -178,21 +187,26 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   const account = sourceAccountConfig();
   const bankCode = withdrawal.destination_provider.trim();
+  const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
+  const partnerReferenceNo = crypto.randomUUID();
   const banks = await bankList();
   if (withdrawal.destination_type !== "BANK" || !banks.some((bank) => bank.code === bankCode)) {
     throw new Error("Payout destination must contain a supported three-digit bank code");
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
-    partnerReferenceNo: crypto.randomUUID(),
+    partnerReferenceNo,
     customerNumber: account.customerNumber,
-    amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
+    amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
     additionalInfo: { beneficiaryBankCode: bankCode, remarks: `Payout account check ${withdrawal.id}` },
   }, crypto.randomUUID());
   const result = response as GdcPayoutResponse;
   if (result.responseCode !== "2004200"
+      || result.partnerReferenceNo !== partnerReferenceNo
       || result.beneficiaryAccountNumber !== withdrawal.destination_account
       || result.beneficiaryBankCode !== bankCode
+      || result.amount?.value !== expectedAmount
+      || result.amount?.currency !== "IDR"
       || !result.beneficiaryAccountName?.trim()) {
     throw new Error("GDC account inquiry did not confirm the saved destination");
   }
@@ -230,16 +244,20 @@ async function merchantBankAccountInquiry(
       return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
     }
     const sourceAccount = sourceAccountConfig();
+    const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
-      partnerReferenceNo: crypto.randomUUID(),
+      partnerReferenceNo,
       customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant settlement account verification" },
     }, crypto.randomUUID()) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
+        || result.partnerReferenceNo !== partnerReferenceNo
         || result.beneficiaryAccountNumber !== accountNumber
         || result.beneficiaryBankCode !== bankCode
+        || result.amount?.value !== "10000.00"
+        || result.amount?.currency !== "IDR"
         || !result.beneficiaryAccountName?.trim()) {
       return new Response(JSON.stringify({ error: "GDC belum dapat mengonfirmasi nomor rekening dan bank tersebut." }), { status: 422 });
     }
@@ -353,8 +371,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   const withdrawal = await loadWithdrawal(admin, attempt.withdrawal_id);
   if (!withdrawal) throw new Error("Payout withdrawal is unavailable for reconciliation");
   const inquiryResult = await inquiry(withdrawal);
-  const inquiryAccountType = accountTypeFromInquiry(inquiryResult.accountType);
-  if (!inquiryAccountType) throw new Error("GDC inquiry did not return account type for reconciliation");
+  const inquiryAccountType = resolveAccountType(inquiryResult.accountType);
   const account = sourceAccountConfig();
   let referenceNo: string | null = null;
   let detail: GdcPayoutResponse | null = null;
@@ -474,9 +491,11 @@ async function handle(req: Request): Promise<Response> {
     if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
       return json(req, { error: "GDC account name does not match the saved withdrawal destination; no transfer was submitted." }, 409);
     }
-    const inquiryAccountType = accountTypeFromInquiry(confirmed.accountType);
-    if (!inquiryAccountType) {
-      return json(req, { error: "GDC inquiry did not return account type; no transfer was submitted." }, 409);
+    let inquiryAccountType: string;
+    try {
+      inquiryAccountType = resolveAccountType(confirmed.accountType);
+    } catch {
+      return json(req, { error: "GDC inquiry account type is unavailable or conflicts with payout configuration; no transfer was submitted." }, 409);
     }
     const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawal.id });
     if (claimError || !Array.isArray(claimRows) || !claimRows[0]) {

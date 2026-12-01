@@ -139,7 +139,25 @@ export async function gdcPost(
     },
     body: JSON.stringify(body),
   }, timeoutMs);
-  if (!result.ok) throw new Error("Layanan QRIS belum dapat memproses pembayaran.");
+  if (!result.ok) {
+    const responseCode = typeof data.responseCode === "string" && /^[A-Z0-9-]{1,32}$/i.test(data.responseCode)
+      ? data.responseCode
+      : null;
+    const providerMessage = (data.responseMessage || "").toLowerCase();
+    const safeProviderMessage = typeof data.responseMessage === "string"
+      ? data.responseMessage.replace(/[\r\n\t]+/g, " ").slice(0, 160)
+      : null;
+    const rejectionReason = providerMessage.includes("signature") ? "signature_rejected"
+      : providerMessage.includes("timestamp") ? "timestamp_rejected"
+      : providerMessage.includes("channel") ? "channel_rejected"
+      : providerMessage.includes("merchant") ? "merchant_rejected"
+      : providerMessage.includes("account") ? "account_rejected"
+      : providerMessage.includes("partner") ? "partner_rejected"
+      : providerMessage.includes("external") || providerMessage.includes("duplicate") ? "external_id_or_duplicate_rejected"
+      : "unclassified";
+    console.warn("GDC SNAP API request rejected", { path, httpStatus: result.status, responseCode, rejectionReason, providerMessage: safeProviderMessage });
+    throw new Error("Layanan QRIS belum dapat memproses pembayaran.");
+  }
   return data;
 }
 
