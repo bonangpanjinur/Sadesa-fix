@@ -278,6 +278,17 @@ beforeEach(() => {
     if (functionName === 'merchant_has_active_gdc_qris') {
       return { data: mockCheckout.gdcProfileActive, error: null };
     }
+    if (functionName === 'create_guest_marketplace_checkout') {
+      return {
+        data: {
+          primary_order_id: 'order-1',
+          order_ids: ['order-1'],
+          guest_access_token: 'guest-secret-token',
+          guest_token_expires_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        },
+        error: null,
+      };
+    }
     if (functionName === 'create_marketplace_checkout') {
       return mockCheckout.checkoutError
         ? { data: null, error: { message: mockCheckout.checkoutError } }
@@ -464,6 +475,22 @@ describe('CheckoutPage scenario regressions', () => {
     expect(submitButton?.disabled).toBe(false);
     submitForm();
     await waitFor(() => expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_guest_marketplace_checkout')).toBe(true));
+  });
+
+  it('preserves guest access on QRIS recovery after the first generation attempt fails', async () => {
+    mockCheckout.user = null;
+    const { createGdcQrisPayment } = await import('@/lib/gdcQrisApi');
+    vi.mocked(createGdcQrisPayment).mockRejectedValueOnce(new Error('Unauthorized'));
+    await preparePickupCheckout();
+
+    submitForm();
+
+    await screen.findByText('Pesanan Dibuat, Pembayaran Tertunda');
+    expect(createGdcQrisPayment).toHaveBeenNthCalledWith(1, 'order-1', undefined, 'guest-secret-token');
+    fireEvent.click(screen.getByRole('button', { name: 'Coba Bayar Lagi' }));
+
+    await waitFor(() => expect(createGdcQrisPayment).toHaveBeenCalledTimes(2));
+    expect(createGdcQrisPayment).toHaveBeenNthCalledWith(2, 'order-1', undefined, 'guest-secret-token');
   });
 
   it('creates a GDC QR order even when Xendit is disabled and does not offer manual transfer', async () => {
