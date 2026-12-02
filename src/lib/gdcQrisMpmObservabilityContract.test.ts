@@ -5,6 +5,7 @@ const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/200_20
 const worker = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-reconcile/index.ts'), 'utf8');
 const settlementRuntime = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcMarketplaceSettlement.ts'), 'utf8');
 const audit = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcAudit.ts'), 'utf8');
+const adapter = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
 const polling = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
 describe('GDC QRIS observability contract', () => {
@@ -39,5 +40,16 @@ describe('GDC QRIS observability contract', () => {
     expect(worker).toContain('outcome = Number(summary.itemErrors || 0) > 0 ? "partial" : "ok"');
     expect(worker).toContain('duration_ms');
     expect(worker).toContain('errorCategories');
+  });
+  it('preserves safe upstream status and code without exposing the raw provider message', () => {
+    expect(adapter).toContain('export class GdcSnapApiError extends Error');
+    expect(adapter).toContain('public readonly httpStatus: number');
+    expect(adapter).toContain('public readonly responseCode: string | null');
+    expect(adapter).toContain('new GdcSnapApiError(result.status, responseCode, rejectionReason)');
+    expect(polling).toContain('const identifier = error.responseCode || `HTTP ${error.httpStatus}`');
+    expect(polling).toContain('rejectionReason: error.rejectionReason');
+    expect(polling).toContain('upstream: { http_status: error.httpStatus, response_code: error.responseCode }');
+    expect(polling).not.toContain('error.providerMessage');
+    expect(polling).not.toContain('error.responseMessage');
   });
 });

@@ -38,6 +38,17 @@ export interface GdcResponse {
   accountInfos?: GdcBalanceInfo[];
 }
 
+export class GdcSnapApiError extends Error {
+  constructor(
+    public readonly httpStatus: number,
+    public readonly responseCode: string | null,
+    public readonly rejectionReason: string,
+  ) {
+    super("Layanan QRIS belum dapat memproses pembayaran.");
+    this.name = "GdcSnapApiError";
+  }
+}
+
 let tokenCache: { token: string; expiresAt: number } | null = null;
 function base64(bytes: Uint8Array) {
   let binary = "";
@@ -156,7 +167,7 @@ export async function gdcPost(
       : providerMessage.includes("external") || providerMessage.includes("duplicate") ? "external_id_or_duplicate_rejected"
       : "unclassified";
     console.warn("GDC SNAP API request rejected", { path, httpStatus: result.status, responseCode, rejectionReason, providerMessage: safeProviderMessage });
-    throw new Error("Layanan QRIS belum dapat memproses pembayaran.");
+    throw new GdcSnapApiError(result.status, responseCode, rejectionReason);
   }
   return data;
 }
