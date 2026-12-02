@@ -713,6 +713,23 @@ export default function CheckoutPage() {
       return;
     }
 
+    if (operatingHoursLoading) {
+      toast({
+        title: 'Memeriksa jam toko',
+        description: 'Tunggu sampai status merchant selesai diverifikasi sebelum membuat pesanan.',
+      });
+      return;
+    }
+
+    if (operatingHoursError) {
+      toast({
+        title: 'Status toko belum dapat diverifikasi',
+        description: 'Muat ulang checkout untuk memastikan merchant masih menerima pesanan.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     if (items.length === 0) {
       toast({
         title: 'Keranjang kosong',

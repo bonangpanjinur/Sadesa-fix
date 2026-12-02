@@ -48,6 +48,7 @@ export default function POSKasirPage() {
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
   const [loading, setLoading] = useState(true);
+  const [catalogError, setCatalogError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filterCat, setFilterCat] = useState('all');
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -161,6 +162,7 @@ export default function POSKasirPage() {
 
   const fetchProducts = useCallback(async () => {
     if (!tenant || !activeOutlet) return;
+    setCatalogError(null);
     const { data, error } = await supabase.from('pos_products' as never)
       .select('*, pos_categories(name), pos_stock(quantity, outlet_id), pos_product_variants(id, product_id, name, sku, barcode, price, cost_price, is_active, pos_stock(quantity, outlet_id))')
       .eq('tenant_id', tenant.id).eq('is_active', true).order('name');
@@ -188,6 +190,8 @@ export default function POSKasirPage() {
         variants: product.variants,
         barcode: product.barcode,
       })) as Product[]);
+    } else {
+      setCatalogError(error?.message || 'Katalog kasir belum dapat dimuat.');
     }
     setLoading(false);
   }, [tenant, activeOutlet, cachedProducts]);
@@ -842,7 +846,7 @@ export default function POSKasirPage() {
                    )}
                  </div>
                )}
-              <Button variant="outline" size="icon" className="h-9 w-9 flex-shrink-0" onClick={() => setScannerOpen(true)} title="Scan Barcode Kamera">
+              <Button type="button" variant="outline" size="icon" aria-label="Scan barcode dengan kamera" className="h-9 w-9 flex-shrink-0" onClick={() => setScannerOpen(true)} title="Scan Barcode Kamera">
                 <Barcode className="h-4 w-4 text-emerald-600" />
               </Button>
             </div>
@@ -862,6 +866,13 @@ export default function POSKasirPage() {
             {loading ? (
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                 {[...Array(12)].map((_, i) => <div key={i} className="h-24 bg-muted animate-pulse rounded-xl" />)}
+              </div>
+            ) : catalogError ? (
+              <div className="flex min-h-40 flex-col items-center justify-center px-4 text-center">
+                <Package className="mb-2 h-10 w-10 text-destructive/70" />
+                <p className="text-sm font-medium">Katalog kasir belum dapat dimuat</p>
+                <p className="mt-1 max-w-sm text-xs leading-5 text-muted-foreground">Periksa koneksi atau konfigurasi outlet. Produk merchant tidak dihapus dan bisa dicoba lagi.</p>
+                <Button type="button" variant="outline" size="sm" className="mt-3" onClick={() => void fetchProducts()}>Coba lagi</Button>
               </div>
             ) : filteredProducts.length === 0 ? (
               <div className="flex flex-col items-center justify-center h-40">
@@ -888,7 +899,7 @@ export default function POSKasirPage() {
                     <button key={p.id} onClick={() => !outOfStock && addToCart(p)} disabled={outOfStock}
                       className={cn('text-left p-3 rounded-xl border transition-all hover:shadow-md active:scale-[0.97]', outOfStock ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer hover:border-emerald-400')}>
                       <div className="w-full aspect-square bg-muted rounded-lg flex items-center justify-center mb-2">
-                        {p.image_url ? <img src={p.image_url} className="w-full h-full object-cover rounded-lg" /> : <Package className="h-6 w-6 text-muted-foreground" />}
+                        {p.image_url ? <img src={p.image_url} alt="" className="w-full h-full object-cover rounded-lg" /> : <Package className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}
                       </div>
                       <p className="text-xs font-medium line-clamp-2 mb-1">{p.name}</p>
                       <p className="text-sm font-bold text-emerald-600">{formatCurrency(p.price)}</p>
