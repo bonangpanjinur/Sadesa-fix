@@ -95,6 +95,7 @@ const Index = () => {
   const [newestFoodDrinkFilter, setNewestFoodDrinkFilter] = useState<NewestFoodDrinkFilter>('all');
   const [tourismCategoryFilter, setTourismCategoryFilter] = useState<'all' | TourismCategorySlug>('all');
   const [tourismDistanceFilter, setTourismDistanceFilter] = useState<TourismDistanceFilter>('all');
+  const [tourismSearch, setTourismSearch] = useState('');
   const [rotationBucket, setRotationBucket] = useState(() => getHomepageRotationBucket());
 
   useEffect(() => {
@@ -416,7 +417,13 @@ const Index = () => {
   // dan jarak membantu pengguna mempersempit rekomendasi sesuai kebutuhannya.
   const popularTourism = useMemo(() => {
     const maxDistance = tourismDistanceFilter === 'all' ? null : Number(tourismDistanceFilter);
+    const normalizedSearch = tourismSearch.trim().toLocaleLowerCase('id');
     return sortedTourism.filter((spot) => {
+      const searchText = [spot.name, spot.villageName, spot.description, ...(spot.facilities || [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase('id');
+      const matchesSearch = !normalizedSearch || searchText.includes(normalizedSearch);
       const matchesCategory = tourismCategoryFilter === 'all'
         || getTourismCategorySlugs(spot).includes(tourismCategoryFilter);
       const hasCoordinates = Number.isFinite(spot.locationLat)
@@ -425,9 +432,9 @@ const Index = () => {
       const matchesDistance = maxDistance === null
         || (userLocation && userLocation.source !== 'default' && hasCoordinates
           && calculateDistance(userLocation.lat, userLocation.lng, spot.locationLat, spot.locationLng) <= maxDistance);
-      return matchesCategory && matchesDistance;
+      return matchesSearch && matchesCategory && matchesDistance;
     });
-  }, [sortedTourism, tourismCategoryFilter, tourismDistanceFilter, userLocation]);
+  }, [sortedTourism, tourismCategoryFilter, tourismDistanceFilter, tourismSearch, userLocation]);
   
   // Keep promo discovery ahead of the newest-product section so best sellers
   // can sit between them, while preserving the configured order of other rows.
@@ -550,7 +557,21 @@ const Index = () => {
                 <ChevronRight className="h-3 w-3" />
               </Link>
             </div>
-            <div className="mb-3 grid grid-cols-2 gap-2">
+            <div className="mb-3 grid gap-2 sm:grid-cols-3">
+              <label className="text-[10px] font-medium text-muted-foreground">
+                Cari wisata
+                <div className="relative mt-1">
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="Cari tempat wisata"
+                    placeholder="Nama atau desa..."
+                    value={tourismSearch}
+                    onChange={(event) => setTourismSearch(event.target.value)}
+                    className="h-9 w-full rounded-lg border border-border bg-background pl-8 pr-2 text-xs font-normal text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                </div>
+              </label>
               <label className="text-[10px] font-medium text-muted-foreground">
                 Kategori wisata
                 <select
@@ -598,7 +619,7 @@ const Index = () => {
                   variant="ghost"
                   size="sm"
                   className="mt-2 h-8 rounded-full px-3 text-xs"
-                  onClick={() => { setTourismCategoryFilter('all'); setTourismDistanceFilter('all'); }}
+                  onClick={() => { setTourismSearch(''); setTourismCategoryFilter('all'); setTourismDistanceFilter('all'); }}
                 >
                   Reset filter
                 </Button>
