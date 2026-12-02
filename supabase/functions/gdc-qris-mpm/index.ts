@@ -249,9 +249,7 @@ async function processRequest(req: Request): Promise<Response> {
   if (input.action === 'create') {
     try {
       const credentials = getGdcCredentials();
-      // GDC documents CHANNEL-ID as optional for QRIS MPM, but staging rejected
-      // requests when it was forwarded (4004702). Omit it only for this flow.
-      const mpmCredentials = { ...credentials, channelId: undefined };
+      // The shared adapter forwards CHANNEL-ID only when a staging value is configured.
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
@@ -260,7 +258,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(mpmCredentials, API_PATHS.generate, requestBody, payment.external_id);
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id);
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -280,7 +278,6 @@ async function processRequest(req: Request): Promise<Response> {
     }
   }
   const credentials = getGdcCredentials();
-  const mpmCredentials = { ...credentials, channelId: undefined };
   const existingPayment = payment as PaymentRow;
   if (!existingPayment.reference_no || !existingPayment.qr_content) return json({ error: 'QR pembayaran belum tersedia.' }, 409, req);
   try {
@@ -291,7 +288,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(mpmCredentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
