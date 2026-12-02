@@ -941,8 +941,10 @@ export default function CheckoutPage() {
       setRetryingPayment(true);
       try {
         if (paymentRecoveryProvider === 'GDC' && gdcAvailable) {
-          const gdcPayment = await createGdcQrisPayment(orderId);
-          navigate(`/payment/gdc/${orderId}/${gdcPayment.attempt.id}`);
+          const guestAccessToken = user ? undefined : guestToken || undefined;
+          const gdcPayment = await createGdcQrisPayment(orderId, undefined, guestAccessToken);
+          const guestSuffix = guestAccessToken ? `?guest_token=${encodeURIComponent(guestAccessToken)}` : '';
+          navigate(`/payment/gdc/${orderId}/${gdcPayment.attempt.id}${guestSuffix}`);
           return;
         }
       } catch (error) {

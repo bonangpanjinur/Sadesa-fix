@@ -1,4 +1,4 @@
-import { supabase, SUPABASE_URL } from '@/integrations/supabase/client';
+import { supabase, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '@/integrations/supabase/client';
 import { observe } from '@/lib/observability';
 
 export type GdcQrisStatus = 'CREATING' | 'PENDING' | 'SUCCEEDED' | 'FAILED' | 'EXPIRED' | 'UNKNOWN';
@@ -23,6 +23,7 @@ async function authHeaders(idempotencyKey?: string, guestAccessToken?: string) {
   const { data: { session } } = await supabase.auth.getSession();
   return {
     'Content-Type': 'application/json',
+    apikey: SUPABASE_PUBLISHABLE_KEY,
     ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),
     ...(guestAccessToken ? { 'X-Guest-Access-Token': guestAccessToken } : {}),
     ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
