@@ -690,7 +690,8 @@ export default function ProductsPage() {
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={catalogProfile.placeholder} aria-label={catalogProfile.placeholder} className="h-11 w-full rounded-2xl border border-border bg-background pl-10 pr-3 text-sm outline-none transition focus:border-primary/40 focus:ring-4 focus:ring-primary/10" />
+            <input id="catalog-search" value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder={catalogProfile.placeholder} aria-label={catalogProfile.placeholder} className="h-11 w-full rounded-2xl border border-border bg-background pl-10 pr-10 text-sm outline-none transition focus:border-primary/40 focus:ring-4 focus:ring-primary/10" />
+            {searchQuery && <button type="button" onClick={() => setSearchQuery('')} aria-label="Hapus pencarian katalog" className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"><X className="h-4 w-4" /></button>}
           </div>
           <FoodFilterSheet
             filters={foodFilters}
@@ -735,18 +736,22 @@ export default function ProductsPage() {
           <button
             type="button"
             role="tab"
+            id="catalog-products-tab"
+            aria-controls="catalog-results"
             aria-selected={viewMode === 'products'}
             onClick={() => setViewMode('products')}
-            className={cn('flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition', viewMode === 'products' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', viewMode === 'products' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
           >
             <PackageOpen className="h-3.5 w-3.5" /> Produk
           </button>
           <button
             type="button"
             role="tab"
+            id="catalog-map-tab"
+            aria-controls="catalog-results"
             aria-selected={viewMode === 'map'}
             onClick={() => setViewMode('map')}
-            className={cn('flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition', viewMode === 'map' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
+            className={cn('flex h-9 items-center justify-center gap-1.5 rounded-lg text-xs font-semibold transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary', viewMode === 'map' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground')}
           >
             <MapIcon className="h-3.5 w-3.5" /> Toko di Maps
           </button>
@@ -798,7 +803,7 @@ export default function ProductsPage() {
         <div className="px-5 py-2"><div className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground"><MapPin className="h-3.5 w-3.5 text-primary" />Diurutkan berdasarkan lokasi {userLocation.source === 'gps' ? 'GPS kamu' : 'terdekat'}</div></div>
       )}
 
-      <div className="flex-1 overflow-y-auto pb-24">
+      <div id="catalog-results" role="tabpanel" aria-labelledby={viewMode === 'map' ? 'catalog-map-tab' : 'catalog-products-tab'} className="flex-1 overflow-y-auto pb-24">
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="px-5 py-4">
           <div className="mb-3 flex items-center justify-between text-sm"><span className="font-semibold text-foreground">{loading ? 'Memuat katalog...' : viewMode === 'map' ? 'Lokasi toko merchant' : promoOnly ? `${filteredAndSortedProducts.length} promo tersedia` : `${filteredAndSortedProducts.length} produk ditemukan`}</span><span className="text-xs text-muted-foreground">{viewMode === 'map' ? `${mapProducts.length} produk sesuai filter` : promoOnly ? 'Promo terbaru' : 'Produk terbaru'}</span></div>
           {loading ? (
@@ -809,6 +814,16 @@ export default function ProductsPage() {
               <p className="mx-auto mt-1 max-w-[260px] text-sm text-muted-foreground">Periksa koneksi internetmu lalu coba lagi.</p>
               <Button type="button" variant="outline" size="sm" onClick={() => refetch()} className="mt-4 rounded-full">Coba lagi</Button>
             </div>
+          ) : viewMode === 'map' && mapProducts.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-5 py-12 text-center">
+              <MapPin className="mx-auto mb-3 h-8 w-8 text-muted-foreground" />
+              <p className="font-semibold text-foreground">Tidak ada toko di area ini</p>
+              <p className="mx-auto mt-1 max-w-[270px] text-sm text-muted-foreground">Perluas radius, pilih kategori lain, atau aktifkan lokasi GPS untuk menemukan merchant terdekat.</p>
+              <div className="mt-4 flex flex-wrap justify-center gap-2">
+                <Button type="button" size="sm" variant="outline" onClick={() => setMapRadius('10')} className="rounded-full">Perluas radius</Button>
+                <Button type="button" size="sm" onClick={() => setViewMode('products')} className="rounded-full">Lihat produk</Button>
+              </div>
+            </div>
           ) : viewMode === 'map' ? (
             <ProductMerchantMap
               products={mapProducts}
@@ -816,7 +831,7 @@ export default function ProductsPage() {
               userLocation={userLocation}
             />
           ) : filteredAndSortedProducts.length === 0 ? (
-            <div className="py-12 text-center"><div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted"><PackageOpen className="h-8 w-8 text-muted-foreground" /></div><p className="font-semibold text-foreground">{promoOnly ? 'Belum ada promo aktif' : 'Produk belum ditemukan'}</p><p className="mx-auto mt-1 max-w-[260px] text-sm text-muted-foreground">{promoOnly ? 'Coba cek lagi nanti untuk menemukan penawaran spesial dari merchant sekitar.' : 'Coba ganti kata kunci atau kurangi filter katalog.'}</p></div>
+            <div className="rounded-2xl border border-dashed border-border bg-muted/20 px-5 py-12 text-center"><div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-muted"><PackageOpen className="h-8 w-8 text-muted-foreground" /></div><p className="font-semibold text-foreground">{promoOnly ? 'Belum ada promo aktif' : searchQuery.trim() ? `Tidak ada produk untuk “${searchQuery.trim()}”` : 'Produk belum ditemukan'}</p><p className="mx-auto mt-1 max-w-[280px] text-sm text-muted-foreground">{promoOnly ? 'Coba cek lagi nanti untuk menemukan penawaran spesial dari merchant sekitar.' : 'Coba ganti kata kunci atau kurangi filter katalog untuk melihat lebih banyak pilihan.'}</p>{(searchQuery.trim() || activeFilterCount > 0 || nearbyRadius !== 'all' || sortMode !== 'newest') && <Button type="button" variant="outline" size="sm" onClick={() => { setSearchQuery(''); setFoodFilters((previous) => ({ ...defaultFoodFilters, type: previous.type })); setNearbyRadius('all'); setSortMode('newest'); }} className="mt-4 rounded-full">Hapus pencarian & filter</Button>}</div>
           ) : (
             <div className="grid grid-cols-2 gap-3">{filteredAndSortedProducts.map((product, index) => <ProductCard key={product.id} product={product} index={index} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} showCategoryBadge categoryLabel={getCategoryDisplayLabel(categories as ProductCategory[], getCategoryBySlug(categories as ProductCategory[], product.category) || { id: '', name: product.category, slug: product.category, parent_id: null, icon: null })} />)}</div>
           )}
