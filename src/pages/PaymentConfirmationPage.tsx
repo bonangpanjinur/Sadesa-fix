@@ -36,6 +36,20 @@ interface OrderInfo {
   payment_destination_snapshot?: Record<string, unknown> | null;
 }
 
+// Resumed orders check status first. If the server says the QR was never generated
+// (payment row exists without QR, or no row yet), generate it once via the idempotent create action.
+async function statusOrRecoverGdcQr(orderId: string, guestToken?: string): Promise<GdcQrisMpmPayment> {
+  try {
+    return await queryGdcQrisMpmStatus(orderId, guestToken);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '';
+    if (message === 'QR pembayaran belum tersedia.' || message === 'QRIS pembayaran belum dibuat.') {
+      return createOrGetGdcQrisMpm(orderId, guestToken);
+    }
+    throw error;
+  }
+}
+
 export default function PaymentConfirmationPage() {
   const navigate = useNavigate();
   const { orderId } = useParams();
@@ -136,7 +150,7 @@ export default function PaymentConfirmationPage() {
     setGdcPaymentError(null);
     const loadPayment = usesGdcMpm
       ? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
-      : queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined);
+      : statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined);
     loadPayment
       .then((payment) => {
         if (cancelled) return;
@@ -176,7 +190,7 @@ export default function PaymentConfirmationPage() {
     try {
       setGdcPayment(usesGdcMpm
         ? await createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
-        : await queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined));
+        : await statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined));
     } catch (error) {
       setGdcPaymentError(error instanceof Error ? error.message : 'QRIS dinamis gagal dibuat.');
     } finally {
