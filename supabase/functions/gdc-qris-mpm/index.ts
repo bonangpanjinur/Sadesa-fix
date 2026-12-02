@@ -254,7 +254,6 @@ async function processRequest(req: Request): Promise<Response> {
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
         amount: { value: moneyValue(amount), currency: 'IDR' },
-        feeAmount: { value: '0.00', currency: 'IDR' },
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };

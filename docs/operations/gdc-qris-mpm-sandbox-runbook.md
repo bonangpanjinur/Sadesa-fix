@@ -100,7 +100,7 @@ GDC_API_BASE_URL=https://neo-sandbox-api.gdc.co.id/snap
 
 `GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. `GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` tetap opsional pada kontrak source: jika tidak disetel atau nilainya kosong, header tidak dikirim; jika tersedia, source meneruskan nilainya. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
 
-Dokumentasi QRIS MPM GDC menandai `CHANNEL-ID` sebagai header opsional. Namun, log staging pada 2026-12-02 menunjukkan `4004702 / Invalid Mandatory Field Channel-Id` saat `GDC_CHANNEL_ID` tidak terkonfigurasi. Karena itu, untuk konfigurasi staging saat ini, minta GDC mengonfirmasi nilai Channel-ID sandbox yang benar sebelum mencoba ulang. Source meneruskan header tersebut hanya jika secret tersedia; jangan menebak atau memakai nilai production.
+Dokumentasi QRIS MPM GDC menandai `CHANNEL-ID` sebagai header opsional. Log staging pada 2026-12-02 menunjukkan `4004702 / Invalid Mandatory Field Channel-Id` ketika header tidak dikirim, meskipun itu sesuai dokumentasi. Jangan menebak atau mengirim Channel-ID tanpa dasar kontrak GDC. Request Generate juga harus mengikuti body terdokumentasi; `feeAmount` tidak tercantum pada schema request dan tidak dikirim oleh source. Jika penolakan tetap terjadi, minta GDC memperbaiki/menjelaskan validasi merchant sandbox mereka—jangan ubah secret untuk mengakalinya.
 
 Kirim env-file ke project staging yang sama:
 
