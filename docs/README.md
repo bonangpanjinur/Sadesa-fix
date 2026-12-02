@@ -50,6 +50,7 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [Rencana perbaikan keseluruhan](plans/rencana-perbaikan-keseluruhan-2026-09-11.md)
 - [Rancangan UI/UX laporan dan analitik penjualan merchant](plans/desain-ui-ux-laporan-analitik-penjualan-merchant-2026-10-04.md)
 - [Panduan admin BUMDes: produk Oleh-oleh Desa](operations/panduan-admin-bumdes-produk-oleh-oleh-desa.md)
+- [Panduan Admin Desa: Laporan Keuangan BUMDes](operations/panduan-admin-desa-laporan-keuangan-bumdes.md)
 
 Untuk cara menjalankan aplikasi dan quality gates, lihat [README proyek](../README.md).
 
