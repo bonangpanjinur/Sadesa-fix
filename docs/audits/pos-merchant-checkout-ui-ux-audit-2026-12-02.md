@@ -29,3 +29,9 @@ Route, RPC checkout, struktur data merchant/produk, mekanisme sinkronisasi offli
 Screenshot dan console menunjukkan quote ongkir sudah berhasil dibuat (`Rp13.138`), sehingga 503 pada Edge Function `google-maps` bukan penyebab tombol checkout terkunci; sistem sudah memiliki fallback rute. Penyebabnya adalah `CheckoutPage` sebelumnya membaca `gdc_payment_profiles` langsung dari browser. Tabel tersebut sengaja hanya dapat diakses service role, sehingga query selalu gagal melalui RLS/permission dan `gdcAvailable` tetap `false`, walaupun admin sudah mengaktifkan QRIS merchant.
 
 Perbaikan mengganti query tabel internal tersebut dengan RPC `merchant_has_active_gdc_qris(uuid)`, yang merupakan jalur `SECURITY DEFINER` resmi dan sudah diberikan kepada role `authenticated`. Regression scenario checkout dan kontrak QRIS tetap lulus setelah perubahan. Pesan UI yang terlihat sekarang benar-benar mencerminkan status readiness QRIS, bukan kegagalan tarif ongkir.
+
+## Audit lanjutan — marketplace tidak boleh mensyaratkan POS aktif
+
+Error `POS is not active for this merchant` berasal dari trigger mutation POS ketika reservation checkout memakai implementasi reservation lama. Ini merupakan regresi kontrak: POS adalah fitur opsional, sedangkan order marketplace harus tetap bisa dibuat saat merchant hanya memakai katalog online.
+
+Migration repair `195_20261202111500_marketplace_checkout_optional_pos_reservation.sql` mengarahkan entry point `reserve_marketplace_stock` ke `reserve_marketplace_stock_unaggregated`. Jalur tersebut hanya memakai stok outlet POS jika `is_pos_tenant_active` bernilai true; jika tidak, ia menggunakan `products` atau `product_variants` marketplace. Guard POS untuk operasi POS tetap dipertahankan.
