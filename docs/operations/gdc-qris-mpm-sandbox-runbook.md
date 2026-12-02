@@ -65,7 +65,7 @@ Tambahkan skenario ini ke uji staging: bayar QR setelah deadline + masa tenggang
 
 ## 2. Konfigurasi gateway dan deploy function
 
-`supabase/config.toml` menetapkan satu blok `functions.gdc-qris-mpm` dengan `verify_jwt = true`. Endpoint ini hanya untuk user login dan handler tetap memvalidasi token dengan `auth.getUser()` serta memanggil RPC `is_admin()` untuk preview admin. **Jangan** mengatasi error dengan menonaktifkan verifikasi JWT.
+`supabase/config.toml` menetapkan `functions.gdc-qris-mpm` dengan `verify_jwt = false` agar handler dapat menerima user login maupun guest checkout. Handler memvalidasi sendiri access token user melalui `auth.getUser()` dan memvalidasi token akses guest; preview admin juga memeriksa RPC `is_admin()`. Jangan mengubah pengamanan ini tanpa meninjau ulang kontrak autentikasi kedua alur.
 
 Di mesin tepercaya yang sudah login Supabase CLI, set ref yang telah diverifikasi:
 
@@ -99,6 +99,8 @@ GDC_API_BASE_URL=https://neo-sandbox-api.gdc.co.id/snap
 ```
 
 `GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. `GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` juga opsional: jika tidak disetel atau nilainya kosong, source tidak mengirim header `CHANNEL-ID` dan `X-DEVICE-ID`. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
+
+Dokumentasi QRIS MPM GDC menandai `CHANNEL-ID` sebagai header opsional. Endpoint `gdc-qris-mpm` sengaja tidak meneruskannya meskipun secret terisi, karena staging pernah menolak request yang memuat header itu dengan `4004702`. Ini workaround khusus alur MPM staging; bukan berarti Channel ID wajib atau harus dihapus dari konfigurasi alur GDC lain.
 
 Kirim env-file ke project staging yang sama:
 

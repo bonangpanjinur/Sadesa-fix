@@ -17,9 +17,16 @@ describe('GDC QRIS channel configuration contract', () => {
     expect(snap).not.toMatch(/credentials\.channelId\s*\)|channelId\s*===\s*undefined/);
   });
 
+  it('catches QR-create credential failures so a retry does not remain stuck in CREATING', () => {
+    expect(handler).toMatch(/if \(input\.action === 'create'\) \{\s*try \{\s*const credentials = getGdcCredentials\(\);/);
+    expect(handler).toMatch(/catch \(error\) \{\s*await admin\.from\('gdc_qris_mpm_payments'\)\.update\(\{ status: 'FAILED', error_code: 'QR_CREATE_FAILED'/);
+  });
+
   it('does not treat GDC_CHANNEL_ID as a required credential in the staging runbook', () => {
     expect(runbook).toContain('`GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` juga opsional');
     expect(runbook).toContain('jika tidak disetel atau nilainya kosong, source tidak mengirim header');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
+    expect(runbook).toContain('menandai `CHANNEL-ID` sebagai header opsional');
+    expect(runbook).toContain('`verify_jwt = false` agar handler dapat menerima user login maupun guest checkout');
   });
 });
