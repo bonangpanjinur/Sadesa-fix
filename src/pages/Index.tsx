@@ -24,6 +24,7 @@ import {
   selectTopSellingProducts,
 } from '@/lib/homepageProducts';
 import { getShoppingCategoryQueryFilter, groupNewestProductsByCategory, selectNewestFoodDrinkProducts } from '@/lib/homepageProductCategories';
+import { getTourismCategorySlugs, TOURISM_CATEGORIES, type TourismCategorySlug } from '@/lib/tourismCategories';
 import { useHomepageLayout } from '@/hooks/useHomepageLayout';
 import { useAdminCategories } from '@/hooks/useAdminCategories';
 import { CarouselSkeleton, ProductGridSkeleton } from '@/components/home/HomeSkeletons';
@@ -52,6 +53,7 @@ interface HomepageFlashSaleRow {
 }
 
 type NewestFoodDrinkFilter = 'all' | 'makanan' | 'minuman';
+type TourismDistanceFilter = 'all' | '1' | '5' | '10' | '25' | '50';
 
 const newestFoodDrinkFilterOptions: { value: NewestFoodDrinkFilter; label: string }[] = [
   { value: 'all', label: 'Semua' },
@@ -91,6 +93,8 @@ const Index = () => {
   const [promoMaxDistance, setPromoMaxDistance] = useState('10');
   const [newestMaxDistance, setNewestMaxDistance] = useState('all');
   const [newestFoodDrinkFilter, setNewestFoodDrinkFilter] = useState<NewestFoodDrinkFilter>('all');
+  const [tourismCategoryFilter, setTourismCategoryFilter] = useState<'all' | TourismCategorySlug>('all');
+  const [tourismDistanceFilter, setTourismDistanceFilter] = useState<TourismDistanceFilter>('all');
   const [rotationBucket, setRotationBucket] = useState(() => getHomepageRotationBucket());
 
   useEffect(() => {
@@ -408,9 +412,22 @@ const Index = () => {
     () => hasEnoughBestSellingHistory(bestSellingCandidates),
     [bestSellingCandidates],
   );
-  // Favorit wisata memakai sinyal view_count yang sudah tersimpan; jarak hanya
-  // menjadi tie-breaker agar hasil tetap relevan bagi pengguna sekitar.
-  const popularTourism = sortedTourism;
+  // Favorit wisata memakai sinyal view_count yang sudah tersimpan; filter kategori
+  // dan jarak membantu pengguna mempersempit rekomendasi sesuai kebutuhannya.
+  const popularTourism = useMemo(() => {
+    const maxDistance = tourismDistanceFilter === 'all' ? null : Number(tourismDistanceFilter);
+    return sortedTourism.filter((spot) => {
+      const matchesCategory = tourismCategoryFilter === 'all'
+        || getTourismCategorySlugs(spot).includes(tourismCategoryFilter);
+      const hasCoordinates = Number.isFinite(spot.locationLat)
+        && Number.isFinite(spot.locationLng)
+        && (spot.locationLat !== 0 || spot.locationLng !== 0);
+      const matchesDistance = maxDistance === null
+        || (userLocation && userLocation.source !== 'default' && hasCoordinates
+          && calculateDistance(userLocation.lat, userLocation.lng, spot.locationLat, spot.locationLng) <= maxDistance);
+      return matchesCategory && matchesDistance;
+    });
+  }, [sortedTourism, tourismCategoryFilter, tourismDistanceFilter, userLocation]);
   
   // Keep promo discovery ahead of the newest-product section so best sellers
   // can sit between them, while preserving the configured order of other rows.
@@ -510,7 +527,7 @@ const Index = () => {
               onRetry={() => refetchTourism()}
             />
           );
-        return popularTourism.length > 0 ? (
+        return sortedTourism.length > 0 ? (
             <section className="px-5">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
@@ -533,7 +550,60 @@ const Index = () => {
                 <ChevronRight className="h-3 w-3" />
               </Link>
             </div>
-            <TourismCarousel tourismSpots={popularTourism} maxSlots={3} />
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              <label className="text-[10px] font-medium text-muted-foreground">
+                Kategori wisata
+                <select
+                  aria-label="Filter kategori wisata"
+                  value={tourismCategoryFilter}
+                  onChange={(event) => setTourismCategoryFilter(event.target.value as 'all' | TourismCategorySlug)}
+                  className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-2 text-xs font-normal text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20"
+                >
+                  <option value="all">Semua kategori</option>
+                  {TOURISM_CATEGORIES.map((category) => (
+                    <option key={category.slug} value={category.slug}>{category.label}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="text-[10px] font-medium text-muted-foreground">
+                Jarak maksimum
+                <select
+                  aria-label="Filter jarak maksimum wisata"
+                  value={tourismDistanceFilter}
+                  onChange={(event) => setTourismDistanceFilter(event.target.value as TourismDistanceFilter)}
+                  disabled={!userLocation || userLocation.source === 'default'}
+                  className="mt-1 h-9 w-full rounded-lg border border-border bg-background px-2 text-xs font-normal text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  <option value="all">Semua jarak</option>
+                  <option value="1">Hingga 1 km</option>
+                  <option value="5">Hingga 5 km</option>
+                  <option value="10">Hingga 10 km</option>
+                  <option value="25">Hingga 25 km</option>
+                  <option value="50">Hingga 50 km</option>
+                </select>
+              </label>
+            </div>
+            {popularTourism.length > 0 ? (
+              <TourismCarousel tourismSpots={popularTourism} maxSlots={3} />
+            ) : (
+              <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
+                <p className="text-xs font-medium text-foreground">Belum ada wisata yang sesuai filter</p>
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  {userLocation && userLocation.source !== 'default'
+                    ? 'Coba pilih kategori lain atau perluas jarak maksimum.'
+                    : 'Pilih Semua jarak atau izinkan lokasi untuk memakai filter jarak.'}
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="mt-2 h-8 rounded-full px-3 text-xs"
+                  onClick={() => { setTourismCategoryFilter('all'); setTourismDistanceFilter('all'); }}
+                >
+                  Reset filter
+                </Button>
+              </div>
+            )}
           </section>
         ) : null;
       
