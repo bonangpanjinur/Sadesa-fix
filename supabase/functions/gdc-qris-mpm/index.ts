@@ -9,7 +9,7 @@ const API_PATHS = {
 } as const;
 const corsHeaders = {
   "Access-Control-Allow-Origin": "https://sadesa.id",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-guest-access-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
@@ -30,6 +30,17 @@ interface PaymentRow {
   qr_content: string | null;
   status: 'CREATING' | 'PENDING' | 'PAID' | 'FAILED';
   paid_at: string | null;
+}
+interface CheckoutOrder {
+  id: string;
+  buyer_id: string | null;
+  merchant_id: string;
+  total: number | string;
+  payment_method: string;
+  payment_status: string;
+  status: string;
+  confirmation_deadline: string | null;
+  payment_channel: string | null;
 }
 function json(data: unknown, status = 200, req?: Request): Response {
   const origin = req?.headers.get('origin');
@@ -77,6 +88,18 @@ function parseAmount(value: string | undefined): number | null {
   const amount = Number(value);
   return Number.isSafeInteger(Math.round(amount * 100)) ? Math.round(amount * 100) : null;
 }
+async function findGuestOrder(admin: SupabaseClient, orderId: string, token: string) {
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(token));
+  const tokenHash = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const { data, error } = await admin.from('orders')
+    .select('id, buyer_id, merchant_id, total, payment_method, payment_status, status, confirmation_deadline, payment_channel')
+    .eq('id', orderId)
+    .is('buyer_id', null)
+    .eq('guest_access_token_hash', tokenHash)
+    .gt('guest_token_expires_at', new Date().toISOString())
+    .maybeSingle();
+  return error ? null : data;
+}
 async function processRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     const origin = req.headers.get('origin');
@@ -88,31 +111,42 @@ async function processRequest(req: Request): Promise<Response> {
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   const anonKey = Deno.env.get('SUPABASE_ANON_KEY') || '';
   const authHeader = req.headers.get('authorization') || '';
+  const guestToken = req.headers.get('x-guest-access-token')?.trim() || null;
   const missingConfig = { supabaseUrl: !supabaseUrl, serviceRoleKey: !serviceRoleKey, anonKey: !anonKey };
   if (Object.values(missingConfig).some(Boolean)) {
     console.error('GDC QR MPM Supabase runtime configuration is incomplete', missingConfig);
     return json({ error: 'Konfigurasi runtime Supabase Edge Function belum lengkap. Hubungi administrator.' }, 500, req);
   }
-  if (!/^Bearer\s+\S+$/i.test(authHeader)) return json({ error: 'Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.' }, 401, req);
-  const accessToken = authHeader.replace(/^Bearer\s+/i, '');
-  const userClient = createClient(supabaseUrl, anonKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-    global: { headers: { Authorization: authHeader } },
-  });
-  const { data: authData, error: authError } = await userClient.auth.getUser(accessToken);
-  if (authError || !authData.user) {
-    console.warn('GDC QR MPM user session was rejected', { status: authError?.status ?? null });
-    return json({ error: 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk kembali lalu coba lagi.' }, 401, req);
+  if (guestToken && guestToken.length > 512) return json({ error: 'Pesanan tidak ditemukan.' }, 404, req);
+  let userId: string | null = null;
+  if (/^Bearer\s+\S+$/i.test(authHeader)) {
+    const accessToken = authHeader.replace(/^Bearer\s+/i, '');
+    const userClient = createClient(supabaseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authHeader } },
+    });
+    const { data: authData, error: authError } = await userClient.auth.getUser(accessToken);
+    if (!authError && authData.user) userId = authData.user.id;
+    else if (!guestToken) {
+      console.warn('GDC QR MPM user session was rejected', { status: authError?.status ?? null });
+      return json({ error: 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk kembali lalu coba lagi.' }, 401, req);
+    }
   }
+  if (!userId && !guestToken) return json({ error: 'Sesi login atau akses guest tidak ditemukan.' }, 401, req);
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const input = await req.json().catch(() => null) as { action?: string; order_id?: string } | null;
   if (!input || !['create', 'status'].includes(input.action || '') || !input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   }
-  const { data: order, error: orderError } = await admin.from('orders')
-    .select('id, buyer_id, merchant_id, total, payment_method, payment_status, status, confirmation_deadline')
-    .eq('id', input.order_id).eq('buyer_id', authData.user.id).maybeSingle();
-  if (orderError || !order) return json({ error: 'Pesanan tidak ditemukan.' }, 404, req);
+  let order: CheckoutOrder | null = null;
+  if (userId) {
+    const { data: buyerOrder, error: orderError } = await admin.from('orders')
+      .select('id, buyer_id, merchant_id, total, payment_method, payment_status, status, confirmation_deadline, payment_channel')
+      .eq('id', input.order_id).eq('buyer_id', userId).maybeSingle();
+    if (!orderError) order = buyerOrder;
+  }
+  if (!order && guestToken) order = await findGuestOrder(admin, input.order_id, guestToken);
+  if (!order) return json({ error: 'Pesanan tidak ditemukan.' }, 404, req);
   if (order.payment_method !== 'TRANSFER') return json({ error: 'Pesanan ini tidak menggunakan QRIS merchant.' }, 409, req);
   if (['PAID', 'REFUNDED'].includes(String(order.payment_status))) {
     const { data: existing } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
@@ -124,28 +158,32 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (input.action === 'create' && (order.payment_status === 'EXPIRED' || order.status === 'CANCELLED' || order.status === 'CANCELED' || order.status === 'REFUNDED')) return json({ error: 'Pesanan telah dibatalkan atau kedaluwarsa.' }, 409, req);
   if (input.action === 'create' && order.confirmation_deadline && new Date(order.confirmation_deadline).getTime() <= Date.now()) return json({ error: 'Batas pembayaran pesanan telah berakhir.' }, 409, req);
+  const amount = Number(order.total);
+  if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: 'Nominal pesanan tidak valid.' }, 409, req);
+  const { data: previouslyStoredPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
+  let payment = previouslyStoredPayment;
+  if (paymentError) return json({ error: 'Data pembayaran tidak dapat dimuat.' }, 503, req);
+  if (payment && payment.merchant_id !== order.merchant_id) return json({ error: 'Mapping toko pembayaran tidak cocok dengan pesanan.' }, 409, req);
+  if (!payment) {
+    const { data: legacyAttempt, error: legacyError } = await admin.from('gdc_qris_payment_attempts')
+      .select('id, status').eq('order_id', order.id).in('status', ['CREATING', 'PENDING', 'UNKNOWN']).limit(1).maybeSingle();
+    if (legacyError) return json({ error: 'Riwayat pembayaran belum dapat diverifikasi. Jangan membuat pembayaran baru; hubungi merchant.' }, 503, req);
+    if (legacyAttempt) return json({ error: 'Pesanan ini sudah memiliki pembayaran QRIS sebelumnya. Gunakan QR/link pembayaran yang lama; QR baru tidak dibuat.' }, 409, req);
+    if (input.action === 'create' && order.payment_channel !== 'QRIS_MPM_GDC') {
+      return json({ error: 'Order lama tidak dapat dialihkan otomatis ke QRIS MPM. Gunakan tautan pembayaran sebelumnya atau hubungi merchant.' }, 409, req);
+    }
+  }
   let application: { merchant_id: string; gdc_merchant_id: string; gdc_account_number: string } | null = null;
-  if (input.action === 'create') {
+  if (input.action === 'create' && (!payment || (payment.status === 'FAILED' && payment.error_code === 'QR_CREATE_FAILED'))) {
     const { data: mapping, error: applicationError } = await admin.from('qris_applications')
       .select('merchant_id, gdc_merchant_id, gdc_account_number')
-      .eq('merchant_id', order.merchant_id).eq('status', 'ACTIVE')
+      .eq('merchant_id', order.merchant_id).eq('status', 'ACTIVE').eq('gdc_mpm_enabled', true)
       .order('activated_at', { ascending: false }).limit(1).maybeSingle();
     application = mapping as typeof application;
     if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number || application.merchant_id !== order.merchant_id) {
       return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
     }
   }
-  const amount = Number(order.total);
-  if (!Number.isSafeInteger(amount) || amount <= 0) return json({ error: 'Nominal pesanan tidak valid.' }, 409, req);
-  if (input.action === 'create') {
-    const { error: markError } = await admin.from('orders').update({ payment_channel: 'QRIS_MPM_GDC' })
-      .eq('id', order.id).eq('buyer_id', authData.user.id);
-    if (markError) return json({ error: 'Metode pembayaran QRIS belum dapat disiapkan.' }, 503, req);
-  }
-  const { data: previouslyStoredPayment, error: paymentError } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
-  let payment = previouslyStoredPayment;
-  if (paymentError) return json({ error: 'Data pembayaran tidak dapat dimuat.' }, 503, req);
-  if (payment && payment.merchant_id !== order.merchant_id) return json({ error: 'Mapping toko pembayaran tidak cocok dengan pesanan.' }, 409, req);
   if (payment?.status === 'PAID' || (payment?.status === 'PENDING' && input.action === 'create')) {
     if (payment.status === 'PAID') await postMerchantCredit(admin, payment.id);
     return json(responsePayment(payment as PaymentRow));

@@ -56,9 +56,11 @@ export function getGuestOrderAccess(orderId: string, urlToken?: string | null): 
   return readAccess().find((entry) => entry.orderIds.includes(orderId)) || null;
 }
 
-export function guestOrderUrl(orderId: string, token: string, mode: 'status' | 'payment' = 'status'): string {
+export function guestOrderUrl(orderId: string, token: string, mode: 'status' | 'payment' = 'status', provider?: 'gdc-mpm'): string {
   const path = mode === 'payment' ? `/payment/${orderId}` : `/guest-orders/${orderId}`;
-  return `${path}?guest_token=${encodeURIComponent(token)}`;
+  const query = new URLSearchParams({ guest_token: token });
+  if (mode === 'payment' && provider) query.set('provider', provider);
+  return `${path}?${query.toString()}`;
 }
 
 export async function sha256Hex(value: string): Promise<string> {

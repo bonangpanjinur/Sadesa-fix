@@ -18,7 +18,8 @@ function between(start: string, end: string): string {
 
 describe('GDC QRIS MPM per-merchant mapping contract', () => {
   it('loads the order only for the authenticated buyer', () => {
-    expect(source).toMatch(/\.eq\('id', input\.order_id\)\.eq\('buyer_id', authData\.user\.id\)/);
+    expect(source).toMatch(/\.eq\('id', input\.order_id\)\.eq\('buyer_id', userId\)/);
+    expect(source).toContain('if (!order && guestToken) order = await findGuestOrder(admin, input.order_id, guestToken);');
   });
 
   it('selects the checkout mapping strictly by orders.merchant_id and only when active and enabled', () => {

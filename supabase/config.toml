@@ -41,8 +41,9 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.gdc-qris-mpm]
-# The function requires a logged-in user and independently checks the user/admin role.
-verify_jwt = true
+# Guest order access is a scoped token validated in the handler against its
+# SHA-256 hash and expiry. Buyer JWTs are still verified in the handler.
+verify_jwt = false
 
 [functions.gdc-qris-reconcile]
 # pg_cron/pg_net calls this worker with the dedicated CRON_SECRET header.

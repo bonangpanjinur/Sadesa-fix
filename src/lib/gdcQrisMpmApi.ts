@@ -39,14 +39,21 @@ async function functionErrorMessage(error: unknown, fallback: string): Promise<s
     : fallback;
 }
 
-async function invokeAuthenticatedGdc(body: Record<string, string>) {
+async function invokeGdc(body: Record<string, string>, guestAccessToken?: string) {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-  if (sessionError || !session?.access_token) {
-    throw new Error('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.');
+  const accessToken = !sessionError ? session?.access_token : null;
+  if (!accessToken && !guestAccessToken) {
+    throw new Error('Sesi login atau akses guest tidak ditemukan. Silakan buka kembali link pembayaran.');
   }
+  if (guestAccessToken && (guestAccessToken.length !== 64 || !/^[0-9a-f]+$/i.test(guestAccessToken))) {
+    throw new Error('Token akses guest tidak valid. Buka kembali link pembayaran dari status pesanan.');
+  }
+  const headers: Record<string, string> = {};
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+  if (guestAccessToken) headers['x-guest-access-token'] = guestAccessToken;
   return supabase.functions.invoke('gdc-qris-mpm', {
     body,
-    headers: { Authorization: `Bearer ${session.access_token}` },
+    headers,
   });
 }
 
@@ -67,22 +74,22 @@ function parsePayment(value: unknown): GdcQrisMpmPayment {
   return payment as unknown as GdcQrisMpmPayment;
 }
 
-async function requestPayment(action: 'create' | 'status', orderId: string): Promise<GdcQrisMpmPayment> {
-  const { data, error } = await invokeAuthenticatedGdc({ action, order_id: orderId });
+async function requestPayment(action: 'create' | 'status', orderId: string, guestAccessToken?: string): Promise<GdcQrisMpmPayment> {
+  const { data, error } = await invokeGdc({ action, order_id: orderId }, guestAccessToken);
   if (error) throw new Error(await functionErrorMessage(error, 'Layanan QRIS dinamis tidak tersedia.'));
   return parsePayment(data);
 }
 
-export function createOrGetGdcQrisMpm(orderId: string): Promise<GdcQrisMpmPayment> {
-  return requestPayment('create', orderId);
+export function createOrGetGdcQrisMpm(orderId: string, guestAccessToken?: string): Promise<GdcQrisMpmPayment> {
+  return requestPayment('create', orderId, guestAccessToken);
 }
 
-export function queryGdcQrisMpmStatus(orderId: string): Promise<GdcQrisMpmPayment> {
-  return requestPayment('status', orderId);
+export function queryGdcQrisMpmStatus(orderId: string, guestAccessToken?: string): Promise<GdcQrisMpmPayment> {
+  return requestPayment('status', orderId, guestAccessToken);
 }
 
 export async function previewGdcQrisMpm(applicationId: string): Promise<GdcQrisMpmPreview> {
-  const { data, error } = await invokeAuthenticatedGdc({ action: 'admin_preview', application_id: applicationId });
+  const { data, error } = await invokeGdc({ action: 'admin_preview', application_id: applicationId });
   if (error) throw new Error(await functionErrorMessage(error, 'Layanan preview QRIS sandbox tidak tersedia.'));
   if (!data || typeof data !== 'object') throw new Error('Respons QR uji GDC tidak valid.');
   const preview = data as Record<string, unknown>;

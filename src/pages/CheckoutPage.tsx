@@ -14,7 +14,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { formatPrice, safeGoBack } from '@/lib/utils';
 import { useTranslation, useFormatters } from '@/lib/i18n';
 import { toast } from '@/hooks/use-toast';
-import { createGdcQrisPayment } from '@/lib/gdcQrisApi';
+import { createOrGetGdcQrisMpm } from '@/lib/gdcQrisMpmApi';
 import { CheckoutAddressForm, type CheckoutAddressData } from '@/components/checkout/CheckoutAddressForm';
 import { createEmptyCheckoutAddress } from '@/components/checkout/checkoutAddressDefaults';
 import { formatFullAddress } from '@/components/common/AddressSelector';
@@ -865,14 +865,15 @@ export default function CheckoutPage() {
       if (paymentMethod === 'ONLINE') {
         try {
           const guestAccessToken = user ? undefined : typedCheckoutResult?.guest_access_token;
-          const gdcPayment = await createGdcQrisPayment(authoritativeOrderId, undefined, guestAccessToken);
+          await createOrGetGdcQrisMpm(authoritativeOrderId, guestAccessToken);
           selectedItems.forEach(item => {
             if (item.toppings?.length) removeFromCart(item.product.id, item.toppings);
             else removeFromCart(item.product.id);
           });
           checkoutKeyRef.current = null;
-          const guestSuffix = guestAccessToken ? `?guest_token=${encodeURIComponent(guestAccessToken)}` : '';
-          navigate(`/payment/gdc/${authoritativeOrderId}/${gdcPayment.attempt.id}${guestSuffix}`);
+          navigate(user
+            ? `/payment/${authoritativeOrderId}?provider=gdc-mpm`
+            : guestOrderUrl(authoritativeOrderId, guestAccessToken || '', 'payment', 'gdc-mpm'));
           return;
         } catch (paymentError) {
           console.error('Payment error:', paymentError);
@@ -898,8 +899,8 @@ export default function CheckoutPage() {
       });
       checkoutKeyRef.current = null;
       navigate(user
-        ? `/payment/${authoritativeOrderId}`
-        : guestOrderUrl(authoritativeOrderId, typedCheckoutResult?.guest_access_token || guestToken || '', 'payment'));
+        ? `/payment/${authoritativeOrderId}?provider=gdc-mpm`
+        : guestOrderUrl(authoritativeOrderId, typedCheckoutResult?.guest_access_token || guestToken || '', 'payment', 'gdc-mpm'));
       return;
 
       } catch (error: unknown) {
@@ -942,9 +943,10 @@ export default function CheckoutPage() {
       try {
         if (paymentRecoveryProvider === 'GDC' && gdcAvailable) {
           const guestAccessToken = user ? undefined : guestToken || undefined;
-          const gdcPayment = await createGdcQrisPayment(orderId, undefined, guestAccessToken);
-          const guestSuffix = guestAccessToken ? `?guest_token=${encodeURIComponent(guestAccessToken)}` : '';
-          navigate(`/payment/gdc/${orderId}/${gdcPayment.attempt.id}${guestSuffix}`);
+          await createOrGetGdcQrisMpm(orderId, guestAccessToken);
+          navigate(user
+            ? `/payment/${orderId}?provider=gdc-mpm`
+            : guestOrderUrl(orderId, guestAccessToken || '', 'payment', 'gdc-mpm'));
           return;
         }
       } catch (error) {

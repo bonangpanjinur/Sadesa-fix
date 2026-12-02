@@ -125,12 +125,19 @@ export default function PaymentConfirmationPage() {
   }, [orderId, user, guestToken, loadOrderAndPaymentInfo]);
 
   useEffect(() => {
-    if ((!usesGdcMpm && order?.payment_channel !== 'QRIS_MPM_GDC') || !orderId || !user || gdcInitStartedForOrder.current === orderId) return;
+    if ((!usesGdcMpm && order?.payment_channel !== 'QRIS_MPM_GDC')
+      || !orderId
+      || (!user && !guestToken)
+      || ['PAID', 'VERIFIED', 'COMPLETED', 'SUCCESS'].includes(order?.payment_status.toUpperCase() || '')
+      || gdcInitStartedForOrder.current === orderId) return;
     gdcInitStartedForOrder.current = orderId;
     let cancelled = false;
     setGdcPaymentLoading(true);
     setGdcPaymentError(null);
-    createOrGetGdcQrisMpm(orderId)
+    const loadPayment = usesGdcMpm
+      ? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
+      : queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined);
+    loadPayment
       .then((payment) => {
         if (cancelled) return;
         setGdcPayment(payment);
@@ -145,13 +152,13 @@ export default function PaymentConfirmationPage() {
     return () => {
       cancelled = true;
     };
-  }, [usesGdcMpm, order?.payment_channel, orderId, user, loadOrderAndPaymentInfo]);
+  }, [usesGdcMpm, order?.payment_channel, order?.payment_status, orderId, user, guestToken, loadOrderAndPaymentInfo]);
 
   useEffect(() => {
-    if (!isGdcMpmPayment || !orderId || !user || gdcPayment?.status !== 'PENDING') return;
+    if (!isGdcMpmPayment || !orderId || (!user && !guestToken) || gdcPayment?.status !== 'PENDING') return;
     let cancelled = false;
     const statusInterval = window.setInterval(() => {
-      void queryGdcQrisMpmStatus(orderId).then((latest) => {
+      void queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined).then((latest) => {
         if (cancelled) return;
         setGdcPayment(latest);
         if (latest.status === 'PAID') void loadOrderAndPaymentInfo(false);
@@ -160,14 +167,16 @@ export default function PaymentConfirmationPage() {
       });
     }, 10_000);
     return () => { cancelled = true; window.clearInterval(statusInterval); };
-  }, [isGdcMpmPayment, orderId, user, gdcPayment?.status, loadOrderAndPaymentInfo]);
+  }, [isGdcMpmPayment, orderId, user, guestToken, gdcPayment?.status, loadOrderAndPaymentInfo]);
 
   const retryGdcPayment = async () => {
     if (!orderId) return;
     setGdcPaymentLoading(true);
     setGdcPaymentError(null);
     try {
-      setGdcPayment(await createOrGetGdcQrisMpm(orderId));
+      setGdcPayment(usesGdcMpm
+        ? await createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
+        : await queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined));
     } catch (error) {
       setGdcPaymentError(error instanceof Error ? error.message : 'QRIS dinamis gagal dibuat.');
     } finally {
@@ -302,12 +311,12 @@ export default function PaymentConfirmationPage() {
             <CardContent className="p-4">
               <div className="flex items-center gap-2 mb-3"><QrCode className="h-5 w-5 text-primary" /><h3 className="font-bold">QRIS MPM Dinamis</h3></div>
               <p className="mb-3 text-sm text-muted-foreground">Pembayaran diproses langsung oleh GDC ke merchant. Pindai QR ini dan bayar nominal yang tertera; status akan diperiksa otomatis.</p>
-              {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">Membuat QR pembayaran…</p>}
+              {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{usesGdcMpm ? 'Membuat QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>}
               {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin /></div>}
               {gdcPayment?.status === 'PAID' && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Pembayaran terverifikasi oleh GDC.</p>}
               {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">QRIS gagal diproses. Coba buat ulang atau hubungi merchant.</p>}
               {gdcPaymentError && <p role="alert" className="mt-3 rounded-lg bg-destructive/5 p-3 text-sm text-destructive">{gdcPaymentError}</p>}
-              {(!gdcPayment?.qr_content || gdcPayment.status === 'FAILED') && <Button className="mt-3 w-full" onClick={() => void retryGdcPayment()} disabled={gdcPaymentLoading}>Coba buat QRIS lagi</Button>}
+              {(!gdcPayment?.qr_content || gdcPayment.status === 'FAILED') && <Button className="mt-3 w-full" onClick={() => void retryGdcPayment()} disabled={gdcPaymentLoading}>{usesGdcMpm ? 'Coba buat QRIS lagi' : 'Periksa pembayaran QRIS'}</Button>}
               <p className="mt-3 text-center text-xs text-muted-foreground">Jangan membayar dari QR lain atau mengirim bukti transfer untuk metode ini.</p>
             </CardContent>
           </Card>

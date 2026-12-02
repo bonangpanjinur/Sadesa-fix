@@ -19,6 +19,7 @@ const mockCheckout = vi.hoisted(() => ({
   checkoutError: null as string | null,
   rpc: vi.fn(),
   createPaymentInvoice: vi.fn(),
+  createMpmPayment: vi.fn(),
   removeFromCart: vi.fn(),
   toast: vi.fn(),
 }));
@@ -47,6 +48,9 @@ vi.mock('@/lib/paymentApi', () => ({
 
 vi.mock('@/lib/gdcQrisApi', () => ({
   createGdcQrisPayment: vi.fn().mockResolvedValue({ attempt: { id: 'attempt-1' } }),
+}));
+vi.mock('@/lib/gdcQrisMpmApi', () => ({
+  createOrGetGdcQrisMpm: (...args: unknown[]) => mockCheckout.createMpmPayment(...args),
 }));
 
 vi.mock('@/lib/merchantOperatingHours', () => ({
@@ -297,6 +301,7 @@ beforeEach(() => {
     return { data: null, error: null };
   });
   mockCheckout.createPaymentInvoice.mockResolvedValue({ invoice_url: 'https://pay.example.test/invoice' });
+  mockCheckout.createMpmPayment.mockResolvedValue({ order_id: 'order-1', status: 'PENDING', amount: 10_000, currency: 'IDR', qr_content: 'emv', reference_no: 'gdc-1', paid_at: null });
 });
 
 afterEach(() => {
@@ -479,18 +484,17 @@ describe('CheckoutPage scenario regressions', () => {
 
   it('preserves guest access on QRIS recovery after the first generation attempt fails', async () => {
     mockCheckout.user = null;
-    const { createGdcQrisPayment } = await import('@/lib/gdcQrisApi');
-    vi.mocked(createGdcQrisPayment).mockRejectedValueOnce(new Error('Unauthorized'));
+    mockCheckout.createMpmPayment.mockRejectedValueOnce(new Error('Unauthorized'));
     await preparePickupCheckout();
 
     submitForm();
 
     await screen.findByText('Pesanan Dibuat, Pembayaran Tertunda');
-    expect(createGdcQrisPayment).toHaveBeenNthCalledWith(1, 'order-1', undefined, 'guest-secret-token');
+    expect(mockCheckout.createMpmPayment).toHaveBeenNthCalledWith(1, 'order-1', 'guest-secret-token');
     fireEvent.click(screen.getByRole('button', { name: 'Coba Bayar Lagi' }));
 
-    await waitFor(() => expect(createGdcQrisPayment).toHaveBeenCalledTimes(2));
-    expect(createGdcQrisPayment).toHaveBeenNthCalledWith(2, 'order-1', undefined, 'guest-secret-token');
+    await waitFor(() => expect(mockCheckout.createMpmPayment).toHaveBeenCalledTimes(2));
+    expect(mockCheckout.createMpmPayment).toHaveBeenNthCalledWith(2, 'order-1', 'guest-secret-token');
   });
 
   it('creates a GDC QR order even when Xendit is disabled and does not offer manual transfer', async () => {
@@ -512,8 +516,7 @@ describe('CheckoutPage scenario regressions', () => {
       p_payment_method: 'TRANSFER',
       p_payment_channel: 'QRIS_MPM_GDC',
     }));
-    const { createGdcQrisPayment } = await import('@/lib/gdcQrisApi');
-    expect(createGdcQrisPayment).toHaveBeenCalledWith('order-1', undefined, undefined);
+    expect(mockCheckout.createMpmPayment).toHaveBeenCalledWith('order-1', undefined);
   });
 
   it('routes checkout through GDC QRIS without a universal QRIS or invoice fallback', async () => {
