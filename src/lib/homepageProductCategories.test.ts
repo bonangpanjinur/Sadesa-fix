@@ -78,6 +78,20 @@ describe('groupNewestProductsByCategory', () => {
     expect(rows[0].products).toEqual([]);
   });
 
+  it('keeps Oleh-oleh Desa as a distinct discovery row instead of folding it into Belanja', () => {
+    const categoriesWithSouvenirs = [
+      ...categories,
+      { id: 'souvenirs', name: 'Oleh-oleh Desa', slug: 'oleh-oleh', parent_id: null, icon: '🎁', sort_order: 4 },
+    ];
+    const rows = groupNewestProductsByCategory([
+      { id: 'souvenir-product', category: 'oleh-oleh', categoryId: 'souvenirs' },
+    ], categoriesWithSouvenirs);
+
+    expect(rows.find((row) => row.id === 'village-souvenirs')?.label).toBe('Oleh-oleh Desa');
+    expect(rows.find((row) => row.id === 'village-souvenirs')?.products.map(({ id }) => id)).toEqual(['souvenir-product']);
+    expect(rows.find((row) => row.id === 'shopping')?.products).toEqual([]);
+  });
+
   it('does not add an empty shopping row when no shopping category is active in admin settings', () => {
     const rows = groupNewestProductsByCategory([], [
       { id: 'crafts', name: 'Kerajinan', slug: 'kerajinan', parent_id: null, icon: null, sort_order: 3 },

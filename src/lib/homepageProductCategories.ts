@@ -96,6 +96,13 @@ function getShoppingCategoryIds(categories: ProductCategory[]) {
   return ids;
 }
 
+function getSouvenirCategoryIds(categories: ProductCategory[]) {
+  const roots = categories.filter((category) => (
+    !category.parent_id && ['oleh-oleh', 'oleh-oleh-desa', 'souvenir'].includes(normalizeSlug(category.slug))
+  ));
+  return getCategoryIdsForRoots(categories, roots);
+}
+
 function getFoodCategorySlugs(categories: ProductCategory[], foodIds: ReadonlySet<string>) {
   return new Set([
     ...getSlugsForCategoryIds(categories, foodIds),
@@ -159,6 +166,8 @@ function getShoppingCategorySlugsForRows(
 export function getShoppingCategoryQueryFilter(categories: ProductCategory[]) {
   const categoryIds = getShoppingCategoryIds(categories);
   const foodIds = getFoodCategoryIds(categories);
+  const souvenirIds = getSouvenirCategoryIds(categories);
+  souvenirIds.forEach((id) => categoryIds.delete(id));
   categoryIds.forEach((id) => {
     if (foodIds.has(id)) categoryIds.delete(id);
   });
@@ -191,6 +200,8 @@ export function groupNewestProductsByCategory<T extends CategorizedProduct>(
   const sortedCategories = sortProductCategories(categories);
   const foodIds = getFoodCategoryIds(categories);
   const shoppingIds = getShoppingCategoryIds(categories);
+  const souvenirIds = getSouvenirCategoryIds(categories);
+  souvenirIds.forEach((id) => shoppingIds.delete(id));
   const foodSlugs = getFoodCategorySlugs(categories, foodIds);
   const shoppingSlugs = getShoppingCategorySlugsForRows(categories, shoppingIds, foodSlugs);
   shoppingIds.forEach((id) => {
@@ -252,9 +263,10 @@ export function groupNewestProductsByCategory<T extends CategorizedProduct>(
   };
 
   appendGroup('food-and-drinks', 'Makanan & Minuman', 'kuliner', foodIds, foodSlugs);
+  appendGroup('village-souvenirs', 'Oleh-oleh Desa', 'oleh-oleh', souvenirIds, new Set(['oleh-oleh', 'oleh-oleh-desa', 'souvenir']), false, true);
   appendGroup('shopping', 'Belanja', 'belanja', shoppingIds, shoppingSlugs, shoppingIds.size > 0, true, shoppingProducts);
 
-  const groupedCategoryIds = new Set([...foodIds, ...shoppingIds]);
+  const groupedCategoryIds = new Set([...foodIds, ...shoppingIds, ...souvenirIds]);
   sortedCategories.forEach((category) => {
     if (groupedCategoryIds.has(category.id)) return;
     const categoryIds = new Set([category.id]);

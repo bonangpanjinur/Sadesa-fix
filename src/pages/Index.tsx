@@ -310,8 +310,14 @@ const Index = () => {
   }, [villages, userLocation]);
 
   const sortedTourism = useMemo(() => {
-    if (!userLocation) return tourismSpots;
-    return sortByDistance(tourismSpots, userLocation.lat, userLocation.lng);
+    const withPopularityFallback = [...tourismSpots].sort((a, b) => {
+      const viewDelta = (b.viewCount ?? 0) - (a.viewCount ?? 0);
+      if (viewDelta !== 0) return viewDelta;
+      if (!userLocation) return 0;
+      return calculateDistance(userLocation.lat, userLocation.lng, a.locationLat, a.locationLng)
+        - calculateDistance(userLocation.lat, userLocation.lng, b.locationLat, b.locationLng);
+    });
+    return withPopularityFallback;
   }, [tourismSpots, userLocation]);
 
   // Beranda masih tahap validasi awal: tanpa transaksi/rating, gunakan sinyal
@@ -402,7 +408,8 @@ const Index = () => {
     () => hasEnoughBestSellingHistory(bestSellingCandidates),
     [bestSellingCandidates],
   );
-  // Sort tourism by proximity first, then by view count
+  // Favorit wisata memakai sinyal view_count yang sudah tersimpan; jarak hanya
+  // menjadi tie-breaker agar hasil tetap relevan bagi pengguna sekitar.
   const popularTourism = sortedTourism;
   
   // Keep promo discovery ahead of the newest-product section so best sellers
@@ -511,10 +518,10 @@ const Index = () => {
                   <Flame className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="font-heading text-sm font-bold text-foreground">Wisata Terdekat</h2>
+                  <h2 className="font-heading text-sm font-bold text-foreground">Wisata Favorit</h2>
                   <p className="text-[9px] text-muted-foreground flex items-center gap-1">
                     <MapPin className="h-2.5 w-2.5" />
-                    {userLocation?.source === 'gps' ? 'Berdasarkan lokasi Anda' : 'Sekitar Anda'}
+                    {popularTourism.some((spot) => (spot.viewCount ?? 0) > 0) ? 'Paling banyak dilihat' : 'Pilihan desa untuk dijelajahi'}
                   </p>
                 </div>
               </div>

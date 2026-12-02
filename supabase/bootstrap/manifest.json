@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 450,
-  "bundle_count": 244,
+  "migration_count": 451,
+  "bundle_count": 245,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2161,6 +2161,14 @@
       ],
       "sha256": "12b9b194234088b5bce462092f9dcc89c2fb96a2eeab38270b7c279d0d6f3acc",
       "bytes": 2911
+    },
+    {
+      "file": "221_20261202090000_global_village_souvenir_category.sql",
+      "source_files": [
+        "221_20261202090000_global_village_souvenir_category.sql"
+      ],
+      "sha256": "9a608aef1fe07ecccc444c71857e1539c09f3e3d9cca43c35e5dbf75ab2399ba",
+      "bytes": 567
     }
   ]
 }
