@@ -346,20 +346,20 @@ export default function CheckoutPage() {
   const hasMultipleMerchants = hasMultipleCheckoutMerchants(merchantIds);
   const firstMerchantId = merchantIds[0];
 
-  // GDC is enabled only when an administrator has activated the merchant
-  // profile. The query failing (for example before migration deployment)
-  // deliberately fails closed and keeps the existing Xendit path intact.
+  // GDC readiness is exposed through a SECURITY DEFINER RPC. The underlying
+  // profile table is intentionally service-role-only, so querying it from the
+  // browser always fails under production RLS even when admin activation is
+  // complete.
   useEffect(() => {
     let cancelled = false;
     if (!firstMerchantId || hasMultipleMerchants) {
       setGdcAvailable(false);
       return () => { cancelled = true; };
     }
-    supabase.from('gdc_payment_profiles').select('id').eq('merchant_id', firstMerchantId).eq('provider', 'GDC').eq('status', 'ACTIVE').maybeSingle()
+    supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never)
       .then(({ data, error }) => {
         if (!cancelled) {
-          const available = !error && Boolean(data);
-          setGdcAvailable(available);
+          setGdcAvailable(!error && data === true);
         }
       });
     return () => { cancelled = true; };

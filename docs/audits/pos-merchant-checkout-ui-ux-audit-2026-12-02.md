@@ -23,3 +23,9 @@
 ## Batasan yang dijaga
 
 Route, RPC checkout, struktur data merchant/produk, mekanisme sinkronisasi offline POS, dan kebijakan satu merchant per checkout tidak diubah.
+
+## Audit lanjutan — tombol Pesan terkunci setelah tarif berhasil dihitung
+
+Screenshot dan console menunjukkan quote ongkir sudah berhasil dibuat (`Rp13.138`), sehingga 503 pada Edge Function `google-maps` bukan penyebab tombol checkout terkunci; sistem sudah memiliki fallback rute. Penyebabnya adalah `CheckoutPage` sebelumnya membaca `gdc_payment_profiles` langsung dari browser. Tabel tersebut sengaja hanya dapat diakses service role, sehingga query selalu gagal melalui RLS/permission dan `gdcAvailable` tetap `false`, walaupun admin sudah mengaktifkan QRIS merchant.
+
+Perbaikan mengganti query tabel internal tersebut dengan RPC `merchant_has_active_gdc_qris(uuid)`, yang merupakan jalur `SECURITY DEFINER` resmi dan sudah diberikan kepada role `authenticated`. Regression scenario checkout dan kontrak QRIS tetap lulus setelah perubahan. Pesan UI yang terlihat sekarang benar-benar mencerminkan status readiness QRIS, bukan kegagalan tarif ongkir.

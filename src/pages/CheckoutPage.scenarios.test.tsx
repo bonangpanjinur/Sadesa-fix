@@ -155,9 +155,6 @@ vi.mock('@/integrations/supabase/client', () => ({
               error: null,
             };
           }
-          if (table === 'gdc_payment_profiles') {
-            return { data: mockCheckout.gdcProfileActive ? { id: 'profile-1' } : null, error: null };
-          }
           return { data: null, error: null };
         },
         in: async () => {
@@ -278,6 +275,9 @@ beforeEach(() => {
         ? { data: null, error: { message: mockCheckout.quoteError } }
         : { data: mockCheckout.quote, error: null };
     }
+    if (functionName === 'merchant_has_active_gdc_qris') {
+      return { data: mockCheckout.gdcProfileActive, error: null };
+    }
     if (functionName === 'create_marketplace_checkout') {
       return mockCheckout.checkoutError
         ? { data: null, error: { message: mockCheckout.checkoutError } }
@@ -293,6 +293,15 @@ afterEach(() => {
 });
 
 describe('CheckoutPage scenario regressions', () => {
+  it('checks GDC QRIS readiness through the protected merchant RPC', async () => {
+    renderCheckout();
+
+    await waitFor(() => expect(mockCheckout.rpc).toHaveBeenCalledWith(
+      'merchant_has_active_gdc_qris',
+      { p_merchant_id: 'merchant-1' },
+    ));
+  });
+
   it('hides manual transfer and does not display a legacy merchant QR before the order is created', async () => {
     mockCheckout.merchantRows = [{
       ...(mockCheckout.merchantRows[0] as Record<string, unknown>),
