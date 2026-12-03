@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 const source = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const supabaseConfig = readFileSync(resolve(process.cwd(), 'supabase/config.toml'), 'utf8');
 const authGuard = source.split("if (!input.order_id")[0] ?? '';
+const adminPreview = source.split('async function processAdminPreview')[1]?.split('async function processRequest')[0] ?? '';
 
 describe('GDC QRIS MPM handler authentication contract', () => {
   it('lets the handler validate the bearer token instead of rejecting it at the gateway', () => {
@@ -13,8 +14,12 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain('userClient.auth.getUser(accessToken)');
   });
 
-  it('does not expose an unsupported admin preview action', () => {
-    expect(source).not.toContain("input.action === 'admin_preview'");
+  it('allows only admins to preview mappings issued and awaiting activation in sandbox', () => {
+    expect(source).toContain("input.action === 'admin_preview'");
+    expect(adminPreview).toContain("Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' || !sandboxHost");
+    expect(adminPreview).toContain("userClient.rpc('is_admin')");
+    expect(adminPreview).toContain(".eq('status', 'ISSUED_PENDING_ACTIVATION')");
+    expect(adminPreview).not.toContain(".eq('gdc_mpm_enabled', true)");
   });
 
   it('distinguishes missing Supabase runtime configuration from an invalid user session', () => {

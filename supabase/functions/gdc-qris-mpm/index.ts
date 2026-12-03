@@ -138,13 +138,13 @@ async function processAdminPreview(
   const sandboxHost = (() => {
     try { return new URL(Deno.env.get('GDC_API_BASE_URL') || 'https://neo-sandbox-api.gdc.co.id/snap').hostname.includes('sandbox'); } catch { return false; }
   })();
-  if (Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' && !sandboxHost) return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
+  if (Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' || !sandboxHost) return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
   if (!userId || !userClient) return json({ error: 'Sesi admin diperlukan.' }, 401, req);
   const { data: isAdmin, error: adminError } = await userClient.rpc('is_admin');
   if (adminError || isAdmin !== true) return json({ error: 'Akses admin diperlukan.' }, 403, req);
   const { data: application, error: applicationError } = await admin.from('qris_applications')
     .select('id, gdc_merchant_id, gdc_account_number')
-    .eq('id', applicationId).eq('status', 'ACTIVE').eq('gdc_mpm_enabled', true).maybeSingle();
+    .eq('id', applicationId).eq('status', 'ISSUED_PENDING_ACTIVATION').maybeSingle();
   if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
     return json({ error: 'Mapping QRIS MPM sandbox belum aktif atau datanya belum lengkap.' }, 409, req);
   }
@@ -155,7 +155,7 @@ async function processAdminPreview(
       amount: { value: '1000.00', currency: 'IDR' },
       merchantId: String(application.gdc_merchant_id),
       additionalInfo: { accountNumber: String(application.gdc_account_number) },
-    }, crypto.randomUUID());
+    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
     if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
       throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
     }
@@ -292,7 +292,7 @@ async function processRequest(req: Request): Promise<Response> {
   if (input.action === 'create') {
     try {
       const credentials = getGdcCredentials();
-      // The shared adapter forwards CHANNEL-ID only when a staging value is configured.
+      // QRIS MPM docs do not mark CHANNEL-ID or X-DEVICE-ID as required; omit both.
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
@@ -300,7 +300,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id);
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false });
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -330,7 +330,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id);
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no

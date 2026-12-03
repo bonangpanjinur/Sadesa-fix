@@ -142,6 +142,7 @@ export async function gdcPost(
   body: Record<string, unknown>,
   externalId?: string,
   timeoutMs = 12_000,
+  options: { includeChannelDeviceHeaders?: boolean } = {},
 ): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
@@ -156,8 +157,8 @@ export async function gdcPost(
       "X-TIMESTAMP": now,
       "X-PARTNER-ID": credentials.partnerId,
       "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
-      ...(credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
-      ...(credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      ...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
+      ...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
       "X-Signature": base64(new Uint8Array(signature)),
     },
     body: JSON.stringify(body),

@@ -33,9 +33,13 @@ describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
     expect(edge).not.toContain("update({ payment_channel: 'QRIS_MPM_GDC' })");
   });
 
-  it('makes generic order revisits query-only and reserves create for explicit checkout routes', () => {
+  it('creates on explicit MPM checkout routes and queries before recovering a resumed order', () => {
+    expect(paymentPage).toContain("const loadPayment = usesGdcMpm");
     expect(paymentPage).toContain("? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)");
-    expect(paymentPage).toContain(': queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined)');
+    expect(paymentPage).toContain(': statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined)');
+    expect(paymentPage).toContain('return await queryGdcQrisMpmStatus(orderId, guestToken);');
+    expect(paymentPage).toContain("if (message === 'QR pembayaran belum tersedia.' || message === 'QRIS pembayaran belum dibuat.')");
+    expect(paymentPage).toContain('return createOrGetGdcQrisMpm(orderId, guestToken);');
     expect(paymentPage).toContain("searchParams.get('provider') === 'gdc-mpm'");
   });
 });
