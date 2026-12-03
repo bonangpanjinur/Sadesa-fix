@@ -128,6 +128,40 @@ async function findGuestOrder(admin: SupabaseClient, orderId: string, token: str
     .maybeSingle();
   return error ? null : data;
 }
+async function processAdminPreview(
+  admin: SupabaseClient,
+  userClient: SupabaseClient | null,
+  userId: string | null,
+  applicationId: string,
+  req: Request,
+): Promise<Response> {
+  if (Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true') return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
+  if (!userId || !userClient) return json({ error: 'Sesi admin diperlukan.' }, 401, req);
+  const { data: isAdmin, error: adminError } = await userClient.rpc('is_admin');
+  if (adminError || isAdmin !== true) return json({ error: 'Akses admin diperlukan.' }, 403, req);
+  const { data: application, error: applicationError } = await admin.from('qris_applications')
+    .select('id, gdc_merchant_id, gdc_account_number')
+    .eq('id', applicationId).eq('status', 'ACTIVE').eq('gdc_mpm_enabled', true).maybeSingle();
+  if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
+    return json({ error: 'Mapping QRIS MPM sandbox belum aktif atau datanya belum lengkap.' }, 409, req);
+  }
+  try {
+    const credentials = getGdcCredentials();
+    const generated = await gdcPost(credentials, API_PATHS.generate, {
+      partnerReferenceNo: crypto.randomUUID(),
+      amount: { value: '1000.00', currency: 'IDR' },
+      merchantId: String(application.gdc_merchant_id),
+      additionalInfo: { accountNumber: String(application.gdc_account_number) },
+    }, crypto.randomUUID());
+    if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
+      throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
+    }
+    return json({ status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: generated.qrContent, reference_no: generated.referenceNo }, 200, req);
+  } catch (error) {
+    logFailure('GDC QR MPM admin preview failed', error);
+    return json(failurePayload(error, 'QR uji sandbox gagal dibuat.'), 502, req);
+  }
+}
 async function processRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     const origin = req.headers.get('origin');
@@ -147,9 +181,10 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (guestToken && guestToken.length > 512) return json({ error: 'Pesanan tidak ditemukan.' }, 404, req);
   let userId: string | null = null;
+  let userClient: SupabaseClient | null = null;
   if (/^Bearer\s+\S+$/i.test(authHeader)) {
     const accessToken = authHeader.replace(/^Bearer\s+/i, '');
-    const userClient = createClient(supabaseUrl, anonKey, {
+    userClient = createClient(supabaseUrl, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false },
       global: { headers: { Authorization: authHeader } },
     });
@@ -162,10 +197,15 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (!userId && !guestToken) return json({ error: 'Sesi login atau akses guest tidak ditemukan.' }, 401, req);
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const input = await req.json().catch(() => null) as { action?: string; order_id?: string } | null;
-  if (!input || !['create', 'status'].includes(input.action || '') || !input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) {
+  const input = await req.json().catch(() => null) as { action?: string; order_id?: string; application_id?: string } | null;
+  if (!input || !['create', 'status', 'admin_preview'].includes(input.action || '')) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   }
+  if (input.action === 'admin_preview') {
+    if (!input.application_id || !/^[0-9a-f-]{36}$/i.test(input.application_id)) return json({ error: 'Mapping QRIS sandbox tidak valid.' }, 400, req);
+    return processAdminPreview(admin, userClient, userId, input.application_id, req);
+  }
+  if (!input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   let order: CheckoutOrder | null = null;
   if (userId) {
     const { data: buyerOrder, error: orderError } = await admin.from('orders')
