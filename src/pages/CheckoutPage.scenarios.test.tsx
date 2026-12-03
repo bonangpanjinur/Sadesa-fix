@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import type { ReactNode } from 'react';
 import type { CheckoutAddressData } from '@/components/checkout/CheckoutAddressForm';
 import { setLocale } from '@/lib/i18n';
@@ -183,10 +183,19 @@ vi.mock('@/integrations/supabase/client', () => ({
 
 import CheckoutPage from './CheckoutPage';
 
+function CurrentLocation() {
+  const location = useLocation();
+  return <output data-testid="current-location">{location.pathname}{location.search}</output>;
+}
+
 function renderCheckout() {
   return render(
     <MemoryRouter initialEntries={['/checkout']}>
-      <CheckoutPage />
+      <CurrentLocation />
+      <Routes>
+        <Route path="/checkout" element={<CheckoutPage />} />
+        <Route path="/payment/:orderId" element={<div data-testid="payment-details-page">Rincian pembayaran</div>} />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -482,19 +491,32 @@ describe('CheckoutPage scenario regressions', () => {
     await waitFor(() => expect(mockCheckout.rpc.mock.calls.some(([name]) => name === 'create_guest_marketplace_checkout')).toBe(true));
   });
 
-  it('preserves guest access on QRIS recovery after the first generation attempt fails', async () => {
+  it('opens guest payment details and preserves guest access after QRIS generation fails', async () => {
     mockCheckout.user = null;
     mockCheckout.createMpmPayment.mockRejectedValueOnce(new Error('Unauthorized'));
     await preparePickupCheckout();
 
     submitForm();
 
-    await screen.findByText('Pesanan Dibuat, Pembayaran Tertunda');
+    await screen.findByTestId('payment-details-page');
     expect(mockCheckout.createMpmPayment).toHaveBeenNthCalledWith(1, 'order-1', 'guest-secret-token');
-    fireEvent.click(screen.getByRole('button', { name: 'Coba Bayar Lagi' }));
+    expect(screen.getByTestId('current-location')).toHaveTextContent(
+      '/payment/order-1?guest_token=guest-secret-token&provider=gdc-mpm',
+    );
+    expect(screen.queryByText('Pesanan Dibuat, Pembayaran Tertunda')).not.toBeInTheDocument();
+  });
 
-    await waitFor(() => expect(mockCheckout.createMpmPayment).toHaveBeenCalledTimes(2));
-    expect(mockCheckout.createMpmPayment).toHaveBeenNthCalledWith(2, 'order-1', 'guest-secret-token');
+  it('opens signed-in payment details after QRIS generation fails', async () => {
+    mockCheckout.createMpmPayment.mockRejectedValueOnce(new Error('Provider unavailable'));
+    await preparePickupCheckout();
+
+    submitForm();
+
+    await screen.findByTestId('payment-details-page');
+    expect(screen.getByTestId('current-location')).toHaveTextContent(
+      '/payment/order-1?provider=gdc-mpm',
+    );
+    expect(mockCheckout.createMpmPayment).toHaveBeenCalledTimes(1);
   });
 
   it('creates a GDC QR order even when Xendit is disabled and does not offer manual transfer', async () => {
