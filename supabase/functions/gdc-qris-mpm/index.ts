@@ -135,7 +135,10 @@ async function processAdminPreview(
   applicationId: string,
   req: Request,
 ): Promise<Response> {
-  if (Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true') return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
+  const sandboxHost = (() => {
+    try { return new URL(Deno.env.get('GDC_API_BASE_URL') || 'https://neo-sandbox-api.gdc.co.id/snap').hostname.includes('sandbox'); } catch { return false; }
+  })();
+  if (Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' && !sandboxHost) return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
   if (!userId || !userClient) return json({ error: 'Sesi admin diperlukan.' }, 401, req);
   const { data: isAdmin, error: adminError } = await userClient.rpc('is_admin');
   if (adminError || isAdmin !== true) return json({ error: 'Akses admin diperlukan.' }, 403, req);
