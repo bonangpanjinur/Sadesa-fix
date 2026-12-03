@@ -30,7 +30,7 @@ cp .env.example .env
 corepack pnpm@9.15.9 dev
 ```
 
-Set the three public Supabase variables in `.env`: `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_SUPABASE_PROJECT_ID`. The browser bundle must only receive the publishable/anon key. Supabase RLS remains the authority for data access.
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` in `.env`. `VITE_SUPABASE_PROJECT_ID` is optional because the client derives the project ref from the HTTPS Supabase URL; if supplied, it must match that URL. The browser bundle must only receive the publishable/anon key. Supabase RLS remains the authority for data access.
 
 ## API and Security Model
 
@@ -115,7 +115,7 @@ In Railway, deploy from the GitHub repository using the Dockerfile builder. Conf
 |---|---:|---|
 | `VITE_SUPABASE_URL` | Yes | Supabase project URL |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | Yes | Browser-safe publishable/anon key |
-| `VITE_SUPABASE_PROJECT_ID` | Recommended | Project identification used by integrations |
+| `VITE_SUPABASE_PROJECT_ID` | No (derived) | Optional override; must match the project ref in `VITE_SUPABASE_URL` |
 
 Do not configure Supabase service-role keys or payment provider secrets on the Railway frontend service. Those belong to Supabase Edge Functions. Railway supplies `PORT` automatically; the Caddy container uses it without requiring a hard-coded production port.
 

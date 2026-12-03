@@ -7,15 +7,10 @@
 // update payloads, RPC names, views not present in generated types), so the
 // client stays schema-agnostic to keep those call sites valid.
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { resolveSupabaseProjectId } from './publicConfig';
 
-// Vite replaces import.meta.env values at build time. Static deployments such
-// as Replit/Railway do not have browser runtime environment variables, so keep
-// the browser-safe project configuration as a last-resort build fallback.
-// These values are public by design; authorization is enforced by Supabase RLS.
-const DEFAULT_PUBLIC_CONFIG = {
-  url: 'https://xqdbnlcvboelvkdotilj.supabase.co',
-  publishableKey: 'sb_publishable_GGm4KeLx3PfUM2JYXldI1Q_lE4noIGz',
-} as const;
+// Vite embeds these values at build time. Fail closed instead of silently
+// connecting a staging/UAT build to the production project.
 
 function requirePublicRuntimeValue(name: string, value: unknown): string {
   if (typeof value !== 'string' || value.trim() === '' || value.startsWith('your_')) {
@@ -26,11 +21,15 @@ function requirePublicRuntimeValue(name: string, value: unknown): string {
 
 export const SUPABASE_URL = requirePublicRuntimeValue(
   'VITE_SUPABASE_URL',
-  import.meta.env.VITE_SUPABASE_URL || DEFAULT_PUBLIC_CONFIG.url,
+  import.meta.env.VITE_SUPABASE_URL,
 );
 export const SUPABASE_PUBLISHABLE_KEY = requirePublicRuntimeValue(
   'VITE_SUPABASE_PUBLISHABLE_KEY',
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY || DEFAULT_PUBLIC_CONFIG.publishableKey,
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
+);
+export const SUPABASE_PROJECT_ID = resolveSupabaseProjectId(
+  SUPABASE_URL,
+  import.meta.env.VITE_SUPABASE_PROJECT_ID,
 );
 
 // Store the client on globalThis as well as at module scope. A module-local

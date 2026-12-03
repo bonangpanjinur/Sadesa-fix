@@ -75,13 +75,6 @@ interface PackageRequest {
   };
 }
 
-interface PaymentSettings {
-  bank_name: string;
-  bank_account_number: string;
-  bank_account_name: string;
-  qris_image_url: string;
-}
-
 interface QuotaTier {
   id: string;
   min_price: number;
@@ -99,7 +92,6 @@ export default function AdminTransactionQuotaPage() {
   const [loading, setLoading] = useState(true);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [requestDialogOpen, setRequestDialogOpen] = useState(false);
-  const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
   const [tierDialogOpen, setTierDialogOpen] = useState(false);
   const [editingPackage, setEditingPackage] = useState<TransactionPackage | null>(null);
   const [selectedRequest, setSelectedRequest] = useState<PackageRequest | null>(null);
@@ -123,15 +115,6 @@ export default function AdminTransactionQuotaPage() {
     credit_cost: 1,
     description: ''
   });
-
-  const [paymentSettings, setPaymentSettings] = useState<PaymentSettings>({
-    bank_name: '',
-    bank_account_number: '',
-    bank_account_name: '',
-    qris_image_url: '',
-  });
-
-  const [uploading, setUploading] = useState(false);
 
   const fetchData = async () => {
     setLoading(true);
@@ -168,16 +151,6 @@ export default function AdminTransactionQuotaPage() {
       if (tierError) throw tierError;
       setTiers(tierData || []);
 
-      // Fetch payment settings from main admin settings
-      const { data: settingsData } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('key', 'admin_payment_info')
-        .maybeSingle();
-      
-      if (settingsData) {
-        setPaymentSettings(settingsData.value as unknown as PaymentSettings);
-      }
     } catch (error) {
       console.error('Error fetching data:', error);
       toast.error('Gagal memuat data');
@@ -400,76 +373,7 @@ export default function AdminTransactionQuotaPage() {
     }
   };
 
-  // Utility functions
-  const handleQRISUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (!file) return;
-
-    setUploading(true);
-    try {
-      const fileExt = file.name.split('.').pop();
-      const fileName = `admin/qris-${Math.random()}.${fileExt}`;
-      const filePath = `settings/${fileName}`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('merchants')
-        .upload(filePath, file);
-
-      if (uploadError) throw uploadError;
-
-      const { data } = supabase.storage
-        .from('merchants')
-        .getPublicUrl(filePath);
-      
-      const publicUrl = data.publicUrl;
-
-      setPaymentSettings({ ...paymentSettings, qris_image_url: publicUrl });
-      toast.success('QRIS berhasil diunggah');
-    } catch (error) {
-      console.error('Error uploading QRIS:', error);
-      toast.error('Gagal mengunggah QRIS');
-    } finally {
-      setUploading(false);
-    }
-  };
-
-  const handleUpdateSettings = async () => {
-    try {
-      // Save to admin_payment_info (main settings)
-      const { data: existing } = await supabase
-        .from('app_settings')
-        .select('id')
-        .eq('key', 'admin_payment_info')
-        .maybeSingle();
-
-      if (existing) {
-        const { error } = await supabase
-          .from('app_settings')
-          .update({
-            value: paymentSettings as unknown as import('@/integrations/supabase/types').Json,
-          })
-          .eq('key', 'admin_payment_info');
-        if (error) throw error;
-      } else {
-        const { error } = await supabase
-          .from('app_settings')
-          .insert({
-            key: 'admin_payment_info',
-            value: paymentSettings as unknown as import('@/integrations/supabase/types').Json,
-            category: 'payment',
-            description: 'Rekening & QRIS default admin untuk pembayaran'
-          });
-        if (error) throw error;
-      }
-
-      toast.success('Pengaturan pembayaran berhasil diperbarui');
-      setSettingsDialogOpen(false);
-    } catch (error) {
-      console.error('Error saving settings:', error);
-      toast.error('Gagal menyimpan pengaturan');
-    }
-  };
-
+  // Package and quota operations only; payment is handled by GDC QRIS.
   const resetPackageForm = () => {
     setEditingPackage(null);
     setPackageFormData({
@@ -849,51 +753,6 @@ export default function AdminTransactionQuotaPage() {
           </DialogContent>
         </Dialog>
 
-        {/* Payment Settings Dialog */}
-        <Dialog open={settingsDialogOpen} onOpenChange={setSettingsDialogOpen}>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Pengaturan Pembayaran</DialogTitle>
-            </DialogHeader>
-            <div className="space-y-4 py-4">
-              <div className="space-y-2">
-                <Label htmlFor="bankName">Nama Bank</Label>
-                <Input id="bankName" value={paymentSettings.bank_name} onChange={(e) => setPaymentSettings({ ...paymentSettings, bank_name: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="accNumber">Nomor Rekening</Label>
-                <Input id="accNumber" value={paymentSettings.bank_account_number} onChange={(e) => setPaymentSettings({ ...paymentSettings, bank_account_number: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="accName">Nama Pemilik Rekening</Label>
-                <Input id="accName" value={paymentSettings.bank_account_name} onChange={(e) => setPaymentSettings({ ...paymentSettings, bank_account_name: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label>QRIS (Opsional)</Label>
-                <div className="flex items-center gap-4">
-                  {paymentSettings.qris_image_url && (
-                    <div className="h-16 w-16 border rounded overflow-hidden">
-                      <img src={paymentSettings.qris_image_url} alt="QRIS" className="h-full w-full object-cover" />
-                    </div>
-                  )}
-                  <div className="flex-1">
-                    <Input type="file" accept="image/*" onChange={handleQRISUpload} disabled={uploading} />
-                  </div>
-                </div>
-              </div>
-              <Alert>
-                <Info className="h-4 w-4" />
-                <AlertDescription>
-                  Pengaturan ini sama dengan Rekening & QRIS Default di halaman Pengaturan Utama.
-                </AlertDescription>
-              </Alert>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setSettingsDialogOpen(false)}>Batal</Button>
-              <Button onClick={handleUpdateSettings}>Simpan Pengaturan</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
       </div>
     </AdminLayout>
   );

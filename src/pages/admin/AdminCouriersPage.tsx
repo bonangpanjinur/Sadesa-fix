@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Bike, Check, X, MoreHorizontal, Edit, Trash2, RefreshCw, UserCheck, Eye } from 'lucide-react';
+import { Bike, Check, X, MoreHorizontal, Edit, Trash2, RefreshCw, UserCheck, Eye, QrCode, Loader2, Download } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   DropdownMenu,
@@ -19,6 +21,8 @@ import { toast } from 'sonner';
 import { approveCourier, rejectCourier } from '@/lib/adminApi';
 import { createCourierDocumentSignedUrl } from '@/lib/courierDocuments';
 import { isCourierOnline } from '@/lib/courierPresence';
+import { AdminCopyButton } from '@/components/admin/AdminCopyButton';
+import { downloadAdminApplicationSummary, downloadSignedUrlToFile } from '@/lib/adminApplicationData';
 
 interface CourierRow {
   id: string;
@@ -30,6 +34,7 @@ interface CourierRow {
   subdistrict: string;
   province: string;
   address: string;
+  date_of_birth: string | null;
   ktp_number: string;
   ktp_image_url: string;
   photo_url: string;
@@ -54,12 +59,13 @@ export default function AdminCouriersPage() {
   const [selectedCourier, setSelectedCourier] = useState<CourierRow | null>(null);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [documentsOpen, setDocumentsOpen] = useState(false);
+  const [qrisDialogOpen, setQrisDialogOpen] = useState(false);
 
   const fetchCouriersData = async (): Promise<CourierRow[]> => {
     const { data, error } = await supabase
       .from('couriers')
       .select(`id, name, phone, email, city, district, subdistrict, province, address,
-        ktp_number, vehicle_type, vehicle_plate, registration_status,
+        date_of_birth, ktp_number, vehicle_type, vehicle_plate, registration_status,
         status, is_available, registered_at, last_location_update, village_id, user_id,
         ktp_image_url, photo_url, vehicle_image_url,
         villages(name)`)
@@ -241,6 +247,9 @@ export default function AdminCouriersPage() {
             <DropdownMenuItem onClick={() => { setSelectedCourier(item); setDocumentsOpen(true); }}>
               <Eye className="h-4 w-4 mr-2 text-primary" />Lihat Dokumen
             </DropdownMenuItem>
+            <DropdownMenuItem onClick={() => { setSelectedCourier(item); setQrisDialogOpen(true); }}>
+              <QrCode className="h-4 w-4 mr-2 text-emerald-600" />Konfigurasi QRIS
+            </DropdownMenuItem>
             {item.registration_status === 'PENDING' && (
               <>
                 <DropdownMenuItem onClick={() => handleApprove(item.id)} className="text-emerald-600 focus:text-emerald-600">
@@ -335,6 +344,7 @@ export default function AdminCouriersPage() {
         open={documentsOpen}
         onOpenChange={setDocumentsOpen}
       />
+      <AdminCourierQrisDialog courier={selectedCourier} open={qrisDialogOpen} onOpenChange={setQrisDialogOpen} onSuccess={fetchCouriers} />
     </AdminLayout>
   );
 }
@@ -350,6 +360,37 @@ function AdminCourierDocumentsDialog({
 }) {
   const [urls, setUrls] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(false);
+  const [downloading, setDownloading] = useState<string | null>(null);
+
+  const copyAll = async () => {
+    if (!courier) return;
+    const rows = [
+      ['Nama', courier.name], ['Telepon', courier.phone], ['Email', courier.email],
+      ['Nama pemilik akun', courier.owner_name], ['Telepon akun', courier.owner_phone],
+      ['Tanggal lahir', courier.date_of_birth], ['Nomor KTP', courier.ktp_number], ['Provinsi', courier.province], ['Kota', courier.city],
+      ['Kecamatan', courier.district], ['Desa/Kelurahan', courier.subdistrict], ['Alamat', courier.address],
+      ['Jenis kendaraan', courier.vehicle_type], ['Nomor kendaraan', courier.vehicle_plate],
+    ].map(([label, value]) => `${label}: ${value || '-'}`).join('\n');
+    try {
+      await navigator.clipboard.writeText(rows);
+      toast.success('Data pengajuan kurir disalin.');
+    } catch {
+      toast.error('Gagal menyalin data pengajuan.');
+    }
+  };
+
+  const downloadDocument = async (kind: 'ktp' | 'photo' | 'vehicle', label: string) => {
+    const url = urls[kind];
+    if (!url || !courier) return;
+    setDownloading(kind);
+    try {
+      await downloadSignedUrlToFile(url, `${courier.name}-${label}.jpg`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Dokumen gagal diunduh.');
+    } finally {
+      setDownloading(null);
+    }
+  };
 
   const loadDocuments = useCallback(async () => {
     if (!courier) return;
@@ -374,16 +415,128 @@ function AdminCourierDocumentsDialog({
           <DialogTitle>Dokumen Ojek</DialogTitle>
           <DialogDescription>{courier?.name || '-'} • Dokumen hanya dapat diakses admin</DialogDescription>
         </DialogHeader>
+        {courier && <section className="space-y-3 rounded-lg border p-3" aria-label="Data pengajuan kurir">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">Data pengajuan</h3>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => void copyAll()}><UserCheck className="mr-2 h-4 w-4" />Salin semua data</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => downloadAdminApplicationSummary(`pengajuan-ojek-${courier.id}`, [
+                `ID: ${courier.id}`, `Nama: ${courier.name}`, `Telepon: ${courier.phone}`, `Email: ${courier.email || '-'}`,
+                `Nama pemilik akun: ${courier.owner_name || '-'}`, `Telepon akun: ${courier.owner_phone || '-'}`,
+                `Tanggal lahir: ${courier.date_of_birth || '-'}`, `Nomor KTP: ${courier.ktp_number}`, `Alamat: ${courier.address}`, `Desa/Kelurahan: ${courier.subdistrict}`,
+                `Kecamatan: ${courier.district}`, `Kota: ${courier.city}`, `Provinsi: ${courier.province}`,
+                `Jenis kendaraan: ${courier.vehicle_type}`, `Nomor kendaraan: ${courier.vehicle_plate || '-'}`,
+                `Status verifikasi: ${courier.registration_status}`, `Tanggal daftar: ${courier.registered_at || '-'}`,
+              ].join('\n'))}><Download className="mr-2 h-4 w-4" />Unduh ringkasan</Button>
+            </div>
+          </div>
+          <div className="grid gap-x-5 gap-y-2 sm:grid-cols-2">
+            {([
+              ['Nama', courier.name], ['Telepon', courier.phone], ['Email', courier.email], ['Nama pemilik akun', courier.owner_name],
+              ['Telepon akun', courier.owner_phone], ['Tanggal lahir', courier.date_of_birth], ['Nomor KTP', courier.ktp_number], ['Alamat', courier.address],
+              ['Desa/Kelurahan', courier.subdistrict], ['Kecamatan', courier.district], ['Kota', courier.city],
+              ['Provinsi', courier.province], ['Kendaraan', courier.vehicle_type], ['Nomor kendaraan', courier.vehicle_plate],
+            ] as const).map(([label, value]) => <div key={label} className="flex min-w-0 items-center justify-between gap-2 border-b py-1 text-sm">
+              <span className="min-w-0 truncate"><span className="text-muted-foreground">{label}: </span>{value || '-'}</span>
+              <AdminCopyButton label={label} value={value} />
+            </div>)}
+          </div>
+        </section>}
         {loading ? <p className="text-sm text-muted-foreground">Memuat dokumen privat...</p> : (
           <div className="grid gap-4 md:grid-cols-3">
-            {([['KTP', urls.ktp], ['Foto diri', urls.photo], ['Kendaraan', urls.vehicle]] as const).map(([label, url]) => (
+            {([['KTP', 'ktp', urls.ktp], ['Foto diri', 'photo', urls.photo], ['Kendaraan', 'vehicle', urls.vehicle]] as const).map(([label, kind, url]) => (
               <div key={label} className="space-y-2">
                 <p className="text-sm font-medium">{label}</p>
                 {url ? <img src={url} alt={`${label} ${courier?.name || ''}`} className="aspect-video w-full rounded-lg border object-cover" /> : <div className="flex aspect-video items-center justify-center rounded-lg border bg-muted text-xs text-muted-foreground">Dokumen tidak tersedia</div>}
+                <Button type="button" variant="outline" size="sm" className="w-full" disabled={!url || downloading === kind} onClick={() => void downloadDocument(kind, label)}>
+                  {downloading === kind ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Unduh {label}
+                </Button>
               </div>
             ))}
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+
+function AdminCourierQrisDialog({
+  courier,
+  open,
+  onOpenChange,
+  onSuccess,
+}: {
+  courier: CourierRow | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onSuccess: () => void;
+}) {
+  const [merchantReference, setMerchantReference] = useState('');
+  const [accountNumber, setAccountNumber] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [decisionNote, setDecisionNote] = useState('');
+  const [status, setStatus] = useState('PENDING');
+  const [enabled, setEnabled] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!open || !courier) return;
+    setLoading(true);
+    void supabase.rpc('admin_get_courier_qris_mapping', { p_courier_id: courier.id })
+      .then(({ data }) => {
+        const mapping = data as { provider_merchant_reference?: string | null; provider_account_number?: string | null; display_name?: string | null; status?: string; is_enabled?: boolean; decision_note?: string | null } | null;
+        setMerchantReference(mapping?.provider_merchant_reference || '');
+        setAccountNumber(mapping?.provider_account_number || '');
+        setDisplayName(mapping?.display_name || courier.name);
+        setStatus(mapping?.status || 'PENDING');
+        setEnabled(Boolean(mapping?.is_enabled));
+        setDecisionNote(mapping?.decision_note || '');
+        setLoading(false);
+      }, () => setLoading(false));
+  }, [open, courier]);
+
+  const save = async () => {
+    if (!courier) return;
+    if (status === 'ACTIVE' && (!merchantReference.trim() || !accountNumber.trim())) {
+      toast.error('MID/merchant reference dan account number wajib diisi untuk status ACTIVE');
+      return;
+    }
+    setLoading(true);
+    const { error } = await supabase.rpc('admin_configure_courier_qris', {
+      p_courier_id: courier.id,
+      p_provider: 'GDC_QRIS_MPM',
+      p_provider_merchant_reference: merchantReference.trim() || null,
+      p_provider_account_number: accountNumber.trim() || null,
+      p_display_name: displayName.trim() || null,
+      p_status: status,
+      p_is_enabled: enabled,
+      p_decision_note: decisionNote.trim() || null,
+    });
+    setLoading(false);
+    if (error) { toast.error(error.message || 'Konfigurasi QRIS gagal disimpan'); return; }
+    toast.success('Mapping QRIS courier berhasil disimpan');
+    onOpenChange(false);
+    onSuccess();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Konfigurasi QRIS Courier</DialogTitle>
+          <DialogDescription>{courier?.name || '-'} • Mapping provider GDC per akun courier</DialogDescription>
+        </DialogHeader>
+          <div className="space-y-4">
+          {courier?.registration_status !== 'APPROVED' || courier?.status !== 'ACTIVE' ? <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">Akun kurir belum disetujui dan aktif; QRIS tidak dapat diaktifkan.</p> : null}
+          <p className="text-sm text-muted-foreground">Periksa data identitas dan dokumen melalui tombol “Lihat Dokumen”. Aktivasi ditolak oleh server jika status, dokumen, atau mapping provider belum lengkap.</p>
+          <div className="space-y-2"><Label>Provider merchant reference / MID</Label><Input value={merchantReference} onChange={e => setMerchantReference(e.target.value)} placeholder="MID GDC courier" /></div>
+          <div className="space-y-2"><Label>Provider account number</Label><Input value={accountNumber} onChange={e => setAccountNumber(e.target.value)} placeholder="Account number GDC courier" /></div>
+          <div className="space-y-2"><Label>Nama tampilan</Label><Input value={displayName} onChange={e => setDisplayName(e.target.value)} placeholder="Nama QRIS courier" /></div>
+          <div className="space-y-2"><Label>Catatan keputusan (opsional)</Label><Input maxLength={500} value={decisionNote} onChange={e => setDecisionNote(e.target.value)} placeholder="Catatan untuk pemohon" /></div>
+          <div className="grid grid-cols-2 gap-3"><div className="space-y-2"><Label>Status</Label><select className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={status} onChange={e => setStatus(e.target.value)}><option value="PENDING">PENDING</option><option value="ACTIVE">ACTIVE</option><option value="SUSPENDED">SUSPENDED</option><option value="REJECTED">REJECTED</option></select></div><label className="flex items-center gap-2 pt-7 text-sm"><input type="checkbox" checked={enabled} onChange={e => setEnabled(e.target.checked)} /> Aktifkan akun QRIS</label></div>
+          <Button className="w-full" onClick={() => void save()} disabled={loading}>{loading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}Simpan konfigurasi</Button>
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -7,6 +7,10 @@ describe('marketplace checkout independent of POS activation', () => {
     resolve(process.cwd(), 'supabase/bootstrap/145_20261121005000_marketplace_checkout_independent_of_pos_activation.sql'),
     'utf8',
   );
+  const reservationRepairMigration = readFileSync(
+    resolve(process.cwd(), 'supabase/bootstrap/195_20261202111500_marketplace_checkout_optional_pos_reservation.sql'),
+    'utf8',
+  );
 
   it('uses POS outlet reservations only when the tenant passes the active POS entitlement check', () => {
     expect(migration).toContain('public.is_pos_tenant_active(pt.id)');
@@ -24,5 +28,11 @@ describe('marketplace checkout independent of POS activation', () => {
   it('does not weaken the POS mutation guard', () => {
     expect(migration).not.toMatch(/DROP TRIGGER|DISABLE TRIGGER|ALTER TABLE .*pos_stock/i);
     expect(migration).not.toContain("set_config('app.pos_stock_projection'");
+  });
+
+  it('routes the stable reservation entry point through the POS-optional fallback', () => {
+    expect(reservationRepairMigration).toContain('public.reserve_marketplace_stock_unaggregated(');
+    expect(reservationRepairMigration).toContain('public.normalize_marketplace_checkout_items(p_items)');
+    expect(reservationRepairMigration).not.toContain("RAISE EXCEPTION 'POS is not active for this merchant'");
   });
 });

@@ -20,6 +20,7 @@ export default function TransportServicesPage() {
       const { count, error } = await supabase
         .from('public_couriers')
         .select('id', { count: 'exact', head: true })
+        .eq('is_online', true)
         .eq('is_available', true)
         .eq('status', 'ACTIVE');
 

@@ -53,6 +53,27 @@ export type Database = {
         }
         Relationships: []
       }
+      admin_role_page_access: {
+        Row: {
+          created_at: string
+          page_path: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_by: string | null
+        }
+        Insert: {
+          created_at?: string
+          page_path: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_by?: string | null
+        }
+        Update: {
+          created_at?: string
+          page_path?: string
+          role?: Database["public"]["Enums"]["app_role"]
+          updated_by?: string | null
+        }
+        Relationships: []
+      }
       app_settings: {
         Row: {
           category: string
@@ -3689,8 +3710,11 @@ export type Database = {
         Row: {
           current_lat_approx: number | null
           current_lng_approx: number | null
+          first_name: string | null
           id: string | null
           is_available: boolean | null
+          is_online: boolean | null
+          last_location_update: string | null
           name: string | null
           phone_masked: string | null
           photo_url: string | null
@@ -3701,8 +3725,11 @@ export type Database = {
         Insert: {
           current_lat_approx?: never
           current_lng_approx?: never
+          first_name?: never
           id?: string | null
           is_available?: boolean | null
+          is_online?: never
+          last_location_update?: string | null
           name?: string | null
           phone_masked?: never
           photo_url?: string | null
@@ -3713,8 +3740,11 @@ export type Database = {
         Update: {
           current_lat_approx?: never
           current_lng_approx?: never
+          first_name?: never
           id?: string | null
           is_available?: boolean | null
+          is_online?: never
+          last_location_update?: string | null
           name?: string | null
           phone_masked?: never
           photo_url?: string | null
@@ -3811,6 +3841,29 @@ export type Database = {
       }
     }
     Functions: {
+      admin_replace_role_page_access: {
+        Args: {
+          p_page_paths: string[]
+          p_role: Database["public"]["Enums"]["app_role"]
+        }
+        Returns: {
+          created_at: string
+          page_path: string
+          role: Database["public"]["Enums"]["app_role"]
+          updated_by: string | null
+        }[]
+      }
+      admin_replace_user_roles: {
+        Args: {
+          p_roles: Database["public"]["Enums"]["app_role"][]
+          p_target_user_id: string
+        }
+        Returns: {
+          id: string
+          role: Database["public"]["Enums"]["app_role"]
+          user_id: string
+        }[]
+      }
       get_push_delivery_hourly_stats: {
         Args: { p_since: string; p_until: string }
         Returns: { attempt_count: number; hour_bucket: string; status: string }[]
@@ -4000,11 +4053,13 @@ export type Database = {
     Enums: {
       app_role:
         | "admin"
+        | "super_admin"
         | "buyer"
         | "verifikator"
         | "merchant"
         | "courier"
         | "admin_desa"
+        | "service_provider"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -4134,11 +4189,13 @@ export const Constants = {
     Enums: {
       app_role: [
         "admin",
+        "super_admin",
         "buyer",
         "verifikator",
         "merchant",
         "courier",
         "admin_desa",
+        "service_provider",
       ],
     },
   },

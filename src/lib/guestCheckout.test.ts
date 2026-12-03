@@ -36,5 +36,7 @@ describe('guest checkout access', () => {
     rememberGuestOrderAccess({ orderIds: ['order-a'], token: 'valid-token-123456', expiresAt: new Date(Date.now() + 60_000).toISOString() });
     expect(getGuestOrderAccess('order-a', 'wrong-token-123456')).toBeNull();
     expect(guestOrderUrl('order-a', 'valid-token-123456')).toBe('/guest-orders/order-a?guest_token=valid-token-123456');
+    expect(guestOrderUrl('order-a', 'valid-token-123456', 'payment', 'gdc-mpm'))
+      .toBe('/payment/order-a?guest_token=valid-token-123456&provider=gdc-mpm');
   });
 });

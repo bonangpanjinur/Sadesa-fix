@@ -22,6 +22,28 @@ function renderMerchantRoute() {
   );
 }
 
+function renderAdminUsersRoute() {
+  return render(
+    <MemoryRouter initialEntries={['/admin/users']}>
+      <Routes>
+        <Route path="/admin/users" element={<ProtectedRoute allowedRoles={['admin']}><div>Admin users page</div></ProtectedRoute>} />
+        <Route path="/unauthorized" element={<div>Access denied</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+function renderAdminOrdersRoute() {
+  return render(
+    <MemoryRouter initialEntries={['/admin/orders']}>
+      <Routes>
+        <Route path="/admin/orders" element={<ProtectedRoute allowedRoles={['admin']}><div>Admin orders page</div></ProtectedRoute>} />
+        <Route path="/unauthorized" element={<div>Access denied</div>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
 function mockRoles(roles: string[], merchantRoleRecoveryLoading: boolean) {
   vi.mocked(useAuth).mockReturnValue({
     user: { id: 'merchant-1', email: 'merchant@example.test' },
@@ -95,5 +117,39 @@ describe('ProtectedRoute merchant role recovery', () => {
 
     expect(await screen.findByText('Complete your address')).toBeInTheDocument();
     expect(screen.queryByText('Merchant dashboard')).not.toBeInTheDocument();
+  });
+
+  it('allows a super_admin through an admin-only dashboard route guard', async () => {
+    mockRoles(['super_admin', 'buyer'], false);
+
+    renderAdminUsersRoute();
+
+    expect(await screen.findByText('Admin users page')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
+  });
+
+  it('allows a configured non-admin role through its granted dashboard route', async () => {
+    mockRoles(['buyer'], false);
+    vi.mocked(supabase.from).mockImplementation((table) => {
+      if (table === 'admin_role_page_access') {
+        return { select: vi.fn().mockResolvedValue({
+          data: [{ role: 'buyer', page_path: '/admin/orders' }],
+          error: null,
+        }) } as never;
+      }
+      const query = { select: vi.fn(), eq: vi.fn(), maybeSingle: vi.fn() };
+      query.select.mockReturnValue(query);
+      query.eq.mockReturnValue(query);
+      query.maybeSingle.mockResolvedValue({
+        data: { province_id: 'p', city_id: 'c', district_id: 'd', village_id: 'v' },
+        error: null,
+      });
+      return query as never;
+    });
+
+    renderAdminOrdersRoute();
+
+    expect(await screen.findByText('Admin orders page')).toBeInTheDocument();
+    expect(screen.queryByText('Access denied')).not.toBeInTheDocument();
   });
 });

@@ -3,7 +3,7 @@ import { Loader2, Camera, User, LocateFixed, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { AddressSelector, formatFullAddress, createEmptyAddressData, type AddressData } from '@/components/AddressSelector';
+import { AddressSelector, formatFullAddress, createEmptyAddressData, type AddressData } from '@/components/common/AddressSelector';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from '@/hooks/use-toast';

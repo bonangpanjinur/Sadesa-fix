@@ -5,12 +5,16 @@ import { resolve } from 'node:path';
 const worker = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-reconcile/index.ts'), 'utf8');
 const checkout = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const shared = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
+const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
+const settlementRuntime = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcMarketplaceSettlement.ts'), 'utf8');
 const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/147_20261121112000_gdc_qris_mpm_worker_schedule.sql'), 'utf8');
 const settlementMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/149_20261121123000_gdc_qris_mpm_settlement_lifecycle.sql'), 'utf8');
+const webhookMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/199_20261127203000_gdc_qris_mpm_webhook.sql'), 'utf8');
 
 describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('authenticates with dedicated CRON_SECRET rather than service-role JWT', () => {
     expect(worker).toContain('Deno.env.get("CRON_SECRET")');
+    expect(worker).toContain('Deno.env.get("GDC_RECONCILE_CRON_SECRET")');
     expect(worker).toContain('x-cron-secret');
     expect(worker).not.toContain('auth !== `Bearer ${serviceRoleKey}`');
   });
@@ -18,15 +22,36 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('queries GDC in bounded batches and settles through the canonical RPC', () => {
     expect(worker).toContain('QUERY_PATH = "/v1.0/qr/qr-mpm-query"');
     expect(worker).toContain('.limit(20)');
-    expect(worker).toContain('settle_gdc_qris_mpm_payment');
-    expect(worker).toContain('p_external_id: payment.external_id');
-    expect(worker).toContain('p_currency: "IDR"');
+    expect(worker).toContain('admin.rpc("settle_gdc_qris_mpm_payment", params)');
+    expect(worker).toContain('reconcileMarketplacePayment(payment, queried');
+    expect(settlementRuntime).toContain('p_external_id: payment.provider_external_id');
+    expect(worker).toContain('provider_external_id, reference_no');
+    expect(settlementRuntime).toContain('p_currency: "IDR"');
     expect(worker).toContain('setTimeout(resolve, 100)');
   });
 
   it('passes the complete settlement identity from the MPM handler', () => {
-    expect(checkout).toContain('p_external_id: existingPayment.external_id');
+    expect(checkout).toContain('p_external_id: existingPayment.provider_external_id');
+    expect(checkout).toContain('provider_external_id: externalId');
     expect(checkout).toContain('p_currency: existingPayment.currency');
+  });
+
+  it('queries provider for an existing pending payment on status and converts provider minor units before canonical settlement', () => {
+    expect(checkout).toContain("payment?.status === 'PENDING' && input.action === 'create'");
+    expect(checkout).toContain("if (input.action === 'create' && (!payment || (payment.status === 'FAILED' && payment.error_code === 'QR_CREATE_FAILED')))");
+    expect(checkout).toContain("if (input.action === 'create') {\n    try {\n      const credentials = getGdcCredentials();");
+    expect(checkout).toContain('const queried = await gdcPost(credentials, API_PATHS.query, queryBody');
+    expect(checkout).toContain('paidAmount !== Math.round(amount * 100)');
+    expect(checkout).toContain('p_paid_amount: paidAmount / 100');
+  });
+
+  it('posts settled marketplace events to the idempotent merchant credit bridge', () => {
+    expect(checkout).toContain("from('financial_transaction_events')");
+    expect(checkout).toContain(".eq('event_status', 'SETTLED')");
+    expect(checkout).toContain("admin.rpc('post_qris_merchant_credit'");
+    expect(checkout).toContain('await postMerchantCredit(admin, refreshed?.id || existingPayment.id)');
+    expect(checkout).toContain("if (existing.status === 'PAID' && order.payment_status === 'PAID') await postMerchantCredit(admin, existing.id)");
+    expect(checkout).toContain("if (payment.status === 'PAID') await postMerchantCredit(admin, payment.id)");
   });
 
   it('settles paid marketplace orders to the database-supported PROCESSED lifecycle', () => {
@@ -62,7 +87,7 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).toContain('.eq("status", "EXPIRED")');
     expect(worker).toContain('LATE_PAYMENT_WINDOW_HOURS = 24');
     expect(worker).toContain('PAID_AFTER_EXPIRY_NEEDS_REVIEW');
-    expect(worker).toContain('settleError.code === "22023"');
+    expect(settlementRuntime).toContain('settleError.code === "22023"');
     // A late payment must never be settled outside the canonical RPC.
     expect(worker).not.toMatch(/orders["']\)\.update\(\{[^}]*payment_status/);
   });
@@ -70,10 +95,10 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
   it('marks provider identity and amount mismatches for review without forcing settlement', () => {
     expect(worker).toContain('GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW');
     expect(worker).toContain('.in("status", ["PENDING", "EXPIRED"])');
-    expect(worker).toContain('GDC amount mismatch');
+    expect(settlementRuntime).toContain('GDC amount mismatch');
     expect(worker).toContain('GDC service payment amount mismatch');
     expect(worker).toContain('p_currency: "IDR"');
-    expect(worker).toContain('if (!settleError)');
+    expect(settlementRuntime).toContain('if (!settleError)');
     expect(worker).not.toContain('status: "NEEDS_REVIEW"');
   });
 
@@ -89,5 +114,28 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).toContain('error_code: RECONCILIATION_MISMATCH_FLAG');
     expect(worker).not.toMatch(/\.update\(\{[^}]*queried/);
     expect(worker).not.toMatch(/console\.(log|error)\([^\n]*queried/);
+  });
+
+  it('keeps callback processing disabled until the operator enables the flag and configures its secret', () => {
+    expect(webhook).toContain('Deno.env.get("GDC_WEBHOOK_ENABLED") !== "true"');
+    expect(webhook).toContain('Deno.env.get("GDC_WEBHOOK_SECRET")');
+    expect(webhook).toContain('Deno.env.get("GDC_PARTNER_ID")');
+    expect(webhook).toContain('verifyGdcWebhookSignature(bodyBytes');
+    expect(webhook).toContain('req.headers.get("X-PARTNER-ID")');
+    expect(webhook).toContain('req.headers.get("Authorization")');
+  });
+
+  it('deduplicates callback digests and settles paid events only through the canonical RPC', () => {
+    expect(webhook).toContain('sha256Hex(bodyBytes)');
+    expect(webhook).toContain('event_digest: digest');
+    expect(webhook).toContain('settle_gdc_qris_mpm_payment');
+    expect(webhook).toContain('post_qris_merchant_credit');
+    expect(webhook).toContain('.eq("id", payment.id)');
+    expect(webhook).toContain('.eq("status", "PENDING")');
+    expect(webhook).toContain('p_external_id: payment.provider_external_id');
+    expect(webhookMigration).toContain("provider_external_id SET NOT NULL");
+    expect(webhookMigration).toContain("event_digest text NOT NULL UNIQUE");
+    expect(webhookMigration).toContain('CREATE POLICY "Admins view GDC QRIS webhook events"');
+    expect(webhookMigration).toContain('CREATE POLICY "Service role manages GDC QRIS webhook events"');
   });
 });

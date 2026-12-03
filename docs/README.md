@@ -13,6 +13,7 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 | [`changelogs/`](changelogs/) | Catatan perubahan implementasi dan migrasi. |
 | [`database/migrations/`](database/migrations/) | Panduan migrasi dan deployment database. |
 | [`database/sql/`](database/sql/) | Skrip SQL operasional yang terdokumentasi. |
+| [`frontend/`](frontend/) | Panduan UI, design system, dan kontrak frontend. |
 | [`implementation/`](implementation/) | Evidence dan ringkasan implementasi per fase. |
 | [`migrations/`](migrations/) | Draft migrasi lintas domain yang belum menjadi panduan deployment. |
 | [`operations/`](operations/) | Runbook, SOP, onboarding, dan operasi layanan. |
@@ -27,11 +28,16 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [Audit fitur jasa dan penyedia jasa — 23 November 2026](audits/audit-fitur-jasa-penyedia-jasa-2026-11-23.md)
 - [Rencana implementasi penyedia jasa — 23 November 2026](plans/rencana-implementasi-penyedia-jasa-2026-11-23.md)
 - [API autentikasi](api/api-authentication.md)
+- [Design system SaDesa](frontend/design-system.md)
+- [Rancangan kesiapan skala 1.000+ pengguna](architecture/arsitektur-kesiapan-skala-1000-pengguna.md)
 - [API marketplace jasa, escrow, dan sengketa](api/api-service-escrow-disputes.md)
 - [Wallet komisi — ringkasan fitur dan dokumentasi API](api/wallet-komisi-api.md)
 - [Pentest transaksi end-to-end](pentest/pentest-transaksi-e2e-2026-09-11.md)
 - [Laporan pengujian E2E](testing/e2e-full-test-report-2026-09-11.md)
 - [Audit kesiapan API payment gateway Xendit — 15 Oktober 2026](audits/audit-kesiapan-payment-gateway-xendit-2026-10-15.md)
+- [Implementasi QRIS dinamis GDC Fase 1–3](operations/gdc-qris-dynamic-payment.md)
+- [Dokumentasi teknis QRIS Dinamis GDC Fase 1–5](implementation/dokumentasi-qris-dinamis-gdc.md)
+- [Arsitektur QR MPM GDC per merchant](plans/arsitektur-qr-mpm-gdc-per-merchant.md)
 - [Checklist kesiapan rilis](testing/release-readiness-checklist-2026-09-11.md)
 - [Panduan migrasi dan deployment POS](database/migrations/pos-database-migration-deployment.md)
 - [Runbook GDC QRIS MPM sandbox](operations/gdc-qris-mpm-sandbox-runbook.md)
@@ -44,6 +50,8 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [Hasil uji E2E pembayaran POS dan kesiapan print — 2 Oktober 2026](audits/hasil-uji-e2e-pos-payment-print-2026-10-02.md)
 - [Rencana perbaikan keseluruhan](plans/rencana-perbaikan-keseluruhan-2026-09-11.md)
 - [Rancangan UI/UX laporan dan analitik penjualan merchant](plans/desain-ui-ux-laporan-analitik-penjualan-merchant-2026-10-04.md)
+- [Panduan admin BUMDes: produk Oleh-oleh Desa](operations/panduan-admin-bumdes-produk-oleh-oleh-desa.md)
+- [Panduan Admin Desa: Laporan Keuangan BUMDes](operations/panduan-admin-desa-laporan-keuangan-bumdes.md)
 
 Untuk cara menjalankan aplikasi dan quality gates, lihat [README proyek](../README.md).
 

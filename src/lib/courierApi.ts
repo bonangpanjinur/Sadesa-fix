@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { isCourierOnline } from '@/lib/courierPresence';
 
 interface AssignCourierResult {
   success: boolean;
@@ -108,14 +109,16 @@ export async function getAvailableCouriers(
   try {
     const { data: couriers, error } = await supabase
       .from('couriers')
-      .select('id, name, vehicle_type, current_lat, current_lng, last_location_update')
+      .select('id, name, vehicle_type, current_lat, current_lng, last_location_update, is_available')
       .eq('status', 'ACTIVE')
       .eq('registration_status', 'APPROVED')
       .eq('is_available', true);
 
     if (error || !couriers) return [];
 
-    const courierIds = couriers.map((c) => c.id);
+    const onlineCouriers = couriers.filter((c) => isCourierOnline(c.is_available, c.last_location_update));
+    if (onlineCouriers.length === 0) return [];
+    const courierIds = onlineCouriers.map((c) => c.id);
     const { data: activeOrders } = await supabase
       .from('orders')
       .select('courier_id')
@@ -127,7 +130,7 @@ export async function getAvailableCouriers(
       orderCounts[o.courier_id] = (orderCounts[o.courier_id] || 0) + 1;
     });
 
-    return couriers
+    return onlineCouriers
       .map((c) => {
         let distance_km: number | undefined;
         if (lat && lng && c.current_lat && c.current_lng) {

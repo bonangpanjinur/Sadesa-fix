@@ -5,18 +5,21 @@ import { formatPrice } from '@/lib/utils';
 const mocks = vi.hoisted(() => ({
   from: vi.fn(),
   channel: vi.fn(),
+  rpc: vi.fn(),
   removeChannel: vi.fn(),
   navigate: vi.fn(),
   user: { id: 'buyer-1' },
   searchParams: new URLSearchParams(),
   orderPaymentChannel: null as string | null,
   orderConfirmationDeadline: null as string | null,
+  orderPaymentStatus: 'PENDING_TRANSFER',
+  orderPaymentPaidAt: null as string | null,
   createGdcPayment: vi.fn(),
   queryGdcPayment: vi.fn(),
 }));
 
 vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { from: mocks.from, rpc: vi.fn(), channel: mocks.channel, removeChannel: mocks.removeChannel },
+  supabase: { from: mocks.from, rpc: mocks.rpc, channel: mocks.channel, removeChannel: mocks.removeChannel },
 }));
 
 vi.mock('@/contexts/AuthContext', () => ({
@@ -42,10 +45,6 @@ vi.mock('@/components/checkout/PaymentProofUpload', () => ({
   PaymentProofUpload: () => null,
 }));
 
-vi.mock('@/components/checkout/PaymentCountdown', () => ({
-  PaymentCountdown: () => null,
-}));
-
 import PaymentConfirmationPage from './PaymentConfirmationPage';
 
 describe('PaymentConfirmationPage authoritative order total', () => {
@@ -54,8 +53,21 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     mocks.searchParams = new URLSearchParams();
     mocks.orderPaymentChannel = null;
     mocks.orderConfirmationDeadline = null;
+    mocks.orderPaymentStatus = 'PENDING_TRANSFER';
+    mocks.orderPaymentPaidAt = null;
     mocks.createGdcPayment.mockReset();
     mocks.queryGdcPayment.mockReset();
+    const pendingGdcPayment = {
+      order_id: 'order-1',
+      status: 'PENDING' as const,
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'default-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    };
+    mocks.createGdcPayment.mockResolvedValue(pendingGdcPayment);
+    mocks.queryGdcPayment.mockResolvedValue(pendingGdcPayment);
     const realtimeChannel = { on: vi.fn(), subscribe: vi.fn() };
     realtimeChannel.on.mockReturnValue(realtimeChannel);
     mocks.channel.mockReturnValue(realtimeChannel);
@@ -66,7 +78,8 @@ describe('PaymentConfirmationPage authoritative order total', () => {
               id: 'order-1',
               total: 125_000,
               payment_method: 'TRANSFER',
-              payment_status: 'PENDING_TRANSFER',
+              payment_status: mocks.orderPaymentStatus,
+              payment_paid_at: mocks.orderPaymentPaidAt,
               payment_channel: mocks.orderPaymentChannel,
               merchant_id: 'merchant-1',
               created_at: '2026-10-13T00:00:00.000Z',
@@ -106,17 +119,17 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     vi.clearAllMocks();
   });
 
-  it('renders the persisted total but never exposes static QR, bank details or proof upload for a legacy order', async () => {
+  it('preserves legacy payment instructions for an unmarked legacy order', async () => {
     render(<PaymentConfirmationPage />);
 
     await waitFor(() => expect(screen.getByText('Total Pembayaran')).toBeInTheDocument());
     expect(screen.getByText((content) => content.replace(/[\s\u00a0]/g, '') === formatPrice(125_000).replace(/[\s\u00a0]/g, ''))).toBeInTheDocument();
-    expect(screen.getByText('QRIS Dinamis belum tersedia untuk pesanan ini')).toBeInTheDocument();
-    expect(screen.queryByAltText('QRIS Payment')).not.toBeInTheDocument();
-    expect(screen.queryByText('123456789')).not.toBeInTheDocument();
-    expect(screen.queryByText('Bank Test')).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Transfer Bank' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('heading', { name: 'Upload Bukti Pembayaran' })).not.toBeInTheDocument();
+    expect(screen.getByAltText('QRIS Payment')).toBeInTheDocument();
+    expect(screen.getByText('123456789')).toBeInTheDocument();
+    expect(screen.getByText('Bank Test')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Transfer Bank' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Upload Bukti Pembayaran' })).toBeInTheDocument();
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
   });
 
   it('stops automatic QRIS retries after a failure and permits a manual retry', async () => {
@@ -139,25 +152,33 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(mocks.createGdcPayment).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Coba Lagi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Coba buat QRIS lagi' }));
     await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(screen.getByText(/Scan kode QRIS di atas/)).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Unduh QRIS' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('QRIS MPM Dinamis')).toBeInTheDocument());
+    expect(screen.getByText(/Pindai QR ini/)).toBeInTheDocument();
   });
 
-  it('does not call the protected QRIS function without a logged-in buyer', async () => {
+  it('creates a payment for a guest only when the valid guest order token is present', async () => {
     mocks.user = null;
-    mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
+    const guestToken = 'a'.repeat(64);
+    mocks.searchParams = new URLSearchParams(`provider=gdc-mpm&guest_token=${guestToken}`);
+    mocks.rpc.mockResolvedValue({
+      data: { id: 'order-1', total: 125000, payment_method: 'TRANSFER', payment_status: 'PENDING_TRANSFER', merchant_id: 'merchant-1', created_at: '2026-10-13T00:00:00.000Z' },
+      error: null,
+    });
 
     render(<PaymentConfirmationPage />);
 
-    await waitFor(() => expect(screen.getByText('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.')).toBeInTheDocument());
-    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+    await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledWith('order-1', guestToken));
+    expect(mocks.rpc).toHaveBeenCalledWith('get_guest_order_payment_context', {
+      p_order_id: 'order-1',
+      p_guest_access_token: guestToken,
+    });
   });
 
-  it('restores the existing dynamic QRIS when reopened from orders without a provider query', async () => {
+  it('restores an existing dynamic QRIS from orders with a status query and never creates a second QR', async () => {
     mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
-    mocks.createGdcPayment.mockResolvedValue({
+    mocks.queryGdcPayment.mockResolvedValue({
       order_id: 'order-1',
       status: 'PENDING',
       amount: 125000,
@@ -169,9 +190,34 @@ describe('PaymentConfirmationPage authoritative order total', () => {
 
     render(<PaymentConfirmationPage />);
 
-    await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledWith('order-1'));
-    await waitFor(() => expect(screen.getByText(/Scan kode QRIS di atas/)).toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Unduh QRIS' })).toBeInTheDocument();
+    await waitFor(() => expect(mocks.queryGdcPayment).toHaveBeenCalledWith('order-1', undefined));
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('QRIS MPM Dinamis')).toBeInTheDocument());
+    expect(screen.getByText(/Pindai QR ini/)).toBeInTheDocument();
+  });
+
+  it('keeps payment in verification when status query fails and retries status only', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'persisted-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+    mocks.queryGdcPayment.mockRejectedValue(new Error('Layanan GDC timeout'));
+
+    render(<PaymentConfirmationPage />);
+
+    await waitFor(() => expect(screen.getByText('QRIS MPM Dinamis')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Periksa pembayaran QRIS' }));
+
+    await waitFor(() => expect(screen.getByText('Layanan GDC timeout')).toBeInTheDocument());
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+    expect(mocks.queryGdcPayment).toHaveBeenCalledTimes(2);
+    expect(mocks.queryGdcPayment).toHaveBeenCalledWith('order-1', undefined);
   });
 
   it('shows the expiry message and hides the QR when the dynamic QR deadline has passed', async () => {
@@ -192,5 +238,37 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     expect(await screen.findByText('Batas pembayaran telah berakhir')).toBeInTheDocument();
     expect(screen.queryByText(/Scan kode QRIS di atas/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Unduh QRIS' })).not.toBeInTheDocument();
+  });
+
+  it('does not request a QR for a paid order and displays the server payment timestamp', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.orderPaymentStatus = 'PAID';
+    mocks.orderPaymentPaidAt = '2026-11-27T10:30:00.000Z';
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByText('Pembayaran sudah diterima')).toBeInTheDocument();
+    expect(screen.getByText('Pembayaran sudah diterima')).toBeInTheDocument();
+    expect(screen.queryByText(/Scan kode QRIS di atas/)).not.toBeInTheDocument();
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+  });
+
+  it('shows the countdown on the payment page while the QR deadline is still active', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.orderConfirmationDeadline = '2030-01-01T00:00:00.000Z';
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'persisted-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByText('Batas waktu pembayaran')).toBeInTheDocument();
+    expect(await screen.findByText('QRIS MPM Dinamis')).toBeInTheDocument();
   });
 });

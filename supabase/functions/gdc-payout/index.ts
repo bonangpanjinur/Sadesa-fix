@@ -1,9 +1,11 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { GDC_API_BASE, gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { boundedReadRetry, mapGdcTransferStatus } from "./sandbox.ts";
+import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
+  balanceInquiry: "/v1.0/balance-inquiry",
+  bankList: "/v1.0/bank/list",
   accountInquiry: "/v1.0/emoney/bank-account-inquiry",
   transferBank: "/v1.0/emoney/transfer-bank",
   historyList: "/v1.0/transaction-history-list",
@@ -15,6 +17,7 @@ const CORS_HEADERS = {
   "Vary": "Origin",
 };
 const DEFAULT_ORIGINS = ["https://sadesa.id", "https://www.sadesa.id"];
+const SADESA_PREVIEW_ORIGIN = /^https:\/\/sadesa-[a-z0-9][a-z0-9-]*-bonang-panji-nurs-projects\.vercel\.app$/i;
 type AdminClient = SupabaseClient;
 type Withdrawal = {
   id: string;
@@ -35,6 +38,7 @@ type Attempt = {
   created_at: string;
 };
 type GdcPayoutResponse = GdcResponse & {
+  accountType?: string;
   beneficiaryAccountName?: string;
   beneficiaryAccountNumber?: string;
   beneficiaryBankCode?: string;
@@ -48,9 +52,29 @@ type GdcPayoutResponse = GdcResponse & {
   amount?: { value?: string; currency?: string };
   additionalInfo?: Record<string, unknown>;
 };
+type GdcBalanceResponse = GdcResponse & {
+  accountNo?: string;
+  accountInfos?: GdcBalanceInfo[];
+};
+type GdcBankListResponse = GdcResponse & {
+  total?: string | number;
+  items?: Array<{ code?: string; name?: string; swift?: string; prefix?: string }>;
+};
+type MerchantBankAccount = {
+  id: string;
+  user_id: string;
+  status: string;
+  registration_status: string;
+  bank_name: string | null;
+  bank_account_number: string | null;
+  bank_account_name: string | null;
+};
 function allowedOrigins(): Set<string> {
   const configured = (Deno.env.get("ALLOWED_ORIGINS") || "").split(",").map((v) => v.trim()).filter(Boolean);
   return new Set([...DEFAULT_ORIGINS, ...configured]);
+}
+function isAllowedOrigin(origin: string, allowed: Set<string>): boolean {
+  return allowed.has(origin) || SADESA_PREVIEW_ORIGIN.test(origin);
 }
 function json(req: Request, payload: unknown, status = 200): Response {
   const origin = req.headers.get("origin") || "";
@@ -59,7 +83,7 @@ function json(req: Request, payload: unknown, status = 200): Response {
     status,
     headers: {
       ...CORS_HEADERS,
-      "Access-Control-Allow-Origin": allowed.has(origin) ? origin : DEFAULT_ORIGINS[0],
+      "Access-Control-Allow-Origin": isAllowedOrigin(origin, allowed) ? origin : DEFAULT_ORIGINS[0],
       "Content-Type": "application/json",
     },
   });
@@ -67,7 +91,7 @@ function json(req: Request, payload: unknown, status = 200): Response {
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") || "";
   const allowed = allowedOrigins();
-  return { ...CORS_HEADERS, "Access-Control-Allow-Origin": allowed.has(origin) ? origin : DEFAULT_ORIGINS[0] };
+  return { ...CORS_HEADERS, "Access-Control-Allow-Origin": isAllowedOrigin(origin, allowed) ? origin : DEFAULT_ORIGINS[0] };
 }
 function validUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
@@ -80,8 +104,16 @@ function requiredString(value: string | undefined, key: string): string {
 function sourceAccountConfig() {
   return {
     customerNumber: requiredString(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER"), "GDC_PAYOUT_CUSTOMER_NUMBER"),
-    accountType: requiredString(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE"), "GDC_PAYOUT_ACCOUNT_TYPE"),
   };
+}
+function configuredAccountType(): string | null {
+  const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || "";
+  return value || null;
+}
+function resolveAccountType(inquiryValue: unknown): string {
+  const accountType = resolveGdcAccountType(inquiryValue, configuredAccountType());
+  if (!accountType) throw new Error("GDC inquiry did not return account type and GDC_PAYOUT_ACCOUNT_TYPE is missing");
+  return accountType;
 }
 function rupiah(value: number): string {
   if (!Number.isSafeInteger(value) || value <= 0) throw new Error("Invalid payout amount");
@@ -92,10 +124,59 @@ function parseWholeRupiah(value: unknown): number | null {
   const amount = Number(value.split(".")[0]);
   return Number.isSafeInteger(amount) ? amount : null;
 }
+function parseBalanceAmount(value: unknown): number | null {
+  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : null;
+  if (typeof value === "string") return parseWholeRupiah(value);
+  if (!value || typeof value !== "object") return null;
+  const entry = value as { amount?: unknown; value?: unknown };
+  const raw = typeof entry.amount === "string" ? entry.amount : entry.value;
+  return parseWholeRupiah(raw);
+}
+function balanceInfoAmount(info: GdcBalanceInfo): number | null {
+  const amount = parseBalanceAmount(info.amount);
+  if (amount !== null) return amount;
+  return parseBalanceAmount(info.availableBalance);
+}
+function balanceInfoCurrency(info: GdcBalanceInfo): string | null {
+  if (info.amount?.currency) return info.amount.currency;
+  for (const value of [info.availableBalance, info.holdAmount, info.floatAmount]) {
+    if (value && typeof value === "object" && typeof value.currency === "string") return value.currency;
+  }
+  return null;
+}
+async function balanceInquiry(): Promise<{ accountNo: string; balanceType: string; balanceRupiah: number }> {
+  const account = sourceAccountConfig();
+  const response = await gdcPost(getGdcCredentials(), API.balanceInquiry, {
+    partnerReferenceNo: crypto.randomUUID(),
+    accountNo: account.customerNumber,
+    additionalInfo: {},
+  }, crypto.randomUUID());
+  const result = response as GdcBalanceResponse;
+  const info = result.accountInfos?.find((entry) => entry.balanceType === "account") || result.accountInfos?.[0];
+  const balanceRupiah = info ? balanceInfoAmount(info) : null;
+  const currency = info ? balanceInfoCurrency(info) : null;
+  if (result.responseCode !== "2001100"
+      || result.accountNo !== account.customerNumber
+      || !info
+      || currency !== "IDR"
+      || balanceRupiah === null) {
+    throw new Error("GDC balance inquiry response is invalid");
+  }
+  return { accountNo: account.customerNumber, balanceType: info.balanceType || "account", balanceRupiah };
+}
 function normalizeName(value: string): string {
   return value.trim().replace(/\s+/g, " ").toLocaleUpperCase("id-ID");
 }
-function isBankCode(value: string): boolean { return /^\d{3}$/.test(value.trim()); }
+type GdcBankOption = { code: string; name: string };
+async function bankList(): Promise<GdcBankOption[]> {
+  const response = await gdcGet(getGdcCredentials(), API.bankList, crypto.randomUUID());
+  const result = response as GdcBankListResponse;
+  const banks = (result.items || [])
+    .map((item) => ({ code: item.code?.trim() || "", name: item.name?.trim() || "" }))
+    .filter((item) => /^\d{3}$/.test(item.code) && item.name.length > 0);
+  if (result.responseCode !== "200B000" || banks.length === 0) throw new Error("GDC bank list response is invalid");
+  return banks;
+}
 async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawal | null> {
   const { data, error } = await admin.from("payout_withdrawals")
     .select("id,status,destination_type,destination_provider,destination_account,destination_name,transfer_amount_rupiah")
@@ -106,26 +187,112 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   const account = sourceAccountConfig();
   const bankCode = withdrawal.destination_provider.trim();
-  if (withdrawal.destination_type !== "BANK" || !isBankCode(bankCode)) {
-    throw new Error("Payout destination must contain a verified three-digit bank code");
+  const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
+  const partnerReferenceNo = crypto.randomUUID();
+  const banks = await bankList();
+  if (withdrawal.destination_type !== "BANK" || !banks.some((bank) => bank.code === bankCode)) {
+    throw new Error("Payout destination must contain a supported three-digit bank code");
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
-    partnerReferenceNo: crypto.randomUUID(),
+    partnerReferenceNo,
     customerNumber: account.customerNumber,
-    amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
+    amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
     additionalInfo: { beneficiaryBankCode: bankCode, remarks: `Payout account check ${withdrawal.id}` },
   }, crypto.randomUUID());
   const result = response as GdcPayoutResponse;
   if (result.responseCode !== "2004200"
+      || result.partnerReferenceNo !== partnerReferenceNo
       || result.beneficiaryAccountNumber !== withdrawal.destination_account
       || result.beneficiaryBankCode !== bankCode
+      || result.amount?.value !== expectedAmount
+      || result.amount?.currency !== "IDR"
       || !result.beneficiaryAccountName?.trim()) {
     throw new Error("GDC account inquiry did not confirm the saved destination");
   }
   return result;
 }
-async function getAdminContext(req: Request): Promise<{ admin: AdminClient } | Response> {
+async function merchantBankAccountInquiry(
+  admin: AdminClient,
+  userId: string,
+  merchantId: string,
+  bankCode: string,
+): Promise<Response> {
+  const { data, error } = await admin.from("merchants")
+    .select("id,user_id,status,registration_status,bank_name,bank_account_number,bank_account_name")
+    .eq("id", merchantId).maybeSingle();
+  if (error) {
+    console.warn("GDC merchant bank inquiry could not load merchant settings");
+    return new Response(JSON.stringify({ error: "Data rekening merchant belum dapat dimuat." }), { status: 500 });
+  }
+  const merchant = data as MerchantBankAccount | null;
+  if (!merchant || merchant.user_id !== userId) {
+    return new Response(JSON.stringify({ error: "Merchant tidak ditemukan atau bukan milik akun ini." }), { status: 403 });
+  }
+  if (merchant.status !== "ACTIVE" || merchant.registration_status !== "APPROVED") {
+    return new Response(JSON.stringify({ error: "Hanya merchant aktif yang dapat memverifikasi rekening settlement." }), { status: 403 });
+  }
+  const bankName = merchant.bank_name?.trim() || "";
+  const accountNumber = merchant.bank_account_number?.trim() || "";
+  const accountName = merchant.bank_account_name?.trim() || "";
+  if (!bankName || !/^\d{1,50}$/.test(accountNumber) || !accountName) {
+    return new Response(JSON.stringify({ error: "Lengkapi bank dari katalog GDC, nomor rekening angka, dan nama pemilik; simpan pengaturan terlebih dahulu." }), { status: 400 });
+  }
+  try {
+    const bank = (await bankList()).find((item) => item.code === bankCode);
+    if (!bank || normalizeName(bank.name) !== normalizeName(bankName)) {
+      return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
+    }
+    const sourceAccount = sourceAccountConfig();
+    const partnerReferenceNo = crypto.randomUUID();
+    const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
+      partnerReferenceNo,
+      customerNumber: sourceAccount.customerNumber,
+      amount: { value: "10000.00", currency: "IDR" },
+      beneficiaryAccountNumber: accountNumber,
+      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant settlement account verification" },
+    }, crypto.randomUUID()) as GdcPayoutResponse;
+    if (result.responseCode !== "2004200"
+        || result.partnerReferenceNo !== partnerReferenceNo
+        || result.beneficiaryAccountNumber !== accountNumber
+        || result.beneficiaryBankCode !== bankCode
+        || result.amount?.value !== "10000.00"
+        || result.amount?.currency !== "IDR"
+        || !result.beneficiaryAccountName?.trim()) {
+      return new Response(JSON.stringify({ error: "GDC belum dapat mengonfirmasi nomor rekening dan bank tersebut." }), { status: 422 });
+    }
+    if (normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)) {
+      return new Response(JSON.stringify({
+        error: "Nama pemilik rekening tidak cocok dengan hasil pemeriksaan GDC.",
+        beneficiary_name: result.beneficiaryAccountName,
+      }), { status: 422 });
+    }
+    const verifiedAt = new Date().toISOString();
+    const { data: updated, error: updateError } = await admin.from("merchants")
+      .update({ bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode })
+      .eq("id", merchantId).eq("user_id", userId)
+      .eq("status", "ACTIVE").eq("registration_status", "APPROVED")
+      .eq("bank_name", merchant.bank_name)
+      .eq("bank_account_number", merchant.bank_account_number)
+      .eq("bank_account_name", merchant.bank_account_name)
+      .select("id").maybeSingle();
+    if (updateError || !updated) {
+      console.warn("GDC merchant bank inquiry result was not stored because account settings changed concurrently");
+      return new Response(JSON.stringify({ error: "Data rekening berubah saat diperiksa. Simpan ulang lalu verifikasi kembali." }), { status: 409 });
+    }
+    return new Response(JSON.stringify({
+      status: "MERCHANT_ACCOUNT_INQUIRY_CONFIRMED",
+      beneficiary_name: result.beneficiaryAccountName,
+      bank_name: result.beneficiaryBankName || bank.name,
+      bank_code: bankCode,
+      verified_at: verifiedAt,
+    }), { status: 200 });
+  } catch (error) {
+    console.warn("GDC merchant bank account inquiry failed", error instanceof Error ? error.name : "unknown");
+    return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
+  }
+}
+async function getAdminContext(req: Request, requireAdmin = true): Promise<{ admin: AdminClient; userId: string } | Response> {
   const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
@@ -140,9 +307,9 @@ async function getAdminContext(req: Request): Promise<{ admin: AdminClient } | R
   const { data, error } = await userClient.auth.getUser(token);
   if (error || !data.user) return json(req, { error: "Login session is invalid or expired." }, 401);
   const { data: isAdmin, error: adminError } = await userClient.rpc("is_admin");
-  if (adminError || isAdmin !== true) return json(req, { error: "Finance administrator access is required." }, 403);
+  if (requireAdmin && (adminError || isAdmin !== true)) return json(req, { error: "Finance administrator access is required." }, 403);
   const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  return { admin };
+  return { admin, userId: data.user.id };
 }
 async function hasPayoutGate(admin: AdminClient): Promise<boolean> {
   const { data, error } = await admin.from("payout_operations_settings")
@@ -167,7 +334,7 @@ async function recordResult(
   });
   if (error) throw new Error("Unable to persist GDC transfer outcome");
 }
-async function findHistoryReference(attempt: Attempt): Promise<string | null> {
+async function findHistoryReference(attempt: Attempt, inquiryAccountType: string): Promise<string | null> {
   if (attempt.provider_reference_no) return attempt.provider_reference_no;
   const account = sourceAccountConfig();
   const created = new Date(attempt.created_at);
@@ -178,12 +345,12 @@ async function findHistoryReference(attempt: Attempt): Promise<string | null> {
     const listing = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyList, {
       fromDateTime: start.toISOString(),
       toDateTime: end.toISOString(),
-      pageSize: 25,
-      pageNumber,
-      additionalInfo: {
-        accountNumber: account.customerNumber,
-        accountType: account.accountType,
-        type: "WITHDRAWAL",
+        pageSize: 25,
+        pageNumber,
+        additionalInfo: {
+          accountNumber: account.customerNumber,
+          accountType: inquiryAccountType,
+          type: "WITHDRAWAL",
         status: "",
       },
     }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
@@ -201,13 +368,17 @@ async function findHistoryReference(attempt: Attempt): Promise<string | null> {
 }
 async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<string> {
   if (["SUCCEEDED", "FAILED"].includes(attempt.status)) return attempt.status;
+  const withdrawal = await loadWithdrawal(admin, attempt.withdrawal_id);
+  if (!withdrawal) throw new Error("Payout withdrawal is unavailable for reconciliation");
+  const inquiryResult = await inquiry(withdrawal);
+  const inquiryAccountType = resolveAccountType(inquiryResult.accountType);
   const account = sourceAccountConfig();
   let referenceNo: string | null = null;
   let detail: GdcPayoutResponse | null = null;
   if (attempt.provider_reference_no) {
     referenceNo = attempt.provider_reference_no;
   } else {
-    referenceNo = await findHistoryReference(attempt);
+    referenceNo = await findHistoryReference(attempt, inquiryAccountType);
   }
   if (referenceNo) {
     detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
@@ -215,7 +386,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
       originalReferenceNo: referenceNo,
       additionalInfo: {
         accountNumber: account.customerNumber,
-        accountType: account.accountType,
+        accountType: inquiryAccountType,
         type: "WITHDRAWAL",
       },
     }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
@@ -242,12 +413,44 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const context = await getAdminContext(req);
-  if (context instanceof Response) return context;
-  const { admin } = context;
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string } | null;
-  if (!input || !["inquire", "submit", "reconcile"].includes(input.action || "") || !validUuid(input.withdrawal_id)) {
+  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string } | null;
+  const action = input?.action || "";
+  const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
+  const merchantInquiry = action === "merchant_account_inquiry";
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry"].includes(action)
+      || (withdrawalAction && !validUuid(input.withdrawal_id))
+      || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
+  }
+  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry"].includes(action));
+  if (context instanceof Response) return context;
+  const { admin, userId } = context;
+  if (action === "bank_list") {
+    try {
+      return json(req, { status: "BANK_LIST_CONFIRMED", banks: await bankList() });
+    } catch (error) {
+      console.warn("GDC bank list failed", error instanceof Error ? error.message : "unknown");
+      return json(req, { error: "Daftar bank GDC belum dapat dimuat." }, 502);
+    }
+  }
+  if (action === "merchant_account_inquiry") {
+    const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!);
+    return json(req, await result.json(), result.status);
+  }
+  if (action === "balance") {
+    try {
+      const result = await balanceInquiry();
+      return json(req, {
+        status: "BALANCE_CONFIRMED",
+        account_number_masked: `${result.accountNo.slice(0, 2)}••••${result.accountNo.slice(-3)}`,
+        balance_type: result.balanceType,
+        balance_rupiah: result.balanceRupiah,
+        currency: "IDR",
+      });
+    } catch (error) {
+      console.warn("GDC balance inquiry failed", error instanceof Error ? error.message : "unknown");
+      return json(req, { error: "Saldo account GDC belum dapat dikonfirmasi." }, 502);
+    }
   }
   const withdrawal = await loadWithdrawal(admin, input.withdrawal_id);
   if (!withdrawal) return json(req, { error: "Payout withdrawal not found." }, 404);
@@ -257,6 +460,7 @@ async function handle(req: Request): Promise<Response> {
       return json(req, {
         status: "INQUIRY_CONFIRMED",
         beneficiary_name: result.beneficiaryAccountName,
+        account_type: accountTypeFromInquiry(result.accountType),
         bank_name: result.beneficiaryBankName || null,
         bank_code: result.beneficiaryBankCode,
         account_number_masked: `${withdrawal.destination_account.slice(0, 2)}••••${withdrawal.destination_account.slice(-3)}`,
@@ -287,6 +491,12 @@ async function handle(req: Request): Promise<Response> {
     if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
       return json(req, { error: "GDC account name does not match the saved withdrawal destination; no transfer was submitted." }, 409);
     }
+    let inquiryAccountType: string;
+    try {
+      inquiryAccountType = resolveAccountType(confirmed.accountType);
+    } catch {
+      return json(req, { error: "GDC inquiry account type is unavailable or conflicts with payout configuration; no transfer was submitted." }, 409);
+    }
     const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawal.id });
     if (claimError || !Array.isArray(claimRows) || !claimRows[0]) {
       return json(req, { error: "Unable to claim a one-time GDC transfer attempt." }, 409);
@@ -296,29 +506,24 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { status: claim.attempt_status, message: "This withdrawal already has a provider attempt; reconcile it instead of submitting again." }, 409);
     }
     const account = sourceAccountConfig();
-    try {
-      const transfer = await gdcPost(getGdcCredentials(), API.transferBank, {
+    const submission = await submitGdcTransferOnce(
+      claim.partner_reference_no,
+      () => gdcPost(getGdcCredentials(), API.transferBank, {
         partnerReferenceNo: claim.partner_reference_no,
         customerNumber: account.customerNumber,
-        accountType: account.accountType,
+        accountType: inquiryAccountType,
         beneficiaryAccountNumber: withdrawal.destination_account,
         beneficiaryBankCode: withdrawal.destination_provider,
         amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
         sessionId: confirmed.sessionId || "",
         additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-      }, claim.partner_reference_no, 12_000) as GdcPayoutResponse;
-      if (transfer.responseCode !== "2004300" || transfer.partnerReferenceNo !== claim.partner_reference_no) {
-        await recordResult(admin, claim.attempt_id, "NEEDS_REVIEW", null, transfer.responseCode || null, "provider_response_unconfirmed");
-        return json(req, { status: "NEEDS_REVIEW", message: "GDC transfer response was not conclusive; do not resubmit." }, 202);
-      }
-      const referenceNo = transfer.referenceNo || transfer.referenceNumber || null;
-      await recordResult(admin, claim.attempt_id, "SUBMITTED", referenceNo, transfer.responseCode, null);
-      return json(req, { status: "SUBMITTED", partner_reference_no: claim.partner_reference_no, provider_reference_no: referenceNo });
-    } catch (error) {
-      console.error("GDC payout submission outcome is unknown", { withdrawalId: withdrawal.id, name: error instanceof Error ? error.name : "unknown" });
-      await recordResult(admin, claim.attempt_id, "NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
-      return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown. Reconcile before any further action; automatic retry is blocked." }, 202);
+      }, claim.partner_reference_no, 12_000) as Promise<GdcPayoutResponse>,
+      (status, referenceNo, code, safeErrorCode) => recordResult(admin, claim.attempt_id, status, referenceNo, code, safeErrorCode),
+    );
+    if (submission.status === "NEEDS_REVIEW") {
+      return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown or unconfirmed. Reconcile before any further action; automatic retry is blocked." }, 202);
     }
+    return json(req, { status: "SUBMITTED", partner_reference_no: claim.partner_reference_no, provider_reference_no: submission.referenceNo });
   }
   const { data: attemptData, error: attemptError } = await admin.from("gdc_payout_transfer_attempts")
     .select("id,withdrawal_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")

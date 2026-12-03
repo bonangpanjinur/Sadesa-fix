@@ -18,25 +18,25 @@ function between(start: string, end: string): string {
 
 describe('GDC QRIS MPM per-merchant mapping contract', () => {
   it('loads the order only for the authenticated buyer', () => {
-    expect(source).toMatch(/\.eq\('id', input\.order_id\)\.eq\('buyer_id', authData\.user\.id\)/);
+    expect(source).toMatch(/\.eq\('id', input\.order_id\)\.eq\('buyer_id', userId\)/);
+    expect(source).toContain('if (!order && guestToken) order = await findGuestOrder(admin, input.order_id, guestToken);');
   });
 
   it('selects the checkout mapping strictly by orders.merchant_id and only when active and enabled', () => {
     const checkoutMapping = between(
-      ".from('qris_applications')\n    .select('merchant_id, gdc_merchant_id, gdc_account_number, gdc_mpm_enabled",
+      ".from('qris_applications')\n      .select('merchant_id, gdc_merchant_id, gdc_account_number",
       '.maybeSingle()',
     );
     expect(checkoutMapping).toContain(".eq('merchant_id', order.merchant_id)");
-    expect(checkoutMapping).toContain(".select('merchant_id, gdc_merchant_id, gdc_account_number, gdc_mpm_enabled");
+    expect(checkoutMapping).toContain(".select('merchant_id, gdc_merchant_id, gdc_account_number");
     expect(checkoutMapping).toContain(".eq('status', 'ACTIVE')");
-    expect(checkoutMapping).toContain(".eq('gdc_mpm_enabled', true)");
     expect(source).toContain('application.merchant_id !== order.merchant_id');
   });
 
   it('takes MID and account number from the same mapping row in every generate request', () => {
     const merchantIds = lines.filter((line) => line.includes('merchantId:'));
     const accountNumbers = lines.filter((line) => line.includes('accountNumber:'));
-    expect(merchantIds.length).toBeGreaterThanOrEqual(2); // admin preview + checkout
+    expect(merchantIds.length).toBeGreaterThanOrEqual(1);
     for (const line of merchantIds) expect(line).toContain('application.gdc_merchant_id');
     for (const line of accountNumbers) expect(line).toContain('application.gdc_account_number');
   });

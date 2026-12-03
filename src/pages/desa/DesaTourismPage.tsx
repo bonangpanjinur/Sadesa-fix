@@ -1,6 +1,8 @@
 import { useState, useMemo } from 'react';
-import { Mountain, Plus, Edit, MoreHorizontal, ImageIcon, Eye } from 'lucide-react';
+import { Mountain, Plus, Edit, MoreHorizontal, ImageIcon, Eye, LocateFixed, Loader2 } from 'lucide-react';
 import { DesaLayout } from '@/components/desa/DesaLayout';
+import { AdminLayout } from '@/components/admin/AdminLayout';
+import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -18,10 +20,12 @@ import { ImageUpload } from '@/components/ui/ImageUpload';
 import { TourismFilters, TourismFilterOptions } from '@/components/desa/TourismFilters';
 import { TourismLocationPickerMap } from '@/components/maps/TourismLocationPickerMap';
 import { getGoogleMapsCoordinates, isValidGoogleMapsUrl } from '@/lib/googleMapsLocation';
+import { tourismCoordinatesMatch } from '@/lib/tourismLocationPersistence';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { toast } from 'sonner';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 interface TourismRow {
   id: string;
@@ -67,13 +71,15 @@ const defaultForm: TourismForm = {
 
 const defaultFilters: TourismFilterOptions = { status: 'all', facility: null };
 
-export default function DesaTourismPage() {
+export default function DesaTourismPage({ adminMode = false }: { adminMode?: boolean }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
+  const [selectedVillageId, setSelectedVillageId] = useState('');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingTourism, setEditingTourism] = useState<TourismRow | null>(null);
   const [form, setForm] = useState<TourismForm>(defaultForm);
   const [filters, setFilters] = useState<TourismFilterOptions>(defaultFilters);
+  const [gettingGps, setGettingGps] = useState(false);
   const googleMapsUrl = form.google_maps_url.trim();
   const googleMapsUrlValid = isValidGoogleMapsUrl(googleMapsUrl);
   const googleMapsCoordinates = googleMapsUrlValid ? getGoogleMapsCoordinates(googleMapsUrl) : null;
@@ -106,8 +112,48 @@ export default function DesaTourismPage() {
     setForm((previous) => ({ ...previous, [field]: coordinate }));
   };
 
-  // Fetch village id
-  const { data: villageId } = useQuery<string | null>({
+  const handleUseGps = () => {
+    if (!navigator.geolocation) {
+      toast.error('Perangkat atau browser ini tidak mendukung pengambilan lokasi GPS.');
+      return;
+    }
+
+    setGettingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const { latitude, longitude } = position.coords;
+        setForm((previous) => ({ ...previous, location_lat: latitude, location_lng: longitude }));
+        setGettingGps(false);
+        toast.success('Lokasi GPS berhasil digunakan sebagai titik destinasi.');
+      },
+      (error) => {
+        setGettingGps(false);
+        if (error.code === error.PERMISSION_DENIED) {
+          toast.error('Izin lokasi ditolak. Aktifkan izin lokasi di browser, lalu coba lagi.');
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          toast.error('Lokasi GPS tidak tersedia. Pastikan layanan lokasi perangkat aktif.');
+        } else if (error.code === error.TIMEOUT) {
+          toast.error('Pengambilan lokasi GPS terlalu lama. Coba lagi di tempat dengan sinyal lebih baik.');
+        } else {
+          toast.error('Lokasi GPS gagal diperoleh. Silakan coba lagi.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
+    );
+  };
+
+  const adminVillagesQuery = useQuery<Array<{ id: string; name: string }>>({
+    queryKey: ['admin-tourism-villages'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('villages').select('id,name').order('name').limit(2000);
+      if (error) throw error;
+      return data || [];
+    },
+    enabled: adminMode,
+    staleTime: 300_000,
+  });
+  // Fetch the current village id for the village-operator experience.
+  const villageQuery = useQuery<string | null>({
     queryKey: ['desa-village-id', user?.id],
     queryFn: async () => {
       const { data: userVillage } = await supabase
@@ -124,9 +170,10 @@ export default function DesaTourismPage() {
         .maybeSingle();
       return directVillage?.id ?? null;
     },
-    enabled: !!user,
+    enabled: !!user && !adminMode,
     staleTime: 300_000,
   });
+  const villageId = adminMode ? (selectedVillageId || null) : (villageQuery.data ?? null);
 
   const { data: villageAddress } = useQuery<VillageAddress | null>({
     queryKey: ['desa-tourism-address', villageId],
@@ -161,7 +208,7 @@ export default function DesaTourismPage() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (!villageId || !form.name) throw new Error('Nama wisata wajib diisi');
-      if (!googleMapsUrlValid) throw new Error('Link Google Maps wajib menggunakan URL Google Maps yang valid');
+      if (googleMapsUrl && !googleMapsUrlValid) throw new Error('Link Google Maps harus menggunakan URL Google Maps yang valid');
       if (!selectedLocation) throw new Error('Titik koordinat wajib tersedia. Tempel link Google Maps lengkap atau pilih titik pada peta.');
       const tourismData = {
         name: form.name,
@@ -170,19 +217,33 @@ export default function DesaTourismPage() {
         wa_link: form.wa_link || null,
         sosmed_link: form.sosmed_link || null,
         facilities: form.facilities ? form.facilities.split(',').map(f => f.trim()) : [],
-        google_maps_url: googleMapsUrl,
+        google_maps_url: googleMapsUrl || null,
         location_lat: selectedLocation.latitude,
         location_lng: selectedLocation.longitude,
         is_active: form.is_active,
         village_id: villageId,
       };
 
+      let persistedCoordinates: { location_lat: number | string | null; location_lng: number | string | null } | null = null;
       if (editingTourism) {
-        const { error } = await supabase.from('tourism').update(tourismData).eq('id', editingTourism.id);
+        const { data, error } = await supabase.from('tourism')
+          .update(tourismData)
+          .eq('id', editingTourism.id)
+          .select('location_lat, location_lng')
+          .single();
         if (error) throw error;
+        persistedCoordinates = data;
       } else {
-        const { error } = await supabase.from('tourism').insert(tourismData);
+        const { data, error } = await supabase.from('tourism')
+          .insert(tourismData)
+          .select('location_lat, location_lng')
+          .single();
         if (error) throw error;
+        persistedCoordinates = data;
+      }
+
+      if (!tourismCoordinatesMatch(selectedLocation, persistedCoordinates)) {
+        throw new Error('Koordinat tidak tersimpan di database. Perlu terapkan migrasi 187 pada database aplikasi, lalu coba lagi.');
       }
     },
     onSuccess: () => {
@@ -278,7 +339,7 @@ export default function DesaTourismPage() {
     },
     {
       key: 'view_count',
-      header: 'Views',
+      header: 'Kunjungan kumulatif',
       render: (item: TourismRow) => (
         <div className="flex items-center gap-1 text-muted-foreground">
           <Eye className="h-4 w-4" /><span>{item.view_count}</span>
@@ -315,8 +376,30 @@ export default function DesaTourismPage() {
     },
   ];
 
+  const PageLayout = adminMode ? AdminLayout : DesaLayout;
   return (
-    <DesaLayout title="Wisata" subtitle="Kelola destinasi wisata desa">
+    <PageLayout title={adminMode ? 'Kelola Wisata' : 'Wisata'} subtitle={adminMode ? 'Pilih desa untuk mengelola destinasi wisata' : 'Kelola destinasi wisata desa'}>
+      {adminMode && <div className="mb-4 rounded-xl border bg-card p-4">
+        <label htmlFor="admin-tourism-village" className="mb-2 block text-sm font-medium">Desa wisata</label>
+        <Select value={selectedVillageId} onValueChange={(value) => {
+          setDialogOpen(false);
+          setEditingTourism(null);
+          setForm(defaultForm);
+          setSelectedVillageId(value);
+        }}>
+          <SelectTrigger id="admin-tourism-village" className="max-w-md"><SelectValue placeholder={adminVillagesQuery.isLoading ? 'Memuat daftar desa...' : 'Pilih desa wisata'} /></SelectTrigger>
+          <SelectContent>{(adminVillagesQuery.data || []).map((village) => <SelectItem key={village.id} value={village.id}>{village.name}</SelectItem>)}</SelectContent>
+        </Select>
+        {adminVillagesQuery.isError && <p className="mt-2 text-sm text-destructive">Daftar desa gagal dimuat. Periksa akses admin lalu muat ulang.</p>}
+      </div>}
+      {adminMode && !villageId && (adminVillagesQuery.isLoading
+        ? <AdminStatePanel type="loading" title="Memuat daftar desa" description="Mengambil desa wisata yang tersedia untuk dikelola." />
+        : adminVillagesQuery.isError
+          ? <AdminStatePanel type="error" title="Desa wisata belum dapat dimuat" description="Periksa sesi admin dan kebijakan akses database." actionLabel="Coba lagi" onAction={() => void adminVillagesQuery.refetch()} />
+          : (adminVillagesQuery.data || []).length === 0
+            ? <AdminStatePanel type="empty" title="Belum ada desa wisata" description="Tambahkan atau setujui desa terlebih dahulu pada menu Kelola Desa." />
+            : <AdminStatePanel type="empty" title="Pilih desa wisata" description="Pilih desa pada daftar di atas untuk melihat dan mengelola destinasi." />)}
+      {(!adminMode || Boolean(villageId)) && <>
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
           <Mountain className="h-5 w-5 text-primary" />
@@ -412,14 +495,20 @@ export default function DesaTourismPage() {
               <Switch id="is_active" checked={form.is_active} onCheckedChange={c => setForm(prev => ({ ...prev, is_active: c }))} />
               <Label htmlFor="is_active">Aktif</Label>
             </div>
-            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || !googleMapsUrlValid || !selectedLocation}>
+            <Button className="w-full" onClick={() => saveMutation.mutate()} disabled={saveMutation.isPending || (Boolean(googleMapsUrl) && !googleMapsUrlValid) || !selectedLocation}>
               {saveMutation.isPending ? 'Menyimpan...' : 'Simpan'}
             </Button>
           </div>
           <aside className="rounded-xl border bg-muted/20 p-3 lg:sticky lg:top-0 lg:self-start">
-            <div className="mb-3">
-              <p className="font-medium">Titik destinasi</p>
-              <p className="text-xs text-muted-foreground">Titik dari koordinat Google Maps atau pin yang dipilih ditampilkan di sini.</p>
+            <div className="mb-3 flex items-start justify-between gap-3">
+              <div>
+                <p className="font-medium">Titik destinasi</p>
+                <p className="text-xs text-muted-foreground">Pilih titik di peta, gunakan GPS perangkat, atau isi koordinat manual.</p>
+              </div>
+              <Button type="button" variant="outline" size="sm" onClick={handleUseGps} disabled={gettingGps} className="shrink-0">
+                {gettingGps ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <LocateFixed className="mr-1.5 h-4 w-4" />}
+                {gettingGps ? 'Mengambil...' : 'Gunakan GPS saya'}
+              </Button>
             </div>
             <TourismLocationPickerMap
               center={villageMapCenter}
@@ -457,7 +546,7 @@ export default function DesaTourismPage() {
               </div>
             </div>
             <p id="tourism-location-coordinate-help" className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
-              Klik peta atau isi koordinat dari Google Maps. Latitude −90–90 dan longitude −180–180.
+              Klik peta, gunakan GPS, atau isi koordinat dari Google Maps. URL Google Maps bersifat opsional jika koordinat sudah tersedia.
             </p>
             {invalidLocationInput && (
               <p className="mt-1 text-xs text-destructive">Koordinat di luar rentang yang valid atau belum lengkap.</p>
@@ -468,7 +557,7 @@ export default function DesaTourismPage() {
               </p>
             ) : (
               <p className="mt-2 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
-                {googleMapsUrlValid ? 'Klik lokasi destinasi pada peta untuk memasang pin sebelum menyimpan.' : 'Masukkan link Google Maps, lalu pastikan pin lokasi terlihat pada peta.'}
+                {googleMapsUrl && !googleMapsUrlValid ? 'Periksa URL Google Maps, atau kosongkan URL jika menggunakan koordinat GPS.' : 'Gunakan GPS atau klik lokasi destinasi pada peta untuk memasang pin sebelum menyimpan.'}
               </p>
             )}
             {googleMapsUrlValid && (
@@ -487,6 +576,7 @@ export default function DesaTourismPage() {
           </div>
         </DialogContent>
       </Dialog>
-    </DesaLayout>
+      </>}
+    </PageLayout>
   );
 }

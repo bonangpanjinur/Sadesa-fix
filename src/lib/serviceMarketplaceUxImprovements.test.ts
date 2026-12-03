@@ -8,6 +8,8 @@ const router = read('src/App.tsx');
 const sidebar = read('src/components/admin/AdminSidebar.tsx');
 const servicesPage = read('src/pages/ServicesPage.tsx');
 const offeringDetails = read('src/pages/ServiceOfferingDetailsPage.tsx');
+const authPage = read('src/pages/AuthPage.tsx');
+const emailConfirmationPage = read('src/pages/EmailConfirmationPage.tsx');
 const providerRegistration = read('src/components/account/ServiceProviderRegistration.tsx');
 const providerListings = read('src/pages/ServiceProviderListingsPage.tsx');
 const providerHistory = read('src/pages/ServiceProviderHistoryPage.tsx');
@@ -35,6 +37,22 @@ describe('service marketplace UX improvements', () => {
     expect(servicesPage).toContain('Hapus filter penyedia');
   });
 
+  it('makes catalog booking explicit and opens the request form after sign-in', () => {
+    expect(servicesPage).toContain('Pesan layanan');
+    expect(servicesPage).toContain('action=request');
+    expect(servicesPage).toContain('Lihat profil');
+    expect(servicesPage).toContain('Profil ini belum memiliki jasa aktif di katalog');
+    expect(servicesPage).toContain('directoryOnlyProviders.slice(0, 4)');
+    expect(servicesPage).toContain("categories.filter((category) => category.slug !== 'sewa')");
+    expect(offeringDetails).toContain("searchParams.get('action') === 'request'");
+    expect(offeringDetails).toContain('setShowRequest(true)');
+    expect(offeringDetails).toContain('state: { from: { pathname: location.pathname');
+    expect(offeringDetails).toContain('bukan checkout instan');
+    expect(authPage).toContain("navigate('/email-confirmation', {");
+    expect(authPage).toContain('from: (location.state as { from?:');
+    expect(emailConfirmationPage).toContain('const returnToAuth = () => navigate');
+  });
+
   it('handles rejected request submissions without discarding buyer input', () => {
     expect(offeringDetails).toContain('catch {');
     expect(offeringDetails).toContain('finally {');
@@ -47,7 +65,7 @@ describe('service marketplace UX improvements', () => {
     expect(providerRegistration).toContain("eq('subcategories.is_active', true)");
     expect(providerRegistration).toContain('categories.map((category)');
     expect(providerRegistration).not.toContain('providerGroups.map');
-    expect(providerRegistration).toContain('{post.skills.length} dipilih');
+    expect(providerRegistration).toContain('{post.skills.length}/2 dipilih');
     expect(providerRegistration).toContain('applicationError');
     expect(providerRegistration).toContain('Coba lagi');
     expect(providerRegistration).toContain('Nama penyedia / nama usaha<Input aria-label=');
@@ -59,7 +77,7 @@ describe('service marketplace UX improvements', () => {
     const providerDetail = read('src/pages/ServiceProviderDetailPage.tsx');
     const serviceListings = read('src/pages/ServiceProviderListingsPage.tsx');
     expect(providerDetail).toContain('service_categories(name)');
-    expect(providerDetail).toContain('Keahlian yang ditawarkan');
+    expect(providerDetail).toContain('Keahlian provider');
     expect(providerDetail).toContain('service_categories?.name');
     expect(serviceListings).toContain('service_categories(name)');
     expect(serviceListings).toContain('service_categories?.name');

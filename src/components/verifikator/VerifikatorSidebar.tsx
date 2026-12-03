@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { 
   LayoutDashboard, Store, Bike, Wrench, ChevronLeft, ClipboardCheck, UsersRound,
-  Wallet, BarChart3, TrendingUp, Calendar, Search
+  Wallet, BarChart3, TrendingUp, Calendar, Search, Truck
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
@@ -77,6 +77,7 @@ export function VerifikatorSidebar() {
     { label: 'Pendapatan',      href: '/verifikator/earnings',      icon: <Wallet className="h-4 w-4" /> },
     { label: 'Laporan Ekonomi', href: '/verifikator/ekonomi',       icon: <TrendingUp className="h-4 w-4" /> },
     { label: 'Event Desa',      href: '/verifikator/event-desa',    icon: <Calendar className="h-4 w-4" /> },
+    { label: 'Tarif Ongkir',    href: '/verifikator/shipping-rates', icon: <Truck className="h-4 w-4" /> },
   ];
   const normalizedSearch = searchTerm.trim().toLowerCase();
   const visibleMenuItems = normalizedSearch

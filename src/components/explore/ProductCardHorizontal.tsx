@@ -22,7 +22,6 @@ export function ProductCardHorizontal({ product, index = 0 }: ProductCardHorizon
   // We only show the "Closed" overlay if isAvailable is explicitly false.
   const isAvailable = product.isAvailable === true;
   const isMerchantOpen = product.isMerchantOpen !== false;
-  const hasQuota = product.hasQuota !== false;
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -33,7 +32,6 @@ export function ProductCardHorizontal({ product, index = 0 }: ProductCardHorizon
 
   // Get unavailability reason
   const getUnavailableReason = () => {
-    if (!hasQuota) return 'Kuota Habis';
     if (!isMerchantOpen) return 'Toko Tutup';
     return 'Tidak Tersedia';
   };

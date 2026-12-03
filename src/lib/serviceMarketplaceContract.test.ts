@@ -22,6 +22,8 @@ const offeringDetailsPage = readFileSync(resolve(process.cwd(), 'src/pages/Servi
 const archiveMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/158_20261123190000_service_provider_archive_offering.sql'), 'utf8');
 const phase2Migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/159_20261123193000_service_unit_request_and_quote_expiry.sql'), 'utf8');
 const appRouter = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+const autoPublishMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/204_20261128130000_auto_publish_provider_services.sql'), 'utf8');
+const maxTwoOfferingsMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/205_20261128133000_provider_max_two_offerings.sql'), 'utf8');
 
 describe('service marketplace transaction contract', () => {
   it('supports reviewed provider offerings and all pricing units', () => {
@@ -84,6 +86,28 @@ describe('service marketplace transaction contract', () => {
     expect(migration).toContain("verification_status = 'PENDING'");
     expect(migration).toContain("verification_status = 'VERIFIED'");
     expect(migration).toContain('REVOKE INSERT, UPDATE, DELETE ON public.service_profiles FROM authenticated');
+  });
+
+  it('publishes provider services automatically with the single provider approval', () => {
+    expect(autoPublishMigration).toContain('service_sync_verified_offerings');
+    expect(autoPublishMigration).toContain("verification_status = 'VERIFIED'");
+    expect(autoPublishMigration).toContain("is_active = true");
+    expect(autoPublishMigration).toContain('PERFORM public.service_sync_verified_offerings');
+    expect(autoPublishMigration).toContain('second admin approval queue');
+    expect(providerRegistration).toContain('jasa Anda langsung tayang dan dapat dipesan');
+    expect(listingsPage).toContain('Tidak ada review listing kedua');
+  });
+
+  it('keeps provider catalogs focused at a maximum of two services', () => {
+    expect(maxTwoOfferingsMigration).toContain('cardinality(p_subcategory_ids) > 2');
+    expect(maxTwoOfferingsMigration).toContain('v_offering_count >= 2');
+    expect(maxTwoOfferingsMigration).toContain('LIMIT 2');
+    expect(providerRegistration).toContain('post.skills.length >= 2');
+    expect(listingsPage).toContain('Batas 2 jasa tercapai');
+    expect(servicesPage).toContain('providerServiceCards');
+    expect(servicesPage).toContain('provider.offerings.slice(0, 2)');
+    expect(servicesPage).toContain('directoryOnlyProviders');
+    expect(servicesPage).toContain('!activeProviderIds.has(provider.id)');
   });
 
   it('registers providers from their existing account and routes referrals to scoped verifiers', () => {

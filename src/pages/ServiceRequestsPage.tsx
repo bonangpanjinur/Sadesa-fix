@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { ServiceRequestTimeline } from '@/components/service/ServiceRequestTimeline';
 import { ServiceQrisPaymentDialog } from '@/components/service/ServiceQrisPaymentDialog';
+import { ServiceReviewPanel, type ExistingServiceReview } from '@/components/service/ServiceReviewPanel';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { compressImage, validateFile } from '@/lib/storage';
@@ -68,9 +69,17 @@ type Proof = { request_id: string; amount: number; status: string; proof_url: st
 type PaymentDraft = { amount: string; reference: string };
 type ServiceMessage = { id: string; request_id: string; sender_id: string; body: string; created_at: string };
 type AdminPaymentInfo = { bank_name?: string; bank_account_number?: string; bank_account_name?: string; qris_image_url?: string };
+type ServiceReviewRow = ExistingServiceReview & { request_id: string };
+type ServiceReviewLookup = { available: boolean; reviews: ServiceReviewRow[] };
 const money = (value: number | null | undefined) => formatPrice(Number(value || 0));
 const unitLabel: Record<string, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'penyelesaian' };
 const dateTimeLabel = (value: string | null | undefined) => value ? new Date(value).toLocaleString('id-ID') : 'Belum ditentukan';
+
+function isServiceReviewSchemaMissing(error: unknown) {
+  const candidate = error as { code?: string; message?: string } | null;
+  const message = candidate?.message?.toLowerCase() || '';
+  return ['PGRST205', 'PGRST202', '42P01'].includes(candidate?.code || '') && message.includes('service_review');
+}
 
 function ServiceInvoice({ request }: { request: ServiceRequest }) {
   const unitPrice = Number(request.quoted_unit_price ?? request.unit_price ?? 0);
@@ -135,6 +144,7 @@ function ServiceRequestsContent() {
   const [cancelReason, setCancelReason] = useState('');
   const [qrisRequestId, setQrisRequestId] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  const [submittingReviewId, setSubmittingReviewId] = useState<string | null>(null);
   const { data: paymentInfo, isError: paymentInfoError, isLoading: paymentInfoLoading } = useQuery<AdminPaymentInfo | null>({
     queryKey: ['service-admin-payment-info'],
     queryFn: async () => {
@@ -166,6 +176,24 @@ function ServiceRequestsContent() {
       ]);
       if (proofError || messageError) throw proofError || messageError;
       return { requests: requests || [], proofs: proofs || [], messages: messages || [] };
+    },
+    staleTime: 15000,
+  });
+
+  const completedRequestIds = (data?.requests || []).filter((request) => request.status === 'COMPLETED').map((request) => request.id);
+  const { data: reviewLookup, isLoading: reviewsLoading, isError: reviewsError, refetch: refetchReviews } = useQuery<ServiceReviewLookup>({
+    queryKey: ['service-reviews-requester', user?.id, completedRequestIds, refreshKey],
+    enabled: Boolean(user) && completedRequestIds.length > 0,
+    queryFn: async () => {
+      const { data: reviewRows, error } = await db.from('service_reviews')
+        .select('id,request_id,rating,comment,status,moderation_note')
+        .eq('requester_id', user!.id)
+        .in('request_id', completedRequestIds);
+      if (error) {
+        if (isServiceReviewSchemaMissing(error)) return { available: false, reviews: [] };
+        throw error;
+      }
+      return { available: true, reviews: (reviewRows || []) as unknown as ServiceReviewRow[] };
     },
     staleTime: 15000,
   });
@@ -254,11 +282,46 @@ function ServiceRequestsContent() {
     setFinishing(false);
   }
 
+  async function submitServiceReview(requestId: string, rating: number, comment: string | null) {
+    setSubmittingReviewId(requestId);
+    const { error } = await db.rpc('service_submit_review', {
+      p_request_id: requestId,
+      p_rating: rating,
+      p_comment: comment,
+    });
+    if (error) {
+      toast.error(isServiceReviewSchemaMissing(error)
+        ? 'Fitur ulasan belum aktif. Migration database perlu diterapkan terlebih dahulu.'
+        : error.message || 'Ulasan gagal dikirim.');
+    } else {
+      toast.success('Ulasan tersimpan dan menunggu moderasi admin.');
+      setRefreshKey((key) => key + 1);
+    }
+    setSubmittingReviewId(null);
+  }
+
   if (isLoading) return <div className="flex min-h-screen items-center justify-center"><Loader2 className="h-8 w-8 animate-spin text-primary" /></div>;
   if (isError) return <div className="mx-auto max-w-2xl p-6"><AdminStatePanel type="error" title="Request gagal dimuat" description="Periksa koneksi lalu coba lagi." actionLabel="Coba lagi" onAction={() => setRefreshKey((key) => key + 1)} /></div>;
 
   return <div className="mobile-shell min-h-screen bg-background pb-28"><Header /><main className="mx-auto max-w-4xl px-4 py-6 sm:px-6"><div className="mb-6"><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Aktivitas jasa</p><h1 className="mt-1 font-heading text-3xl font-black">Request jasa saya</h1><p className="mt-1 text-sm text-muted-foreground">Pantau negosiasi, pembayaran escrow, dan penyelesaian pekerjaan dari satu tempat.</p></div>
     {(data?.requests.length || 0) === 0 ? <Card className="rounded-3xl border-dashed"><CardContent className="p-12 text-center"><FileClock className="mx-auto h-10 w-10 text-emerald-600" /><h2 className="mt-3 font-heading text-lg font-bold">Belum ada request jasa</h2><p className="mt-1 text-sm text-muted-foreground">Pilih penyedia dari katalog jasa untuk memulai.</p><Button className="mt-5 rounded-full" onClick={() => window.location.assign('/services')}>Cari penyedia jasa</Button></CardContent></Card> : <div className="space-y-4">{data!.requests.map((request) => { const meta = statusMeta[request.status] || statusMeta.NEGOTIATING; const proof = latestProof(request.id); const messages = messagesFor(request.id); const quoteExpired = Boolean(request.offer_expires_at && new Date(request.offer_expires_at).getTime() <= Date.now()); return <Card key={request.id} className="rounded-3xl"><CardHeader><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><CardTitle>{request.title}</CardTitle><Badge variant={meta.tone}>{meta.label}</Badge>{request.service_type === 'RENTAL' && <Badge variant="outline">Sewa</Badge>}</div><p className="mt-1 text-xs text-muted-foreground">#{request.id.slice(0, 8).toUpperCase()} · {request.provider?.provider_name || 'Penyedia jasa'} · {request.location}</p></div><p className="text-lg font-black text-emerald-700">{request.agreed_price ? money(request.agreed_price) : 'Harga belum final'}</p></div></CardHeader><CardContent className="space-y-4"><details className="rounded-2xl border border-emerald-100 p-4"><summary className="cursor-pointer list-none text-sm font-semibold text-emerald-900 [&::-webkit-details-marker]:hidden">Rincian pekerjaan, harga, dan progres</summary><div className="mt-4 space-y-4"><p className="text-sm text-muted-foreground">{request.description}</p><BuyerWorkDetails request={request}/><ServiceRequestTimeline request={request} actor="requester" />{request.service_type === 'RENTAL' && <div className="grid gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm sm:grid-cols-2"><div><p className="text-xs text-amber-800">Periode sewa</p><b>{request.rental_start_at ? new Date(request.rental_start_at).toLocaleString('id-ID') : '-'} – {request.rental_end_at ? new Date(request.rental_end_at).toLocaleString('id-ID') : '-'}</b></div><div><p className="text-xs text-amber-800">Deposit / denda per hari</p><b>{money(request.rental_deposit)} / {money(request.rental_late_fee_per_day)}</b></div><div className="sm:col-span-2"><p className="text-xs text-amber-800">Kondisi saat serah-terima</p><b>{request.handover_condition || 'Akan dicatat saat serah-terima'}</b></div></div>}<ServiceInvoice request={request}/></div></details>{quoteExpired && ['NEGOTIATING','WAITING_PAYMENT'].includes(request.status) && <div className="rounded-2xl border border-red-200 bg-red-50 p-4 text-sm text-red-900"><b>Quote sudah kedaluwarsa.</b><p className="mt-1">{proof?.status === 'PENDING' ? 'Bukti yang sudah dikirim tetap menunggu verifikasi admin; jangan unggah bukti baru.' : 'Pembayaran baru dinonaktifkan. Minta penyedia mengirim quote baru sebelum batas pembayaran.'}</p></div>}{['NEGOTIATING', 'WAITING_PAYMENT'].includes(request.status) && <Button variant="outline" onClick={() => { setCancelRequestId(request.id); setCancelReason(''); }} className="w-fit">Batalkan request</Button>}{request.status === 'NEGOTIATING' && request.agreed_price !== null && request.provider_approved && !quoteExpired && <div className="rounded-2xl border border-blue-200 bg-blue-50 p-4"><p className="font-semibold text-blue-950">Penawaran penyedia: {money(request.agreed_price)}</p><p className="mt-1 text-sm text-blue-900/80">Tinjau nilai ini. Setelah disetujui, harga menjadi terkunci dan Anda dapat melanjutkan pembayaran.</p><Button className="mt-3" onClick={() => void acceptPrice(request.id)} disabled={acceptingId === request.id}>{acceptingId === request.id ? 'Menyimpan...' : 'Setujui harga & lanjut bayar'}</Button></div>}{request.status === 'WAITING_PAYMENT' && !quoteExpired && <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4"><div className="flex gap-3"><Wallet className="mt-0.5 h-5 w-5 text-amber-700" /><div><b className="text-amber-950">Pembayaran jasa</b><p className="mt-1 text-sm text-amber-900/80">Total yang dibayar adalah {money(request.agreed_price)} (gross quote); fee platform {money(request.platform_fee)} otomatis dipotong dari payout penyedia, bukan ditambahkan ke tagihan buyer. QRIS dinamis memverifikasi otomatis; transfer manual tetap tersedia sebagai fallback.</p></div></div><Button className="mt-4" onClick={() => setQrisRequestId(request.id)}>Bayar dengan QRIS dinamis</Button>{paymentInfo && (paymentInfo.bank_name || paymentInfo.bank_account_number || paymentInfo.bank_account_name) && <div className="mt-3 rounded-xl border border-amber-300 bg-white p-3 text-sm text-amber-950"><p className="text-xs font-bold uppercase tracking-wide text-amber-700">Rekening tujuan resmi</p><p className="mt-1 font-semibold">{paymentInfo.bank_name || 'Bank admin'} · {paymentInfo.bank_account_number || 'Nomor rekening belum diatur'}</p><p>a.n. {paymentInfo.bank_account_name || 'Nama rekening belum diatur'}</p>{paymentInfo.qris_image_url && <a className="mt-2 inline-block text-xs font-bold underline" href={paymentInfo.qris_image_url} target="_blank" rel="noreferrer">Lihat QRIS admin</a>}</div>}{paymentInfoLoading && <p className="mt-3 text-sm text-amber-900">Memuat rekening tujuan resmi...</p>}{paymentInfoError && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">Info rekening belum dapat dimuat. Jangan transfer sebelum rekening tujuan resmi tampil.</p>}{!paymentInfoLoading && !paymentInfoError && !hasPaymentDestination && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">Rekening tujuan belum diatur admin. Hubungi admin sebelum melakukan transfer.</p>}{proof?.status === 'PENDING' ? <p className="mt-3 text-sm font-semibold text-amber-900">Bukti sedang menunggu verifikasi admin.</p> : <><div className="mt-4 grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-xs font-semibold text-amber-950">Nominal yang ditransfer (Rp)<Input aria-label="Nominal yang ditransfer dalam rupiah" type="number" min="1" value={paymentDrafts[request.id]?.amount || ''} onChange={(event) => setPaymentDrafts((drafts) => ({ ...drafts, [request.id]: { amount: event.target.value, reference: drafts[request.id]?.reference || '' } }))} placeholder={`Nominal ${money(request.agreed_price)}`} /></label><label className="grid gap-1 text-xs font-semibold text-amber-950">Nomor referensi transfer (opsional)<Input aria-label="Nomor referensi transfer, opsional" value={paymentDrafts[request.id]?.reference || ''} onChange={(event) => setPaymentDrafts((drafts) => ({ ...drafts, [request.id]: { amount: drafts[request.id]?.amount || '', reference: event.target.value } }))} placeholder="Nomor referensi transfer" /></label></div><label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border-2 border-dashed border-amber-300 bg-white p-4 text-sm font-bold text-amber-900 hover:bg-amber-100"><Upload className="h-4 w-4" />{uploading ? 'Mengunggah...' : 'Pilih bukti transfer'}<input aria-label="Pilih file bukti transfer" type="file" accept="image/jpeg,image/png,image/webp" className="hidden" disabled={uploading || paymentInfoLoading || paymentInfoError || !hasPaymentDestination} onChange={(event) => { const file = event.target.files?.[0]; if (file) void submitProof(request, file); event.target.value = ''; }} /></label></>}</div>}{proof?.status === 'REJECTED' && <div className="rounded-xl bg-red-50 p-3 text-sm text-red-800">Bukti ditolak: {proof.admin_note || 'Silakan upload ulang bukti yang sesuai.'}</div>}{(request.status === 'NEGOTIATING' || (request.status === 'WAITING_PAYMENT' && quoteExpired) || ['APPROVED_TO_START','IN_PROGRESS','WAITING_CONFIRMATION'].includes(request.status)) && <div className="space-y-3 rounded-2xl border p-4"><div className="flex items-center gap-2 font-semibold"><MessageCircle className="h-4 w-4" />Pesan negosiasi dan pekerjaan</div><div className="max-h-48 space-y-2 overflow-y-auto">{messages.length ? messages.map((message) => <div key={message.id} className={`rounded-xl p-3 text-sm ${message.sender_id === user?.id ? 'ml-6 bg-emerald-50' : 'mr-6 bg-muted/50'}`}><p>{message.body}</p><p className="mt-1 text-[10px] text-muted-foreground">{message.sender_id === user?.id ? 'Anda' : 'Penyedia'} · {new Date(message.created_at).toLocaleString('id-ID')}</p></div>) : <p className="text-xs text-muted-foreground">Belum ada pesan.</p>}</div><div className="flex gap-2"><Input aria-label="Tulis pesan ke penyedia" maxLength={2000} value={messageDrafts[request.id] || ''} onChange={(event) => setMessageDrafts((drafts) => ({ ...drafts, [request.id]: event.target.value }))} placeholder="Tulis pesan ke penyedia..." /><Button onClick={() => void sendMessage(request.id)} disabled={sendingId === request.id || !(messageDrafts[request.id] || '').trim()}>{sendingId === request.id ? 'Mengirim...' : 'Kirim'}</Button></div></div>}{['APPROVED_TO_START','IN_PROGRESS','WAITING_CONFIRMATION'].includes(request.status) && !request.requester_completed && <Button onClick={() => void markCompleted(request.id)} disabled={finishing} className="gap-2 rounded-full bg-emerald-700 hover:bg-emerald-800"><CheckCircle2 className="h-4 w-4" />{finishing ? 'Menyimpan...' : 'Konfirmasi pekerjaan selesai'}</Button>}{request.requester_completed && <p className="flex items-center gap-2 text-sm font-semibold text-emerald-700"><ShieldCheck className="h-4 w-4" />Konfirmasi Anda sudah tersimpan.</p>}{request.payment_due_at && request.status === 'WAITING_PAYMENT' && <p className="text-xs text-amber-700">Batas pembayaran: {new Date(request.payment_due_at).toLocaleString('id-ID')}</p>}{['APPROVED_TO_START','IN_PROGRESS','WAITING_CONFIRMATION'].includes(request.status) && <div className="space-y-2 border-t pt-3"><p className="text-xs text-muted-foreground">Jika ada masalah, dana tetap ditahan saat sengketa diperiksa admin.</p><label className="grid gap-1 text-xs font-semibold">Alasan sengketa (minimal 10 karakter)<Textarea aria-label="Alasan sengketa, minimal 10 karakter" maxLength={2000} value={disputeDrafts[request.id] || ''} onChange={(event) => setDisputeDrafts((drafts) => ({ ...drafts, [request.id]: event.target.value }))} placeholder="Jelaskan masalah yang ingin disengketakan" /></label><Button variant="outline" onClick={() => void openDispute(request.id)} disabled={(disputeDrafts[request.id] || '').trim().length < 10}>Buka sengketa</Button></div>}<div className="flex items-center gap-2 border-t pt-3 text-xs text-muted-foreground"><Receipt className="h-4 w-4" />Dana ditahan admin dan status transaksi hanya berubah setelah bukti transfer diverifikasi atau pencairan/refund direkonsiliasi.</div></CardContent></Card>; })}</div>}
+
+    {(data?.requests || []).some((request) => request.status === 'COMPLETED') && <section className="mt-6 space-y-3" aria-label="Ulasan jasa">
+      <div><p className="text-xs font-bold uppercase tracking-[0.16em] text-amber-800">Pengalaman Anda</p><h2 className="font-heading text-xl font-black">Ulasan transaksi selesai</h2><p className="mt-1 text-sm text-muted-foreground">Rating baru dihitung setelah disetujui admin.</p></div>
+      {(data?.requests || []).filter((request) => request.status === 'COMPLETED').map((request) => <ServiceReviewPanel
+        key={request.id}
+        requestId={request.id}
+        requestTitle={request.title}
+        requestStatus={request.status}
+        review={reviewLookup?.reviews.find((item) => item.request_id === request.id) || null}
+        featureAvailable={reviewLookup?.available !== false}
+        loading={reviewsLoading}
+        error={reviewsError}
+        submitting={submittingReviewId === request.id}
+        onRetry={() => { void refetchReviews(); }}
+        onSubmit={submitServiceReview}
+      />)}
+    </section>}
   </main><BottomNav /><Dialog open={Boolean(cancelRequestId)} onOpenChange={(open) => { if (!open && !cancelling) { setCancelRequestId(null); setCancelReason(''); } }}><DialogContent className="rounded-2xl sm:rounded-3xl"><DialogHeader><DialogTitle>Batalkan request jasa?</DialogTitle><DialogDescription>Request hanya dapat dibatalkan sebelum pekerjaan dimulai. Alasan tersimpan pada transaksi dan wajib berisi 5–500 karakter.</DialogDescription></DialogHeader><label className="grid gap-1 text-sm font-semibold">Alasan pembatalan (5–500 karakter)<Textarea aria-label="Alasan pembatalan request" maxLength={500} value={cancelReason} onChange={(event) => setCancelReason(event.target.value)} placeholder="Jelaskan alasan pembatalan" /></label><p className="text-xs text-muted-foreground">{cancelReason.trim().length}/500 karakter · minimal 5</p><DialogFooter><Button variant="outline" onClick={() => { setCancelRequestId(null); setCancelReason(''); }} disabled={cancelling}>Kembali</Button><Button variant="destructive" onClick={() => void cancelRequest()} disabled={cancelling || cancelReason.trim().length < 5 || cancelReason.trim().length > 500}>{cancelling ? 'Membatalkan...' : 'Konfirmasi pembatalan'}</Button></DialogFooter></DialogContent></Dialog><ServiceQrisPaymentDialog requestId={qrisRequestId} open={Boolean(qrisRequestId)} onOpenChange={(open) => { if (!open) setQrisRequestId(null); }} onPaid={() => setRefreshKey((key) => key + 1)} /></div>;
 }
 

@@ -18,6 +18,10 @@ const dynamicQrisApplication = readFileSync(
   resolve(process.cwd(), 'src/components/merchant/MerchantQrisApplicationCard.tsx'),
   'utf8',
 );
+const payoutDecouplingMigration = readFileSync(
+  resolve(process.cwd(), 'supabase/bootstrap/222_20261203170000_qris_dynamic_application_independent_of_payout.sql'),
+  'utf8',
+);
 
 describe('static merchant QRIS contract', () => {
   it('removes stale checkout overloads while preserving the canonical key-based signature', () => {
@@ -39,11 +43,20 @@ describe('static merchant QRIS contract', () => {
     expect(settingsPage).not.toContain('QRIS Statis Toko');
     expect(settingsPage).not.toContain('Rekening Bank');
     expect(settingsPage).toContain('qris_image_url: merchant.qris_image_url');
-    expect(settingsPage).toContain('Kelola aktivasi QRIS Dinamis GDC langsung dari sini.');
+    expect(settingsPage).toContain('QRIS Dinamis & rekening payout');
+    expect(settingsPage).toContain('bukan untuk mengatur QRIS statis');
     expect(settingsPage).toContain('MerchantQrisApplicationCard');
-    expect(settingsPage).toContain('bankName={merchant.bank_name}');
+    expect(settingsPage).not.toContain('bankName={formData.bank_name}');
+    expect(settingsPage).not.toContain('payoutDetailsVerified={payoutDetailsVerified}');
+    expect(settingsPage).toContain('tidak diperlukan untuk mengajukan QRIS Dinamis');
     expect(dynamicQrisApplication).toContain('Pengajuan QRIS Dinamis GDC');
+    expect(dynamicQrisApplication).toContain('rekening payout dikelola terpisah dan bukan prasyarat pengajuan');
+    expect(dynamicQrisApplication).not.toContain('default_bank_name:');
+    expect(dynamicQrisApplication).not.toContain('default_account_number:');
+    expect(dynamicQrisApplication).not.toContain('default_account_name:');
     expect(dynamicQrisApplication).toContain('application.gdc_mpm_enabled === true');
+    expect(payoutDecouplingMigration).toContain('DROP TRIGGER IF EXISTS require_verified_payout_account_for_qris_submission_trigger');
+    expect(payoutDecouplingMigration).toContain('DROP FUNCTION IF EXISTS public.require_verified_payout_account_for_qris_submission()');
   });
 
   it('keeps manual QRIS or bank transfer on the existing proof workflow', () => {

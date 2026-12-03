@@ -64,11 +64,11 @@ export function FoodFilterSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button variant="outline" className="relative h-11 shrink-0 rounded-2xl px-3">
+        <Button variant="outline" aria-label={activeFilterCount > 0 ? `Buka filter katalog, ${activeFilterCount} filter aktif` : 'Buka filter katalog'} className="relative h-11 shrink-0 rounded-2xl px-3">
           <Filter className="mr-1.5 h-4 w-4" />
           Filter
           {activeFilterCount > 0 && (
-            <Badge variant="destructive" className="absolute -right-2 -top-2 h-5 min-w-5 justify-center px-1 text-[10px]">
+            <Badge variant="destructive" aria-label={`${activeFilterCount} filter aktif`} className="absolute -right-2 -top-2 h-5 min-w-5 justify-center px-1 text-[10px]">
               {activeFilterCount}
             </Badge>
           )}

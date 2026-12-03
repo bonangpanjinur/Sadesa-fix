@@ -1,5 +1,7 @@
 export type DeliveryStatus = 'ASSIGNED' | 'COURIER_ACCEPTED' | 'PICKED_UP' | 'SENT' | 'DELIVERING' | 'DELIVERED';
-export type RideStatus = 'SEARCHING' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'COMPLETED';
+export type RideStatus = 'SEARCHING' | 'ACCEPTED' | 'PICKED_UP' | 'IN_TRANSIT' | 'COMPLETED' | 'CANCELLED';
+
+export const ACTIVE_RIDE_STATUSES: readonly RideStatus[] = ['SEARCHING', 'ACCEPTED', 'PICKED_UP', 'IN_TRANSIT'];
 
 export const DELIVERY_STATUS_LABEL: Record<string, string> = {
   ASSIGNED: 'Ditugaskan', COURIER_ACCEPTED: 'Menuju toko', PICKED_UP: 'Diambil',
@@ -15,7 +17,7 @@ export const DELIVERY_NEXT_STATUS: Record<string, { label: string; nextStatus: D
 
 export const RIDE_STATUS_LABEL: Record<string, string> = {
   SEARCHING: 'Mencari driver', ACCEPTED: 'Menuju penjemputan', PICKED_UP: 'Penumpang dijemput',
-  IN_TRANSIT: 'Dalam perjalanan', COMPLETED: 'Selesai',
+  IN_TRANSIT: 'Dalam perjalanan', COMPLETED: 'Selesai', CANCELLED: 'Dibatalkan',
 };
 
 export function getRpcErrorMessage(error: unknown, fallback = 'Silakan coba lagi.') {

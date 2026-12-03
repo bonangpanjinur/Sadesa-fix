@@ -12,7 +12,10 @@ import {
   CheckCircle2,
   Check,
   BarChart3,
-  Trash2
+  Trash2,
+  ListChecks,
+  Download,
+  Printer,
 } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { DataTable } from '@/components/admin/DataTable';
@@ -20,6 +23,7 @@ import { CourierAssignDialog } from '@/components/admin/CourierAssignDialog';
 import { OrderDetailsDialog } from '@/components/order/OrderDetailsDialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import {
   AlertDialog,
@@ -101,6 +105,16 @@ const ADMIN_CANCEL_REASONS = [
 
 const ADMIN_DELETABLE_ORDER_STATUSES = ['CANCELED', 'CANCELLED'] as const;
 
+function getAdminOrderDeleteErrorMessage(error: unknown) {
+  const details = error as { code?: string; message?: string } | null;
+  if (details?.code === '23503' || details?.message?.toLowerCase().includes('referensi keuangan')) {
+    return 'Pesanan tidak dapat dihapus permanen karena sudah memiliki referensi keuangan. Histori transaksi harus dipertahankan untuk rekonsiliasi.';
+  }
+  if (details?.code === '42501') return 'Anda tidak memiliki izin untuk menghapus pesanan ini.';
+  if (details?.code === 'P0002') return 'Pesanan tidak ditemukan atau statusnya sudah berubah.';
+  return details?.message || (error instanceof Error ? error.message : 'Gagal menghapus pesanan');
+}
+
 export default function AdminOrdersPage() {
   const queryClient = useQueryClient();
   const [selectedOrder, setSelectedOrder] = useState<OrderRow | null>(null);
@@ -113,6 +127,13 @@ export default function AdminOrdersPage() {
   const [customCancelReason, setCustomCancelReason] = useState('');
   const [pendingDeleteOrder, setPendingDeleteOrder] = useState<OrderRow | null>(null);
   const [deleteSubmitting, setDeleteSubmitting] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<Set<string>>(new Set());
+  const [bulkDeleteDialogOpen, setBulkDeleteDialogOpen] = useState(false);
+  const [bulkDeleteSubmitting, setBulkDeleteSubmitting] = useState(false);
+  const [filteredOrders, setFilteredOrders] = useState<OrderRow[] | null>(null);
+  const [bulkStatus, setBulkStatus] = useState('');
+  const [bulkStatusDialogOpen, setBulkStatusDialogOpen] = useState(false);
+  const [bulkStatusSubmitting, setBulkStatusSubmitting] = useState(false);
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
 
@@ -216,45 +237,72 @@ export default function AdminOrdersPage() {
       await fetchOrders();
     } catch (error) {
       console.error('Admin canceled order deletion failed:', error);
-      toast.error(error instanceof Error ? error.message : 'Gagal menghapus pesanan dibatalkan');
+      toast.error(getAdminOrderDeleteErrorMessage(error));
     } finally {
       setDeleteSubmitting(false);
     }
   };
 
-  const verifyPayment = async (orderId: string) => {
-    try {
-      const { error } = await supabase.rpc('merchant_verify_order_payment' as never, { p_order_id: orderId } as never);
-      if (error) throw error;
-      
-      toast.success('Pembayaran berhasil diverifikasi');
-      setDetailDialogOpen(false);
-      await fetchOrders();
-      return true;
-    } catch (error) {
-      console.error('Admin payment verification failed:', error);
-      toast.error('Gagal memverifikasi pembayaran');
-      return false;
+  const deleteSelectedCanceledOrders = async () => {
+    const selectedOrders = orders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+    if (selectedOrders.length === 0) {
+      toast.info('Pilih minimal satu pesanan dibatalkan');
+      return;
     }
+
+    setBulkDeleteSubmitting(true);
+    const results = await Promise.allSettled(
+      selectedOrders.map((order) => supabase.rpc('admin_delete_canceled_order' as never, { p_order_id: order.id } as never)),
+    );
+    const failedResults = results.filter((result) => result.status === 'rejected' || result.value.error);
+    const failedCount = failedResults.length;
+    const deletedCount = selectedOrders.length - failedCount;
+
+    setBulkDeleteSubmitting(false);
+    setBulkDeleteDialogOpen(false);
+    setSelectedOrderIds(new Set());
+    if (deletedCount > 0) toast.success(`${deletedCount} pesanan berhasil dihapus permanen`);
+    if (failedCount > 0) {
+      const hasFinancialReference = failedResults.some((result) => {
+        const error = result.status === 'rejected' ? result.reason : result.value.error;
+        return (error as { code?: string } | null)?.code === '23503';
+      });
+      toast.error(hasFinancialReference
+        ? `${failedCount} pesanan tidak dihapus karena memiliki referensi keuangan. Histori transaksi tetap dipertahankan.`
+        : `${failedCount} pesanan gagal dihapus. Periksa status atau permission database.`);
+    }
+    await fetchOrders();
   };
 
-  const rejectPayment = async (orderId: string, reason: string) => {
-    try {
-      const { error } = await supabase.rpc('admin_reject_order_payment' as never, {
-        p_order_id: orderId,
-        p_reason: reason,
-      } as never);
-      if (error) throw error;
-
-      toast.success('Bukti pembayaran ditolak. Pembeli dapat mengunggah bukti baru.');
-      setDetailDialogOpen(false);
-      await fetchOrders();
-      return true;
-    } catch (error) {
-      console.error('Admin payment rejection failed:', error);
-      toast.error(error instanceof Error ? error.message : 'Gagal menolak bukti pembayaran');
-      return false;
+  const updateSelectedOrderStatuses = async () => {
+    if (!bulkStatus) {
+      toast.info('Pilih status tujuan terlebih dahulu');
+      return;
     }
+    const selectedOrders = orders.filter((order) => selectedOrderIds.has(order.id));
+    if (selectedOrders.length === 0) {
+      toast.info('Pilih minimal satu pesanan');
+      return;
+    }
+
+    setBulkStatusSubmitting(true);
+    const results = await Promise.allSettled(
+      selectedOrders.map((order) => supabase.rpc('merchant_transition_order' as never, {
+        p_order_id: order.id,
+        p_to_status: bulkStatus,
+        p_reason: bulkStatus === 'CANCELED' ? 'Dibatalkan melalui bulk update admin' : 'Pembaruan status melalui bulk update admin',
+      } as never)),
+    );
+    const failedCount = results.filter((result) => result.status === 'rejected' || result.value.error).length;
+    const updatedCount = selectedOrders.length - failedCount;
+
+    setBulkStatusSubmitting(false);
+    setBulkStatusDialogOpen(false);
+    setBulkStatus('');
+    setSelectedOrderIds(new Set());
+    if (updatedCount > 0) toast.success(`${updatedCount} pesanan berhasil diperbarui ke status ${bulkStatus}`);
+    if (failedCount > 0) toast.error(`${failedCount} pesanan gagal diperbarui karena aturan transisi status atau permission database.`);
+    await fetchOrders();
   };
 
   const openAssignDialog = (order: OrderRow) => {
@@ -354,9 +402,9 @@ export default function AdminOrdersPage() {
     const statusMap: Record<string, { label: string; variant: 'warning' | 'info' | 'success' | 'destructive' | 'pending' }> = {
       'UNPAID': { label: 'Belum Bayar', variant: 'warning' },
       'PENDING': { label: 'Menunggu', variant: 'info' },
-      'PENDING_TRANSFER': { label: 'Menunggu verifikasi', variant: 'info' },
+      'PENDING_TRANSFER': { label: 'Menunggu QRIS GDC', variant: 'info' },
       'PAID': { label: 'Lunas', variant: 'success' },
-      'FAILED': { label: 'Ditolak', variant: 'destructive' },
+      'FAILED': { label: 'Pembayaran gagal', variant: 'destructive' },
       'EXPIRED': { label: 'Expired', variant: 'destructive' },
       'COD': { label: 'COD', variant: 'pending' },
     };
@@ -407,12 +455,130 @@ export default function AdminOrdersPage() {
     };
   }, [orders]);
 
+  const dateFilteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      const orderDate = getAdminOrderLocalDate(order.created_at);
+      return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
+    });
+  }, [orders, dateFrom, dateTo]);
+
+  const visibleFilteredOrders = filteredOrders ?? dateFilteredOrders;
+  const selectedDeletableOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id) && ADMIN_DELETABLE_ORDER_STATUSES.includes(order.status as typeof ADMIN_DELETABLE_ORDER_STATUSES[number]));
+  const selectedVisibleOrders = visibleFilteredOrders.filter((order) => selectedOrderIds.has(order.id));
+  const selectedOrdersForExport = orders.filter((order) => selectedOrderIds.has(order.id));
+  const printSelectedShippingLabels = () => {
+    if (selectedOrdersForExport.length === 0) {
+      toast.info('Pilih minimal satu pesanan untuk dicetak');
+      return;
+    }
+
+    const escapeHtml = (value: unknown) => String(value ?? '-')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#039;');
+    const deliveryTypeLabels: Record<string, string> = {
+      PICKUP: 'Ambil sendiri',
+      INTERNAL: 'Diantar',
+      EXPEDITION: 'Ekspedisi',
+    };
+    const labels = selectedOrdersForExport.map((order) => `
+      <section class="label">
+        <div class="brand">SADESA <span>LABEL PENGIRIMAN</span></div>
+        <div class="label-header">
+          <div><small>Nomor Pesanan</small><strong>#${escapeHtml(order.id.slice(0, 8).toUpperCase())}</strong></div>
+          <div class="type">${escapeHtml(deliveryTypeLabels[order.delivery_type] || order.delivery_type)}</div>
+        </div>
+        <div class="rule"></div>
+        <div class="section-title">PENERIMA</div>
+        <div class="recipient">${escapeHtml(order.delivery_name || 'Pelanggan')}</div>
+        <div class="phone">${escapeHtml(order.delivery_phone || 'Nomor telepon tidak tersedia')}</div>
+        <div class="address">${escapeHtml(order.delivery_address || 'Alamat tidak tersedia')}</div>
+        ${order.delivery_lat && order.delivery_lng ? `<div class="coordinates">Lokasi: ${escapeHtml(order.delivery_lat)}, ${escapeHtml(order.delivery_lng)}</div>` : ''}
+        <div class="rule"></div>
+        <div class="section-title">PENGIRIM</div>
+        <div class="merchant">${escapeHtml(order.merchants?.name || 'Merchant SaDesa')}</div>
+        <div class="meta"><span>Pembayaran</span><strong>${escapeHtml(order.payment_status || '-')}</strong></div>
+        <div class="meta"><span>Total</span><strong>${escapeHtml(formatPrice(order.total))}</strong></div>
+        ${order.notes ? `<div class="notes"><strong>Catatan:</strong> ${escapeHtml(order.notes)}</div>` : ''}
+        <div class="footer">Dibuat ${escapeHtml(new Date(order.created_at).toLocaleString('id-ID'))}</div>
+      </section>
+    `).join('');
+    const printWindow = window.open('', '_blank', 'noopener,noreferrer');
+    if (!printWindow) {
+      toast.error('Jendela cetak diblokir browser. Izinkan pop-up untuk melanjutkan.');
+      return;
+    }
+    printWindow.document.write(`<!doctype html><html><head><meta charset="UTF-8"><title>Label Pengiriman SaDesa</title><style>
+      @page { size: 100mm 150mm; margin: 0; }
+      * { box-sizing: border-box; }
+      html, body { margin: 0; padding: 0; background: #e5e7eb; font-family: Arial, sans-serif; color: #111827; }
+      .label { width: 100mm; min-height: 150mm; padding: 8mm; margin: 0 auto 8mm; background: #fff; page-break-after: always; }
+      .label:last-child { page-break-after: auto; }
+      .brand { font-size: 18px; font-weight: 800; letter-spacing: .08em; }
+      .brand span { display: block; margin-top: 1mm; font-size: 9px; letter-spacing: .12em; color: #6b7280; }
+      .label-header { display: flex; align-items: end; justify-content: space-between; gap: 5mm; margin-top: 7mm; }
+      .label-header small, .section-title { display: block; font-size: 9px; font-weight: 700; letter-spacing: .12em; color: #6b7280; }
+      .label-header strong { display: block; margin-top: 1mm; font-size: 20px; letter-spacing: .04em; }
+      .type { border: 1px solid #111827; border-radius: 4px; padding: 2mm; font-size: 10px; font-weight: 700; text-align: center; }
+      .rule { height: 1px; margin: 5mm 0; background: #d1d5db; }
+      .section-title { margin-bottom: 2mm; }
+      .recipient, .merchant { font-size: 16px; font-weight: 700; }
+      .phone, .address, .coordinates { margin-top: 1.5mm; font-size: 12px; line-height: 1.4; }
+      .address { min-height: 14mm; white-space: pre-wrap; }
+      .coordinates { font-size: 9px; color: #6b7280; }
+      .meta { display: flex; justify-content: space-between; gap: 5mm; margin-top: 3mm; font-size: 11px; }
+      .meta span { color: #6b7280; }
+      .notes { margin-top: 5mm; padding: 3mm; border: 1px dashed #9ca3af; font-size: 10px; line-height: 1.4; }
+      .footer { margin-top: 8mm; font-size: 9px; color: #6b7280; text-align: center; }
+      @media print { html, body { background: #fff; } .label { margin: 0; } }
+    </style></head><body>${labels}<script>window.addEventListener('load', function(){ window.print(); }); window.addEventListener('afterprint', function(){ window.close(); });</script></body></html>`);
+    printWindow.document.close();
+    toast.success(`${selectedOrdersForExport.length} label pengiriman siap dicetak`);
+  };
+  const allVisibleSelected = visibleFilteredOrders.length > 0 && visibleFilteredOrders.every((order) => selectedOrderIds.has(order.id));
+  const handleFilteredOrdersChange = useCallback((data: OrderRow[]) => {
+    setFilteredOrders((current) => current && current.length === data.length && current.every((order, index) => order.id === data[index]?.id) ? current : data);
+  }, []);
+
   const columns = [
     {
       key: 'id',
-      header: 'ID Pesanan',
+      header: (
+        <div className="flex items-center gap-2">
+          <Checkbox
+            checked={allVisibleSelected ? true : selectedVisibleOrders.length > 0 ? 'indeterminate' : false}
+            onCheckedChange={(checked) => {
+              setSelectedOrderIds((current) => {
+                const next = new Set(current);
+                if (checked === true) visibleFilteredOrders.forEach((order) => next.add(order.id));
+                else visibleFilteredOrders.forEach((order) => next.delete(order.id));
+                return next;
+              });
+            }}
+            aria-label="Pilih semua hasil filter"
+          />
+          <span>ID Pesanan</span>
+        </div>
+      ),
       render: (item: OrderRow) => (
-        <span className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</span>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            checked={selectedOrderIds.has(item.id)}
+            onCheckedChange={(checked) => {
+              setSelectedOrderIds((current) => {
+                const next = new Set(current);
+                if (checked === true) next.add(item.id);
+                else next.delete(item.id);
+                return next;
+              });
+            }}
+            onClick={(event) => event.stopPropagation()}
+            aria-label={`Pilih pesanan ${item.id.slice(0, 8).toUpperCase()}`}
+          />
+          <span className="font-mono text-xs">#{item.id.slice(0, 8).toUpperCase()}</span>
+        </div>
       ),
     },
     {
@@ -484,23 +650,10 @@ export default function AdminOrdersPage() {
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
-            {/* Payment verification */}
-            {item.status === 'PENDING_PAYMENT' && item.payment_proof_url && item.payment_status !== 'FAILED' && (
-              <DropdownMenuItem onClick={() => verifyPayment(item.id)}>
-                <Check className="h-4 w-4 mr-2" />
-                Verifikasi Pembayaran
-              </DropdownMenuItem>
-            )}
-            {item.status === 'PENDING_PAYMENT' && item.payment_status === 'FAILED' && (
+            {item.status === 'PENDING_PAYMENT' && (
               <DropdownMenuItem disabled className="text-muted-foreground">
                 <Clock className="h-4 w-4 mr-2" />
-                Menunggu Bukti Baru
-              </DropdownMenuItem>
-            )}
-            {item.status === 'PENDING_PAYMENT' && !item.payment_proof_url && (
-              <DropdownMenuItem disabled className="text-muted-foreground">
-                <Clock className="h-4 w-4 mr-2" />
-                Menunggu Bukti Bayar
+                Menunggu konfirmasi pembayaran GDC
               </DropdownMenuItem>
             )}
             {(item.status === 'NEW' || item.status === 'PENDING_CONFIRMATION') && (
@@ -583,9 +736,9 @@ export default function AdminOrdersPage() {
       options: [
         { value: 'UNPAID', label: 'Belum Bayar' },
         { value: 'PENDING', label: 'Menunggu' },
-        { value: 'PENDING_TRANSFER', label: 'Menunggu verifikasi' },
+        { value: 'PENDING_TRANSFER', label: 'Menunggu QRIS GDC' },
         { value: 'PAID', label: 'Lunas' },
-        { value: 'FAILED', label: 'Ditolak' },
+        { value: 'FAILED', label: 'Pembayaran gagal' },
         { value: 'COD', label: 'COD' },
       ],
     },
@@ -600,12 +753,7 @@ export default function AdminOrdersPage() {
     },
   ];
 
-  const dateFilteredOrders = useMemo(() => {
-    return orders.filter((order) => {
-      const orderDate = getAdminOrderLocalDate(order.created_at);
-      return (!dateFrom || orderDate >= dateFrom) && (!dateTo || orderDate <= dateTo);
-    });
-  }, [orders, dateFrom, dateTo]);
+
 
   return (
     <AdminLayout title="Manajemen Pesanan" subtitle="Pantau dan kelola semua transaksi masuk">
@@ -738,6 +886,85 @@ export default function AdminOrdersPage() {
               </Button>
             )}
           </div>
+          {selectedOrderIds.size > 0 && (
+            <div className="mb-4 flex flex-col gap-3 rounded-lg border border-destructive/20 bg-destructive/5 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-start gap-2 text-sm">
+                <ListChecks className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div>
+                  <p className="font-medium">{selectedOrderIds.size} pesanan dipilih</p>
+                  <p className="text-xs text-muted-foreground">Gunakan filter status di bawah untuk mempersempit pilihan. Hanya pesanan Dibatalkan yang dapat dihapus permanen.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                <select
+                  value={bulkStatus}
+                  onChange={(event) => setBulkStatus(event.target.value)}
+                  className="h-9 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+                  aria-label="Status baru untuk pesanan terpilih"
+                >
+                  <option value="">Ubah status menjadi...</option>
+                  <option value="PROCESSED">Diproses</option>
+                  <option value="READY">Siap Diambil/Dikirim</option>
+                  <option value="DONE">Selesai</option>
+                  <option value="CANCELED">Dibatalkan</option>
+                </select>
+                <Button
+                  type="button"
+                  size="sm"
+                  className="self-start sm:self-auto"
+                  onClick={() => setBulkStatusDialogOpen(true)}
+                  disabled={!bulkStatus || selectedVisibleOrders.length === 0 || bulkStatusSubmitting}
+                >
+                  <Check className="mr-2 h-4 w-4" />
+                  Update {selectedVisibleOrders.length} Status
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  className="self-start sm:self-auto"
+                  onClick={() => setBulkDeleteDialogOpen(true)}
+                  disabled={selectedDeletableOrders.length === 0 || bulkDeleteSubmitting}
+                >
+                  <Trash2 className="mr-2 h-4 w-4" />
+                  Hapus {selectedDeletableOrders.length}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExport(selectedOrdersForExport)}
+                  disabled={selectedOrdersForExport.length === 0}
+                  title="Export pesanan terpilih ke CSV"
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  CSV
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleExportExcel(selectedOrdersForExport)}
+                  disabled={selectedOrdersForExport.length === 0}
+                  title="Export pesanan terpilih ke Excel"
+                >
+                  <Download className="mr-2 h-4 w-4" />
+                  Excel
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={printSelectedShippingLabels}
+                  disabled={selectedOrdersForExport.length === 0}
+                  title="Cetak label pengiriman pesanan terpilih"
+                >
+                  <Printer className="mr-2 h-4 w-4" />
+                  Cetak Label
+                </Button>
+              </div>
+            </div>
+          )}
           <DataTable
             data={dateFilteredOrders}
             columns={columns}
@@ -749,6 +976,7 @@ export default function AdminOrdersPage() {
             onRetry={() => void refetchOrders()}
             onExport={handleExport}
             onExportExcel={handleExportExcel}
+            onFilteredDataChange={handleFilteredOrdersChange}
             emptyMessage="Belum ada pesanan yang sesuai"
           />
         </div>
@@ -763,8 +991,6 @@ export default function AdminOrdersPage() {
         onOpenAssignCourier={openAssignDialog}
         getStatusBadge={getStatusBadge}
         getPaymentBadge={getPaymentBadge}
-        onVerifyPayment={verifyPayment}
-        onRejectPayment={rejectPayment}
       />
 
       {selectedOrder && (
@@ -869,7 +1095,7 @@ export default function AdminOrdersPage() {
             </AlertDialogTitle>
             <AlertDialogDescription>
               Pesanan <strong>#{pendingDeleteOrder?.id.slice(0, 8).toUpperCase()}</strong> akan dihapus permanen dari database.
-              Aksi ini hanya tersedia untuk pesanan berstatus <strong>Dibatalkan</strong> dan tidak dapat dibatalkan kembali.
+              Aksi ini hanya tersedia untuk pesanan berstatus <strong>Dibatalkan</strong> dan tidak dapat dibatalkan kembali. Jika pesanan memiliki referensi keuangan, database akan menolak penghapusan agar histori transaksi tetap aman.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -883,6 +1109,67 @@ export default function AdminOrdersPage() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={bulkStatusDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkStatusSubmitting) setBulkStatusDialogOpen(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Check className="h-5 w-5 text-primary" />
+              Update {selectedVisibleOrders.length} status pesanan?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Status pesanan terpilih akan diubah menjadi <strong>{bulkStatus || '-'}</strong>. Pesanan yang tidak memenuhi aturan transisi akan dilaporkan sebagai gagal tanpa menghentikan item lainnya.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkStatusSubmitting}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void updateSelectedOrderStatuses();
+              }}
+              disabled={bulkStatusSubmitting || selectedVisibleOrders.length === 0 || !bulkStatus}
+            >
+              {bulkStatusSubmitting ? 'Memperbarui...' : 'Ya, Update Status'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <AlertDialog
+        open={bulkDeleteDialogOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkDeleteSubmitting) setBulkDeleteDialogOpen(false);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2 text-destructive">
+              <Trash2 className="h-5 w-5" />
+              Hapus {selectedDeletableOrders.length} pesanan sekaligus?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              Pesanan yang dipilih akan dihapus permanen dari database. Aksi ini tidak dapat dibatalkan dan hanya berlaku untuk pesanan berstatus <strong>Dibatalkan</strong>. Pesanan yang sudah memiliki referensi keuangan akan dilewati dan dilaporkan sebagai gagal.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkDeleteSubmitting}>Batal</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(event) => {
+                event.preventDefault();
+                void deleteSelectedCanceledOrders();
+              }}
+              disabled={bulkDeleteSubmitting || selectedDeletableOrders.length === 0}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {bulkDeleteSubmitting ? 'Menghapus...' : 'Ya, Hapus Permanen'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

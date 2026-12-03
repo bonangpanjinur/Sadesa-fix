@@ -13,7 +13,10 @@ import {
   MapPin,
   MessageCircle,
   Phone,
+  QrCode,
   Share2,
+  ShieldCheck,
+  TicketCheck,
   type LucideIcon,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -23,6 +26,9 @@ import { getTourismCanonicalUrl, getTourismIdFromRouteParam, getTourismPath } fr
 import { supabase } from '@/integrations/supabase/client';
 import type { Tourism } from '@/types';
 import { VillageGuides } from '@/components/village/VillageGuides';
+import { VillageBumdesStores } from '@/components/village/VillageBumdesStores';
+import { TourismLocationPreview } from '@/components/village/TourismLocationPreview';
+import { getTourismCategoryMeta, getTourismCategorySlugs } from '@/lib/tourismCategories';
 
 function safeWebUrl(value?: string | null): string | null {
   const input = value?.trim();
@@ -278,11 +284,16 @@ export default function TourismDetail() {
   const socialUrl = safeWebUrl(tourism.sosmedLink) || safeWebUrl(villageSocialLink);
   const hasCoordinates = Number.isFinite(tourism.locationLat)
     && Number.isFinite(tourism.locationLng)
+    && tourism.locationLat >= -90
+    && tourism.locationLat <= 90
+    && tourism.locationLng >= -180
+    && tourism.locationLng <= 180
     && (tourism.locationLat !== 0 || tourism.locationLng !== 0);
   const mapsUrl = safeWebUrl(tourism.googleMapsUrl) || (hasCoordinates
     ? `https://www.google.com/maps/search/?api=1&query=${tourism.locationLat},${tourism.locationLng}`
     : null);
   const facilities = Array.isArray(tourism.facilities) ? tourism.facilities : [];
+  const categories = getTourismCategorySlugs(tourism);
   const hasViewCount = typeof tourism.viewCount === 'number' && Number.isFinite(tourism.viewCount);
   const villageName = tourism.villageName || 'Desa wisata';
   const villagePath = `/village/${villageName.toLowerCase().replace(/\s+/g, '-')}`;
@@ -340,6 +351,7 @@ export default function TourismDetail() {
               <span className="rounded-full border border-[#f5db9a] bg-[#f5db9a] px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#493b1b] shadow-sm">
                 Wisata desa
               </span>
+              {categories.map((category) => <span key={category} className="rounded-full border border-white/30 bg-white/15 px-3 py-1 text-[10px] font-bold text-white backdrop-blur-sm">{getTourismCategoryMeta(category).label}</span>)}
               {hasViewCount && (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-white/30 bg-black/20 px-3 py-1 text-xs font-medium text-white backdrop-blur-sm" aria-label={`${tourism.viewCount?.toLocaleString('id-ID')} kunjungan`}>
                   <Eye className="h-3.5 w-3.5" aria-hidden="true" />
@@ -411,6 +423,15 @@ export default function TourismDetail() {
               </section>
             )}
 
+            <section aria-labelledby="category-heading" className="rounded-[1.75rem] border border-[#f1e4bd] bg-[#fffaf0] p-5 sm:p-6">
+              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#9b6c17]">Keunggulan desa</p>
+              <h2 id="category-heading" className="mt-1 text-lg font-extrabold text-[#18372a]">Pengalaman yang bisa dijelajahi</h2>
+              <p className="mt-2 text-sm leading-6 text-[#6f6347]">Satu desa bisa punya banyak cerita. Pilih pengalaman yang paling sesuai untuk kunjunganmu.</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {categories.map((category) => <span key={category} className="rounded-full bg-white px-3 py-2 text-xs font-extrabold text-[#87651d] shadow-sm">{getTourismCategoryMeta(category).label}</span>)}
+              </div>
+            </section>
+
             <section aria-labelledby="location-heading" className="rounded-[1.75rem] border border-[#cce5dc] bg-[#eaf6f2] p-5 sm:p-6">
               <div className="flex items-start gap-3">
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white text-[#0b7549] shadow-sm">
@@ -424,6 +445,17 @@ export default function TourismDetail() {
                   </p>
                 </div>
               </div>
+              {hasCoordinates ? (
+                <TourismLocationPreview
+                  latitude={tourism.locationLat}
+                  longitude={tourism.locationLng}
+                  name={tourism.name}
+                />
+              ) : (
+                <p className="mt-4 rounded-xl bg-white/70 px-3 py-2 text-xs leading-5 text-[#5f6f64]">
+                  Pratinjau peta akan muncul setelah titik koordinat destinasi tersedia.
+                </p>
+              )}
               {mapsUrl ? (
                 <Button asChild variant="outline" className="mt-4 h-11 w-full justify-between rounded-xl border-[#d5e2d0] bg-white px-4 font-bold text-[#0b7549] hover:bg-white/75 sm:w-auto">
                   <a href={mapsUrl} target="_blank" rel="noopener noreferrer">
@@ -438,7 +470,8 @@ export default function TourismDetail() {
               )}
             </section>
 
-            <VillageGuides villageId={villageId} compact />
+            <VillageGuides villageId={villageId} />
+            <VillageBumdesStores villageId={villageId} compact />
           </div>
 
           <aside className="md:sticky md:top-6 md:self-start">
@@ -478,10 +511,44 @@ export default function TourismDetail() {
               <div className="mt-5 flex items-start gap-2.5 rounded-2xl bg-[#f2f6ef] p-3.5">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#0b7549]" aria-hidden="true" />
                 <p className="text-xs leading-5 text-[#5f6f64]">
-                  <span className="font-bold text-[#18372a]">Pemesanan dan pembayaran belum tersedia di SaDesa.</span>{' '}
-                  Hubungi pengelola untuk informasi jadwal dan kunjungan.
+                  <span className="font-bold text-[#18372a]">Booking paket tersedia setelah admin desa mengonfirmasi.</span>{' '}
+                  QRIS dinamis akan dibuat berdasarkan total booking, bukan QR statis yang bisa tertukar.
                 </p>
               </div>
+            </section>
+
+            <section aria-labelledby="payment-roadmap-heading" className="rounded-[1.75rem] border border-[#cfe7da] bg-white p-5 shadow-[0_12px_36px_-28px_rgba(24,55,42,0.5)] sm:p-6">
+              <div className="flex items-start gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#eaf6ee] text-[#0b7549]">
+                  <QrCode className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#0b7549]">Rencana pembayaran</p>
+                  <h2 id="payment-roadmap-heading" className="mt-1 text-lg font-extrabold text-[#18372a]">QRIS dinamis per booking</h2>
+                  <p className="mt-2 text-sm leading-6 text-[#5f6f64]">Alurnya dirancang seperti pembayaran merchant: aman, nominal terkunci, dan statusnya dapat dilacak.</p>
+                </div>
+              </div>
+              <ol className="mt-5 space-y-3">
+                {[
+                  { icon: ShieldCheck, title: 'Booking dikonfirmasi', text: 'Admin desa memeriksa jadwal, kuota, pemandu, dan total layanan.' },
+                  { icon: QrCode, title: 'QR dibuat sesuai tagihan', text: 'Satu QRIS dinamis dibuat untuk booking ini dengan masa berlaku terbatas.' },
+                  { icon: TicketCheck, title: 'Status dipantau, tiket diterbitkan', text: 'Pembayaran terverifikasi otomatis; jika perlu review, pengguna tidak diarahkan membayar ulang.' },
+                ].map(({ icon: Icon, title, text }, index) => (
+                  <li key={title} className="flex gap-3">
+                    <div className="relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#f2f6ef] text-[#0b7549]">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                      <span className="absolute -left-1 -top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#f5db9a] text-[9px] font-extrabold text-[#493b1b]">{index + 1}</span>
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#18372a]">{title}</p>
+                      <p className="mt-0.5 text-xs leading-5 text-[#6b796e]">{text}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+              <p className="mt-5 rounded-xl border border-[#f1e4bd] bg-[#fffaf0] px-3 py-2.5 text-xs leading-5 text-[#6f6347]">
+                <span className="font-bold text-[#87651d]">Status implementasi:</span> modul QRIS wisata masih tahap rollout/sandbox per desa. Jangan transfer manual di luar instruksi resmi SaDesa.
+              </p>
             </section>
           </aside>
         </motion.main>

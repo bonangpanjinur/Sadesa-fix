@@ -20,6 +20,33 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).not.toContain('create_merchant_withdrawal');
   });
 
+  it('loads bank labels dynamically while submitting canonical three-digit provider codes', () => {
+    expect(merchantWithdrawal).toContain("action: 'bank_list'");
+    expect(merchantWithdrawal).toContain('normalizeGdcBankOptions');
+    expect(merchantWithdrawal).toContain('banksLoading');
+    expect(merchantWithdrawal).toContain('banksError');
+    expect(merchantWithdrawal).toContain('value={bank.code}');
+    expect(merchantWithdrawal).toContain('bank.name');
+    expect(merchantWithdrawal).toContain('Pilihan bank diambil langsung dari GDC');
+    expect(merchantWithdrawal).not.toContain('GDC_BANKS');
+    expect(merchantWithdrawal).not.toContain("const BANKS = ['BCA'");
+  });
+
+  it('exposes the existing GDC inquiry action before admin processing', () => {
+    expect(adminWithdrawal).toContain("'gdc-payout'");
+    expect(adminWithdrawal).toContain("action: 'inquire'");
+    expect(adminWithdrawal).toContain('INQUIRY_CONFIRMED');
+  });
+
+  it('routes processing through GDC submit/reconcile and never manually marks PAID', () => {
+    expect(adminWithdrawal).toContain("invokeGdcPayout('submit'");
+    expect(adminWithdrawal).toContain("invokeGdcPayout('reconcile'");
+    expect(adminWithdrawal).toContain('Status PAID hanya ditetapkan oleh rekonsiliasi provider');
+    expect(adminWithdrawal).not.toContain("openActionDialog(withdrawal, 'PAID')");
+    expect(adminWithdrawal).not.toContain('Tandai dibayar');
+    expect(adminWithdrawal).not.toContain("type PayoutAction = 'APPROVE' | 'PROCESS' | 'PAID'");
+  });
+
   it('uses the payout status machine for admin processing', () => {
     expect(adminWithdrawal).toContain("supabase.from('payout_withdrawals')");
     expect(adminWithdrawal).toContain("supabase.rpc('process_payout_withdrawal'");

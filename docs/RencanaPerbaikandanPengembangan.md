@@ -5,62 +5,25 @@
 **Frontend:** Vite + React + TypeScript, deployment melalui Vercel  
 **Backend:** Supabase Auth, Database, RPC, dan Edge Functions  
 **Provider:** GDC/Neo QRIS MPM Dynamic  
-**Status dokumen:** Diperbarui setelah pull ke `5af54468` dan implementasi QRIS GDC lanjutan pada 2026-11-21; source dan validasi repository sudah selesai, tetapi deployment serta pengujian provider nyata belum dilakukan.
-
+**Status dokumen:** Pembaruan status implementasi lokal per 2026-11-30. Catatan historis di bawah dokumen ini tetap menjadi referensi, tetapi angka progres historisnya tidak dianggap sebagai status terkini.
 
 ---
 
-## Status implementasi aktual dan persentase
+## Status fase terkini — 2026-11-30
 
-Bagian ini adalah status terbaru terhadap repository pada commit `69d03525` (`fix: close remaining checkout and contract gaps`). Persentase dihitung dari **24 item pekerjaan yang dinilai satu per satu** di bawah ini: 12 item selesai dan 12 item belum selesai. Item yang sudah lulus pada level source/repository tidak dianggap sebagai deployment atau acceptance end-to-end.
+Pekerjaan sesi ini terbatas pada source, contract tests, dan mock/local validation. Tidak ada koneksi provider, transaksi GDC, akses atau penerapan database staging, deployment, migrasi database, UAT, atau go-live.
 
-### Ringkasan progres
+| Fase | Hasil yang dapat dibuktikan lokal | Gate yang masih terbuka |
+|---|---|---|
+| **3 — QRIS MPM per merchant** | Source memeriksa merchant order/payment/mapping, menggunakan signing helper bersama, query status untuk payment `PENDING`, memvalidasi identitas serta nominal/currency, dan melewatkan settlement melalui RPC canonical. Contract/mocked tests terfokus lulus. | Belum ada dua mapping merchant nyata yang diverifikasi atau generate/query/reconciliation provider di staging. Retry/idempotency dan expiry tetap perlu uji staging sesuai runbook. |
+| **4 — settlement, credit, dan payout** | Polling QRIS merekam audit teredaksi; setelah settlement menjalankan bridge credit server-side; bila bridge gagal, status `PAID` dapat mencoba ulang RPC idempotent. Handler payout memakai helper production yang sama dengan mock lifecycle untuk `SUBMITTED`, timeout, response ambigu, dan storage failure; semua skenario mock memastikan transfer hanya dicoba sekali. | Belum ada payout sandbox, inquiry rekening atau transaction-history recovery end-to-end. Timeout/hasil ambigu belum diverifikasi terhadap provider; jangan retry otomatis dan wajib masuk `NEEDS_REVIEW`. |
+| **5 — UAT dan operasional** | Belum dinyatakan selesai. Dokumen ini mempertahankan pemisahan gate source dari bukti eksternal. | UAT, sign-off, monitoring/alerting, latihan rollback, dan otorisasi go-live masih diperlukan. |
 
-| Status | Jumlah item | Persentase | Arti |
-|---|---:|---:|---|
-| **Sudah selesai** | 12 dari 24 | **50%** | Sudah diimplementasikan atau divalidasi di source/repository dan sudah di-push ke `main`. |
-| **Belum selesai** | 12 dari 24 | **50%** | Belum dilakukan, belum tersedia di environment, atau belum dibuktikan melalui provider nyata/end-to-end. |
-| **Total** | **24 item** | **100%** | Perhitungan transparan berdasarkan daftar di bawah. |
+Perbaikan polling menangani dua cacat source: status action atas payment `PENDING` sekarang benar-benar melakukan query provider (create ulang atas QR `PENDING` yang valid tetap idempotent), dan nilai provider dalam minor units dikonversi ke satuan rupiah desimal yang sama dengan RPC settlement. Audit polling hanya menyimpan field identitas/status yang diizinkan helper audit, bukan payload provider atau secret. Credit bridge mencari event finansial `SETTLED` dan memakai RPC idempotent server-side.
 
-### Sudah selesai — 12 item (50%)
+**Validasi lokal sesi ini:** 9 file test QRIS/payout terfokus lulus, **63/63**; termasuk timeout submit, respons ambigu, hasil confirmed, dan persistence exception yang semuanya memakai mock dan menegaskan maksimal satu pemanggilan transfer. TypeScript check dan lint terfokus juga lulus. Pada full repository run sebelum perubahan payout lifecycle terbaru, suite menghasilkan **1.303 pass, 47 fail, 27 skip, serta 1 unhandled error (315 file; 26 file test gagal)**. Jadi test fokus bukan tanda seluruh suite bersih. Production build, validasi urutan migration, dan validasi bootstrap sebelumnya lulus; validator migration tetap melaporkan duplicate numeric prefixes yang sudah ada. Tidak ada hasil ini yang menjadi bukti sandbox/provider.
 
-1. Checkout user login satu toko menampilkan QRIS Dinamis GDC hanya jika capability merchant aktif.
-2. Guest checkout dan cart multi-merchant tidak menampilkan atau menggunakan QRIS Dinamis.
-3. Checkout memakai authoritative checkout RPC; browser tidak menentukan nominal, MID, account number, atau reference provider.
-4. Capability QRIS memakai RPC boolean `merchant_has_active_gdc_qris` tanpa membocorkan MID/account number ke frontend.
-5. Edge Function memilih mapping memakai `orders.merchant_id`, menyimpan merchant yang sama pada payment record, dan menolak mismatch merchant/payment.
-6. Client QRIS memvalidasi status, nominal, currency, QR content, reference, dan paid timestamp dari response provider.
-7. Halaman konfirmasi memakai marker `QRIS_MPM_GDC`, merender QR dinamis, menyembunyikan upload bukti manual untuk provider dinamis, dan melakukan polling hingga `PAID` atau `FAILED`.
-8. Guest payment dinormalisasi menjadi `TRANSFER` secara eksplisit sehingga state payment online tidak dapat dipakai oleh guest.
-9. Migration hardening mapping merchant sudah dibuat, termasuk satu mapping aktif per merchant, validasi mapping, RPC capability, dan RLS payment service-role-only.
-10. Seluruh suite test sudah lulus: **852 test lulus, 20 skipped, 0 gagal**.
-11. Production build, validasi migration, dan validasi bootstrap sudah lulus.
-12. Lint lulus tanpa error; empat warning yang tersisa hanya berasal dari artifact lama `artifacts/mockup-sandbox` dan bukan source QRIS yang diperbaiki.
-
-### Belum selesai — 12 item (50%)
-
-1. Migration database belum diterapkan ke Supabase staging.
-2. Migration database belum diterapkan ke Supabase production.
-3. Edge Function `gdc-qris-mpm` belum di-deploy ke staging/production.
-4. Secret GDC belum diverifikasi atau dipasang pada environment Supabase Edge Function.
-5. Belum ada sandbox end-to-end dengan minimal dua toko dan dua mapping MID/account GDC yang berbeda.
-6. Belum ada bukti request nyata ke endpoint generate GDC pada environment staging.
-7. Belum ada bukti query status, kecocokan nominal provider, dan settlement nyata pada environment staging.
-8. Belum ada deployment preview/staging frontend ke Vercel dengan pemisahan secret sandbox-production.
-9. Webhook GDC belum dikonfirmasi signature-nya dan belum diaktifkan sebagai jalur settlement utama.
-10. Refund otomatis melalui GDC belum diimplementasikan.
-11. Guest QRIS Dinamis dan checkout multi-merchant satu QR belum diimplementasikan.
-12. Sinkronisasi atau scraping dashboard GDC belum diimplementasikan.
-
-### Catatan status
-
-Item “sudah selesai” di atas berarti source code dan pemeriksaan repository sudah dilakukan, bukan berarti fitur sudah aktif di production. Item “belum selesai” tetap menjadi pekerjaan lanjutan sebelum menyatakan integrasi siap production. Perubahan source dan dokumen sudah di-commit ke `bonangpanjinur/Sadesa-fix:main` setelah validasi sesi ini.
-
-Perbaikan rekonsiliasi terbaru menambahkan worker `gdc-qris-reconcile` yang mengambil maksimal 20 payment `PENDING`, melakukan query GDC, memvalidasi reference dan nominal, lalu memanggil settlement canonical. Expiry memakai grace period 15 menit dan dijadwalkan melalui `pg_cron` + `pg_net` menggunakan `CRON_SECRET` khusus dari Vault. Deployment function, migration, secret, dan uji provider nyata tetap belum dilakukan.
-
-### Keputusan keamanan saat ini
-
-Jangan mengisi MID, account number, private key, client secret, access token, atau signature di frontend, Vercel, GitHub, dokumen publik, maupun log. Sebelum production, admin harus mencocokkan nama merchant GDC dengan toko Sadesa yang dipilih dan mengaktifkan mapping melalui database/RPC yang sudah di-hardening.
+Persentase historis dan checklist status di bagian berikutnya belum dihitung ulang setelah temuan serta perubahan sesi ini. Jangan memakai angka historis sebagai klaim kesiapan.
 
 ---
 
@@ -614,18 +577,19 @@ GDC_CLIENT_SECRET
 GDC_PRIVATE_KEY_PEM
 GDC_PARTNER_ID
 GDC_CHANNEL_ID
-GDC_DEVICE_ID
 ```
 
-`GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` bersifat opsional pada implementasi `gdc-qris-mpm`; jika tidak diatur atau kosong, header terkait tidak dikirim. Empat credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib.
+`GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` bersifat opsional pada implementasi `gdc-qris-mpm`; jika tidak diatur atau kosong, header `CHANNEL-ID` / `X-DEVICE-ID` tidak dikirim (lihat runbook sandbox). Empat credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib.
 
 Vercel hanya membutuhkan variabel browser-safe:
 
 ```text
 VITE_SUPABASE_URL
 VITE_SUPABASE_PUBLISHABLE_KEY
-VITE_SUPABASE_PROJECT_ID
 ```
+
+`VITE_SUPABASE_PROJECT_ID` opsional dan diturunkan dari host URL HTTPS Supabase;
+jika override disediakan, nilainya harus cocok dengan project ref URL tersebut.
 
 Yang tidak boleh berada di Vercel frontend, GitHub, source code, atau log:
 

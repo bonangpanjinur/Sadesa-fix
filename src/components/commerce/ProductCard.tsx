@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import type { Product } from '@/types';
 import { useCart } from '@/contexts/CartContext';
 import { formatPrice, cn } from '@/lib/utils';
-import { WishlistButton } from '@/components/WishlistButton';
+import { WishlistButton } from '@/components/common/WishlistButton';
 import { useProductFlashSale, type ProductFlashSale } from '@/hooks/useFlashSales';
-import { FlashSaleBadge } from '@/components/FlashSaleTimer';
+import { FlashSaleBadge } from '@/components/common/FlashSaleTimer';
 import { OptimizedImage } from '@/components/ui/OptimizedImage';
 import { getProductUnavailableReason } from '@/lib/productAvailability';
 import { Button } from '@/components/ui/button';
@@ -48,7 +48,6 @@ export function ProductCard({ product, index = 0, showCategoryBadge = false, cat
   // We only show the "Closed" overlay if isAvailable is explicitly false.
   const isAvailable = product.isAvailable === true;
   const isMerchantOpen = product.isMerchantOpen !== false;
-  const hasQuota = product.hasQuota !== false;
 
   const handleAddToCart = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -67,7 +66,6 @@ export function ProductCard({ product, index = 0, showCategoryBadge = false, cat
   const unavailableReason = product.unavailableReason || getProductUnavailableReason({
     isActive: product.isActive,
     stock: product.stock,
-    hasQuota,
     isMerchantOpen,
   }) || 'Tidak Tersedia';
   const showOutOfStockIndicator = !isAvailable && (Number(product.stock) <= 0 || unavailableReason === 'Stok Habis');

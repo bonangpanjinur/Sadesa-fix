@@ -32,6 +32,8 @@ import type { Database } from '@/integrations/supabase/types';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
+import { APP_ROLES } from '@/lib/adminPageAccess';
+import { useUserRoles } from '@/hooks/useUserRoles';
 
 type AppRole = Database['public']['Enums']['app_role'];
 
@@ -43,16 +45,8 @@ interface UserWithRoles {
   roles: string[];
 }
 
-const AVAILABLE_ROLES: { id: AppRole; label: string; description: string }[] = [
-  { id: 'admin', label: 'Admin', description: 'Akses penuh ke semua fitur sistem' },
-  { id: 'verifikator', label: 'Verifikator', description: 'Kelola verifikasi pedagang dan komisi' },
-  { id: 'merchant', label: 'Pedagang', description: 'Kelola toko, produk, dan pesanan' },
-  { id: 'courier', label: 'Ojek', description: 'Kelola layanan ojek dan pengiriman barang' },
-  { id: 'admin_desa', label: 'Admin Desa', description: 'Kelola data wisata dan potensi desa' },
-  { id: 'buyer', label: 'Pembeli', description: 'Akses standar untuk berbelanja' },
-];
-
 export default function AdminRolesPage() {
+  const { roles: actorRoles } = useUserRoles();
   const [users, setUsers] = useState<UserWithRoles[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -117,28 +111,11 @@ export default function AdminRolesPage() {
 
     setSaving(true);
     try {
-      // Use a cleaner approach for updating roles
-      // 1. Delete existing roles
-      const { error: deleteError } = await supabase
-        .from('user_roles')
-        .delete()
-        .eq('user_id', editingUser.id);
-
-      if (deleteError) throw deleteError;
-
-      // 2. Insert new roles if any
-      if (selectedRoles.length > 0) {
-        const { error: insertError } = await supabase
-          .from('user_roles')
-          .insert(
-            selectedRoles.map((role) => ({
-              user_id: editingUser.id,
-              role: role as AppRole,
-            }))
-          );
-
-        if (insertError) throw insertError;
-      }
+      const { error } = await supabase.rpc('admin_replace_user_roles', {
+        p_target_user_id: editingUser.id,
+        p_roles: selectedRoles as AppRole[],
+      });
+      if (error) throw error;
 
       toast.success(`Role untuk ${editingUser.full_name} berhasil diperbarui`);
       setEditingUser(null);
@@ -172,6 +149,7 @@ export default function AdminRolesPage() {
   const getRoleBadgeVariant = (role: string): RoleBadgeVariant => {
     switch (role) {
       case 'admin':
+      case 'super_admin':
         return 'destructive';
       case 'verifikator':
         return 'default';
@@ -181,6 +159,8 @@ export default function AdminRolesPage() {
         return 'outline';
       case 'admin_desa':
         return 'default';
+      case 'service_provider':
+        return 'secondary';
       default:
         return 'secondary';
     }
@@ -190,8 +170,8 @@ export default function AdminRolesPage() {
     <AdminLayout title="Manajemen Role" subtitle="Kelola hak akses dan peran pengguna sistem">
       <div className="space-y-6">
         {/* Role Statistics Summary */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
-          {AVAILABLE_ROLES.map((role) => {
+        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-4">
+          {APP_ROLES.map((role) => {
             const count = users.filter((u) => u.roles.includes(role.id)).length;
             const isActive = filterRole === role.id;
             return (
@@ -238,7 +218,7 @@ export default function AdminRolesPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Semua Role</SelectItem>
-                    {AVAILABLE_ROLES.map((role) => (
+                    {APP_ROLES.map((role) => (
                       <SelectItem key={role.id} value={role.id}>
                         {role.label}
                       </SelectItem>
@@ -288,7 +268,7 @@ export default function AdminRolesPage() {
                               ) : (
                                 user.roles.map((role) => (
                                   <Badge key={role} variant={getRoleBadgeVariant(role)} className="text-[10px] px-1.5 py-0">
-                                    {AVAILABLE_ROLES.find((r) => r.id === role)?.label || role}
+                                  {APP_ROLES.find((r) => r.id === role)?.label || role}
                                   </Badge>
                                 ))
                               )}
@@ -345,20 +325,22 @@ export default function AdminRolesPage() {
             </DialogHeader>
             
             <div className="grid gap-3 py-4">
-              {AVAILABLE_ROLES.map((role) => {
+              {APP_ROLES.map((role) => {
                 const isSelected = selectedRoles.includes(role.id);
+                const isLockedSuperAdminGrant = role.id === 'super_admin' && !actorRoles.includes('super_admin');
                 return (
                   <div
                     key={role.id}
                     className={`flex items-start gap-3 p-3 border rounded-lg transition-colors cursor-pointer hover:bg-muted/50 ${
                       isSelected ? 'border-primary bg-primary/5' : 'bg-card'
                     }`}
-                    onClick={() => toggleRole(role.id)}
+                    onClick={() => { if (!isLockedSuperAdminGrant) toggleRole(role.id); }}
                   >
                     <div className="pt-0.5">
                       <Checkbox
                         checked={isSelected}
-                        onCheckedChange={() => toggleRole(role.id)}
+                        disabled={isLockedSuperAdminGrant}
+                        onCheckedChange={() => { if (!isLockedSuperAdminGrant) toggleRole(role.id); }}
                         className="data-[state=checked]:bg-primary"
                       />
                     </div>
@@ -378,11 +360,11 @@ export default function AdminRolesPage() {
               })}
             </div>
 
-            {selectedRoles.includes('admin') && (
+            {(selectedRoles.includes('admin') || selectedRoles.includes('super_admin')) && (
               <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-3 mb-2">
                 <AlertTriangle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
                 <div className="text-xs text-destructive-foreground">
-                  <strong>Peringatan:</strong> Memberikan peran Admin akan memberikan akses penuh ke seluruh sistem, termasuk pengaturan keamanan dan data sensitif.
+                  <strong>Peringatan:</strong> Peran Admin dan Super Admin memberikan akses dashboard luas, termasuk pengaturan keamanan dan data sensitif. Hanya Super Admin yang dapat memberikan atau mencabut peran Super Admin.
                 </div>
               </div>
             )}

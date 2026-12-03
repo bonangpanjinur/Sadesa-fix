@@ -65,7 +65,7 @@ Tambahkan skenario ini ke uji staging: bayar QR setelah deadline + masa tenggang
 
 ## 2. Konfigurasi gateway dan deploy function
 
-`supabase/config.toml` menetapkan satu blok `functions.gdc-qris-mpm` dengan `verify_jwt = true`. Endpoint ini hanya untuk user login dan handler tetap memvalidasi token dengan `auth.getUser()` serta memanggil RPC `is_admin()` untuk preview admin. **Jangan** mengatasi error dengan menonaktifkan verifikasi JWT.
+`supabase/config.toml` menetapkan `functions.gdc-qris-mpm` dengan `verify_jwt = false` agar handler dapat menerima user login maupun guest checkout. Handler memvalidasi sendiri access token user melalui `auth.getUser()` dan memvalidasi token akses guest; preview admin juga memeriksa RPC `is_admin()`. Jangan mengubah pengamanan ini tanpa meninjau ulang kontrak autentikasi kedua alur.
 
 Di mesin tepercaya yang sudah login Supabase CLI, set ref yang telah diverifikasi:
 
@@ -98,7 +98,17 @@ GDC_PARTNER_ID=<partner-id-UUID-sandbox>
 GDC_API_BASE_URL=https://neo-sandbox-api.gdc.co.id/snap
 ```
 
-`GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. `GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` juga opsional: jika tidak disetel atau nilainya kosong, source tidak mengirim header `CHANNEL-ID` dan `X-DEVICE-ID`. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
+`GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
+
+### Header opsional dan mapping merchant (audit dokumentasi GDC, 2026-12-03)
+
+Pada tabel header QRIS MPM Generate, GDC menandai `Authorization`, `X-TIMESTAMP`, `X-PARTNER-ID`, `X-EXTERNAL-ID`, dan `X-Signature` sebagai wajib. `CHANNEL-ID` serta `X-DEVICE-ID` tidak ditandai wajib. Karena itu, handler QRIS MPM menghilangkan kedua header itu pada Generate dan Query, termasuk preview admin. Tidak ada nilai fallback/placeholder `95223`, dan secret `GDC_CHANNEL_ID`/`GDC_DEVICE_ID` tidak diperlukan oleh flow MPM. Adapter mempertahankan opsi untuk endpoint GDC lain agar perubahan ini tidak mengubah request payout atau wisata.
+
+Ada bukti yang bertentangan dan belum terselesaikan: log staging tertanggal 2026-12-02 mencatat Generate tanpa `CHANNEL-ID` ditolak dengan `4004702 / Invalid Mandatory Field Channel-Id`. Kode/pesan itu tidak ditemukan pada tabel respons SNAP publik yang ditinjau, sehingga tabel dokumentasi dan perilaku sandbox partner belum cocok. Implementasi tetap tidak mengirim header sesuai kontrak dokumentasi dan kebutuhan saat ini; sebelum UAT provider atau production, ulangi uji sandbox secara terkontrol dan minta GDC mengonfirmasi secara tertulis apakah partner ini memerlukan `CHANNEL-ID` dan nilai resmi yang harus dipakai. Jangan menyimpulkan nilai dari placeholder atau mengubah request production tanpa persetujuan dan perubahan teruji.
+
+Untuk Generate, request body mengikuti contoh GDC: `partnerReferenceNo`, `amount`, `merchantId`, dan `additionalInfo.accountNumber`. Aplikasi mengambil `merchantId` dari `qris_applications.gdc_merchant_id` serta `accountNumber` dari `qris_applications.gdc_account_number` milik merchant pada order. `nmid` disimpan sebagai identifier QRIS terpisah dan tidak dikirim sebagai `merchantId`; rekening bank untuk payout juga bukan `accountNumber` GDC. Body tidak mengirim `terminalId`, `validityPeriod`, atau `feeAmount` karena tidak tercantum dalam request schema.
+
+Contoh status Callback menyebut `00` sukses dan `06` gagal. Source mempertahankan validasi status dan rekonsiliasi yang sudah ada. Bila environment provider secara aktual menolak request karena header yang dokumentasi tandai opsional, catat kode respons tanpa secret dan minta konfirmasi nilai/kontrak resmi GDC; jangan mengaktifkan nilai tebakan atau menambahkan header global tanpa perubahan teruji.
 
 Kirim env-file ke project staging yang sama:
 
@@ -120,7 +130,8 @@ Gunakan browser DevTools → Network saat menekan tombol uji, lalu buka `POST ..
 - **401, body menyebut sesi tidak valid/kedaluwarsa:** token pengguna ditolak oleh Supabase Auth. Refresh halaman atau logout/login ulang. Jangan mengganti token dengan publishable/anon key.
 - **500, body menyebut runtime Supabase belum lengkap:** deployment/runtime function tidak memiliki salah satu konfigurasi Supabase yang dibutuhkan. Periksa project URL dan runtime variables melalui Dashboard/log dengan admin Supabase.
 - **403, akses admin diperlukan:** sesi valid, tetapi user tersebut tidak lolos RPC `is_admin()` pada database project itu.
-- **409, mapping belum tersimpan atau host bukan sandbox:** simpan mapping MID/account number yang benar pada record pengajuan dan pastikan host sandbox tetap aktif.
+- **404, preview belum diaktifkan atau host bukan sandbox:** set `GDC_ADMIN_PREVIEW_ENABLED=true` hanya pada project staging dan pastikan `GDC_API_BASE_URL` menunjuk ke host sandbox. Function tetap menolak preview jika host bukan sandbox, sekalipun flag diaktifkan.
+- **409, mapping belum tersimpan:** simpan mapping MID/account number yang benar pada record pengajuan berstatus menunggu aktivasi.
 - **502 / pesan konfigurasi GDC:** baru pada tahap ini periksa nama dan kelengkapan GDC secrets, status credential sandbox, format PKCS#8 PEM, dan log provider yang hanya mencatat status/kode respons tanpa secret.
 - **Gateway error seperti “Invalid JWT” tanpa body JSON dari handler:** gateway menolak token sebelum function berjalan. Periksa sesi browser, project URL, dan `verify_jwt`; jangan mematikan pemeriksaan JWT.
 
@@ -158,3 +169,12 @@ order by o.id;
 ```
 
 Kriteria lulus: query menghasilkan dua record; pada masing-masing record `order_merchant_id = payment_merchant_id`, `order_total = payment_amount`, dan `currency = 'IDR'`. MID/account yang terlihat di portal GDC harus cocok dengan toko yang diharapkan. Hasil uji source/repository atau unit test tidak menggantikan langkah provider sandbox ini. Tahap ini **belum dijalankan** sampai bukti staging dan pencocokan dashboard tersedia.
+
+
+## 6. Webhook callback — status implementasi dan syarat aktivasi
+
+[Dokumentasi callback QRIS resmi GDC](https://neo-docs.gdc.co.id/documentation#terminologies) mencantumkan header `Authorization`, `X-TIMESTAMP`, `X-PARTNER-ID`, `X-EXTERNAL-ID`, dan `X-Signature` berformat Base64. Payload callback mewajibkan `originalPartnerReferenceNo`, `originalReferenceNo`, `latestTransactionStatus` (`00` sukses atau `06` gagal), `transactionStatusDesc`, `paidAmount`, `feeAmount`, serta `additionalInfo.paymentDate`, `paymentMethod`, dan `transactionType`. Respons sukses yang dicontohkan adalah `2000000`. Dokumentasi itu **tidak** menjelaskan algoritme signature callback, tepatnya byte/string yang harus ditandatangani, toleransi timestamp, atau mekanisme replay protection.
+
+Parser repository sekarang fail-closed terhadap seluruh field payload wajib tersebut. Handler masih mengikuti kontrak implementasi sementara: HMAC-SHA256 atas raw request body, Base64 pada `X-Signature`, kunci dari `GDC_WEBHOOK_SECRET`, dan kecocokan identitas partner dengan `GDC_PARTNER_ID`. Handler mewajibkan format `Authorization: Bearer ...`, tetapi belum memvalidasi autentisitas token Bearer; asumsi HMAC belum boleh dianggap sebagai kontrak provider sampai dikonfirmasi tertulis oleh GDC. Handler juga mencocokkan `X-EXTERNAL-ID`, `originalPartnerReferenceNo`, `originalReferenceNo`, mata uang `IDR`, serta nominal minor-unit secara tepat dengan ledger pembayaran. Status `00` diproses melalui `settle_gdc_qris_mpm_payment`, lalu jembatan kredit merchant yang idempoten; status `06` hanya mengubah pembayaran berstatus `PENDING` menjadi `FAILED`. Yang disimpan hanya digest body SHA-256 dan kaitan status/pembayaran minimal; raw callback tidak disimpan atau dicatat ke log.
+
+**Jangan aktifkan atau deploy handler ini dahulu.** `GDC_WEBHOOK_ENABLED` harus tetap tidak disetel/false, dan `GDC_WEBHOOK_SECRET` jangan dibuat sebelum GDC mengonfirmasi algoritme signature, canonical input, timestamp/replay protection, serta penanganan `Authorization` callback. Saat rollout terpisah telah disetujui, handler juga memerlukan `X-TIMESTAMP` validation, `GDC_PARTNER_ID`, konfigurasi runtime URL/service-role Supabase, serta migration `199`–`201` yang sudah ditinjau dan diterapkan pada environment yang tepat. Pekerjaan repository-only ini tidak mengubah konfigurasi function, `verify_jwt`, secret, database, ataupun deployment. Worker rekonsiliasi QRIS tetap menjadi fallback.

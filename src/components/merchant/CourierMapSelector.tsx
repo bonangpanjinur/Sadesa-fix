@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { supabase } from '@/integrations/supabase/client';
 import { getRoadRoute } from '@/lib/routeCalculation';
+import { isCourierPresenceFresh } from '@/lib/courierPresence';
 
 import markerShadow from 'leaflet/dist/images/marker-shadow.png';
 
@@ -140,7 +141,8 @@ export function CourierMapSelector({
     const channel = supabase.channel('courier-map-selector');
     channel
       .on('broadcast', { event: 'location-update' }, (payload) => {
-        const data = payload.payload as { id: string; lat: number; lng: number };
+        const data = payload.payload as { id: string; lat: number; lng: number; timestamp?: string };
+        if (data.timestamp && !isCourierPresenceFresh(data.timestamp)) return;
         setRealtimeCouriers(prev =>
           prev.map(c => c.id === data.id ? { ...c, lat: data.lat, lng: data.lng } : c)
         );
@@ -149,11 +151,23 @@ export function CourierMapSelector({
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'couriers' },
         (payload) => {
-          const updated = payload.new as { id: string; current_lat: number | null; current_lng: number | null };
-          if (updated.current_lat && updated.current_lng) {
+          const updated = payload.new as {
+            id: string;
+            current_lat: number | null;
+            current_lng: number | null;
+            last_location_update: string | null;
+            is_available: boolean;
+            status: string;
+          };
+          const isOnline = updated.is_available
+            && updated.status === 'ACTIVE'
+            && isCourierPresenceFresh(updated.last_location_update);
+          if (isOnline && updated.current_lat != null && updated.current_lng != null) {
             setRealtimeCouriers(prev =>
               prev.map(c => c.id === updated.id ? { ...c, lat: updated.current_lat, lng: updated.current_lng } : c)
             );
+          } else {
+            setRealtimeCouriers(prev => prev.filter(c => c.id !== updated.id));
           }
         }
       )

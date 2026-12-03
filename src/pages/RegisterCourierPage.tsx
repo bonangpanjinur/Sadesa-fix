@@ -13,7 +13,7 @@ import { removeCourierDocuments } from '@/lib/courierDocuments';
 import { validateUploadFile } from '@/lib/fileValidation';
 import { toast } from 'sonner';
 import { useAuth } from '@/contexts/AuthContext';
-import { AddressSelector, AddressData, createEmptyAddressData } from '@/components/AddressSelector';
+import { AddressSelector, AddressData, createEmptyAddressData } from '@/components/common/AddressSelector';
 import { restoreSignupAddress, toRegistrationAddressPrefill } from '@/lib/signupAddressMetadata';
 
 const courierSchema = z.object({

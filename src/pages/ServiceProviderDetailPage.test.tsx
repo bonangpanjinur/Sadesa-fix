@@ -34,15 +34,31 @@ const skillResponse = {
   }],
   error: null,
 };
+const offering = {
+  id: 'offering-1',
+  title: 'Perbaikan atap',
+  description: 'Perbaikan atap rumah dan pemeriksaan kebocoran.',
+  pricing_unit: 'PER_PROJECT',
+  min_price: 250000,
+  minimum_quantity: 1,
+  service_area: 'Desa Makmur',
+  service_subcategories: {
+    name: 'Perbaikan rumah',
+    is_active: true,
+    service_categories: { name: 'Jasa Pertukangan', slug: 'pertukangan', is_active: true },
+  },
+};
 
 type QueryResponse = { data: unknown; error: unknown };
 
 function mockDirectoryQueries(
   profileResponses: QueryResponse[],
   skillResponses: QueryResponse[] = [skillResponse],
+  offeringResponses: QueryResponse[] = [{ data: [], error: null }],
 ) {
   const profileQueue = [...profileResponses];
   const skillQueue = [...skillResponses];
+  const offeringQueue = [...offeringResponses];
   const nextResponse = (queue: QueryResponse[], fallback: QueryResponse) => queue.shift() ?? fallback;
 
   mocks.from.mockImplementation((table: string) => {
@@ -59,6 +75,19 @@ function mockDirectoryQueries(
       return {
         select: vi.fn(() => ({
           eq: vi.fn(async () => nextResponse(skillQueue, skillResponses[skillResponses.length - 1] ?? fallbackError)),
+        })),
+      };
+    }
+    if (table === 'service_offerings') {
+      return {
+        select: vi.fn(() => ({
+          eq: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                order: vi.fn(async () => nextResponse(offeringQueue, offeringResponses[offeringResponses.length - 1] ?? fallbackError)),
+              })),
+            })),
+          })),
         })),
       };
     }
@@ -100,6 +129,17 @@ describe('service provider profile detail', () => {
       if (table === 'service_skills') {
         return { select: vi.fn(() => ({ eq: vi.fn(async () => skillResponse) })) };
       }
+      if (table === 'service_offerings') {
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              eq: vi.fn(() => ({
+                eq: vi.fn(() => ({ order: vi.fn(async () => ({ data: [], error: null })) })),
+              })),
+            })),
+          })),
+        };
+      }
       throw new Error(`Unexpected table query: ${table}`);
     });
 
@@ -112,16 +152,72 @@ describe('service provider profile detail', () => {
     expect(requestedColumns.join(',')).not.toContain('is_verified');
   });
 
+  it('shows a use-service CTA and links the provider offering to its detail request flow', async () => {
+    mockDirectoryQueries([providerResponse], [skillResponse], [{ data: [offering], error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByRole('link', { name: 'Pakai jasa' })).toHaveAttribute('href', '/services/offering-1');
+    expect(await screen.findByRole('heading', { name: 'Jasa yang tersedia untuk dipesan' })).toBeInTheDocument();
+    expect(screen.getByText('Perbaikan atap')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Lihat detail & pakai jasa' })).toHaveAttribute('href', '/services/offering-1');
+  });
+
+  it('does not offer a rental listing while rental checkout is unavailable', async () => {
+    const rentalOffering = {
+      ...offering,
+      id: 'rental-offering',
+      service_subcategories: {
+        ...offering.service_subcategories,
+        service_categories: { name: 'Penyewaan', slug: 'sewa', is_active: true },
+      },
+    };
+    mockDirectoryQueries([providerResponse], [skillResponse], [{ data: [rentalOffering], error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByText('Provider ini belum memiliki layanan aktif dan terverifikasi yang dapat dipesan. Gunakan katalog untuk memilih layanan yang tersedia.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Pakai jasa' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Lihat detail & pakai jasa' })).not.toBeInTheDocument();
+  });
+
+  it('explains how to continue when a provider has skills but no bookable listing', async () => {
+    mockDirectoryQueries([{ data: { ...provider, bio: null }, error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByText('Belum ada jasa yang bisa dipesan dari profil ini')).toBeInTheDocument();
+    expect(screen.getAllByText('Belum tersedia', { selector: 'p' })).toHaveLength(2);
+    expect(screen.getByRole('link', { name: 'Lihat jasa yang bisa dipesan' })).toHaveAttribute('href', '/services');
+    expect(screen.getByText('Belum ada jasa untuk dipesan')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Jasa yang tersedia untuk dipesan' })).toBeInTheDocument();
+    expect(screen.getByText('Keahlian provider — belum dapat dipesan')).toBeInTheDocument();
+    expect(screen.getByText('Keahlian ini adalah informasi profil, bukan layanan aktif. Anda belum dapat mengajukan pesanan dari halaman ini.')).toBeInTheDocument();
+    expect(screen.getByText('Provider belum menambahkan deskripsi layanan.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Lihat request saya' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Siap menerima request')).not.toBeInTheDocument();
+  });
+
   it('renders an approved active provider without claiming it is verified', async () => {
     const activeButUnverified = { ...provider, verification_status: 'PENDING' };
-    mockDirectoryQueries([{ data: activeButUnverified, error: null }]);
+    mockDirectoryQueries([{ data: activeButUnverified, error: null }], [skillResponse], [{ data: [offering], error: null }]);
 
     renderProviderPage();
 
     expect(await screen.findByRole('heading', { name: 'Tukang Budi' })).toBeInTheDocument();
+    expect(await screen.findByText('Perbaikan atap')).toBeInTheDocument();
     expect(screen.getByText('Aktif')).toBeInTheDocument();
     expect(screen.queryByText('Terverifikasi')).not.toBeInTheDocument();
     expect(screen.queryByText('Provider tidak ditemukan')).not.toBeInTheDocument();
+  });
+
+  it('shows the approved aggregate rating and count supplied by the public directory', async () => {
+    mockDirectoryQueries([{ data: { ...provider, rating: 4.5, review_count: 2 }, error: null }]);
+
+    renderProviderPage();
+
+    expect(await screen.findByText('4.5')).toBeInTheDocument();
+    expect(screen.getByText('2 ulasan disetujui · dari transaksi selesai')).toBeInTheDocument();
   });
 
   it('shows not-found only when the public directory has no matching provider', async () => {

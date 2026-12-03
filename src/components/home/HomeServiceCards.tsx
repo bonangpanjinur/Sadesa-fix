@@ -79,12 +79,18 @@ export function HomeServiceCards() {
 
   return (
     <section className="mx-4" aria-labelledby="homepage-services-title" data-feature-tour="buyer-discover">
-      <div className="mb-2 flex items-end justify-between px-1">
+      <div className="mb-2 flex items-end justify-between gap-3 px-1">
         <div>
           <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-emerald-700">Jelajah lokal</p>
           <h2 id="homepage-services-title" className="font-heading text-base font-extrabold tracking-[-0.02em] text-foreground">Temukan yang dekat</h2>
         </div>
-        <span className="text-[10px] text-muted-foreground">Pilihan untuk Anda</span>
+        <Link
+          to="/products"
+          className="inline-flex min-h-8 shrink-0 items-center gap-0.5 rounded-full px-2 text-[10px] font-bold text-emerald-800 transition hover:bg-emerald-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40"
+        >
+          Lihat semua
+          <span aria-hidden="true">→</span>
+        </Link>
       </div>
       <div className="grid grid-cols-5 overflow-hidden rounded-[1.55rem] border border-[#dfece1] bg-white shadow-[0_18px_40px_-26px_rgba(1,87,48,0.44)]">
         {HOMEPAGE_SERVICE_CARDS.map((card) => {

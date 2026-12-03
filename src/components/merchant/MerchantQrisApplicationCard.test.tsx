@@ -5,6 +5,8 @@ import { MerchantQrisApplicationCard } from './MerchantQrisApplicationCard';
 
 const mocks = vi.hoisted(() => ({
   maybeSingle: vi.fn(),
+  insert: vi.fn(),
+  single: vi.fn(),
   upload: vi.fn(),
   remove: vi.fn(),
   toastError: vi.fn(),
@@ -21,6 +23,7 @@ vi.mock('@/integrations/supabase/client', () => ({
           })),
         })),
       })),
+      insert: mocks.insert,
     })),
     storage: { from: vi.fn(() => ({ upload: mocks.upload, remove: mocks.remove })) },
   },
@@ -31,9 +34,6 @@ vi.mock('sonner', () => ({ toast: { error: mocks.toastError, success: mocks.toas
 const merchantProps = {
   merchantId: 'merchant-1',
   merchantName: 'Toko Uji',
-  bankName: 'BCA',
-  accountNumber: '1234567890',
-  accountName: 'Pemilik Toko',
 };
 
 function renderCard() {
@@ -46,6 +46,16 @@ describe('Merchant dynamic QRIS document upload', () => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, value: vi.fn((file: File) => `blob:${file.name}`) });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, value: vi.fn() });
     mocks.maybeSingle.mockResolvedValue({ data: null, error: null });
+    mocks.insert.mockImplementation(() => ({ select: vi.fn(() => ({ single: mocks.single })) }));
+    mocks.single.mockResolvedValue({
+      data: {
+        id: 'application-1', application_number: 'QR-001', status: 'SUBMITTED',
+        business_criteria_code: 'UMI', business_age_code: '1_TO_3_YEARS',
+        qris_merchant_name_short: 'Toko Uji', qris_merchant_name: 'Toko Uji',
+        documents: {}, decision_note: null, submitted_at: '2026-01-01T00:00:00.000Z', revision_number: 1,
+      },
+      error: null,
+    });
     mocks.upload.mockResolvedValue({ error: null });
     mocks.remove.mockResolvedValue({ error: null });
   });
@@ -77,6 +87,44 @@ describe('Merchant dynamic QRIS document upload', () => {
     expect(input.value).toBe('');
     expect(screen.getByRole('heading', { name: 'Pengajuan QRIS Dinamis GDC' })).toBeInTheDocument();
     expect(mocks.upload).not.toHaveBeenCalled();
+  });
+
+  it('submits a valid QRIS application when no payout bank account has been entered or verified', async () => {
+    renderCard();
+    await screen.findByLabelText('Foto KTP Pemilik');
+
+    fireEvent.change(screen.getByLabelText('Kriteria Bisnis'), { target: { value: 'UMI' } });
+    fireEvent.change(screen.getByLabelText('Lama Usaha'), { target: { value: '1_TO_3_YEARS' } });
+    fireEvent.change(screen.getByPlaceholderText('Nama toko yang ditampilkan pada QRIS'), { target: { value: 'Toko Uji' } });
+    for (const [index, label] of ['Foto KTP Pemilik', 'Foto Selfie Pemilik', 'Foto Lokasi Usaha', 'Foto Produk'].entries()) {
+      fireEvent.change(screen.getByLabelText(label), { target: { files: [new File([`photo-${index}`], `document-${index}.jpg`, { type: 'image/jpeg' })] } });
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim Pengajuan QRIS Dinamis' }));
+
+    await waitFor(() => expect(mocks.insert).toHaveBeenCalledTimes(1));
+    expect(mocks.upload).toHaveBeenCalledTimes(4);
+    const payload = mocks.insert.mock.calls[0][0] as Record<string, unknown>;
+    expect(payload.merchant_id).toBe('merchant-1');
+    expect(payload.status).toBe('SUBMITTED');
+    expect(payload).not.toHaveProperty('default_bank_name');
+    expect(payload).not.toHaveProperty('default_account_number');
+    expect(payload).not.toHaveProperty('default_account_name');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Pengajuan QRIS Dinamis GDC berhasil dikirim. Admin akan memverifikasi data Anda.');
+  });
+
+  it('still requires the QRIS application details and all required documents', async () => {
+    renderCard();
+    await screen.findByLabelText('Foto KTP Pemilik');
+    fireEvent.change(screen.getByLabelText('Kriteria Bisnis'), { target: { value: 'UMI' } });
+    fireEvent.change(screen.getByLabelText('Lama Usaha'), { target: { value: '1_TO_3_YEARS' } });
+    fireEvent.change(screen.getByPlaceholderText('Nama toko yang ditampilkan pada QRIS'), { target: { value: 'Toko Uji' } });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Kirim Pengajuan QRIS Dinamis' }));
+
+    expect(mocks.toastError).toHaveBeenCalledWith('Lengkapi dokumen: Foto KTP Pemilik, Foto Selfie Pemilik, Foto Lokasi Usaha, Foto Produk.');
+    expect(mocks.upload).not.toHaveBeenCalled();
+    expect(mocks.insert).not.toHaveBeenCalled();
   });
 
   it('does not offer a new application when loading existing status fails, and allows retry', async () => {

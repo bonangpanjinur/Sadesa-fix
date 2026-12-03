@@ -36,10 +36,11 @@ describe('frontend role recovery', () => {
     expect(getRedirectPathForRoles(['courier', 'buyer'])).toBe('/courier');
   });
 
-  it('routes super admins to order management without granting other admin routes', () => {
-    expect(getRedirectPathForRoles(['super_admin', 'buyer'])).toBe('/admin/orders');
+  it('routes super admins to the admin dashboard and grants all admin routes', () => {
+    expect(getRedirectPathForRoles(['super_admin', 'buyer'])).toBe('/admin');
+    expect(canAccessPath(['super_admin'], '/admin')).toBe(true);
     expect(canAccessPath(['super_admin'], '/admin/orders')).toBe(true);
-    expect(canAccessPath(['super_admin'], '/admin/users')).toBe(false);
+    expect(canAccessPath(['super_admin'], '/admin/users')).toBe(true);
     expect(canAccessPath(['merchant'], '/admin/orders')).toBe(false);
     expect(canAccessPath(['buyer'], '/admin/orders')).toBe(false);
   });

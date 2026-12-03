@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { PhoneInput } from '@/components/ui/PhoneInput';
-import { AddressSelector, createEmptyAddressData, formatFullAddress, type AddressData } from '@/components/AddressSelector';
+import { AddressSelector, createEmptyAddressData, formatFullAddress, type AddressData } from '@/components/common/AddressSelector';
 import type { SavedAddress, SavedAddressInput } from '@/hooks/useSavedAddresses';
 
 interface AddressFormDialogProps {

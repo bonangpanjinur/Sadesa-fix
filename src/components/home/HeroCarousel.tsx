@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, type KeyboardEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, ChevronLeft } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Pause, Play } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { getOptimizedImageSrcSet, optimizeSupabaseImage } from '@/components/ui/OptimizedImage';
@@ -59,6 +59,16 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000, ariaLabel = 'Pro
     setDirection(index > currentIndex ? 1 : -1);
     setCurrentIndex(index);
   };
+  const handleKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (slideCount <= 1) return;
+    if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      nextSlide();
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      prevSlide();
+    }
+  };
 
   // Auto-play
   useEffect(() => {
@@ -111,6 +121,8 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000, ariaLabel = 'Pro
       role="region"
       aria-roledescription="carousel"
       aria-label={ariaLabel}
+      tabIndex={0}
+      onKeyDown={handleKeyDown}
       className={cn('group relative mx-4 overflow-hidden rounded-[1.25rem] border border-[#015730]/15 bg-[#015730] shadow-[0_14px_28px_-18px_rgba(1,87,48,0.65)] sm:mx-5', className)}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
@@ -133,6 +145,10 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000, ariaLabel = 'Pro
             x: { type: 'spring', stiffness: 300, damping: 30 },
             opacity: { duration: 0.2 },
           }}
+          role="group"
+          aria-roledescription="slide"
+          aria-label={`Slide ${currentIndex + 1} dari ${slideCount}${currentSlide.title ? `: ${currentSlide.title}` : ''}`}
+          aria-live={isPaused ? 'polite' : 'off'}
           className="relative"
         >
           <div className="relative aspect-[2.6/1] w-full overflow-hidden bg-[#015730] sm:aspect-[3/1]">
@@ -172,6 +188,7 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000, ariaLabel = 'Pro
                     onClick={() => goToSlide(index)}
                     className={cn('h-1.5 w-1.5 rounded-full transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#44a31b]', index === currentIndex ? 'w-4 bg-[#44a31b]' : 'bg-slate-400/60 hover:bg-slate-500')}
                     aria-label={`Buka slide ${index + 1}`}
+                    aria-current={index === currentIndex ? 'true' : undefined}
                   />
                 ))}
               </div>
@@ -203,6 +220,15 @@ export function HeroCarousel({ slides, autoPlayInterval = 5000, ariaLabel = 'Pro
           >
             <ChevronRight className="h-5 w-5" />
           </Button>
+          <button
+            type="button"
+            onClick={() => setIsPaused((paused) => !paused)}
+            aria-label={isPaused ? 'Putar otomatisasi promo' : 'Jeda otomatisasi promo'}
+            aria-pressed={isPaused}
+            className="absolute right-1/2 top-3 z-10 flex h-8 w-8 translate-x-1/2 items-center justify-center rounded-full border border-white/70 bg-black/35 text-white backdrop-blur-md transition hover:bg-black/55 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          >
+            {isPaused ? <Play className="h-3.5 w-3.5" fill="currentColor" /> : <Pause className="h-3.5 w-3.5" fill="currentColor" />}
+          </button>
         </>
       )}
 

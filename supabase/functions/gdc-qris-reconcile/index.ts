@@ -1,10 +1,12 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
+import { reconcileMarketplacePayment } from "../_shared/gdcMarketplaceSettlement.ts";
 
 const QUERY_PATH = "/v1.0/qr/qr-mpm-query";
 type Payment = {
-  id: string; order_id: string; partner_reference_no: string; external_id: string;
+  id: string; order_id: string; partner_reference_no: string; external_id: string; provider_external_id: string;
   reference_no: string | null; amount: number; status: string;
 };
 type ServicePayment = {
@@ -41,9 +43,16 @@ function amount(value: unknown): number | null {
 const LATE_PAYMENT_WINDOW_HOURS = 24;
 const PAID_AFTER_EXPIRY_FLAG = "PAID_AFTER_EXPIRY_NEEDS_REVIEW";
 const RECONCILIATION_MISMATCH_FLAG = "GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW";
-const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, reference_no, amount, status";
+const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, provider_external_id, reference_no, amount, status";
 
 type Outcome = "settled" | "failed" | "flagged" | "pending";
+function safeErrorCategory(error: unknown): string {
+  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code?: unknown }).code || "") : "";
+  if (code === "23P01" || (error instanceof Error && /amount mismatch|reference mismatch/.test(error.message))) return "AMOUNT_OR_IDENTITY_MISMATCH";
+  if (code === "22023") return "SETTLEMENT_REJECTED";
+  if (code === "40001") return "CONCURRENCY_RETRY";
+  return "PROVIDER_OR_DATABASE_ERROR";
+}
 
 async function ensureMerchantCredit(
   admin: ReturnType<typeof createClient>,
@@ -126,11 +135,7 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
     }
     throw settleError;
   }
-  if (queried.latestTransactionStatus === "06" && payment.status === "PENDING") {
-    await admin.from("gdc_qris_mpm_payments").update({ status: "FAILED", provider_response_code: "06", updated_at: new Date().toISOString() }).eq("order_id", payment.order_id).eq("status", "PENDING");
-    return "failed";
-  }
-  return "pending";
+  return outcome;
 }
 
 async function reconcileServiceOne(admin: ReturnType<typeof createClient>, payment: ServicePayment): Promise<Outcome> {
@@ -217,7 +222,10 @@ async function run(admin: ReturnType<typeof createClient>) {
       else if (outcome === "failed") counts.failed += 1;
       else if (outcome === "flagged") counts.flagged += 1;
     } catch (error) {
-      console.error("GDC reconciliation item failed", { orderId: payment.order_id, message: error instanceof Error ? error.message : (error as { code?: string })?.code || "unknown" });
+      counts.itemErrors += 1;
+      const category = safeErrorCategory(error);
+      errorCategories[category] = (errorCategories[category] || 0) + 1;
+      console.error("GDC reconciliation item failed", { category });
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -228,7 +236,10 @@ async function run(admin: ReturnType<typeof createClient>) {
       if (outcome === "settled") counts.serviceSettled += 1;
       else if (outcome === "failed") counts.serviceFailed += 1;
     } catch (error) {
-      console.error("GDC service reconciliation item failed", { requestId: payment.request_id, message: error instanceof Error ? error.message : (error as { code?: string })?.code || "unknown" });
+      counts.itemErrors += 1;
+      const category = safeErrorCategory(error);
+      errorCategories[category] = (errorCategories[category] || 0) + 1;
+      console.error("GDC service reconciliation item failed", { category });
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
@@ -236,21 +247,37 @@ async function run(admin: ReturnType<typeof createClient>) {
   if (serviceExpireError) throw serviceExpireError;
   const { data: expired, error: expireError } = await admin.rpc("reconcile_gdc_qris_mpm_payments");
   if (expireError) throw expireError;
-  return { ...counts, expired: Number(expired || 0), serviceExpired: Number(serviceExpiredCount || 0) };
+  return { ...counts, expired: Number(expired || 0), serviceExpired: Number(serviceExpiredCount || 0), errorCategories };
 }
 
 serve(async (req) => {
   if (req.method !== "POST") return response({ error: "Method not allowed" }, 405);
   const url = Deno.env.get("SUPABASE_URL");
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-  const cronSecret = Deno.env.get("CRON_SECRET");
+  const cronSecret = Deno.env.get("CRON_SECRET") || Deno.env.get("GDC_RECONCILE_CRON_SECRET");
   const supplied = req.headers.get("x-cron-secret") || "";
   if (!url || !serviceRoleKey || !cronSecret || supplied !== cronSecret) return response({ error: "CRON_SECRET required" }, 401);
+  const startedAt = new Date();
+  const runId = crypto.randomUUID();
+  let admin: ReturnType<typeof createClient> | null = null;
+  let summary: Record<string, unknown> = {};
+  let outcome: "ok" | "partial" | "failed" = "failed";
   try {
-    const admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
-    return response({ status: "OK", ...(await run(admin)) });
+    admin = createClient(url, serviceRoleKey, { auth: { persistSession: false } });
+    summary = await run(admin);
+    outcome = Number(summary.itemErrors || 0) > 0 ? "partial" : "ok";
   } catch (error) {
-    console.error("GDC reconciliation failed", error instanceof Error ? error.message : "unknown");
-    return response({ error: "Reconciliation failed" }, 503);
+    const category = safeErrorCategory(error);
+    summary = { errorCategories: { [category]: 1 } };
+    console.error("GDC reconciliation failed", { category });
+  } finally {
+    if (admin) {
+      const finishedAt = new Date();
+      const counts = Object.fromEntries(Object.entries(summary).filter(([key, value]) => key !== "errorCategories" && typeof value === "number"));
+      const { error } = await admin.from("gdc_qris_reconcile_runs").insert({ id: runId, started_at: startedAt.toISOString(), finished_at: finishedAt.toISOString(), duration_ms: Math.max(0, finishedAt.getTime() - startedAt.getTime()), outcome, counts, error_categories: summary.errorCategories || {} });
+      if (error) console.error("GDC reconciliation run metric write failed", { code: error.code || "UNKNOWN" });
+    }
   }
+  const status = outcome === "failed" ? 503 : 200;
+  return response({ status: outcome.toUpperCase(), run_id: runId, started_at: startedAt.toISOString(), finished_at: new Date().toISOString(), duration_ms: Date.now() - startedAt.getTime(), ...summary }, status);
 });

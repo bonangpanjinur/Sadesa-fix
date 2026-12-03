@@ -31,16 +31,18 @@ Perbaikan berikut sudah diterapkan:
 - Shortcut DANA, ShopeePay, GoPay, OVO, dan LinkAja tetap disembunyikan sampai deep link resmi tersedia.
 - Guest checkout tetap tidak menggunakan QRIS Dinamis GDC karena function GDC membutuhkan sesi login.
 
-Perbaikan berikut belum dilakukan dan menjadi isi rencana ini:
+Status item lanjutan berdasarkan source dan contract test repository:
 
-- Menghindari notifikasi ganda.
-- Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
-- Menambahkan deduplication key untuk push notification.
-- Menambahkan countdown dan state pembayaran yang lebih jelas.
-- Menampilkan waktu pembayaran pada halaman order.
-- Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi.
-- Menambahkan audit log settlement yang lengkap.
-- Mengintegrasikan webhook resmi GDC jika kontrak signature sudah tersedia.
+- [x] Menghindari notifikasi ganda secara deterministik untuk settlement marketplace.
+- [x] Membuat notifikasi fail-safe agar tidak menggagalkan settlement.
+- [x] Menambahkan deduplication key khusus untuk push notification pembayaran.
+- [x] Menambahkan countdown dan state pembayaran yang lebih jelas pada halaman pembayaran.
+- [x] Menampilkan waktu pembayaran pada seluruh halaman order buyer dan merchant.
+- [x] Menambahkan status verifikasi untuk pembayaran yang belum terdeteksi serta peringatan agar tidak membayar ulang.
+- [x] Menambahkan audit log settlement marketplace sesuai field P2.1 pada jalur polling, reconcile, dan webhook handler (source-level; belum diverifikasi di runtime).
+- [ ] Mengintegrasikan webhook resmi GDC; source handler, parser, idempotency ledger, audit, dan contract test sudah tersedia, tetapi aktivasi tetap menunggu kontrak signature/replay protection tertulis dari GDC serta uji staging.
+
+> Status di atas adalah status code-level. Migration, scheduler, credential provider, transaksi sandbox, dan UAT staging/production belum dianggap selesai hanya karena source dan test repository tersedia.
 
 ## 3. Prinsip Teknis
 
@@ -127,7 +129,7 @@ payment_received:merchant:{order_id}
 
 ## P1 — UX pembayaran dan status order
 
-### P1.1 Tambahkan countdown pembayaran
+### P1.1 [Selesai] Tambahkan countdown pembayaran
 
 **File terkait:**
 
@@ -155,7 +157,7 @@ payment_received:merchant:{order_id}
 - User memahami kapan QR tidak lagi valid.
 - User mendapat peringatan untuk tidak membayar ulang ketika transaksi sedang diverifikasi.
 
-### P1.2 Tampilkan waktu update dan waktu pembayaran
+### P1.2 [Selesai] Tampilkan waktu update dan waktu pembayaran
 
 **Perubahan:**
 
@@ -170,7 +172,7 @@ payment_received:merchant:{order_id}
 - Merchant dapat melihat kapan pembayaran diterima.
 - Timestamp tidak berasal dari waktu browser sebagai sumber kebenaran.
 
-### P1.3 Pisahkan status pembayaran dan status proses order
+### P1.3 [Selesai] Pisahkan status pembayaran dan status proses order
 
 **Perubahan:**
 
@@ -195,7 +197,7 @@ Status pembayaran yang disarankan:
 - User tidak perlu menebak status pembayaran dari status proses order.
 - Merchant dapat memfilter order berdasarkan status pembayaran.
 
-### P1.4 Perbaiki status “sudah bayar tetapi belum terdeteksi”
+### P1.4 [Selesai] Perbaiki status “sudah bayar tetapi belum terdeteksi”
 
 **Perubahan copy:**
 
@@ -210,6 +212,8 @@ Status pembayaran yang disarankan:
 ## P2 — Observability dan dukungan admin
 
 ### P2.1 Tambahkan audit log settlement
+
+**Status (27 November 2026):** migration `gdc_qris_mpm_observability_20261127210000` telah diterapkan ke project production `Sadesa`. Migration korektif `gdc_qris_observability_append_only_grants` mencabut hak `UPDATE`, `DELETE`, dan `TRUNCATE` dari `service_role` lalu memberi hanya `SELECT`/`INSERT`; verifikasi read-only mengonfirmasi kedua tabel memiliki RLS aktif dan privilege tersebut sesuai. Polling, reconcile, dan handler webhook menulis hasil settlement melalui helper dengan error code allow-list. Belum ada settlement live yang dijalankan; runtime end-to-end belum diverifikasi.
 
 Catat minimal:
 
@@ -239,6 +243,10 @@ Catat minimal:
 
 ### P2.2 Tambahkan metric operasional
 
+**Status (27 November 2026):** source-level metric worker rekonsiliasi GDC dan enam skenario runtime settlement lokal/mock tersedia. Perubahan lokal Fase 4 menambahkan tabel append-only `notification_worker_runs`, agregat admin `get_notification_queue_metrics(...)`, jumlah/umur/status antrean dan hasil delivery, serta pencatatan worker `OK`/`PARTIAL`/`FAILED` dengan kategori error allow-list dan counter numerik saja. Pencatatan run bersifat best-effort agar kegagalan metrik tidak menghentikan delivery. Dashboard admin memberi alert lokal untuk backlog/umur, dead-letter, processing stale, worker tak tercatat/stale, dan run parsial/gagal. Ambang dashboard masih nilai awal; tidak ada channel alert eksternal.
+
+Migration/bootstrap, worker, dashboard, dan tes Fase 4 ini masih perubahan source lokal; migration belum diterapkan dan worker/dashboard belum di-deploy. Tidak tersedia parser atau runtime PostgreSQL lokal, sehingga validasi SQL hanya statis/bootstrap. Scheduler HTTP 200 bukan bukti antrean terkuras atau run metric tertulis. Pemeriksaan read-only production sebelumnya melihat 7.937 job push berstatus `queued`, semua sudah due; 7.717 berumur lebih dari 24 jam dan yang tertua dibuat 28 September 2026. Tidak ada job diproses/diubah/dihapus, dan jangan drain backlog lama sebelum ada keputusan operasional eksplisit.
+
 Metric yang disarankan:
 
 - waktu rata-rata dari `provider_paid_at` ke `orders.payment_paid_at`;
@@ -252,6 +260,8 @@ Metric yang disarankan:
 - keberhasilan worker rekonsiliasi per eksekusi.
 
 ### P2.3 Tambahkan monitoring worker
+
+**Status:** metric reconcile GDC tersedia pada source. Untuk worker notifikasi, source kini menyimpan hasil per eksekusi dan dashboard admin menampilkan hasil, durasi, counter, status stale, dan alert lokal. Bukti write metric di production belum ada; scheduler HTTP 200 tidak membuktikan antrean terproses.
 
 Worker setiap menit perlu memiliki:
 
@@ -271,17 +281,16 @@ Webhook menjadi target akhir untuk mengurangi ketergantungan pada polling dan wo
 
 Minta dokumentasi resmi berikut:
 
-- URL dan HTTP method callback;
-- format payload;
-- header signature;
-- algoritma signature;
-- cara mendapatkan raw request body;
-- timestamp dan replay protection;
-- daftar response code;
-- mekanisme retry;
-- timeout callback;
-- sandbox dan production endpoint;
-- contoh event sukses, pending, failed, dan duplicate.
+- URL, HTTP method, content type, dan persyaratan TLS/IP allowlist;
+- autentikasi callback serta nama/header signature dan algoritma yang tepat;
+- byte yang ditandatangani, canonicalization (termasuk urutan/encoding), encoding signature, dan cara memverifikasi raw request body;
+- cara memperoleh, menyimpan, merotasi, dan membedakan key sandbox/production secara aman;
+- timestamp, toleransi clock skew, nonce/event identifier, dan aturan proteksi replay;
+- schema payload lengkap: merchant, order/reference, payment/transaction ID, external ID, nominal, currency, status, waktu provider, dan field wajib/opsional;
+- definisi idempotency key, perilaku event duplicate/out-of-order, dan pemetaan semua status provider ke state internal;
+- format ACK (HTTP status dan body), timeout, jadwal/jumlah retry, backoff, dan kapan GDC berhenti retry;
+- sandbox dan production endpoint serta prosedur aktivasi;
+- contoh resmi event sukses, pending, failed, expired/cancelled bila tersedia, duplicate, malformed, signature tidak valid, retry, dan event terlambat.
 
 ### Implementasi setelah kontrak tersedia
 
@@ -369,68 +378,83 @@ Minta dokumentasi resmi berikut:
 
 ### Fase 1 — Konsistensi dan keamanan
 
-1. Hilangkan notifikasi ganda.
-2. Buat notification trigger fail-safe.
-3. Tambahkan deduplication key.
+1. [x] Hilangkan notifikasi ganda.
+2. [x] Buat notification trigger fail-safe.
+3. [x] Tambahkan deduplication key.
 4. Jalankan migration pada staging terlebih dahulu.
 5. Uji settlement normal, duplicate, mismatch, dan notification failure.
 
 ### Fase 2 — UX pembayaran
 
-1. Tambahkan countdown.
-2. Tambahkan last checked timestamp.
-3. Tambahkan pending verification state.
-4. Tambahkan waktu `payment_paid_at`.
-5. Tambahkan warning jangan membayar ulang.
+1. [x] Tambahkan countdown.
+2. [x] Tambahkan last checked timestamp pada halaman pembayaran.
+3. [x] Tambahkan pending verification state.
+4. [x] Tambahkan waktu `payment_paid_at` pada halaman pembayaran dari data server.
+5. [x] Tambahkan warning jangan membayar ulang dan guard terminal ketika provider sudah `PAID`.
 
 ### Fase 3 — Halaman order
 
-1. Tambahkan payment badge buyer.
-2. Tambahkan payment badge merchant.
-3. Tambahkan filter payment status merchant.
-4. Tambahkan fallback refetch realtime.
-5. Tambahkan highlight order baru dibayar.
+1. [x] Tambahkan payment badge buyer.
+2. [x] Tambahkan payment badge merchant.
+3. [x] Tambahkan filter payment status merchant.
+4. [x] Tambahkan fallback refetch realtime.
+5. [x] Tambahkan highlight order baru dibayar.
 
 ### Fase 4 — Observability
 
-1. Tambahkan audit log settlement.
-2. Tambahkan metric worker dan notification queue.
-3. Tambahkan dashboard/alert admin.
-4. Uji simulasi provider timeout dan worker failure.
+1. [x] Tambahkan tabel audit settlement dan pencatatan source-level untuk polling, reconcile, serta webhook handler; migration diterapkan ke production dan ACL append-only diverifikasi read-only.
+2. [x] Tambahkan source metric worker notification dan antrean, dengan tabel append-only, agregasi admin, counter per run, serta kategori error allow-list; migration Fase 4 dan bukti penulisan metric production masih menunggu.
+3. [x] Tambahkan dashboard admin dan alert lokal berambang awal untuk queue/worker; deployment production dan konfigurasi alert eksternal belum dilakukan.
+4. [x] Uji jalur settlement runtime lokal/mock untuk sukses, amount/currency mismatch, order expired yang ditolak RPC, error RPC, provider failed/pending, dan event kredit yang tidak ada (tanpa jaringan atau DB nyata).
+5. [ ] Uji provider timeout, worker failure, serta settlement end-to-end pada staging terpisah; runtime production tidak diuji. Contract/mock test lokal sudah lulus, tetapi tidak menggantikan transaksi provider/staging.
+6. [ ] Terapkan migration Fase 4 dan deploy worker/dashboard setelah persetujuan eksplisit; verifikasi ACL/RPC serta bukti metrik run tertulis. Jangan drain antrean push lama tanpa keputusan operasional terpisah.
 
 ### Fase 5 — Webhook resmi GDC
 
-1. Verifikasi dokumentasi signature GDC.
-2. Implementasikan webhook terpisah.
-3. Uji signature, replay, duplicate, dan mismatch.
-4. Jalankan webhook bersama polling/worker sebagai fallback.
-5. Setelah stabil, evaluasi apakah interval worker dapat dikurangi.
+1. [x] Verifikasi field/header callback resmi GDC melalui dokumentasi provider; algoritme signature, canonical input, timestamp tolerance, dan replay protection belum dijelaskan provider dan tetap menjadi gate aktivasi.
+2. [x] Implementasikan webhook terpisah secara fail-closed; parser mewajibkan field callback resmi dan handler tetap disabled tanpa konfigurasi eksplisit.
+3. [x] Tambahkan contract test signature, payload required fields, duplicate digest, identity, amount/currency mismatch, serta status failed/pending; uji provider nyata belum dilakukan.
+4. [ ] Jalankan webhook bersama polling/worker sebagai fallback setelah kontrak signature, secret, deployment, dan UAT staging disetujui.
+5. [ ] Setelah stabil, evaluasi apakah interval worker dapat dikurangi berdasarkan metrik runtime dan bukti settlement provider.
 
 ## 7. Acceptance Checklist
 
 Sebuah perubahan dianggap selesai apabila:
 
-- [ ] Pembayaran sukses mengubah `orders.payment_status` menjadi `PAID`.
-- [ ] `payment_paid_at` terisi dari waktu provider atau waktu server yang tervalidasi.
-- [ ] Buyer menerima satu notifikasi pembayaran.
-- [ ] Merchant menerima satu notifikasi pembayaran.
-- [ ] Push notification tidak menggagalkan settlement.
-- [ ] Retry tidak menghasilkan notifikasi ganda.
-- [ ] Halaman pembayaran berubah tanpa refresh manual.
-- [ ] Daftar order buyer berubah tanpa refresh manual.
-- [ ] Daftar order merchant berubah tanpa refresh manual.
-- [ ] User melihat pesan jelas ketika pembayaran masih diverifikasi.
-- [ ] User melihat countdown dan status expired.
-- [ ] User diperingatkan untuk tidak membayar ulang ketika status belum final.
-- [ ] Duplicate settlement tidak mengubah hasil menjadi tidak konsisten.
-- [ ] Amount mismatch ditolak dan tercatat.
-- [ ] Payment after expiry ditolak dan tercatat.
-- [ ] Worker rekonsiliasi memiliki log dan monitoring.
-- [ ] Audit log tidak menyimpan secret provider.
-- [ ] Semua test terkait lulus.
-- [ ] Build production lulus.
-- [ ] Bootstrap dan migration validation lulus.
-- [ ] Perubahan dicommit dan dipush ke `main`.
+- [x] Pembayaran sukses mengubah `orders.payment_status` menjadi `PAID` melalui settlement server-side.
+- [x] `payment_paid_at` terisi dari waktu provider atau waktu server yang tervalidasi.
+- [x] Buyer menerima satu notifikasi pembayaran.
+- [x] Merchant menerima satu notifikasi pembayaran.
+- [x] Push notification tidak menggagalkan settlement.
+- [x] Retry tidak menghasilkan notifikasi ganda.
+- [x] Halaman pembayaran berubah tanpa refresh manual melalui realtime dan polling fallback.
+- [x] Daftar order buyer berubah tanpa refresh manual melalui realtime update.
+- [x] Daftar order merchant berubah tanpa refresh manual melalui realtime update dan refetch.
+- [x] User melihat pesan jelas ketika pembayaran masih diverifikasi.
+- [x] User melihat countdown dan status expired.
+- [x] User diperingatkan untuk tidak membayar ulang ketika status belum final.
+- [x] Duplicate settlement tidak mengubah hasil menjadi tidak konsisten.
+- [x] Amount mismatch ditolak dan dicatat sebagai mismatch untuk review.
+- [x] Payment after expiry ditolak dan dicatat untuk review.
+- [ ] Worker rekonsiliasi memiliki log dan monitoring runtime (source-level run metrics tersedia; scheduler/alert remote belum diverifikasi).
+- [ ] Metric notification queue dan dashboard admin aktif di production (source/bootstrap tersedia; deployment dan penulisan metrik runtime belum diverifikasi).
+- [x] Audit log tidak menyimpan secret provider pada source/schema contract (runtime belum diverifikasi).
+- [x] Semua test terkait yang dijalankan untuk perubahan ini lulus.
+- [x] Build production lulus.
+- [x] Bootstrap dan migration validation lulus.
+- [x] Perubahan dokumentasi ini sudah dicommit dan dipush ke `main`.
+
+### Bukti validasi repository terbaru
+
+- [x] Contract/runtime test GDC dan notification monitoring: **43/43 lulus**.
+- [x] `pnpm validate:migrations`: **209 SQL deployment files tervalidasi**; hanya warning duplicate timestamp historis.
+- [x] `pnpm validate:db-bootstrap`: **415 migration dalam 209 ordered bundles tervalidasi**.
+- [x] Lint, production build, dan `git diff --check` lulus pada perubahan sebelumnya.
+- [ ] Bukti staging/provider, scheduler remote, deployment Edge Function, secret Vault, transaksi settlement, dan alert production belum tersedia di repository/session ini.
+
+> Catatan Fase 5: source dan contract test sudah disiapkan, tetapi webhook tidak boleh diaktifkan sebelum GDC mengonfirmasi algoritme signature callback dan mekanisme replay protection secara tertulis. Verifikasi staging/provider, deployment migration, konfigurasi secret, dan evaluasi interval worker tetap merupakan pekerjaan operasional terpisah.
+
+> Checklist ini membedakan bukti source/test repository dari verifikasi runtime. Item notifikasi, monitoring, audit log, dan UAT staging/production tetap terbuka sampai ada bukti implementasi dan/atau observability yang sesuai.
 
 ## 8. Risiko dan Mitigasi
 

@@ -1,12 +1,12 @@
 import { useMemo, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, Sparkles, Flame, MapPin, ShoppingBag, Store, Receipt, Truck } from 'lucide-react';
+import { ChevronRight, Sparkles, Flame, MapPin, ShoppingBag, Store, Receipt, Truck, Clock3, Search, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
-import { VillageCard } from '@/components/VillageCard';
-import { ProductCard } from '@/components/ProductCard';
+import { VillageCard } from '@/components/common/VillageCard';
+import { ProductCard } from '@/components/commerce/ProductCard';
 import { HeroCarousel, type BannerSlide } from '@/components/home/HeroCarousel';
 import { MealTimeReminder } from '@/components/home/MealTimeReminder';
 import { TourismCarousel } from '@/components/home/TourismCarousel';
@@ -24,6 +24,7 @@ import {
   selectTopSellingProducts,
 } from '@/lib/homepageProducts';
 import { getShoppingCategoryQueryFilter, groupNewestProductsByCategory, selectNewestFoodDrinkProducts } from '@/lib/homepageProductCategories';
+import { getTourismCategorySlugs, TOURISM_CATEGORIES, type TourismCategorySlug } from '@/lib/tourismCategories';
 import { useHomepageLayout } from '@/hooks/useHomepageLayout';
 import { useAdminCategories } from '@/hooks/useAdminCategories';
 import { CarouselSkeleton, ProductGridSkeleton } from '@/components/home/HomeSkeletons';
@@ -59,6 +60,21 @@ const newestFoodDrinkFilterOptions: { value: NewestFoodDrinkFilter; label: strin
   { value: 'minuman', label: 'Minuman' },
 ];
 
+const RECENT_TOURISM_SEARCHES_KEY = 'sadesa:recent-tourism-searches';
+const MAX_RECENT_TOURISM_SEARCHES = 5;
+
+function readRecentTourismSearches(): string[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const stored = JSON.parse(window.localStorage.getItem(RECENT_TOURISM_SEARCHES_KEY) || '[]');
+    return Array.isArray(stored)
+      ? stored.filter((value): value is string => typeof value === 'string' && value.trim().length > 0).slice(0, MAX_RECENT_TOURISM_SEARCHES)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
 function MerchantJoinCard({ onRetry }: { onRetry?: () => void }) {
   return (
     <section className="mx-4 mt-6 overflow-hidden rounded-[1.35rem] border border-emerald-100 bg-[linear-gradient(135deg,hsl(152_61%_97%),hsl(43_100%_97%))] px-4 py-4 shadow-[0_18px_40px_-28px_hsl(152_61%_35%_/_0.5)]" aria-label="Ajakan menjadi mitra merchant">
@@ -91,7 +107,33 @@ const Index = () => {
   const [promoMaxDistance, setPromoMaxDistance] = useState('10');
   const [newestMaxDistance, setNewestMaxDistance] = useState('all');
   const [newestFoodDrinkFilter, setNewestFoodDrinkFilter] = useState<NewestFoodDrinkFilter>('all');
+  const [tourismCategoryFilter, setTourismCategoryFilter] = useState<'all' | TourismCategorySlug>('all');
+  const [tourismSearch, setTourismSearch] = useState('');
+  const [recentTourismSearches, setRecentTourismSearches] = useState<string[]>(readRecentTourismSearches);
+  const [tourismSearchFocused, setTourismSearchFocused] = useState(false);
   const [rotationBucket, setRotationBucket] = useState(() => getHomepageRotationBucket());
+
+  const saveRecentTourismSearch = (value: string) => {
+    const normalized = value.trim().replace(/\s+/g, ' ');
+    if (!normalized) return;
+    const next = [normalized, ...recentTourismSearches.filter((item) => item.toLocaleLowerCase('id') !== normalized.toLocaleLowerCase('id'))]
+      .slice(0, MAX_RECENT_TOURISM_SEARCHES);
+    setRecentTourismSearches(next);
+    try {
+      window.localStorage.setItem(RECENT_TOURISM_SEARCHES_KEY, JSON.stringify(next));
+    } catch {
+      // localStorage may be unavailable in private browsing; search still works.
+    }
+  };
+
+  const clearRecentTourismSearches = () => {
+    setRecentTourismSearches([]);
+    try {
+      window.localStorage.removeItem(RECENT_TOURISM_SEARCHES_KEY);
+    } catch {
+      // Ignore storage cleanup errors; this does not affect the current search.
+    }
+  };
 
   useEffect(() => {
     const refreshRotation = () => setRotationBucket(getHomepageRotationBucket());
@@ -310,8 +352,14 @@ const Index = () => {
   }, [villages, userLocation]);
 
   const sortedTourism = useMemo(() => {
-    if (!userLocation) return tourismSpots;
-    return sortByDistance(tourismSpots, userLocation.lat, userLocation.lng);
+    const withPopularityFallback = [...tourismSpots].sort((a, b) => {
+      const viewDelta = (b.viewCount ?? 0) - (a.viewCount ?? 0);
+      if (viewDelta !== 0) return viewDelta;
+      if (!userLocation) return 0;
+      return calculateDistance(userLocation.lat, userLocation.lng, a.locationLat, a.locationLng)
+        - calculateDistance(userLocation.lat, userLocation.lng, b.locationLat, b.locationLng);
+    });
+    return withPopularityFallback;
   }, [tourismSpots, userLocation]);
 
   // Beranda masih tahap validasi awal: tanpa transaksi/rating, gunakan sinyal
@@ -402,8 +450,21 @@ const Index = () => {
     () => hasEnoughBestSellingHistory(bestSellingCandidates),
     [bestSellingCandidates],
   );
-  // Sort tourism by proximity first, then by view count
-  const popularTourism = sortedTourism;
+  // Favorit wisata memakai sinyal view_count yang sudah tersimpan; filter kategori
+  // dan pencarian membantu pengguna mempersempit rekomendasi sesuai kebutuhannya.
+  const popularTourism = useMemo(() => {
+    const normalizedSearch = tourismSearch.trim().toLocaleLowerCase('id');
+    return sortedTourism.filter((spot) => {
+      const searchText = [spot.name, spot.villageName, spot.description, ...(spot.facilities || [])]
+        .filter(Boolean)
+        .join(' ')
+        .toLocaleLowerCase('id');
+      const matchesSearch = !normalizedSearch || searchText.includes(normalizedSearch);
+      const matchesCategory = tourismCategoryFilter === 'all'
+        || getTourismCategorySlugs(spot).includes(tourismCategoryFilter);
+      return matchesSearch && matchesCategory;
+    });
+  }, [sortedTourism, tourismCategoryFilter, tourismSearch]);
   
   // Keep promo discovery ahead of the newest-product section so best sellers
   // can sit between them, while preserving the configured order of other rows.
@@ -503,7 +564,7 @@ const Index = () => {
               onRetry={() => refetchTourism()}
             />
           );
-        return popularTourism.length > 0 ? (
+        return sortedTourism.length > 0 ? (
             <section className="px-5">
             <div className="flex items-center justify-between mb-2">
               <div className="flex items-center gap-2">
@@ -511,10 +572,10 @@ const Index = () => {
                   <Flame className="h-4 w-4" />
                 </div>
                 <div>
-                  <h2 className="font-heading text-sm font-bold text-foreground">Wisata Terdekat</h2>
+                  <h2 className="font-heading text-sm font-bold text-foreground">Wisata Favorit</h2>
                   <p className="text-[9px] text-muted-foreground flex items-center gap-1">
                     <MapPin className="h-2.5 w-2.5" />
-                    {userLocation?.source === 'gps' ? 'Berdasarkan lokasi Anda' : 'Sekitar Anda'}
+                    {popularTourism.some((spot) => (spot.viewCount ?? 0) > 0) ? 'Paling banyak dilihat' : 'Pilihan desa untuk dijelajahi'}
                   </p>
                 </div>
               </div>
@@ -526,7 +587,106 @@ const Index = () => {
                 <ChevronRight className="h-3 w-3" />
               </Link>
             </div>
-            <TourismCarousel tourismSpots={popularTourism} maxSlots={3} />
+            <div className="mb-3 relative">
+              <label className="text-[10px] font-medium text-muted-foreground">
+                Cari wisata
+                <div className="relative mt-1">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <input
+                    type="search"
+                    aria-label="Cari tempat wisata"
+                    aria-expanded={tourismSearchFocused && recentTourismSearches.length > 0}
+                    placeholder="Nama atau desa..."
+                    value={tourismSearch}
+                    onFocus={() => setTourismSearchFocused(true)}
+                    onBlur={() => window.setTimeout(() => setTourismSearchFocused(false), 150)}
+                    onChange={(event) => setTourismSearch(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        saveRecentTourismSearch(tourismSearch);
+                        setTourismSearchFocused(false);
+                      }
+                    }}
+                    className="h-9 w-full rounded-lg border border-border bg-background pl-9 pr-9 text-xs font-normal text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-2 focus:ring-primary/20"
+                  />
+                  {tourismSearch && (
+                    <button
+                      type="button"
+                      aria-label="Hapus pencarian wisata"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => setTourismSearch('')}
+                      className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </label>
+              {tourismSearchFocused && recentTourismSearches.length > 0 && (
+                <div className="absolute inset-x-0 top-[3.35rem] z-30 rounded-xl border border-border bg-background p-2 shadow-lg">
+                  <div className="flex items-center justify-between px-2 pb-1">
+                    <span className="text-[10px] font-semibold text-muted-foreground">Pencarian terbaru</span>
+                    <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={clearRecentTourismSearches} className="text-[10px] font-medium text-primary hover:underline">Hapus semua</button>
+                  </div>
+                  <div className="space-y-0.5">
+                    {recentTourismSearches.map((recentSearch) => (
+                      <button
+                        key={recentSearch}
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => { setTourismSearch(recentSearch); setTourismSearchFocused(false); }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-foreground hover:bg-muted"
+                      >
+                        <Clock3 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                        <span className="truncate">{recentSearch}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="mb-3 flex items-center gap-2 overflow-x-auto pb-1 hide-scrollbar" aria-label="Filter kategori wisata">
+              <span className="shrink-0 text-[10px] font-medium text-muted-foreground">Kategori:</span>
+              <button
+                type="button"
+                aria-pressed={tourismCategoryFilter === 'all'}
+                onClick={() => setTourismCategoryFilter('all')}
+                className={`shrink-0 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-colors ${tourismCategoryFilter === 'all' ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground'}`}
+              >
+                Semua
+              </button>
+              {TOURISM_CATEGORIES.map((category) => (
+                <button
+                  key={category.slug}
+                  type="button"
+                  aria-pressed={tourismCategoryFilter === category.slug}
+                  onClick={() => setTourismCategoryFilter(category.slug)}
+                  className={`flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-[10px] font-semibold transition-colors ${tourismCategoryFilter === category.slug ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background text-muted-foreground hover:border-primary/50 hover:text-foreground'}`}
+                >
+                  <MapPin className="h-3 w-3" aria-hidden="true" />
+                  {category.label}
+                </button>
+              ))}
+            </div>
+            {popularTourism.length > 0 ? (
+              <TourismCarousel tourismSpots={popularTourism} maxSlots={3} />
+            ) : (
+              <div className="rounded-lg border border-dashed border-border px-4 py-5 text-center">
+                <p className="text-xs font-medium text-foreground">Belum ada wisata yang sesuai filter</p>
+                <p className="mt-1 text-[10px] text-muted-foreground">
+                  Coba gunakan kata kunci lain atau pilih kategori berbeda.
+                </p>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="mt-2 h-8 rounded-full px-3 text-xs"
+                  onClick={() => { setTourismSearch(''); setTourismCategoryFilter('all'); }}
+                >
+                  Reset filter
+                </Button>
+              </div>
+            )}
           </section>
         ) : null;
       

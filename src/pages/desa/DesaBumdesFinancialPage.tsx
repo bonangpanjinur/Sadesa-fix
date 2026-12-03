@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
-import { buildBumdesFinancialCsv, type BumdesFinancialRow } from '@/lib/bumdesFinancialReport';
+import { buildBumdesFinancialCsv, buildBumdesReconciliationCsv, type BumdesFinancialRow, type BumdesReconciliationDefinition, type BumdesReconciliationValues } from '@/lib/bumdesFinancialReport';
 import { formatPrice } from '@/lib/utils';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
@@ -35,6 +35,11 @@ type FinancialReport = {
     by_month: MonthBreakdown[];
   };
   filter_options: { order_statuses: string[]; payment_statuses: string[]; payment_methods: string[] };
+};
+type ReconciliationReport = {
+  reconciliation: BumdesReconciliationValues;
+  payout_policy: { status: string; withdrawal_requests_enabled: boolean; action_available: boolean; note: string };
+  definitions: BumdesReconciliationDefinition[];
 };
 
 const PAGE_SIZE = 50;
@@ -144,6 +149,16 @@ export default function DesaBumdesFinancialPage() {
       return data as unknown as FinancialReport;
     },
   });
+  const reconciliationQuery = useQuery<ReconciliationReport>({
+    queryKey: ['desa-bumdes-financial-reconciliation', rpcFilters],
+    enabled: !!village && !range.invalid,
+    staleTime: 30_000,
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('admin_desa_bumdes_financial_reconciliation' as never, rpcFilters as never);
+      if (error) throw error;
+      return data as unknown as ReconciliationReport;
+    },
+  });
   const report = reportQuery.data;
   const totalCount = asNumber(report?.page.total_count);
 
@@ -182,6 +197,21 @@ export default function DesaBumdesFinancialPage() {
     }
   };
 
+  const exportReconciliationCsv = () => {
+    const reconciliation = reconciliationQuery.data;
+    if (!reconciliation) return;
+    const blob = new Blob([buildBumdesReconciliationCsv(reconciliation.reconciliation, reconciliation.definitions)], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `bumdes-rekonsiliasi-${dates.from || 'semua'}-${dates.to || 'semua'}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast.success('CSV rekonsiliasi diekspor.');
+  };
+
   const tabs = [
     { label: 'Ringkasan', href: '/desa/bumdes', active: false },
     { label: 'Pesanan', href: '/desa/bumdes/orders', active: false },
@@ -203,6 +233,9 @@ export default function DesaBumdesFinancialPage() {
       </Button>
       <Button size="sm" onClick={() => void exportCsv()} disabled={exporting || !report || range.invalid}>
         {exporting ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Download className="mr-2 h-4 w-4" />}Ekspor CSV
+      </Button>
+      <Button variant="outline" size="sm" onClick={exportReconciliationCsv} disabled={!reconciliationQuery.data || range.invalid}>
+        <FileSpreadsheet className="mr-2 h-4 w-4" />Ekspor rekonsiliasi
       </Button>
     </div>
   }>
@@ -230,6 +263,7 @@ export default function DesaBumdesFinancialPage() {
       {storesQuery.isError && <div role="alert" className="text-sm text-destructive">Pilihan toko gagal dimuat; data laporan tetap dibatasi server ke desa ini.</div>}
 
       {reportQuery.isLoading ? <LoadingPanel /> : reportQuery.isError ? <ErrorPanel message="Laporan gagal dimuat. Periksa koneksi, izin, dan status penerapan migration BUMDes." onRetry={() => void reportQuery.refetch()} /> : report && <>
+        {reconciliationQuery.isLoading ? <LoadingPanel /> : reconciliationQuery.isError ? <ErrorPanel message="Rekonsiliasi belum tersedia. Sumber laporan transaksi tetap read-only; periksa status migration Fase 4." onRetry={() => void reconciliationQuery.refetch()} /> : reconciliationQuery.data && <ReconciliationPanel report={reconciliationQuery.data} />}
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <Metric title="Jumlah order" value={asNumber(report.summary.order_count).toLocaleString('id-ID')} detail="Order sesuai filter saat ini" />
           <Metric title="Nilai order tercatat" value={money(report.summary.recorded_order_total)} detail="Bukan pendapatan atau nilai settlement" />
@@ -265,6 +299,45 @@ export default function DesaBumdesFinancialPage() {
 
 function Metric({ title, value, detail }: { title: string; value: string; detail: string }) {
   return <Card><CardContent className="p-5"><p className="text-sm text-muted-foreground">{title}</p><p className="mt-2 text-2xl font-bold">{value}</p><p className="mt-1 text-xs text-muted-foreground">{detail}</p></CardContent></Card>;
+}
+
+function ReconciliationPanel({ report }: { report: ReconciliationReport }) {
+  const values = report.reconciliation;
+  const sourceLabels: Record<string, string> = {
+    AVAILABLE: 'Tersedia',
+    NO_EVENTS_IN_PERIOD: 'Tidak ada event',
+    NO_REFUNDS_IN_PERIOD: 'Tidak ada refund',
+    NO_COLLECTED_FEES_IN_PERIOD: 'Belum ada biaya terkumpul',
+    NO_LEDGER_ENTRIES_IN_PERIOD: 'Belum ada entry ledger',
+  };
+  const metrics = [
+    ['Pembayaran terkonfirmasi', values.payment_confirmed_total, values.source_status.orders],
+    ['QRIS settled gross', values.qris_settled_gross_total, values.source_status.qris_ledger],
+    ['QRIS settled net', values.qris_settled_net_total, values.source_status.qris_ledger],
+    ['QRIS review', values.qris_review_total, values.source_status.qris_ledger],
+    ['Refund disetujui', values.refund_approved_total, values.source_status.refund_settlement],
+    ['Refund selesai', values.refund_completed_total, values.source_status.refund_settlement],
+    ['Biaya platform terkumpul', values.platform_fee_collected_total, values.source_status.platform_fees],
+    ['Komisi tercatat', values.commission_recorded_total, values.source_status.payout_ledger],
+    ['Ledger credit tercatat', values.ledger_credit_total, values.source_status.payout_ledger],
+  ] as const;
+  return <section aria-labelledby="bumdes-reconciliation-title" className="space-y-4">
+    <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+      <div><h2 id="bumdes-reconciliation-title" className="text-lg font-semibold">Rekonsiliasi finansial read-only</h2><p className="text-sm text-muted-foreground">Komponen hanya ditampilkan bila memiliki sumber data yang dapat dibuktikan. Tidak ada aksi payout pada halaman ini.</p></div>
+      <Badge variant={values.qris_unmatched_order_count > 0 || values.refund_pending_count > 0 ? 'destructive' : 'secondary'}>{values.qris_unmatched_order_count > 0 || values.refund_pending_count > 0 ? 'Perlu ditinjau' : 'Tidak ada gap QRIS terdeteksi'}</Badge>
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{metrics.map(([label, value, source]) => <Card key={label}><CardContent className="p-4"><div className="flex items-start justify-between gap-3"><p className="text-sm text-muted-foreground">{label}</p><Badge variant="outline" className="shrink-0 text-[10px]">{sourceLabels[source] || source}</Badge></div><p className="mt-2 text-xl font-bold">{money(value)}</p></CardContent></Card>)}</div>
+    <Card className={values.qris_unmatched_order_count > 0 || asNumber(values.payment_to_qris_gap_total) > 0 ? 'border-amber-300 bg-amber-50/50' : undefined}>
+      <CardHeader><CardTitle className="text-base">Temuan rekonsiliasi</CardTitle></CardHeader>
+      <CardContent className="grid gap-3 text-sm md:grid-cols-3">
+        <div><p className="text-muted-foreground">Selisih payment–QRIS</p><p className="mt-1 font-semibold">{money(values.payment_to_qris_gap_total)}</p><p className="text-xs text-muted-foreground">Indikasi metode berbeda atau data belum lengkap; bukan selisih kas final.</p></div>
+        <div><p className="text-muted-foreground">Order QRIS tanpa event settled</p><p className="mt-1 font-semibold">{values.qris_unmatched_order_count.toLocaleString('id-ID')} order · {money(values.qris_unmatched_total)}</p><p className="text-xs text-muted-foreground">Perlu dicocokkan dengan event QRIS authoritative.</p></div>
+        <div><p className="text-muted-foreground">Refund belum selesai</p><p className="mt-1 font-semibold">{values.refund_pending_count.toLocaleString('id-ID')} refund</p><p className="text-xs text-muted-foreground">Refund approved belum dihitung sebagai refund selesai.</p></div>
+      </CardContent>
+    </Card>
+    <Card className="border-amber-300 bg-amber-50/50"><CardContent className="p-4"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div><p className="font-medium">Payout BUMDes: {report.payout_policy.status === 'NOT_APPROVED' ? 'belum disetujui' : 'memerlukan keputusan terpisah'}</p><p className="mt-1 text-sm text-muted-foreground">{report.payout_policy.note}</p></div><Badge variant="secondary">Read-only</Badge></div></CardContent></Card>
+    <details className="rounded-xl border border-border p-4"><summary className="cursor-pointer text-sm font-medium">Lihat definisi dan status sumber data</summary><div className="mt-3 space-y-3 text-sm">{report.definitions.map((definition) => <div key={definition.key}><p className="font-medium">{definition.label}</p><p className="text-muted-foreground">{definition.definition}</p></div>)}</div></details>
+  </section>;
 }
 
 function ReportBreakdowns({ report }: { report: FinancialReport }) {

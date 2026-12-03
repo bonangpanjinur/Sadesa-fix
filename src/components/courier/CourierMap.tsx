@@ -6,6 +6,7 @@ import { Loader2, Navigation, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { supabase } from '@/integrations/supabase/client';
 import { getRoadRoute } from '@/lib/routeCalculation';
+import { isCourierPresenceFresh } from '@/lib/courierPresence';
 
 // Fix for default marker icons in Leaflet with Vite
 import markerIcon2x from 'leaflet/dist/images/marker-icon-2x.png';
@@ -72,8 +73,6 @@ interface CourierMapProps {
   selfDeliveryLabel?: string;
 }
 
-const GPS_FRESHNESS_MS = 90_000;
-
 function MapUpdater({ center }: { center: [number, number] }) {
   const map = useMap();
   useEffect(() => {
@@ -136,13 +135,14 @@ export function CourierMap({ courierId, showAllCouriers = false, height = '400px
     try {
       let query = supabase
         .from('public_couriers')
-        .select('id, current_lat_approx, current_lng_approx, is_available');
+        .select('id, current_lat_approx, current_lng_approx, is_available, last_location_update, is_online');
+
+      query = query.eq('is_online', true);
 
       if (courierId) {
         query = query.eq('id', courierId);
       } else if (showAllCouriers) {
-        query = query.eq('is_available', true)
-          .eq('status', 'ACTIVE');
+        query = query.eq('is_available', true).eq('status', 'ACTIVE');
       }
 
       const { data, error } = await query;
@@ -152,8 +152,8 @@ export function CourierMap({ courierId, showAllCouriers = false, height = '400px
         id: c.id,
         lat: c.current_lat_approx!,
         lng: c.current_lng_approx!,
-        lastUpdate: '',
-        isAvailable: c.is_available,
+        lastUpdate: c.last_location_update || '',
+        isAvailable: c.is_available === true,
       })).filter((c) => Number.isFinite(c.lat) && Number.isFinite(c.lng));
 
       setCouriers(locations);
@@ -226,6 +226,7 @@ export function CourierMap({ courierId, showAllCouriers = false, height = '400px
     channel
       .on('broadcast', { event: 'location-update' }, (payload) => {
         const data = payload.payload as { id: string; lat: number; lng: number; timestamp: string };
+        if (!isCourierPresenceFresh(data.timestamp)) return;
         setCouriers((prev) => {
           const exists = prev.some((c) => c.id === data.id);
           if (exists) {
@@ -255,9 +256,10 @@ export function CourierMap({ courierId, showAllCouriers = false, height = '400px
             registration_status: string;
           };
           const locationIsFresh = updated.last_location_update
-            ? Date.now() - new Date(updated.last_location_update).getTime() <= GPS_FRESHNESS_MS
+            ? isCourierPresenceFresh(updated.last_location_update)
             : false;
-          if (updated.current_lat != null && updated.current_lng != null && (!showAllCouriers || (updated.is_available && updated.status === 'ACTIVE' && locationIsFresh))) {
+          const courierIsOnline = updated.is_available && updated.status === 'ACTIVE' && locationIsFresh;
+          if (updated.current_lat != null && updated.current_lng != null && courierIsOnline) {
             setCouriers((prev) =>
               prev.map((c) =>
                 c.id === updated.id
@@ -265,7 +267,7 @@ export function CourierMap({ courierId, showAllCouriers = false, height = '400px
                   : c
               )
             );
-          } else if (showAllCouriers) {
+          } else {
             setCouriers((prev) => prev.filter((courier) => courier.id !== updated.id));
           }
         }

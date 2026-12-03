@@ -7,7 +7,7 @@ import type { HomepageLayoutSettings, HomepageSection } from '@/hooks/useHomepag
 export const DEFAULT_HOMEPAGE_SECTIONS: HomepageSection[] = [
   { id: 'categories', name: 'Menu Utama', enabled: true, order: 0 },
   { id: 'hero', name: 'Hero Banner', enabled: true, order: 1 },
-  { id: 'popular_tourism', name: 'Wisata Populer', enabled: false, order: 2 },
+  { id: 'popular_tourism', name: 'Wisata Favorit', enabled: true, order: 2 },
   { id: 'promo', name: 'Promo Spesial', enabled: true, order: 3 },
   { id: 'recommendations', name: 'Rekomendasi Pilihan', enabled: true, order: 4 },
   { id: 'villages', name: 'Jelajahi Desa', enabled: false, order: 5 },

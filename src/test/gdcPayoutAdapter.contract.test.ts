@@ -29,6 +29,7 @@ describe('GDC payout adapter contract', () => {
     expect(migration).toContain('withdrawal_id uuid NOT NULL UNIQUE');
     expect(migration).toContain("p_withdrawal_id::text, v_withdrawal.transfer_amount_rupiah, 'SUBMITTING'");
     expect(adapter).toContain('gdc_payout_claim_transfer');
+    expect(adapter).toContain('submitGdcTransferOnce(');
     expect(adapter).toContain('reconcile it instead of submitting again');
     expect(adapter).toContain('automatic retry is blocked');
   });
@@ -56,6 +57,20 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('detail.type !== "WITHDRAWAL"');
     expect(adapter).toContain('detail.amount?.currency !== "IDR"');
     expect(adapter).toContain('referenceNo ? "UNVERIFIED" : "PENDING"');
+  });
+
+  it('uses the provider bank list and rejects arbitrary three-digit values', () => {
+    expect(adapter).toContain('await bankList()');
+    expect(adapter).toContain('supported three-digit bank code');
+    expect(adapter).toContain('banks.some((bank) => bank.code === bankCode)');
+    expect(adapter).toContain('bankList: "/v1.0/bank/list"');
+  });
+
+  it('confirms the beneficiary before any transfer submission', () => {
+    expect(adapter).toContain('input.action === "inquire"');
+    expect(adapter).toContain('beneficiaryAccountName');
+    expect(adapter).toContain('normalizeName(confirmed.beneficiaryAccountName || "")');
+    expect(adapter.indexOf('await inquiry(withdrawal)')).toBeLessThan(adapter.indexOf('API.transferBank'));
   });
 
   it('posts hold release and withdrawal debit idempotently in the settlement transaction', () => {

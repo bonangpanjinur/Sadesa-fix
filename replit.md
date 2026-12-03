@@ -28,9 +28,12 @@ The browser requires these public Supabase variables:
 
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_PUBLISHABLE_KEY`
-- `VITE_SUPABASE_PROJECT_ID`
 
-The imported workspace already supplies these public Supabase settings.
+`VITE_SUPABASE_PROJECT_ID` is optional; the client derives the project ref
+from the HTTPS Supabase URL. If an override is configured, it must match the
+URL. The URL and publishable key remain required.
+
+The imported workspace already supplies the required public Supabase settings.
 Keep the existing backend; starting this frontend does not apply database
 migrations or deploy Supabase Edge Functions.
 

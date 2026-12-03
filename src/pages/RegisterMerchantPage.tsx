@@ -82,6 +82,7 @@ interface DraftData {
 export default function RegisterMerchantPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
+  const bumdesId = searchParams.get('bumdes_id')?.trim() || '';
   const { user, roles, refetchRoles } = useAuth();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [hasDraft, setHasDraft] = useState(false);
@@ -118,9 +119,9 @@ export default function RegisterMerchantPage() {
   const [matchedVillage, setMatchedVillage] = useState<Village | null>(null);
   const [villageLoading, setVillageLoading] = useState(false);
   const [merchantLocation, setMerchantLocation] = useState<{ lat: number; lng: number } | null>(null);
-  const [merchantType, setMerchantType] = useState<'regular' | 'bumdes'>('regular');
+  const [merchantType, setMerchantType] = useState<'regular' | 'bumdes'>(() => bumdesId ? 'bumdes' : 'regular');
   const [bumdesLegalName, setBumdesLegalName] = useState('');
-  const [bumdesVillageId, setBumdesVillageId] = useState('');
+  const [bumdesVillageId, setBumdesVillageId] = useState(bumdesId);
   const [bumdesVillages, setBumdesVillages] = useState<Array<{ id: string; name: string }>>([]);
   const [bumdesVillagesLoading, setBumdesVillagesLoading] = useState(false);
   
@@ -155,7 +156,13 @@ export default function RegisterMerchantPage() {
           .eq('registration_status', 'APPROVED')
           .order('name');
         if (villageError) throw villageError;
-        if (active) setBumdesVillages(villages || []);
+        if (active) {
+          setBumdesVillages(villages || []);
+          if (bumdesId && villages?.some((village) => village.id === bumdesId)) {
+            setBumdesVillageId(bumdesId);
+            setMerchantType('bumdes');
+          }
+        }
       } catch (error) {
         console.warn('Unable to load villages authorized for BUMDes registration:', error);
         if (active) setBumdesVillages([]);
@@ -165,7 +172,7 @@ export default function RegisterMerchantPage() {
     };
     void loadAuthorizedVillages();
     return () => { active = false; };
-  }, [user?.id, isVillageAdmin]);
+  }, [user, isVillageAdmin, bumdesId]);
 
   const [referralInfo, setReferralInfo] = useState<ReferralInfo>({
     isValid: false,

@@ -11,7 +11,7 @@ vi.mock('@/hooks/useFlashSales', () => ({
   useProductFlashSale: () => ({ flashSale: null }),
 }));
 
-vi.mock('@/components/WishlistButton', () => ({
+vi.mock('@/components/common/WishlistButton', () => ({
   WishlistButton: () => null,
 }));
 

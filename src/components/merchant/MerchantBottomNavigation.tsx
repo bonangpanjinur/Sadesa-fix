@@ -1,5 +1,6 @@
-import { Boxes, ClipboardList, House, Menu, PackageSearch } from 'lucide-react';
+import { Boxes, ClipboardList, House, Menu, PackageSearch, Settings } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
+import { useMerchantQrisApplicationAccess } from '@/components/merchant/MerchantQrisApplicationAccessGate';
 import { cn } from '@/lib/utils';
 
 const QUICK_DESTINATIONS = [
@@ -21,7 +22,11 @@ function isDestinationActive(pathname: string, href: string) {
 
 export function MerchantBottomNavigation({ menuExpanded, onOpenMenu }: MerchantBottomNavigationProps) {
   const { pathname } = useLocation();
-  const activeQuickDestination = QUICK_DESTINATIONS.some((item) => isDestinationActive(pathname, item.href));
+  const { isApplicationRequired } = useMerchantQrisApplicationAccess();
+  const destinations = isApplicationRequired
+    ? [{ label: 'Pengaturan Toko', href: '/merchant/settings', icon: Settings }]
+    : QUICK_DESTINATIONS;
+  const activeQuickDestination = destinations.some((item) => isDestinationActive(pathname, item.href));
   const menuIsCurrent = !activeQuickDestination;
 
   return (
@@ -29,8 +34,8 @@ export function MerchantBottomNavigation({ menuExpanded, onOpenMenu }: MerchantB
       aria-label="Navigasi cepat pedagang"
       className="fixed inset-x-0 bottom-0 z-30 border-t border-border/80 bg-background/95 pb-[env(safe-area-inset-bottom)] shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur supports-[backdrop-filter]:bg-background/85 lg:hidden"
     >
-      <div className="mx-auto grid h-[4.25rem] max-w-xl grid-cols-5 items-center gap-1 px-2 sm:px-4">
-        {QUICK_DESTINATIONS.map(({ label, href, icon: Icon }) => {
+      <div className={cn('mx-auto grid h-[4.25rem] max-w-xl items-center gap-1 px-2 sm:px-4', isApplicationRequired ? 'grid-cols-2' : 'grid-cols-5')}>
+        {destinations.map(({ label, href, icon: Icon }) => {
           const active = isDestinationActive(pathname, href);
           return (
             <Link

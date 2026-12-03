@@ -12,7 +12,7 @@ import { getRedirectPathForRoles } from '@/types/auth';
 import { normalizeEmail, signupEmailSchema } from '@/lib/emailValidation';
 import { checkPersistentRateLimit, RATE_LIMITS } from '@/lib/rateLimit';
 import { createOtpExpiration, getOtpExpirationKey } from '@/lib/otp';
-import { AddressSelector, createEmptyAddressData, type AddressData } from '@/components/AddressSelector';
+import { AddressSelector, createEmptyAddressData, type AddressData } from '@/components/common/AddressSelector';
 import { PhoneInput } from '@/components/ui/PhoneInput';
 import { isValidIndonesianPhone } from '@/lib/phoneValidation';
 import { z } from 'zod';
@@ -163,7 +163,12 @@ export default function AuthPage() {
             } catch {
               // The verification flow remains protected by Supabase's token expiry.
             }
-            navigate('/email-confirmation', { state: { email: normalizeEmail(formData.email) } });
+            navigate('/email-confirmation', {
+              state: {
+                email: signupEmail,
+                from: (location.state as { from?: { pathname: string; search?: string } })?.from,
+              },
+            });
           }
         }
       }
