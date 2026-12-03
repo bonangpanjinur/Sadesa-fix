@@ -18,6 +18,7 @@ const corsHeaders = {
   "Vary": "Origin",
 };
 interface PaymentRow {
+  id: string;
   order_id: string;
   merchant_id: string;
   partner_reference_no: string;
@@ -482,6 +483,26 @@ async function processRequest(req: Request): Promise<Response> {
         console.error('GDC payment settlement failed', { code: settleError.code || null, orderId: order.id });
         return json({ error: 'Pembayaran terdeteksi tetapi belum dapat direkonsiliasi. Hubungi admin.' }, 503, req);
       }
+      const { data: financialEvent, error: financialEventError } = await admin.from('financial_transaction_events')
+        .select('id').eq('source_table', 'gdc_qris_mpm_payments').eq('source_id', existingPayment.id)
+        .eq('event_status', 'SETTLED').limit(1).maybeSingle();
+      if (financialEventError || !financialEvent?.id) {
+        console.error('GDC settled payment financial event missing', { code: financialEventError?.code || 'not_found', orderId: order.id });
+        await admin.from('gdc_qris_mpm_payments').update({ error_code: 'MERCHANT_CREDIT_POSTING_PENDING', updated_at: new Date().toISOString() })
+          .eq('id', existingPayment.id).eq('status', 'PAID');
+        return json({ error: 'Pembayaran terdeteksi tetapi kredit merchant belum dapat direkonsiliasi. Hubungi admin.' }, 503, req);
+      }
+      const { data: creditResult, error: creditError } = await admin.rpc('post_qris_merchant_credit', { p_event_id: financialEvent.id });
+      if (creditError || (creditResult?.credited !== true && creditResult?.duplicate_or_existing !== true)) {
+        console.error('GDC merchant credit posting failed', { code: creditError?.code || null, orderId: order.id });
+        await admin.from('gdc_qris_mpm_payments').update({
+          error_code: creditError ? 'MERCHANT_CREDIT_POSTING_PENDING' : 'MERCHANT_CREDIT_REVIEW_REQUIRED',
+          updated_at: new Date().toISOString(),
+        }).eq('id', existingPayment.id).eq('status', 'PAID');
+        return json({ error: 'Pembayaran terdeteksi tetapi kredit merchant belum dapat direkonsiliasi. Hubungi admin.' }, 503, req);
+      }
+      await admin.from('gdc_qris_mpm_payments').update({ error_code: null, updated_at: new Date().toISOString() })
+        .eq('id', existingPayment.id).eq('status', 'PAID').eq('error_code', 'MERCHANT_CREDIT_POSTING_PENDING');
       const { data: refreshed } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
       const paidPayment = refreshed || { ...existingPayment, status: 'PAID' as const, paid_at: queried.paidTime || new Date().toISOString() };
       return json(responsePayment(paidPayment as PaymentRow), 200, req);

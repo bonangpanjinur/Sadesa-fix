@@ -14,7 +14,7 @@ type ServicePayment = {
 function response(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
-async function queryGdc(payment: Payment): Promise<GdcResponse> {
+async function queryGdc(payment: Pick<Payment, "reference_no" | "partner_reference_no" | "external_id">): Promise<GdcResponse> {
   const credentials = getGdcCredentials();
   if (!payment.reference_no) throw new Error("GDC payment reference is missing");
   const data = await gdcPost(credentials, QUERY_PATH, {
@@ -44,6 +44,42 @@ const RECONCILIATION_MISMATCH_FLAG = "GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW";
 const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, reference_no, amount, status";
 
 type Outcome = "settled" | "failed" | "flagged" | "pending";
+
+async function ensureMerchantCredit(
+  admin: ReturnType<typeof createClient>,
+  paymentId: string,
+): Promise<"posted" | "pending" | "review"> {
+  const { data: event, error: eventError } = await admin.from("financial_transaction_events")
+    .select("id").eq("source_table", "gdc_qris_mpm_payments").eq("source_id", paymentId)
+    .eq("event_status", "SETTLED").limit(1).maybeSingle();
+  if (eventError || !event?.id) {
+    const { error } = await admin.from("gdc_qris_mpm_payments").update({
+      error_code: "MERCHANT_CREDIT_POSTING_PENDING", updated_at: new Date().toISOString(),
+    }).eq("id", paymentId).eq("status", "PAID");
+    if (error) throw error;
+    return "pending";
+  }
+  const { data: result, error: creditError } = await admin.rpc("post_qris_merchant_credit", { p_event_id: event.id });
+  if (creditError) {
+    const { error } = await admin.from("gdc_qris_mpm_payments").update({
+      error_code: "MERCHANT_CREDIT_POSTING_PENDING", updated_at: new Date().toISOString(),
+    }).eq("id", paymentId).eq("status", "PAID");
+    if (error) throw error;
+    return "pending";
+  }
+  if (result?.credited !== true && result?.duplicate_or_existing !== true) {
+    const { error } = await admin.from("gdc_qris_mpm_payments").update({
+      error_code: "MERCHANT_CREDIT_REVIEW_REQUIRED", updated_at: new Date().toISOString(),
+    }).eq("id", paymentId).eq("status", "PAID");
+    if (error) throw error;
+    return "review";
+  }
+  const { error: clearError } = await admin.from("gdc_qris_mpm_payments").update({
+    error_code: null, updated_at: new Date().toISOString(),
+  }).eq("id", paymentId).eq("status", "PAID").eq("error_code", "MERCHANT_CREDIT_POSTING_PENDING");
+  if (clearError) throw clearError;
+  return "posted";
+}
 
 async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Payment): Promise<Outcome> {
   let queried: GdcResponse;
@@ -79,14 +115,7 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
       p_paid_at: typeof queried.paidTime === "string" ? queried.paidTime : null,
     });
     if (!settleError) {
-      const { data: event, error: eventError } = await admin.from("financial_transaction_events")
-        .select("id").eq("source_table", "gdc_qris_mpm_payments").eq("source_id", payment.id)
-        .eq("event_status", "SETTLED").limit(1).maybeSingle();
-      if (eventError) throw eventError;
-      if (event?.id) {
-        const { error: creditError } = await admin.rpc("post_qris_merchant_credit", { p_event_id: event.id });
-        if (creditError) throw creditError;
-      }
+      await ensureMerchantCredit(admin, payment.id);
       return "settled";
     }
     // 22023 = order no longer eligible (cancelled/expired/refunded) while the provider reports money received.
@@ -107,7 +136,7 @@ async function reconcileOne(admin: ReturnType<typeof createClient>, payment: Pay
 async function reconcileServiceOne(admin: ReturnType<typeof createClient>, payment: ServicePayment): Promise<Outcome> {
   let queried: GdcResponse;
   try {
-    queried = await queryGdc({ ...payment, order_id: payment.request_id });
+    queried = await queryGdc(payment);
   } catch (error) {
     if (error instanceof Error && /reference mismatch/.test(error.message)) {
       const { error: markerError } = await admin.from("service_qris_mpm_payments")
@@ -151,6 +180,10 @@ async function run(admin: ReturnType<typeof createClient>) {
     .eq("status", "PENDING").not("reference_no", "is", null)
     .order("updated_at", { ascending: true }).limit(20);
   if (error) throw error;
+  const { data: creditRetries, error: creditRetryError } = await admin.from("gdc_qris_mpm_payments")
+    .select("id").eq("status", "PAID").eq("error_code", "MERCHANT_CREDIT_POSTING_PENDING")
+    .order("updated_at", { ascending: true }).limit(20);
+  if (creditRetryError) throw creditRetryError;
   // Payments already expired locally can still be paid at the provider; keep checking them for a bounded window.
   const since = new Date(Date.now() - LATE_PAYMENT_WINDOW_HOURS * 3600_000).toISOString();
   const { data: lateCandidates, error: lateError } = await admin.from("gdc_qris_mpm_payments").select(SELECT_COLUMNS)
@@ -165,7 +198,17 @@ async function run(admin: ReturnType<typeof createClient>) {
     .eq("status", "EXPIRED").eq("error_code", "PAYMENT_DEADLINE_EXPIRED").not("reference_no", "is", null)
     .gte("updated_at", serviceSince).order("updated_at", { ascending: true }).limit(10);
   if (serviceExpiredError) throw serviceExpiredError;
-  const counts = { checked: 0, settled: 0, failed: 0, flagged: 0, serviceChecked: 0, serviceSettled: 0, serviceFailed: 0 };
+  const counts = { checked: 0, settled: 0, failed: 0, flagged: 0, merchantCreditRetried: 0, merchantCreditPosted: 0, merchantCreditReview: 0, serviceChecked: 0, serviceSettled: 0, serviceFailed: 0 };
+  for (const payment of (creditRetries || []) as Array<{ id: string }>) {
+    counts.merchantCreditRetried += 1;
+    try {
+      const result = await ensureMerchantCredit(admin, payment.id);
+      if (result === "posted") counts.merchantCreditPosted += 1;
+      else if (result === "review") counts.merchantCreditReview += 1;
+    } catch (error) {
+      console.error("GDC merchant credit retry failed", { paymentId: payment.id, code: (error as { code?: string })?.code || "unknown" });
+    }
+  }
   for (const payment of [...((pending || []) as Payment[]), ...((lateCandidates || []) as Payment[])]) {
     counts.checked += 1;
     try {
