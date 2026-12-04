@@ -6,9 +6,9 @@ export interface GdcCredentials {
   clientSecret: string;
   privateKeyPem: string;
   partnerId: string;
-  /** Optional per GDC docs. Sent when set; on a sandbox host a placeholder is used if unset. */
+  /** Optional for non-MPM endpoints; MPM requests deliberately omit this header. */
   channelId?: string;
-  /** Optional per GDC docs (X-DEVICE-ID header on QRIS MPM Generate). Sent only when set. */
+  /** Optional for non-MPM endpoints; MPM requests deliberately omit this header. */
   deviceId?: string;
 }
 
@@ -80,23 +80,13 @@ async function timedJson(input: string, init: RequestInit, timeoutMs = 12_000): 
     clearTimeout(timer);
   }
 }
-// Sandbox-only placeholder: GDC's own docs use 95223 as the CHANNEL-ID example and the
-// sandbox rejected requests without it (4004702). Never applied to a non-sandbox host.
-const SANDBOX_PLACEHOLDER_CHANNEL_ID = "95223";
-function sandboxPlaceholderChannelId(): string | undefined {
-  try {
-    return new URL(GDC_API_BASE).hostname.includes("sandbox") ? SANDBOX_PLACEHOLDER_CHANNEL_ID : undefined;
-  } catch {
-    return undefined;
-  }
-}
 export function getGdcCredentials(): GdcCredentials {
   const credentials = {
     clientKey: Deno.env.get("GDC_CLIENT_KEY") || "",
     clientSecret: Deno.env.get("GDC_CLIENT_SECRET") || "",
     privateKeyPem: Deno.env.get("GDC_PRIVATE_KEY_PEM") || "",
     partnerId: Deno.env.get("GDC_PARTNER_ID") || "",
-    channelId: Deno.env.get("GDC_CHANNEL_ID")?.trim() || sandboxPlaceholderChannelId(),
+    channelId: Deno.env.get("GDC_CHANNEL_ID")?.trim() || undefined,
     deviceId: Deno.env.get("GDC_DEVICE_ID")?.trim() || undefined,
   };
   if ([credentials.clientKey, credentials.clientSecret, credentials.privateKeyPem, credentials.partnerId].some((value) => !value)) {
@@ -180,15 +170,6 @@ export async function gdcPost(
       : providerMessage.includes("external") || providerMessage.includes("duplicate") ? "external_id_or_duplicate_rejected"
       : "unclassified";
     console.warn("GDC SNAP API request rejected", { path, httpStatus: result.status, responseCode, rejectionReason, providerMessage: safeProviderMessage });
-    // CHANNEL-ID is documented as optional for QRIS MPM, but some sandbox
-    // tenants still reject a header-free request (typically 4004702). Keep
-    // the documented request as the default and retry only for this explicit
-    // compatibility failure. The recursive call enables headers, so it
-    // cannot retry indefinitely.
-    if (options.includeChannelDeviceHeaders === false
-      && (responseCode === "4004702" || rejectionReason === "channel_rejected")) {
-      return gdcPost(credentials, path, body, externalId, timeoutMs, { includeChannelDeviceHeaders: true });
-    }
     throw new GdcSnapApiError(result.status, responseCode, rejectionReason);
   }
   return data;
