@@ -24,6 +24,7 @@ CREATE INDEX IF NOT EXISTS gdc_transaction_history_type_status_idx
 
 ALTER TABLE public.gdc_transaction_history ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.gdc_transaction_history FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE public.gdc_transaction_history FROM service_role;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.gdc_transaction_history TO service_role;
 
 COMMENT ON TABLE public.gdc_transaction_history IS
