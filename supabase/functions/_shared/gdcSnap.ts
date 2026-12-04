@@ -180,6 +180,15 @@ export async function gdcPost(
       : providerMessage.includes("external") || providerMessage.includes("duplicate") ? "external_id_or_duplicate_rejected"
       : "unclassified";
     console.warn("GDC SNAP API request rejected", { path, httpStatus: result.status, responseCode, rejectionReason, providerMessage: safeProviderMessage });
+    // CHANNEL-ID is documented as optional for QRIS MPM, but some sandbox
+    // tenants still reject a header-free request (typically 4004702). Keep
+    // the documented request as the default and retry only for this explicit
+    // compatibility failure. The recursive call enables headers, so it
+    // cannot retry indefinitely.
+    if (options.includeChannelDeviceHeaders === false
+      && (responseCode === "4004702" || rejectionReason === "channel_rejected")) {
+      return gdcPost(credentials, path, body, externalId, timeoutMs, { includeChannelDeviceHeaders: true });
+    }
     throw new GdcSnapApiError(result.status, responseCode, rejectionReason);
   }
   return data;
