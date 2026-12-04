@@ -7,13 +7,14 @@ const handler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris
 const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mpm-sandbox-runbook.md'), 'utf8');
 
 describe('GDC QRIS MPM optional-header contract', () => {
-  it('omits CHANNEL-ID and X-DEVICE-ID on Generate, Query, and admin preview requests', () => {
+  it('includes configured CHANNEL-ID but omits X-DEVICE-ID on Generate, Query, and admin preview requests', () => {
     expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(3);
+    expect(handler.match(/includeChannelId: true/g)).toHaveLength(3);
     expect(handler).not.toContain('GDC_CHANNEL_ID');
     expect(handler).not.toContain('GDC_DEVICE_ID');
-    expect(snap).toContain('options: { includeChannelDeviceHeaders?: boolean } = {}');
+    expect(snap).toContain('options: { includeChannelDeviceHeaders?: boolean; includeChannelId?: boolean } = {}');
     expect(snap).toContain('options.includeChannelDeviceHeaders !== false && credentials.deviceId');
-    expect(snap).toContain('options.includeChannelDeviceHeaders !== false && credentials.channelId');
+    expect(snap).toContain('options.includeChannelId ?? (options.includeChannelDeviceHeaders !== false)');
   });
 
   it('keeps the documented QRIS MPM generate request body tied to the approved merchant mapping', () => {
@@ -30,10 +31,11 @@ describe('GDC QRIS MPM optional-header contract', () => {
     expect(handler).toMatch(/catch \(error\) \{\s*await admin\.from\('gdc_qris_mpm_payments'\)\.update\(\{ status: 'FAILED', error_code: 'QR_CREATE_FAILED'/);
   });
 
-  it('documents omission of the optional headers and keeps core credentials mandatory', () => {
+  it('documents the partner-specific CHANNEL-ID observation and keeps core credentials mandatory', () => {
     expect(runbook).toContain('`CHANNEL-ID` serta `X-DEVICE-ID` tidak ditandai wajib');
-    expect(runbook).toContain('menghilangkan kedua header itu pada Generate dan Query, termasuk preview admin');
-    expect(runbook).toContain('Tidak ada nilai fallback/placeholder `95223`');
+    expect(runbook).toContain('Source sekarang mengirim `CHANNEL-ID` hanya bila `GDC_CHANNEL_ID` berisi nilai yang diberikan/ditetapkan resmi untuk partner ini');
+    expect(runbook).toContain('source tetap tidak mengirim `X-DEVICE-ID`');
+    expect(runbook).toContain('Jangan gunakan nilai fallback/placeholder `95223`');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
     expect(runbook).toContain('mengambil `merchantId` dari `qris_applications.gdc_merchant_id`');
     expect(runbook).toContain('`accountNumber` dari `qris_applications.gdc_account_number` milik merchant pada order');

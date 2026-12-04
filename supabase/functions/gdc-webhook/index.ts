@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
+import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -84,8 +84,9 @@ async function setEventStatus(
 
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
-  if (Deno.env.get("GDC_WEBHOOK_ENABLED") !== "true") {
-    return reply("4030000", "Webhook QRIS GDC belum diaktifkan.", 503);
+  if (Deno.env.get("GDC_WEBHOOK_ENABLED") !== "true"
+    || Deno.env.get("GDC_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED") !== "true") {
+    return reply("4030000", "Webhook QRIS GDC belum diaktifkan atau kontrak provider belum dikonfirmasi.", 503);
   }
 
   const secret = Deno.env.get("GDC_WEBHOOK_SECRET") || "";
@@ -100,6 +101,12 @@ async function handle(req: Request): Promise<Response> {
   }
   const partnerId = req.headers.get("X-PARTNER-ID") || "";
   if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) return reply("4010000", "Partner tidak valid.", 401);
+  const timestampHeader = req.headers.get("X-TIMESTAMP");
+  if (!isValidGdcTimestamp(timestampHeader)) return reply("4000000", "Timestamp callback tidak valid.", 400);
+  const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || "";
+  if (!externalIdHeader) return reply("4000000", "External ID callback wajib diisi.", 400);
+  // The timestamp format is validated here. Freshness tolerance and signature canonicalization remain
+  // disabled behind the provider-contract gate until GDC confirms the callback security contract.
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
   if (!await verifyGdcWebhookSignature(bodyBytes, req.headers.get("X-Signature"), secret)) {
@@ -113,8 +120,6 @@ async function handle(req: Request): Promise<Response> {
   }
   const callback = parseGdcQrisCallback(rawBody);
   if (!callback) return reply("4000000", "Payload callback tidak valid.", 400);
-  const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || "";
-  if (!externalIdHeader) return reply("4000000", "External ID callback wajib diisi.", 400);
 
   const digest = await sha256Hex(bodyBytes);
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });

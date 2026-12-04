@@ -1,6 +1,11 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const webhookHandler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
+const supabaseConfig = readFileSync(resolve(process.cwd(), 'supabase/config.toml'), 'utf8');
 
 const payload = {
   originalPartnerReferenceNo: 'bd37f8d5-35cd-4ce2-87ad-e660d547c742',
@@ -17,6 +22,21 @@ function sign(body: string, secret: string): string {
 }
 
 describe('GDC QRIS MPM callback contract', () => {
+  it('requires a valid ISO 8601 timestamp with an explicit timezone', () => {
+    expect(isValidGdcTimestamp('2026-12-04T10:00:00Z')).toBe(true);
+    expect(isValidGdcTimestamp('2026-12-04T17:00:00+07:00')).toBe(true);
+    expect(isValidGdcTimestamp(null)).toBe(false);
+    expect(isValidGdcTimestamp('2026-12-04 10:00:00')).toBe(false);
+    expect(isValidGdcTimestamp('2026-13-44T10:00:00Z')).toBe(false);
+  });
+
+  it('keeps callbacks disabled until the provider security contract is confirmed and routes without Supabase JWT verification', () => {
+    expect(webhookHandler).toContain('Deno.env.get("GDC_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED") !== "true"');
+    expect(webhookHandler).toContain('isValidGdcTimestamp(timestampHeader)');
+    expect(webhookHandler).toContain('const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || ""');
+    expect(supabaseConfig).toMatch(/\[functions\.gdc-webhook\][\s\S]*?verify_jwt = false/);
+  });
+
   it('accepts Base64 HMAC-SHA256 over the exact raw body', async () => {
     const rawBody = JSON.stringify(payload);
     expect(await verifyGdcWebhookSignature(rawBody, sign(rawBody, 'test-secret'), 'test-secret')).toBe(true);

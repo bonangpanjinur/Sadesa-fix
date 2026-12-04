@@ -24,6 +24,12 @@ function isUuid(value: unknown): value is string {
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
 }
 
+export function isValidGdcTimestamp(value: string | null): value is string {
+  return value !== null
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
 export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
   let value: unknown;
   try {

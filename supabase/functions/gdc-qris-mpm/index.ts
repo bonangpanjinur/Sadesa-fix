@@ -155,7 +155,7 @@ async function processAdminPreview(
       amount: { value: '1000.00', currency: 'IDR' },
       merchantId: String(application.gdc_merchant_id),
       additionalInfo: { accountNumber: String(application.gdc_account_number) },
-    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
+    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
     if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
       throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
     }
@@ -292,7 +292,7 @@ async function processRequest(req: Request): Promise<Response> {
   if (input.action === 'create') {
     try {
       const credentials = getGdcCredentials();
-      // QRIS MPM docs do not mark CHANNEL-ID or X-DEVICE-ID as required; omit both.
+      // Send the officially configured CHANNEL-ID when supplied; do not send X-DEVICE-ID for MPM.
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
@@ -300,7 +300,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false });
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -330,7 +330,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false });
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
