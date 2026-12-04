@@ -8,6 +8,7 @@ const providerPage = read('src/pages/ServiceProviderPayoutPage.tsx');
 const adminControls = read('src/components/admin/ServicePayoutControls.tsx');
 const adminPage = read('src/pages/admin/AdminServicesPage.tsx');
 const providerHistory = read('src/pages/ServiceProviderHistoryPage.tsx');
+const payoutEdge = read('supabase/functions/gdc-payout/index.ts');
 
 describe('service provider payout controls contract', () => {
   it('keeps payout destination snapshots private from direct authenticated selects', () => {
@@ -66,6 +67,24 @@ describe('service provider payout controls contract', () => {
     expect(providerHistory).toContain("select('id,request_id,event_type,created_at')");
     expect(providerHistory).not.toContain('external_reference');
     expect(providerHistory).not.toContain('metadata');
+  });
+
+  it('limits provider GDC account inquiry to the authenticated owner and never initiates a transfer', () => {
+    const inquiry = payoutEdge.slice(
+      payoutEdge.indexOf('async function serviceProviderBankAccountInquiry'),
+      payoutEdge.indexOf('async function getAdminContext'),
+    );
+    expect(payoutEdge).toContain('action === "service_provider_method_inquiry"');
+    expect(payoutEdge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "service_provider_method_inquiry"].includes(action))');
+    expect(inquiry).toContain('.eq("id", methodId).maybeSingle()');
+    expect(inquiry).toContain('method.provider_id !== userId');
+    expect(inquiry).toContain('verification_status", "VERIFIED"');
+    expect(inquiry).toContain('API.accountInquiry');
+    expect(inquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
+    expect(inquiry).toContain('transfer_initiated: false');
+    expect(inquiry).not.toContain('API.transferBank');
+    expect(providerPage).toContain('service_provider_method_inquiry');
+    expect(providerPage).toContain('Transfer payout tetap manual');
   });
 
   it('refreshes the active inbox through realtime, visibility, and polling without creating a cache key per tick', () => {

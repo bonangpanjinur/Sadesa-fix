@@ -292,6 +292,77 @@ async function merchantBankAccountInquiry(
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
+async function serviceProviderBankAccountInquiry(
+  admin: AdminClient,
+  userId: string,
+  methodId: string,
+  bankCode: string,
+): Promise<Response> {
+  const { data, error } = await admin.from("service_payout_methods")
+    .select("id,provider_id,method_type,provider_name,account_holder_name,account_reference")
+    .eq("id", methodId).maybeSingle();
+  if (error) return new Response(JSON.stringify({ error: "Metode payout provider belum dapat dimuat." }), { status: 500 });
+  const method = data as {
+    id: string; provider_id: string; method_type: string; provider_name: string;
+    account_holder_name: string; account_reference: string;
+  } | null;
+  if (!method || method.provider_id !== userId) {
+    return new Response(JSON.stringify({ error: "Metode payout tidak ditemukan atau bukan milik akun ini." }), { status: 403 });
+  }
+  if (method.method_type !== "BANK") {
+    return new Response(JSON.stringify({ error: "GDC account inquiry hanya tersedia untuk rekening bank; metode QRIS tetap mengikuti review manual." }), { status: 400 });
+  }
+  const { data: profile, error: profileError } = await admin.from("service_profiles")
+    .select("provider_id,is_active,verification_status")
+    .eq("provider_id", userId).eq("is_active", true).eq("verification_status", "VERIFIED").maybeSingle();
+  if (profileError || !profile) {
+    return new Response(JSON.stringify({ error: "Profil penyedia jasa belum aktif dan terverifikasi." }), { status: 403 });
+  }
+  const accountNumber = method.account_reference.trim();
+  const accountName = method.account_holder_name.trim();
+  if (!/^\d{1,50}$/.test(accountNumber) || !accountName) {
+    return new Response(JSON.stringify({ error: "Inquiry GDC hanya mendukung nomor rekening bank angka 1–50 digit." }), { status: 400 });
+  }
+  try {
+    const bank = (await bankList()).find((item) => item.code === bankCode);
+    if (!bank || normalizeName(bank.name) !== normalizeName(method.provider_name)) {
+      return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC dan simpan ulang metode payout." }), { status: 409 });
+    }
+    const sourceAccount = sourceAccountConfig();
+    const partnerReferenceNo = crypto.randomUUID();
+    const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
+      partnerReferenceNo,
+      customerNumber: sourceAccount.customerNumber,
+      amount: { value: "10000.00", currency: "IDR" },
+      beneficiaryAccountNumber: accountNumber,
+      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Service provider payout account verification" },
+    }, crypto.randomUUID()) as GdcPayoutResponse;
+    if (result.responseCode !== "2004200"
+        || result.partnerReferenceNo !== partnerReferenceNo
+        || result.beneficiaryAccountNumber !== accountNumber
+        || result.beneficiaryBankCode !== bankCode
+        || result.amount?.value !== "10000.00"
+        || result.amount?.currency !== "IDR"
+        || !result.beneficiaryAccountName?.trim()) {
+      return new Response(JSON.stringify({ error: "GDC belum dapat mengonfirmasi nomor rekening dan bank tersebut." }), { status: 422 });
+    }
+    if (normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)) {
+      return new Response(JSON.stringify({ error: "Nama pemilik rekening tidak cocok dengan hasil pemeriksaan GDC.", beneficiary_name: result.beneficiaryAccountName }), { status: 422 });
+    }
+    return new Response(JSON.stringify({
+      status: "SERVICE_PROVIDER_ACCOUNT_INQUIRY_CONFIRMED",
+      beneficiary_name: result.beneficiaryAccountName,
+      bank_name: result.beneficiaryBankName || bank.name,
+      bank_code: bankCode,
+      account_number_masked: `${accountNumber.slice(0, 2)}••••${accountNumber.slice(-3)}`,
+      verified_at: new Date().toISOString(),
+      transfer_initiated: false,
+    }), { status: 200 });
+  } catch (error) {
+    console.warn("GDC service-provider bank inquiry failed", error instanceof Error ? error.name : "unknown");
+    return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
+  }
+}
 async function getAdminContext(req: Request, requireAdmin = true): Promise<{ admin: AdminClient; userId: string } | Response> {
   const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -413,16 +484,18 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string } | null;
+  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; method_id?: string; bank_code?: string } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
   const merchantInquiry = action === "merchant_account_inquiry";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry"].includes(action)
+  const serviceProviderInquiry = action === "service_provider_method_inquiry";
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry", "service_provider_method_inquiry"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
-      || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
+      || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
+      || (serviceProviderInquiry && (!validUuid(input.method_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
   }
-  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry"].includes(action));
+  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry", "service_provider_method_inquiry"].includes(action));
   if (context instanceof Response) return context;
   const { admin, userId } = context;
   if (action === "bank_list") {
@@ -435,6 +508,10 @@ async function handle(req: Request): Promise<Response> {
   }
   if (action === "merchant_account_inquiry") {
     const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!);
+    return json(req, await result.json(), result.status);
+  }
+  if (action === "service_provider_method_inquiry") {
+    const result = await serviceProviderBankAccountInquiry(admin, userId, input.method_id!, input.bank_code!);
     return json(req, await result.json(), result.status);
   }
   if (action === "balance") {

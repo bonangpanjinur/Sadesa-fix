@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 452,
-  "bundle_count": 246,
+  "migration_count": 454,
+  "bundle_count": 248,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1907,6 +1907,14 @@
       "bytes": 10416
     },
     {
+      "file": "195_20261202111500_marketplace_checkout_optional_pos_reservation.sql",
+      "source_files": [
+        "20261202111500_marketplace_checkout_optional_pos_reservation.sql"
+      ],
+      "sha256": "f65fe08dd8332a318dcaef061098db474dcdabbd20f2d68118aace9cd9801cf8",
+      "bytes": 1106
+    },
+    {
       "file": "196_20261127143000_qris_financial_statement_phase2.sql",
       "source_files": [
         "196_20261127143000_qris_financial_statement_phase2.sql"
@@ -2177,6 +2185,14 @@
       ],
       "sha256": "09e20b1aeba1fc8e77226c7140814f338026b7e1379674644967c72080bcb5ba",
       "bytes": 369
+    },
+    {
+      "file": "223_20261204180000_to_20261204180000.sql",
+      "source_files": [
+        "20261204180000_gdc_transaction_history.sql"
+      ],
+      "sha256": "9575f193b33988ad9724433596ff7bf5833fc60e22d929bcb87c47728fb3803b",
+      "bytes": 2334
     }
   ]
 }

@@ -60,3 +60,7 @@ verify_jwt = true
 
 [functions.gdc-payout]
 verify_jwt = true
+
+[functions.gdc-transaction-history]
+# The handler additionally checks the authenticated user and admin role.
+verify_jwt = true

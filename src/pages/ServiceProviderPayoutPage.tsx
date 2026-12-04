@@ -8,7 +8,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
+import { normalizeGdcBankOptions, type GdcBankOption } from '@/lib/gdcBankCatalog';
 import { toast } from 'sonner';
 
 const db = supabase as unknown as { rpc: typeof supabase.rpc };
@@ -34,6 +36,8 @@ type FormState = {
   accountReference: string;
 };
 
+type InquiryResult = { status: 'loading' | 'confirmed' | 'error'; message: string; verifiedAt?: string };
+
 const blankForm = (): FormState => ({
   id: null,
   methodType: 'BANK',
@@ -48,6 +52,10 @@ function ServiceProviderPayoutContent() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [banks, setBanks] = useState<GdcBankOption[]>([]);
+  const [banksLoading, setBanksLoading] = useState(true);
+  const [banksError, setBanksError] = useState<string | null>(null);
+  const [inquiryResults, setInquiryResults] = useState<Record<string, InquiryResult>>({});
 
   const loadMethods = useCallback(async () => {
     setLoading(true);
@@ -65,6 +73,24 @@ function ServiceProviderPayoutContent() {
 
   useEffect(() => { void loadMethods(); }, [loadMethods]);
 
+  useEffect(() => {
+    let active = true;
+    const loadBanks = async () => {
+      const { data, error } = await supabase.functions.invoke<{ status?: string; banks?: unknown; error?: string }>('gdc-payout', { body: { action: 'bank_list' } });
+      if (!active) return;
+      if (error || data?.status !== 'BANK_LIST_CONFIRMED') {
+        setBanks([]);
+        setBanksError(data?.error || 'Daftar bank GDC belum dapat dimuat.');
+      } else {
+        setBanks(normalizeGdcBankOptions(data.banks));
+        setBanksError(null);
+      }
+      setBanksLoading(false);
+    };
+    void loadBanks();
+    return () => { active = false; };
+  }, []);
+
   function editMethod(method: PayoutMethod) {
     setForm({
       id: method.id,
@@ -81,6 +107,10 @@ function ServiceProviderPayoutContent() {
     const reference = form.accountReference.trim();
     if (reference.length < 4 || reference.length > 100) {
       toast.error('Nomor rekening atau referensi payout harus berisi 4–100 karakter.');
+      return;
+    }
+    if (form.methodType === 'BANK' && !banks.some((bank) => bank.name === form.providerName)) {
+      toast.error('Pilih nama bank dari katalog resmi GDC.');
       return;
     }
     setSaving(true);
@@ -102,6 +132,27 @@ function ServiceProviderPayoutContent() {
     await loadMethods();
   }
 
+  async function inquireMethod(method: PayoutMethod) {
+    const bank = banks.find((candidate) => candidate.name === method.provider_name);
+    if (!bank) {
+      toast.error('Bank ini tidak ditemukan pada katalog GDC. Perbarui metode menggunakan bank dari katalog resmi.');
+      return;
+    }
+    setInquiryResults((current) => ({ ...current, [method.id]: { status: 'loading', message: 'Memeriksa nama pemilik di GDC…' } }));
+    const { data, error } = await supabase.functions.invoke<{ status?: string; error?: string; beneficiary_name?: string; verified_at?: string }>('gdc-payout', {
+      body: { action: 'service_provider_method_inquiry', method_id: method.id, bank_code: bank.code },
+    });
+    if (error || data?.status !== 'SERVICE_PROVIDER_ACCOUNT_INQUIRY_CONFIRMED') {
+      const message = data?.error || error?.message || 'Inquiry GDC belum berhasil.';
+      setInquiryResults((current) => ({ ...current, [method.id]: { status: 'error', message } }));
+      toast.error(message);
+      return;
+    }
+    const message = `Nama rekening cocok dengan hasil GDC: ${data.beneficiary_name || method.account_holder_name}`;
+    setInquiryResults((current) => ({ ...current, [method.id]: { status: 'confirmed', message, verifiedAt: data.verified_at } }));
+    toast.success('Nama rekening dikonfirmasi GDC. Transfer tetap menunggu review dan proses manual admin.');
+  }
+
   const statusBadge = (status: PayoutMethod['verification_status']) => {
     if (status === 'VERIFIED') return <Badge className="gap-1"><ShieldCheck className="h-3 w-3" />Terverifikasi</Badge>;
     if (status === 'REJECTED') return <Badge variant="destructive">Perlu diperbaiki</Badge>;
@@ -117,7 +168,7 @@ function ServiceProviderPayoutContent() {
       <div className="mb-6">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Akun penyedia jasa</p>
         <h1 className="mt-1 font-heading text-3xl font-black">Metode payout</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Payout manual hanya dapat dimulai setelah admin memverifikasi rekening atau referensi QRIS. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Transfer payout tetap manual setelah admin memverifikasi metode dan menyelesaikan maker-checker. Untuk rekening bank, Anda dapat menjalankan inquiry nama rekening GDC; inquiry tidak memulai transfer. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
       </div>
 
       <div role="note" className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"><p className="font-semibold">Status di halaman ini adalah status verifikasi metode.</p><p className="mt-1 text-blue-900/80">Metode terverifikasi tidak berarti transfer tertentu sudah tersedia atau selesai. Status setiap payout mengikuti riwayat transaksi dan proses admin.</p></div>
@@ -133,9 +184,15 @@ function ServiceProviderPayoutContent() {
                   <option value="QRIS">QRIS / penyedia pembayaran</option>
                 </select>
               </label>
-              <label className="space-y-1 text-sm font-medium">Nama bank / penyedia
-                <Input required minLength={2} maxLength={80} aria-label="Nama bank atau penyedia pembayaran" value={form.providerName} onChange={(event) => setForm((current) => ({ ...current, providerName: event.target.value }))} placeholder="Contoh: BRI, BCA, atau nama penyedia" />
-              </label>
+              {form.methodType === 'BANK' ? <label className="space-y-1 text-sm font-medium">Nama bank
+                <Select value={form.providerName} onValueChange={(value) => setForm((current) => ({ ...current, providerName: value }))} disabled={banksLoading || banks.length === 0}>
+                  <SelectTrigger aria-label="Pilih bank GDC"><SelectValue placeholder={banksLoading ? 'Memuat katalog GDC…' : 'Pilih bank…'} /></SelectTrigger>
+                  <SelectContent>{banks.map((bank) => <SelectItem key={bank.code} value={bank.name}>{bank.name}</SelectItem>)}</SelectContent>
+                </Select>
+                {banksError && <span className="block text-xs text-destructive">{banksError}</span>}
+              </label> : <label className="space-y-1 text-sm font-medium">Nama penyedia QRIS
+                <Input required minLength={2} maxLength={80} aria-label="Nama penyedia pembayaran" value={form.providerName} onChange={(event) => setForm((current) => ({ ...current, providerName: event.target.value }))} placeholder="Nama penyedia QRIS" />
+              </label>}
               <label className="space-y-1 text-sm font-medium">Nama pemilik
                 <Input required minLength={2} maxLength={120} aria-label="Nama pemilik rekening atau akun" value={form.accountHolderName} onChange={(event) => setForm((current) => ({ ...current, accountHolderName: event.target.value }))} autoComplete="name" />
               </label>
@@ -164,6 +221,14 @@ function ServiceProviderPayoutContent() {
               <p className="text-sm text-muted-foreground">Referensi {method.masked_account_reference}</p>
               {method.verification_note && <p className="mt-1 text-xs text-destructive">Catatan admin: {method.verification_note}</p>}
               <p className="mt-1 text-[11px] text-muted-foreground">Diajukan {new Date(method.created_at).toLocaleString('id-ID')}</p>
+              {method.method_type === 'BANK' && <div className="mt-3 space-y-1">
+                <Button type="button" variant="outline" size="sm" onClick={() => void inquireMethod(method)} disabled={banksLoading || inquiryResults[method.id]?.status === 'loading'}>
+                  {inquiryResults[method.id]?.status === 'loading' ? 'Memeriksa GDC…' : 'Inquiry nama rekening GDC'}
+                </Button>
+                {inquiryResults[method.id] && <p role="status" className={`text-xs ${inquiryResults[method.id].status === 'confirmed' ? 'text-emerald-700' : inquiryResults[method.id].status === 'error' ? 'text-destructive' : 'text-muted-foreground'}`}>
+                  {inquiryResults[method.id].message}{inquiryResults[method.id].verifiedAt ? ` · ${new Date(inquiryResults[method.id].verifiedAt).toLocaleString('id-ID')}` : ''}
+                </p>}
+              </div>}
             </div>
             <Button type="button" variant="outline" onClick={() => editMethod(method)}>Ubah detail</Button>
           </CardContent></Card>)}

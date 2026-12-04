@@ -169,19 +169,21 @@ export default function PaymentConfirmationPage() {
   }, [usesGdcMpm, order?.payment_channel, order?.payment_status, orderId, user, guestToken, loadOrderAndPaymentInfo]);
 
   useEffect(() => {
-    if (!isGdcMpmPayment || !orderId || (!user && !guestToken) || gdcPayment?.status !== 'PENDING') return;
+    if (!isGdcMpmPayment || !orderId || (!user && !guestToken) || gdcPayment?.status !== 'PENDING'
+      || (order?.confirmation_deadline && Date.parse(order.confirmation_deadline) <= Date.now())) return;
     let cancelled = false;
     const statusInterval = window.setInterval(() => {
       void queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined).then((latest) => {
         if (cancelled) return;
         setGdcPayment(latest);
+        setGdcPaymentError(null);
         if (latest.status === 'PAID') void loadOrderAndPaymentInfo(false);
       }).catch((error: unknown) => {
         if (!cancelled) setGdcPaymentError(error instanceof Error ? error.message : 'Status pembayaran belum dapat diperiksa.');
       });
     }, 10_000);
     return () => { cancelled = true; window.clearInterval(statusInterval); };
-  }, [isGdcMpmPayment, orderId, user, guestToken, gdcPayment?.status, loadOrderAndPaymentInfo]);
+  }, [isGdcMpmPayment, orderId, user, guestToken, gdcPayment?.status, order?.confirmation_deadline, loadOrderAndPaymentInfo]);
 
   const retryGdcPayment = async () => {
     if (!orderId) return;
@@ -303,7 +305,7 @@ export default function PaymentConfirmationPage() {
           <Card className="border-destructive/30 bg-destructive/5">
             <CardContent className="flex items-start gap-3 p-4 text-sm" role="status">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" />
-              <div><p className="font-bold">Batas pembayaran telah berakhir</p><p className="mt-1">Pesanan ini tidak lagi menerima bukti transfer. Silakan buat pesanan baru atau hubungi penjual.</p></div>
+              <div><p className="font-bold">Batas pembayaran telah berakhir</p><p className="mt-1">Jangan gunakan QR lama. Jika Anda sudah membayar atau saldo terpotong, jangan membayar ulang; hubungi admin dengan referensi transaksi untuk pemeriksaan.</p></div>
             </CardContent>
           </Card>
         )}
@@ -328,9 +330,9 @@ export default function PaymentConfirmationPage() {
               {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{usesGdcMpm ? 'Membuat QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>}
               {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin /></div>}
               {gdcPayment?.status === 'PAID' && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Pembayaran terverifikasi oleh GDC.</p>}
-              {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">QRIS gagal diproses. Coba buat ulang atau hubungi merchant.</p>}
+              {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">GDC menyatakan pembayaran gagal. Jangan membayar melalui QR lama; hubungi merchant untuk langkah berikutnya.</p>}
               {gdcPaymentError && <p role="alert" className="mt-3 rounded-lg bg-destructive/5 p-3 text-sm text-destructive">{gdcPaymentError}</p>}
-              {(!gdcPayment?.qr_content || gdcPayment.status === 'FAILED') && <Button className="mt-3 w-full" onClick={() => void retryGdcPayment()} disabled={gdcPaymentLoading}>{usesGdcMpm ? 'Coba buat QRIS lagi' : 'Periksa pembayaran QRIS'}</Button>}
+              {!gdcPayment?.qr_content && <Button className="mt-3 w-full" onClick={() => void retryGdcPayment()} disabled={gdcPaymentLoading}>{usesGdcMpm ? 'Coba buat QRIS lagi' : 'Periksa pembayaran QRIS'}</Button>}
               <p className="mt-3 text-center text-xs text-muted-foreground">Jangan membayar dari QR lain atau mengirim bukti transfer untuk metode ini.</p>
             </CardContent>
           </Card>
