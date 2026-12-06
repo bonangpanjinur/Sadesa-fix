@@ -130,8 +130,14 @@ export async function gdcPost(
   body: Record<string, unknown>,
   externalId?: string,
   timeoutMs = 12_000,
-  options: { includeChannelDeviceHeaders?: boolean } = {},
+  options: {
+    includeChannelDeviceHeaders?: boolean;
+    includeChannelIdHeader?: boolean;
+    includeDeviceIdHeader?: boolean;
+  } = {},
 ): Promise<GdcResponse> {
+  const includeChannelIdHeader = options.includeChannelIdHeader ?? (options.includeChannelDeviceHeaders !== false);
+  const includeDeviceIdHeader = options.includeDeviceIdHeader ?? (options.includeChannelDeviceHeaders !== false);
   const token = await getAccessToken(credentials);
   const now = timestamp();
   const payloadHash = await sha256(JSON.stringify(body));
@@ -145,8 +151,8 @@ export async function gdcPost(
       "X-TIMESTAMP": now,
       "X-PARTNER-ID": credentials.partnerId,
       "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
-      ...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
-      ...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      ...(includeDeviceIdHeader && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
+      ...(includeChannelIdHeader && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
       "X-Signature": base64(new Uint8Array(signature)),
     },
     body: JSON.stringify(body),
