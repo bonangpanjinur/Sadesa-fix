@@ -254,8 +254,12 @@ async function processRequest(req: Request): Promise<Response> {
       .eq('merchant_id', order.merchant_id).eq('status', 'ACTIVE').eq('gdc_mpm_enabled', true)
       .order('activated_at', { ascending: false }).limit(1).maybeSingle();
     application = mapping as typeof application;
-    if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number || application.merchant_id !== order.merchant_id) {
-      return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
+    if (applicationError) {
+      console.error('GDC QRIS merchant mapping lookup failed', { code: applicationError.code || null });
+      return json({ error: 'Status pemetaan QRIS merchant belum dapat diverifikasi. Coba lagi atau hubungi merchant.' }, 503, req);
+    }
+    if (!application?.gdc_merchant_id || !application?.gdc_account_number || application.merchant_id !== order.merchant_id) {
+      return json({ error: 'QRIS MPM merchant belum diaktifkan admin atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
     }
   }
   if (payment?.status === 'PAID' || (payment?.status === 'PENDING' && input.action === 'create')) {

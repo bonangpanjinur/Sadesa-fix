@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 // using store B's GDC identity. They do not replace the staging end-to-end test
 // with two real sandbox mappings (see the runbook).
 const source = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
+const adminPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminQrisApplicationsPage.tsx'), 'utf8');
+const checkoutPage = readFileSync(resolve(process.cwd(), 'src/pages/CheckoutPage.tsx'), 'utf8');
 const lines = source.split('\n');
 
 function between(start: string, end: string): string {
@@ -59,5 +61,27 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
   it('stores the order merchant on the payment and rejects a mismatching existing payment', () => {
     expect(source).toContain('merchant_id: order.merchant_id');
     expect(source).toContain('payment.merchant_id !== order.merchant_id');
+  });
+
+  it('shows true MPM readiness and exposes the explicit per-merchant enable/disable control to admins', () => {
+    expect(adminPage).toContain('gdc_mpm_enabled: boolean');
+    expect(adminPage).toContain('application.gdc_mpm_enabled === true');
+    expect(adminPage).toContain('setGdcMpmEnabled(selected, !selected.gdc_mpm_enabled)');
+    expect(adminPage).toContain("'Aktifkan QRIS MPM Dinamis'");
+    expect(adminPage).toContain("'Nonaktifkan QRIS MPM Dinamis'");
+    expect(adminPage).toContain("db.rpc('admin_set_qris_mpm_enabled'");
+    expect(adminPage).toContain('selectedMappingDirty');
+  });
+
+  it('allows checkout payment retry after preflight readiness becomes stale and surfaces server errors', () => {
+    expect(checkoutPage).toContain("if (paymentRecoveryProvider === 'GDC') {");
+    expect(checkoutPage).toContain('description: paymentError instanceof Error ? paymentError.message');
+    expect(checkoutPage).toContain('description: error instanceof Error ? error.message');
+  });
+
+  it('distinguishes a database mapping lookup failure from a disabled/incomplete merchant mapping', () => {
+    expect(source).toContain("console.error('GDC QRIS merchant mapping lookup failed'");
+    expect(source).toContain("'Status pemetaan QRIS merchant belum dapat diverifikasi. Coba lagi atau hubungi merchant.' }, 503");
+    expect(source).toContain("'QRIS MPM merchant belum diaktifkan admin atau data akun GDC belum lengkap. Hubungi merchant.' }, 409");
   });
 });
