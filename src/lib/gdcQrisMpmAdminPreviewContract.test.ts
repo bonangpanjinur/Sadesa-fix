@@ -13,8 +13,11 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain('userClient.auth.getUser(accessToken)');
   });
 
-  it('does not expose an unsupported admin preview action', () => {
-    expect(source).not.toContain("input.action === 'admin_preview'");
+  it('keeps sandbox admin preview behind an explicit flag, sandbox host, and admin session', () => {
+    expect(source).toContain("input.action === 'admin_preview'");
+    expect(source).toContain("Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true'");
+    expect(source).toContain('if (adminError || isAdmin !== true)');
+    expect(source).toContain("status', 'ISSUED_PENDING_ACTIVATION'");
   });
 
   it('distinguishes missing Supabase runtime configuration from an invalid user session', () => {

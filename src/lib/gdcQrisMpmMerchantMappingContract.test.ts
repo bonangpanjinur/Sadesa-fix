@@ -41,6 +41,15 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
     for (const line of accountNumbers) expect(line).toContain('application.gdc_account_number');
   });
 
+  it('keeps the MPM generate body minimal and does not add an undocumented fee field', () => {
+    const generateBody = between('const requestBody = {', 'const generated = await gdcPost');
+    expect(generateBody).toContain('partnerReferenceNo: payment.partner_reference_no');
+    expect(generateBody).toContain('amount: { value: moneyValue(amount), currency: \'IDR\' }');
+    expect(generateBody).toContain('merchantId: String(application.gdc_merchant_id)');
+    expect(generateBody).toContain('additionalInfo: { accountNumber: String(application.gdc_account_number) }');
+    expect(generateBody).not.toContain('feeAmount');
+  });
+
   it('never falls back to a global MID, account number, or browser-supplied value', () => {
     expect(source).not.toMatch(/Deno\.env\.get\(['"]GDC_(MERCHANT_ID|MID|ACCOUNT_NUMBER)['"]\)/);
     expect(source).not.toMatch(/input\.(merchant_id|merchantId|mid|account_number|accountNumber|amount)/);

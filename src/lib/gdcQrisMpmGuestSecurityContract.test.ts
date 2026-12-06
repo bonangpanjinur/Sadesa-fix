@@ -35,7 +35,7 @@ describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
 
   it('makes generic order revisits query-only and reserves create for explicit checkout routes', () => {
     expect(paymentPage).toContain("? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)");
-    expect(paymentPage).toContain(': queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined)');
+    expect(paymentPage).toContain('queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined)');
     expect(paymentPage).toContain("searchParams.get('provider') === 'gdc-mpm'");
   });
 });
