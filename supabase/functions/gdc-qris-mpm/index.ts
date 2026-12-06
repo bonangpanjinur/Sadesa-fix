@@ -293,9 +293,9 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
   const credentials = getGdcCredentials();
-  // The GDC sandbox rejects the configured CHANNEL-ID for this MPM contract
-  // (4004702/channel_rejected). Keep the shared adapter's optional support for
-  // other flows, but never forward it from this staging MPM endpoint.
+  // Omit both optional identifier headers from this MPM flow. The shared
+  // adapter remains configurable for other endpoints; this does not guarantee
+  // that unrelated provider or account-contract rejections will disappear.
   if (input.action === 'create') {
     try {
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
