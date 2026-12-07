@@ -37,4 +37,15 @@ describe('GDC QRIS MPM header contract', () => {
     expect(runbook).toContain('4004702 / Invalid Mandatory Field Channel-Id');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
   });
+
+  it('validates shared credentials before creating or retrying a payment attempt', () => {
+    const requestFlow = handler.slice(handler.indexOf('async function processRequest'));
+    const validation = requestFlow.indexOf('const credentials = getGdcCredentials();');
+    const insertAttempt = requestFlow.indexOf("admin.from('gdc_qris_mpm_payments').insert({");
+    const retryAttempt = requestFlow.indexOf("admin.from('gdc_qris_mpm_payments').update({ status: 'CREATING'");
+
+    expect(validation).toBeGreaterThanOrEqual(0);
+    expect(insertAttempt).toBeGreaterThan(validation);
+    expect(retryAttempt).toBeGreaterThan(validation);
+  });
 });

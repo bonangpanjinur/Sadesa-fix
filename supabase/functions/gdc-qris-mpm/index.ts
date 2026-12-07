@@ -273,6 +273,8 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'Pembayaran ini sudah dinyatakan gagal oleh provider. Hubungi merchant untuk instruksi berikutnya.' }, 409, req);
   }
   if (input.action === 'status' && !payment) return json({ error: 'QRIS pembayaran belum dibuat.' }, 404, req);
+  if (payment?.status === 'CREATING') return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
+  const credentials = getGdcCredentials();
   if (!payment) {
     const externalId = crypto.randomUUID();
     const { data: inserted, error: insertError } = await admin.from('gdc_qris_mpm_payments').insert({
@@ -296,10 +298,7 @@ async function processRequest(req: Request): Promise<Response> {
       .eq('order_id', order.id).eq('status', 'FAILED').select('*').maybeSingle();
     if (retryError || !retried) return json({ error: 'QR pembayaran sedang diproses. Coba lagi sebentar.' }, 409, req);
     payment = retried;
-  } else if (payment.status === 'CREATING') {
-    return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
-  const credentials = getGdcCredentials();
   // Generate includes configured identifier headers; Query and preview opt out.
   if (input.action === 'create') {
     try {
