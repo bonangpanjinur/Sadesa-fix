@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 455,
-  "bundle_count": 249,
+  "migration_count": 456,
+  "bundle_count": 250,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2201,6 +2201,14 @@
       ],
       "sha256": "118d033cc57676fd22e23532e9fd99250e3f6fc4b26e5bdcfc46ccb432049b33",
       "bytes": 3848
+    },
+    {
+      "file": "223_20261207193000_gdc_qris_mpm_unknown_outcome.sql",
+      "source_files": [
+        "223_20261207193000_gdc_qris_mpm_unknown_outcome.sql"
+      ],
+      "sha256": "1034a60dd18347cdb79bc547bebcb93ad6998d8c2d8c1af37aacfb1dd0deafe2",
+      "bytes": 597
     }
   ]
 }

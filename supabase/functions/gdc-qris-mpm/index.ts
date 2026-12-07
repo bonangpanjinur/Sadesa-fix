@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { gdcPost, getGdcCredentials, GdcSnapApiError, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { isDefinitiveGdcMpmRejection } from "../_shared/gdcQrisMpmOutcome.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 import { isAllowedSadesaOrigin } from "../_shared/cors.ts";
 
@@ -31,7 +32,7 @@ interface PaymentRow {
   amount: number;
   currency: string;
   qr_content: string | null;
-  status: 'CREATING' | 'PENDING' | 'PAID' | 'FAILED';
+  status: 'CREATING' | 'PENDING' | 'UNKNOWN' | 'PAID' | 'FAILED';
   paid_at: string | null;
 }
 interface CheckoutOrder {
@@ -71,7 +72,7 @@ function logFailure(scope: string, error: unknown): void {
     });
     return;
   }
-  console.error(scope, error instanceof Error ? error.message : 'unknown');
+  console.error(scope, { errorType: error instanceof Error ? error.name : 'unknown' });
 }
 function json(data: unknown, status = 200, req?: Request): Response {
   const origin = req?.headers.get('origin');
@@ -282,6 +283,11 @@ async function processRequest(req: Request): Promise<Response> {
     if (payment.status === 'PAID') await postMerchantCredit(admin, payment.id);
     return json(responsePayment(payment as PaymentRow));
   }
+  if (payment?.status === 'UNKNOWN') {
+    // The provider may have accepted the request; never generate another QR
+    // until this exact reference has been reconciled by an authoritative path.
+    return json(responsePayment(payment as PaymentRow), 200, req);
+  }
   if (payment?.status === 'FAILED' && input.action === 'create' && payment.error_code !== 'QR_CREATE_FAILED') {
     return json({ error: 'Pembayaran ini sudah dinyatakan gagal oleh provider. Hubungi merchant untuk instruksi berikutnya.' }, 409, req);
   }
@@ -347,8 +353,17 @@ async function processRequest(req: Request): Promise<Response> {
       if (saveError || !saved) throw new Error('QR pembayaran belum dapat disimpan.');
       return json(responsePayment(saved as PaymentRow), 200, req);
     } catch (error) {
-      await admin.from('gdc_qris_mpm_payments').update({ status: 'FAILED', error_code: 'QR_CREATE_FAILED', updated_at: new Date().toISOString() }).eq('order_id', order.id).eq('status', 'CREATING');
+      const providerHttpStatus = error instanceof GdcSnapApiError ? error.httpStatus : null;
+      const definitiveRejection = error instanceof GdcSnapApiError && isDefinitiveGdcMpmRejection(providerHttpStatus);
+      const outcomeStatus: PaymentRow['status'] = definitiveRejection ? 'FAILED' : 'UNKNOWN';
+      const errorCode = definitiveRejection ? 'QR_CREATE_FAILED' : 'GDC_CREATE_OUTCOME_UNKNOWN';
+      const { data: outcomePayment } = await admin.from('gdc_qris_mpm_payments')
+        .update({ status: outcomeStatus, error_code: errorCode, updated_at: new Date().toISOString() })
+        .eq('order_id', order.id).eq('status', 'CREATING').select('*').maybeSingle();
       logFailure('GDC QR MPM create failed', error);
+      if (!definitiveRejection) {
+        return json(responsePayment((outcomePayment || { ...payment, status: 'UNKNOWN' }) as PaymentRow), 200, req);
+      }
       return json(failurePayload(error, 'QR pembayaran gagal dibuat.'), 502, req);
     }
   }

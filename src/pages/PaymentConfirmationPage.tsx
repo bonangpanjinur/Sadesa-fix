@@ -328,9 +328,10 @@ export default function PaymentConfirmationPage() {
               {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{usesGdcMpm ? 'Membuat QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>}
               {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin /></div>}
               {gdcPayment?.status === 'PAID' && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Pembayaran terverifikasi oleh GDC.</p>}
+              {gdcPayment?.status === 'UNKNOWN' && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Hasil pembuatan QR belum dapat dipastikan. Jangan meminta QR baru atau membayar melalui QR lain; hubungi merchant agar transaksi ini diperiksa terlebih dahulu.</p>}
               {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">QRIS gagal diproses. Coba buat ulang atau hubungi merchant.</p>}
               {gdcPaymentError && <p role="alert" className="mt-3 rounded-lg bg-destructive/5 p-3 text-sm text-destructive">{gdcPaymentError}</p>}
-              {(!gdcPayment?.qr_content || gdcPayment.status === 'FAILED') && <Button className="mt-3 w-full" onClick={() => void retryGdcPayment()} disabled={gdcPaymentLoading}>{usesGdcMpm ? 'Coba buat QRIS lagi' : 'Periksa pembayaran QRIS'}</Button>}
+              {gdcPayment?.status !== 'UNKNOWN' && (!gdcPayment?.qr_content || gdcPayment.status === 'FAILED') && <Button className="mt-3 w-full" onClick={() => void retryGdcPayment()} disabled={gdcPaymentLoading}>{usesGdcMpm ? 'Coba buat QRIS lagi' : 'Periksa pembayaran QRIS'}</Button>}
               <p className="mt-3 text-center text-xs text-muted-foreground">Jangan membayar dari QR lain atau mengirim bukti transfer untuk metode ini.</p>
             </CardContent>
           </Card>

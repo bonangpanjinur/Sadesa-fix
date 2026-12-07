@@ -18,6 +18,11 @@
 - [x] Error TypeScript pada `src/pages/GuestOrderStatusPage.tsx:128` diperbaiki dengan memakai state `token` yang sudah divalidasi sebelum render.
 - [x] Perbaikan TypeScript didorong ke GitHub dalam commit `4449b76870c141d532e0f0174de36f65d7bf07bc`.
 - [x] Pemeriksaan lanjutan `pnpm exec tsc --noEmit` lulus tanpa error TypeScript berikutnya.
+- [x] Jalur checkout MPM menandai hasil Generate ambigu sebagai `UNKNOWN`, mempertahankan identitas attempt, dan memblokir Generate ulang otomatis; UI memperingatkan pembeli agar tidak meminta QR kedua.
+- [x] Tes regresi terfokus lulus: 43/43 pada delapan file QR MPM.
+- [ ] Run lebih luas mencakup 106 tes, 103 lulus dan 3 gagal pada dua contract test Checkout/merchant mapping yang tidak disentuh oleh perubahan ini; gate penuh belum dinyatakan lulus.
+- [ ] Migration bootstrap `223_20261207193000_gdc_qris_mpm_unknown_outcome.sql` dan perubahan Edge Function belum diterapkan/deploy ke Supabase staging; perlu validasi operator dan sandbox sebelum rollout.
+- [ ] Rekonsiliasi provider untuk outcome `UNKNOWN` tetap belum tersedia pada jalur MPM legacy; jangan retry sebelum status transaksi diverifikasi.
 - [ ] `pnpm validate:change-safety` masih belum lulus pada tahap test suite umum: 301 test lulus, 33 gagal dalam 24 file; kegagalan tersebut bukan berasal dari perubahan token ini.
 - [ ] Validasi provider GDC untuk `MomToast` belum dilakukan; status tetap `NOT_CHECKED` dan merchant tetap fail-closed.
 - [ ] Tidak ada merchant baru yang diaktifkan dan belum ada perubahan production.
@@ -155,7 +160,7 @@ UNIQUE (order_id, request_key)
 4. Simpan attempt dengan status `UNKNOWN` ketika timeout terjadi setelah request kemungkinan diterima provider.
 5. Jangan mengubah `UNKNOWN` menjadi attempt baru sebelum query provider atau proses rekonsiliasi selesai.
 
-**Status:** penyimpanan request key, unique index `(order_id, idempotency_key)`, dan reserve idempotent sudah diterapkan di staging. Retry timeout, status `UNKNOWN`, dan rekonsiliasi provider masih belum selesai.
+**Status:** penyimpanan request key, unique index `(order_id, idempotency_key)`, dan reserve idempotent sudah diterapkan di staging. Perubahan kode lokal kini menjaga outcome Generate ambigu pada jalur MPM checkout sebagai `UNKNOWN` dan mencegah pengiriman ulang; migration `223` belum diterapkan di staging, dan query/reconciliation untuk transaksi `UNKNOWN` masih perlu implementasi serta validasi kontrak GDC.
 
 ### Pekerjaan aplikasi
 

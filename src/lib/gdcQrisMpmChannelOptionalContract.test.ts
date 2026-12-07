@@ -49,12 +49,18 @@ describe('GDC QRIS MPM header contract', () => {
     expect(retryAttempt).toBeGreaterThan(validation);
   });
 
-  it('rotates the provider external ID before retrying a failed QR creation', () => {
+  it('never retries an ambiguous outcome and only rotates the provider ID after a definitive failure', () => {
     const retryBlock = handler.slice(
       handler.indexOf("} else if (payment.status === 'FAILED' && input.action === 'create') {"),
       handler.indexOf('// Generate and admin preview include configured identifier headers; Query opts out.'),
     );
+    const failureBlock = handler.slice(handler.indexOf('} catch (error) {', handler.indexOf('const generated = await gdcPost')));
 
+    expect(handler).toContain("if (payment?.status === 'UNKNOWN')");
+    expect(handler).toContain('isDefinitiveGdcMpmRejection(providerHttpStatus)');
+    expect(failureBlock).toContain("definitiveRejection ? 'FAILED' : 'UNKNOWN'");
+    expect(failureBlock).toContain("definitiveRejection ? 'QR_CREATE_FAILED' : 'GDC_CREATE_OUTCOME_UNKNOWN'");
+    expect(failureBlock).toContain("if (!definitiveRejection)");
     expect(retryBlock).toContain('const retryExternalId = crypto.randomUUID();');
     expect(retryBlock).toContain('external_id: retryExternalId');
     expect(retryBlock).toContain('provider_external_id: retryExternalId');

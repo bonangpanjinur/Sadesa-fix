@@ -23,6 +23,13 @@ describe('GDC QRIS MPM client contract', () => {
     });
   });
 
+  it('accepts UNKNOWN without turning it into a browser-side create retry', async () => {
+    const payment = { order_id: 'order-unknown', status: 'UNKNOWN', amount: 25000, currency: 'IDR', qr_content: null, reference_no: null, paid_at: null };
+    invoke.mockResolvedValue({ data: payment, error: null });
+    await expect(createOrGetGdcQrisMpm('order-unknown')).resolves.toEqual(payment);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
   it('sends a scoped guest token only in its dedicated header for create and status requests', async () => {
     getSession.mockResolvedValue({ data: { session: null }, error: null });
     const payment = { order_id: 'order-guest', status: 'PENDING', amount: 25000, currency: 'IDR', qr_content: 'emv', reference_no: 'gdc-guest', paid_at: null };

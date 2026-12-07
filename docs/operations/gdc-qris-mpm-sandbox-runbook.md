@@ -7,7 +7,7 @@ Panduan ini untuk memasang dan menguji QRIS dinamis GDC pada **Supabase sandbox/
 - Pastikan project ref berasal dari Supabase Dashboard → Project Settings → General dan environment-nya memang staging/sandbox.
 - Pastikan URL Supabase yang dipakai frontend cocok dengan project ref tersebut. `supabase/config.toml` mencantumkan project ref repo, tetapi jangan anggap itu bukti bahwa production/staging yang aktif sama.
 - Siapkan kredensial sandbox dari portal atau petugas GDC. Jangan memasukkan kredensial produksi.
-- Pastikan perubahan database GDC sudah diterapkan ke project yang sama. Migration source GDC ada di bootstrap `134`, `140`, `141`, `142`, dan `143`, sesuai urutan bootstrap. Workflow `scripts/deploy-supabase-staging.sh` menerapkan semua bootstrap, bukan hanya migration GDC; tinjau target dan prosedur database sebelum menjalankannya.
+- Pastikan perubahan database GDC sudah diterapkan ke project yang sama. Migration source GDC ada di bootstrap `134`, `140`, `141`, `142`, `143`, dan `223`, sesuai urutan bootstrap. Workflow `scripts/deploy-supabase-staging.sh` menerapkan semua bootstrap, bukan hanya migration GDC; tinjau target dan prosedur database sebelum menjalankannya.
 - Jangan menaruh GDC private key, client secret, service-role key, atau token pada frontend, variabel `VITE_*`, Vercel/Railway, Git, tiket, atau log.
 
 ### Batas environment: Vercel vs Supabase
@@ -20,6 +20,8 @@ Panduan ini untuk memasang dan menguji QRIS dinamis GDC pada **Supabase sandbox/
 `ALLOWED_ORIGINS` berisi daftar origin yang dipisahkan koma dan sudah disetujui. `GDC_ADMIN_PREVIEW_ENABLED=true` hanya untuk preview sandbox; production harus `false`.
 
 `gdc-qris-reconcile` adalah worker service-role-backed yang menerima hanya header `x-cron-secret` dengan nilai `CRON_SECRET` khusus. Worker mengambil maksimal 20 payment `PENDING` per run, query GDC satu per satu, memvalidasi reference/nominal, lalu memanggil `settle_gdc_qris_mpm_payment`. Payment baru boleh di-expire setelah masa tenggang 15 menit dan setelah kesempatan query worker. Migration `147` menjadwalkannya melalui `pg_cron` + `pg_net`; URL Supabase dan `GDC_RECONCILE_CRON_SECRET` harus tersedia di Supabase Vault.
+
+Jika `qr-mpm-generate` mengalami timeout, respons tidak lengkap, atau gagal menyimpan respons setelah request provider mungkin terkirim, payment dicatat sebagai `UNKNOWN`. Jangan mengulangi Generate atau mengganti `X-EXTERNAL-ID` untuk status ini. Hubungi admin untuk query/reconciliation memakai referensi transaksi yang sama; migration `223` harus diterapkan sebelum Edge Function yang mengeluarkan `UNKNOWN` dideploy. Hanya rejection HTTP provider yang definitif dan tidak ambigu tetap berstatus `FAILED` sehingga retry terkontrol dapat memakai external ID baru.
 
 ### 1a. Jadwal rekonsiliasi (pg_cron + pg_net + Vault)
 
