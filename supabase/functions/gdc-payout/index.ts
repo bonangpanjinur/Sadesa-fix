@@ -16,7 +16,7 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
-const DEFAULT_ORIGINS = ["https://sadesa.id", "https://www.sadesa.id"];
+const DEFAULT_ORIGINS = ["https://sadesa.id", "https://www.sadesa.id", "https://staging.sadesa.id"];
 const SADESA_PREVIEW_ORIGIN = /^https:\/\/sadesa-[a-z0-9][a-z0-9-]*-bonang-panji-nurs-projects\.vercel\.app$/i;
 type AdminClient = SupabaseClient;
 type Withdrawal = {
