@@ -66,7 +66,13 @@ export default function PaymentConfirmationPage() {
   const [gdcPaymentError, setGdcPaymentError] = useState<string | null>(null);
   const [gdcPaymentLoading, setGdcPaymentLoading] = useState(false);
   const gdcInitStartedForOrder = useRef<string | null>(null);
+  const isPaymentPageMounted = useRef(false);
   const isGdcMpmPayment = usesGdcMpm || order?.payment_channel === 'QRIS_MPM_GDC';
+
+  useEffect(() => {
+    isPaymentPageMounted.current = true;
+    return () => { isPaymentPageMounted.current = false; };
+  }, []);
 
   const loadOrderAndPaymentInfo = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -144,28 +150,27 @@ export default function PaymentConfirmationPage() {
       || (!user && !guestToken)
       || ['PAID', 'VERIFIED', 'COMPLETED', 'SUCCESS'].includes(order?.payment_status.toUpperCase() || '')
       || gdcInitStartedForOrder.current === orderId) return;
+    // Keep this one-shot request attached across auth refreshes; canceling it here can leave the guard and spinner stuck.
     gdcInitStartedForOrder.current = orderId;
-    let cancelled = false;
     setGdcPaymentLoading(true);
     setGdcPaymentError(null);
     const loadPayment = usesGdcMpm
       ? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
       : statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined);
-    loadPayment
+    void loadPayment
       .then((payment) => {
-        if (cancelled) return;
+        if (!isPaymentPageMounted.current) return;
         setGdcPayment(payment);
-        setGdcPaymentLoading(false);
+        setGdcPaymentError(payment.status_check_warning || null);
         if (payment.status === 'PAID') void loadOrderAndPaymentInfo(false);
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (!isPaymentPageMounted.current) return;
         setGdcPaymentError(error instanceof Error ? error.message : 'QRIS dinamis gagal dibuat.');
-        setGdcPaymentLoading(false);
+      })
+      .finally(() => {
+        if (isPaymentPageMounted.current) setGdcPaymentLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [usesGdcMpm, order?.payment_channel, order?.payment_status, orderId, user, guestToken, loadOrderAndPaymentInfo]);
 
   useEffect(() => {
@@ -326,7 +331,7 @@ export default function PaymentConfirmationPage() {
               <div className="flex items-center gap-2 mb-3"><QrCode className="h-5 w-5 text-primary" /><h3 className="font-bold">QRIS MPM Dinamis</h3></div>
               <p className="mb-3 text-sm text-muted-foreground">Pembayaran diproses langsung oleh GDC ke merchant. Pindai QR ini dan bayar nominal yang tertera; status akan diperiksa otomatis.</p>
               {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{usesGdcMpm ? 'Membuat QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>}
-              {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin /></div>}
+              {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin aria-label="QRIS dinamis pembayaran" /></div>}
               {gdcPayment?.status === 'PAID' && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Pembayaran terverifikasi oleh GDC.</p>}
               {gdcPayment?.status === 'UNKNOWN' && <p role="alert" className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">Hasil pembuatan QR belum dapat dipastikan. Jangan meminta QR baru atau membayar melalui QR lain; hubungi merchant agar transaksi ini diperiksa terlebih dahulu.</p>}
               {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">QRIS gagal diproses. Coba buat ulang atau hubungi merchant.</p>}
