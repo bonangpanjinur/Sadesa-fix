@@ -292,6 +292,61 @@ async function merchantBankAccountInquiry(
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
+async function merchantPayoutDestinationInquiry(
+  admin: AdminClient,
+  userId: string,
+  merchantId: string,
+  bankCode: string,
+  accountNumber: string,
+  accountName: string,
+): Promise<Response> {
+  const { data, error } = await admin.from("merchants")
+    .select("id,user_id,status,registration_status")
+    .eq("id", merchantId).maybeSingle();
+  if (error) return new Response(JSON.stringify({ error: "Data merchant belum dapat dimuat." }), { status: 500 });
+  if (!data || data.user_id !== userId) {
+    return new Response(JSON.stringify({ error: "Merchant tidak ditemukan atau bukan milik akun ini." }), { status: 403 });
+  }
+  if (data.status !== "ACTIVE" || data.registration_status !== "APPROVED") {
+    return new Response(JSON.stringify({ error: "Hanya merchant aktif yang dapat memverifikasi tujuan payout." }), { status: 403 });
+  }
+
+  try {
+    const bank = (await bankList()).find((item) => item.code === bankCode);
+    if (!bank) return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
+    const sourceAccount = sourceAccountConfig();
+    const partnerReferenceNo = crypto.randomUUID();
+    const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
+      partnerReferenceNo,
+      customerNumber: sourceAccount.customerNumber,
+      amount: { value: "10000.00", currency: "IDR" },
+      beneficiaryAccountNumber: accountNumber,
+      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
+    }, crypto.randomUUID()) as GdcPayoutResponse;
+    if (result.responseCode !== "2004200"
+        || result.partnerReferenceNo !== partnerReferenceNo
+        || result.beneficiaryAccountNumber !== accountNumber
+        || result.beneficiaryBankCode !== bankCode
+        || result.amount?.value !== "10000.00"
+        || result.amount?.currency !== "IDR"
+        || !result.beneficiaryAccountName?.trim()) {
+      return new Response(JSON.stringify({ error: "GDC belum dapat mengonfirmasi nomor rekening dan bank tersebut." }), { status: 422 });
+    }
+    if (normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)) {
+      return new Response(JSON.stringify({ error: "Nama pemilik tidak cocok dengan hasil inquiry GDC." }), { status: 422 });
+    }
+    return new Response(JSON.stringify({
+      status: "MERCHANT_PAYOUT_DESTINATION_CONFIRMED",
+      beneficiary_name: result.beneficiaryAccountName,
+      bank_name: result.beneficiaryBankName || bank.name,
+      bank_code: bankCode,
+      account_number_masked: `${accountNumber.slice(0, 2)}••••${accountNumber.slice(-3)}`,
+    }), { status: 200 });
+  } catch (error) {
+    console.warn("GDC merchant payout destination inquiry failed", error instanceof Error ? error.name : "unknown");
+    return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
+  }
+}
 async function getAdminContext(req: Request, requireAdmin = true): Promise<{ admin: AdminClient; userId: string } | Response> {
   const url = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -413,16 +468,22 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string } | null;
+  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string; account_number?: string; account_name?: string } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
   const merchantInquiry = action === "merchant_account_inquiry";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry"].includes(action)
+  const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry", "merchant_payout_destination_inquiry"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
-      || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
+      || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
+      || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
+        || !/^\d{3}$/.test(input.bank_code || "")
+        || !/^\d{1,50}$/.test(input.account_number || "")
+        || !input.account_name?.trim()
+        || input.account_name.trim().length > 120))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
   }
-  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry"].includes(action));
+  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"].includes(action));
   if (context instanceof Response) return context;
   const { admin, userId } = context;
   if (action === "bank_list") {
@@ -435,6 +496,10 @@ async function handle(req: Request): Promise<Response> {
   }
   if (action === "merchant_account_inquiry") {
     const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!);
+    return json(req, await result.json(), result.status);
+  }
+  if (action === "merchant_payout_destination_inquiry") {
+    const result = await merchantPayoutDestinationInquiry(admin, userId, input.merchant_id!, input.bank_code!, input.account_number!, input.account_name!.trim());
     return json(req, await result.json(), result.status);
   }
   if (action === "balance") {

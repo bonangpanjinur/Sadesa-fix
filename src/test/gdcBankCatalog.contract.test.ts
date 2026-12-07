@@ -41,6 +41,21 @@ describe('GDC dynamic bank list contract', () => {
     expect(merchantInquiry).not.toContain('API.transferBank');
   });
 
+  it('supports pre-submission payout inquiry only for the authenticated active merchant and matching destination name', () => {
+    const payoutInquiry = adapter.split('async function merchantPayoutDestinationInquiry')[1]?.split('async function getAdminContext')[0] || '';
+    expect(adapter).toContain('action === "merchant_payout_destination_inquiry"');
+    expect(adapter).toContain('!["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"]');
+    expect(payoutInquiry).toContain('merchant.user_id !== userId');
+    expect(payoutInquiry).toContain('data.status !== "ACTIVE" || data.registration_status !== "APPROVED"');
+    expect(payoutInquiry).toContain('API.accountInquiry');
+    expect(payoutInquiry).toContain('result.partnerReferenceNo !== partnerReferenceNo');
+    expect(payoutInquiry).toContain('result.beneficiaryAccountNumber !== accountNumber');
+    expect(payoutInquiry).toContain('result.beneficiaryBankCode !== bankCode');
+    expect(payoutInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
+    expect(payoutInquiry).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
+    expect(payoutInquiry).not.toContain('API.transferBank');
+  });
+
   it('invalidates stale account verification and gates QRIS submission against the verified merchant record', () => {
     expect(payoutVerificationSql).toContain('NEW.bank_account_verified_at := NULL');
     expect(payoutVerificationSql).toContain("COALESCE(auth.role(), '') <> 'service_role'");

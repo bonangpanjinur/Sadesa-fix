@@ -6,12 +6,14 @@ Dokumen GDC yang dirujuk untuk implementasi ini adalah [GDC API Documentation](h
 
 | Operasi | Endpoint | Perilaku adapter |
 | --- | --- | --- |
-| Inquiry rekening | `POST /v1.0/emoney/bank-account-inquiry` | Dipanggil server-side dari snapshot rekening withdrawal; konfirmasi nama, nomor rekening, dan kode bank. Nominal memakai transfer amount dari database. |
+| Inquiry rekening | `POST /v1.0/emoney/bank-account-inquiry` | Dipanggil server-side saat Merchant memeriksa tujuan bank sebelum membuat withdrawal (nominal verifikasi IDR 10.000) dan diulang dari snapshot withdrawal sebelum Admin submit transfer (nominal transfer dari database). |
 | Transfer bank | `POST /v1.0/emoney/transfer-bank` | Hanya menerima `withdrawal_id`; server mengambil nominal dan tujuan dari database, lalu mengirim referensi stabil berbasis UUID withdrawal. |
 | Daftar transaksi | `POST /v1.0/transaction-history-list` | Rekonsiliasi berdasarkan account number/type, tipe `WITHDRAWAL`, dan hari pencatatan attempt. Ukuran halaman 25; rentang query harian tetap di bawah batas 7 hari GDC. |
 | Detail transaksi | `POST /v1.0/transaction-history-detail` | Mencocokkan `partnerReferenceNo`, `referenceNo`, tipe, status, dan nominal sebelum settlement lokal. |
 
-Semua request berjalan dari Supabase Edge Function dengan helper SNAP yang menandatangani request. Fungsi memerlukan sesi login dan pemeriksaan admin. Rahasia GDC dan service-role key tidak dikirim ke browser. Flow ini adalah B2B SNAP untuk rekening sumber partner, sehingga tidak mengirim `Authorization-Customer` dan tidak membuka URL PIN customer seperti flow B2B2C pada bagian dokumentasi GDC yang berbeda.
+Semua request berjalan dari Supabase Edge Function dengan helper SNAP yang menandatangani request. Fungsi memerlukan sesi login; submit dan rekonsiliasi diwajibkan untuk Admin. Inquiry sebelum withdrawal memverifikasi bahwa user memiliki Merchant aktif dan disetujui, serta hanya mengembalikan hasil yang cocok dengan nama tujuan yang dimasukkan. Rahasia GDC dan service-role key tidak dikirim ke browser. Flow ini adalah B2B SNAP untuk rekening sumber partner, sehingga tidak mengirim `Authorization-Customer` dan tidak membuka URL PIN customer seperti flow B2B2C pada bagian dokumentasi GDC yang berbeda.
+
+Sebelum membuat permintaan payout bank, formulir Merchant memanggil aksi `merchant_payout_destination_inquiry`. Server memvalidasi bank terhadap katalog GDC, nomor rekening numerik, kepemilikan Merchant, referensi, nominal inquiry IDR 10.000, dan kecocokan nama beneficiary. UI hanya mengizinkan `create_payout_withdrawal` setelah inquiry sukses untuk kombinasi bank/nomor/nama yang sama. Mengubah tujuan atau menutup dialog menghapus konfirmasi UI. Inquiry ini tidak membuat hold, tidak memotong saldo, dan tidak mengirim transfer; hold baru dibuat oleh RPC payout setelah pengguna mengajukan permintaan. Admin tetap melakukan inquiry ulang dari snapshot withdrawal sebelum transfer dikirim.
 
 ## Pengaman transfer
 

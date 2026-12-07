@@ -89,6 +89,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const [banks, setBanks] = useState<GdcBankOption[]>([]);
   const [banksLoading, setBanksLoading] = useState(true);
   const [banksError, setBanksError] = useState<string | null>(null);
+  const [destinationInquiry, setDestinationInquiry] = useState<{ key: string; beneficiaryName: string; bankName: string; maskedAccount: string } | null>(null);
+  const [destinationInquiryLoading, setDestinationInquiryLoading] = useState(false);
+  const [destinationInquiryError, setDestinationInquiryError] = useState<string | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -157,6 +160,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   }, []);
 
   const destinationType = E_WALLETS.includes(provider) ? 'E_WALLET' : 'BANK';
+  const requiresMerchantBankInquiry = ownerType === 'MERCHANT' && destinationType === 'BANK';
+  const destinationKey = JSON.stringify([ownerId, provider, accountNumber.trim(), accountHolder.trim()]);
+  const destinationInquiryIsCurrent = destinationInquiry?.key === destinationKey;
   const minimumWithdrawal = policy?.minimum_amount ?? 0;
   const feeAmount = policy && policy.is_enabled && policy.charged_to === 'OWNER'
     ? Math.round(policy.fee_type === 'PERCENT' ? amount * policy.fee_value / 100 : policy.fee_value)
@@ -178,6 +184,10 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     }
     if (!provider || !accountNumber.trim() || !accountHolder.trim()) {
       toast.error('Lengkapi semua data tujuan payout');
+      return;
+    }
+    if (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) {
+      toast.error('Periksa dan konfirmasi rekening bank sebelum mengajukan payout.');
       return;
     }
 
@@ -217,6 +227,64 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     setProvider('');
     setAccountNumber('');
     setAccountHolder('');
+    setDestinationInquiry(null);
+    setDestinationInquiryError(null);
+  };
+
+  const inquireMerchantPayoutDestination = async () => {
+    const selectedBank = banks.find((bank) => bank.code === provider);
+    const requestedAccount = accountNumber.trim();
+    const requestedName = accountHolder.trim();
+    if (ownerType !== 'MERCHANT' || destinationType !== 'BANK') return;
+    if (!selectedBank || !/^\d{1,50}$/.test(requestedAccount) || !requestedName || requestedName.length > 120) {
+      setDestinationInquiryError('Pilih bank resmi GDC dan lengkapi nomor serta nama pemilik rekening.');
+      return;
+    }
+
+    const requestedKey = JSON.stringify([ownerId, provider, requestedAccount, requestedName]);
+    setDestinationInquiry(null);
+    setDestinationInquiryError(null);
+    setDestinationInquiryLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke<{
+        status?: string;
+        beneficiary_name?: string;
+        bank_name?: string;
+        account_number_masked?: string;
+        error?: string;
+      }>('gdc-payout', {
+        body: {
+          action: 'merchant_payout_destination_inquiry',
+          merchant_id: ownerId,
+          bank_code: selectedBank.code,
+          account_number: requestedAccount,
+          account_name: requestedName,
+        },
+      });
+      if (error) {
+        const context = (error as unknown as { context?: { clone?: () => Response } }).context;
+        const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
+        throw new Error(details?.error || error.message || 'GDC belum dapat memeriksa rekening.');
+      }
+      if (data?.status !== 'MERCHANT_PAYOUT_DESTINATION_CONFIRMED'
+          || !data.beneficiary_name
+          || !data.account_number_masked) {
+        throw new Error(data?.error || 'GDC belum mengonfirmasi rekening tujuan.');
+      }
+      setDestinationInquiry({
+        key: requestedKey,
+        beneficiaryName: data.beneficiary_name,
+        bankName: data.bank_name || selectedBank.name,
+        maskedAccount: data.account_number_masked,
+      });
+      toast.success('Rekening tujuan terkonfirmasi oleh GDC.');
+    } catch (error) {
+      const message = formatError(error, 'Inquiry rekening GDC gagal.');
+      setDestinationInquiryError(message);
+      toast.error(message);
+    } finally {
+      setDestinationInquiryLoading(false);
+    }
   };
 
   if (loading) {
@@ -268,17 +336,25 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         </CardContent>
       </Card>
 
-      <Dialog open={showDialog} onOpenChange={setShowDialog}>
+      <Dialog open={showDialog} onOpenChange={(open) => { setShowDialog(open); if (!open) { setDestinationInquiry(null); setDestinationInquiryError(null); } }}>
         <DialogContent>
           <DialogHeader><DialogTitle>Ajukan Payout Earnings</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
             <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={minimumWithdrawal} max={policy?.maximum_amount ?? undefined} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Batas minimum {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · maksimum ${formatPrice(policy.maximum_amount)}` : ''}. Transfer kepada penerima {formatPrice(amount || 0)}; fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Hold dan fee final dihitung server.</p></div>
-            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={setProvider} disabled={banksLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank GDC</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil langsung dari GDC. Kode bank disimpan dan dikirim ke provider; inquiry rekening dilakukan sebelum transfer.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
-            <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div>
-            <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" value={accountHolder} onChange={(event) => setAccountHolder(event.target.value)} /></div>
+            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank GDC</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil langsung dari GDC. Untuk payout bank Merchant, rekening harus dikonfirmasi sebelum permintaan dibuat.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
+            <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} disabled={destinationInquiryLoading} onChange={(event) => { setAccountNumber(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
+            <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
+            {requiresMerchantBankInquiry && <div className="space-y-2 rounded-lg border p-3">
+              <Button type="button" variant="outline" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
+                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Rekening terkonfirmasi' : 'Periksa rekening dengan GDC'}
+              </Button>
+              <p className="text-xs text-muted-foreground">GDC memeriksa nama pemilik dan nomor rekening. Pemeriksaan ini tidak mengirim transfer.</p>
+              {destinationInquiryIsCurrent && destinationInquiry && <p className="text-sm text-success">Terkonfirmasi: {destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
+              {destinationInquiryError && <p className="text-sm text-destructive">{destinationInquiryError}</p>}
+            </div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => setShowDialog(false)}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || !policy || amount < minimumWithdrawal || (policy.maximum_amount !== null && amount > policy.maximum_amount) || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) || !policy || amount < minimumWithdrawal || (policy.maximum_amount !== null && amount > policy.maximum_amount) || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </>
