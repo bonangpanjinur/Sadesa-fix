@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 452,
-  "bundle_count": 246,
+  "migration_count": 455,
+  "bundle_count": 249,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1907,6 +1907,14 @@
       "bytes": 10416
     },
     {
+      "file": "195_20261202111500_marketplace_checkout_optional_pos_reservation.sql",
+      "source_files": [
+        "195_20261202111500_marketplace_checkout_optional_pos_reservation.sql"
+      ],
+      "sha256": "f65fe08dd8332a318dcaef061098db474dcdabbd20f2d68118aace9cd9801cf8",
+      "bytes": 1106
+    },
+    {
       "file": "196_20261127143000_qris_financial_statement_phase2.sql",
       "source_files": [
         "196_20261127143000_qris_financial_statement_phase2.sql"
@@ -2163,12 +2171,28 @@
       "bytes": 2911
     },
     {
+      "file": "220_20261207190500_gdc_qris_p0_integrity_and_idempotency.sql",
+      "source_files": [
+        "220_20261207190500_gdc_qris_p0_integrity_and_idempotency.sql"
+      ],
+      "sha256": "ef55c1b3f46ca22093ff061901b48b77801f20defc9b586ba56072e6ad3cd51b",
+      "bytes": 4087
+    },
+    {
       "file": "221_20261202090000_global_village_souvenir_category.sql",
       "source_files": [
         "221_20261202090000_global_village_souvenir_category.sql"
       ],
       "sha256": "9a608aef1fe07ecccc444c71857e1539c09f3e3d9cca43c35e5dbf75ab2399ba",
       "bytes": 567
+    },
+    {
+      "file": "221_20261207191000_gdc_qris_provider_validation_gate.sql",
+      "source_files": [
+        "221_20261207191000_gdc_qris_provider_validation_gate.sql"
+      ],
+      "sha256": "6be02f20eca2449f8c45bc39c981c018595de0296ce465d7a898aea9b95fa195",
+      "bytes": 3630
     },
     {
       "file": "222_20261206161500_fix_qris_gdc_mapping_save.sql",
