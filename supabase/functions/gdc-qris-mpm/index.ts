@@ -300,9 +300,7 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
   const credentials = getGdcCredentials();
-  // Omit both optional identifier headers from this MPM flow. The shared
-  // adapter remains configurable for other endpoints; this does not guarantee
-  // that unrelated provider or account-contract rejections will disappear.
+  // Generate includes configured identifier headers; Query and preview opt out.
   if (input.action === 'create') {
     try {
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
@@ -312,7 +310,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false });
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: true });
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
