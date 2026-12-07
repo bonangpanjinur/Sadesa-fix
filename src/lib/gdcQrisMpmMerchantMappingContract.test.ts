@@ -6,9 +6,9 @@ import { resolve } from 'node:path';
 // using store B's GDC identity. They do not replace the staging end-to-end test
 // with two real sandbox mappings (see the runbook).
 const source = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
+const gdcSnap = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
 const adminPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminQrisApplicationsPage.tsx'), 'utf8');
 const checkoutPage = readFileSync(resolve(process.cwd(), 'src/pages/CheckoutPage.tsx'), 'utf8');
-const gdcSnapSource = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
 const lines = source.split('\n');
 
 function between(start: string, end: string): string {
@@ -53,12 +53,10 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
     expect(generateBody).not.toContain('feeAmount');
   });
 
-  it('includes configured Channel-ID for all MPM requests while excluding optional Device-ID', () => {
-    expect(source.match(/includeChannelDeviceHeaders: false, includeChannelIdHeader: true/g)).toHaveLength(3);
-    expect(source.match(/if \(!credentials\.channelId\) throw new Error\('Konfigurasi Channel-ID GDC belum lengkap\. Hubungi administrator\.'\);/g)).toHaveLength(3);
-    expect(gdcSnapSource).toContain('includeChannelIdHeader?: boolean');
-    expect(gdcSnapSource).toContain('...(includeChannelIdHeader && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {})');
-    expect(gdcSnapSource).toContain('...(includeDeviceIdHeader && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {})');
+  it('omits optional CHANNEL-ID and X-DEVICE-ID headers from every MPM request', () => {
+    expect(source.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(3);
+    expect(gdcSnap).toContain('...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {})');
+    expect(gdcSnap).toContain('...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {})');
   });
 
   it('never falls back to a global MID, account number, or browser-supplied value', () => {

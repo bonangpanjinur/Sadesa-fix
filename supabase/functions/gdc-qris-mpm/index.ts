@@ -150,13 +150,12 @@ async function processAdminPreview(
   }
   try {
     const credentials = getGdcCredentials();
-    if (!credentials.channelId) throw new Error('Konfigurasi Channel-ID GDC belum lengkap. Hubungi administrator.');
     const generated = await gdcPost(credentials, API_PATHS.generate, {
       partnerReferenceNo: crypto.randomUUID(),
       amount: { value: '1000.00', currency: 'IDR' },
       merchantId: String(application.gdc_merchant_id),
       additionalInfo: { accountNumber: String(application.gdc_account_number) },
-    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false, includeChannelIdHeader: true });
+    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
     if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
       throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
     }
@@ -298,19 +297,19 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
   const credentials = getGdcCredentials();
-  // This GDC Sandbox account requires CHANNEL-ID on MPM requests. Keep the
-  // optional X-DEVICE-ID omitted for this flow.
+  // Omit both optional identifier headers from this MPM flow. The shared
+  // adapter remains configurable for other endpoints; this does not guarantee
+  // that unrelated provider or account-contract rejections will disappear.
   if (input.action === 'create') {
     try {
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
-      if (!credentials.channelId) throw new Error('Konfigurasi Channel-ID GDC belum lengkap. Hubungi administrator.');
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
         amount: { value: moneyValue(amount), currency: 'IDR' },
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelIdHeader: true });
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false });
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -332,7 +331,6 @@ async function processRequest(req: Request): Promise<Response> {
   const existingPayment = payment as PaymentRow;
   if (!existingPayment.reference_no || !existingPayment.qr_content) return json({ error: 'QR pembayaran belum tersedia.' }, 409, req);
   try {
-    if (!credentials.channelId) throw new Error('Konfigurasi Channel-ID GDC belum lengkap. Hubungi administrator.');
     const queryBody = {
       originalReferenceNo: existingPayment.reference_no,
       originalPartnerReferenceNo: existingPayment.partner_reference_no,
@@ -340,7 +338,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelIdHeader: true });
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no

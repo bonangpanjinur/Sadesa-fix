@@ -39,7 +39,7 @@ GDC_PRIVATE_KEY_PEM=<private key partner untuk SNAP>
 GDC_PARTNER_ID=<partner UUID>
 ```
 
-Dokumentasi endpoint menampilkan `CHANNEL-ID` sebagai header tanpa label wajib, tetapi uji checkout pada GDC Sandbox Sadesa mengembalikan `4004702 Invalid Mandatory Field Channel-Id` ketika header ini dihilangkan. Karena itu, konfigurasi `GDC_CHANNEL_ID` perlu tersedia sebagai Supabase Edge Function secret dan dikirim oleh flow MPM. `GDC_DEVICE_ID` tetap opsional dan tidak dikirim oleh flow MPM. Jangan mengisi atau menghapus secret global payout/tourism/legacy sebelum inventarisasi function yang menggunakannya.
+`GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` tidak wajib untuk QR-MPM berdasarkan dokumentasi endpoint. Keduanya tetap dikenali adapter bersama untuk flow lain, tetapi `gdc-qris-mpm` secara eksplisit tidak mengirim kedua header tersebut. Jangan mengisi atau menghapus secret global payout/tourism/legacy sebelum inventarisasi function yang menggunakannya; secret itu bukan dependency flow MPM.
 
 Supabase runtime variables yang dibutuhkan function tetap dikelola platform: `SUPABASE_URL`, `SUPABASE_ANON_KEY`, dan `SUPABASE_SERVICE_ROLE_KEY`. Semua secret berada di Edge Function dan tidak boleh ditaruh di frontend, Postman collection, database merchant, log, atau URL browser.
 
@@ -51,7 +51,7 @@ Access-token B2B memakai `X-Signature` RSA-SHA256 atas string `<clientKey>|<X-TI
 <METHOD>:<full path>:<B2B token>:<hex lowercase sha256(minified JSON body)>:<X-TIMESTAMP>
 ```
 
-Adapter `supabase/functions/_shared/gdcSnap.ts` mengimplementasikan formula ini dan memaksa base URL HTTPS. Header wajib transaksi yang digunakan adalah `Authorization`, `X-TIMESTAMP`, `X-PARTNER-ID`, `X-EXTERNAL-ID`, dan `X-Signature`. Untuk alur QR MPM ini, `CHANNEL-ID` dikirim bila secret tersedia, sedangkan `X-DEVICE-ID` tetap dikecualikan.
+Adapter `supabase/functions/_shared/gdcSnap.ts` mengimplementasikan formula ini dan memaksa base URL HTTPS. Header wajib transaksi yang digunakan adalah `Authorization`, `X-TIMESTAMP`, `X-PARTNER-ID`, `X-EXTERNAL-ID`, dan `X-Signature`. `X-DEVICE-ID` serta `CHANNEL-ID` hanya dikirim jika flow pemanggil memilihnya.
 
 ## Deployment dan pengujian staging
 
