@@ -198,6 +198,25 @@ export async function gdcGet(
       "X-Signature": base64(new Uint8Array(signature)),
     },
   }, timeoutMs);
-  if (!result.ok) throw new Error("Daftar bank GDC belum dapat dimuat.");
+  if (!result.ok) {
+    const responseCode = typeof data.responseCode === "string" && /^[A-Z0-9-]{1,32}$/i.test(data.responseCode)
+      ? data.responseCode
+      : null;
+    const providerMessage = (data.responseMessage || "").toLowerCase();
+    const rejectionReason = providerMessage.includes("signature") ? "signature_rejected"
+      : providerMessage.includes("timestamp") ? "timestamp_rejected"
+      : providerMessage.includes("channel") ? "channel_rejected"
+      : providerMessage.includes("merchant") ? "merchant_rejected"
+      : providerMessage.includes("partner") ? "partner_rejected"
+      : providerMessage.includes("client") ? "client_rejected"
+      : "unclassified";
+    console.warn("GDC SNAP API GET request rejected", {
+      path,
+      httpStatus: result.status,
+      responseCode,
+      rejectionReason,
+    });
+    throw new Error("Daftar bank GDC belum dapat dimuat.");
+  }
   return data;
 }

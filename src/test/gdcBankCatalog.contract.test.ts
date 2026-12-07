@@ -29,6 +29,15 @@ describe('GDC dynamic bank list contract', () => {
     expect(snap).toContain('`GET:${path}:${token}:${payloadHash}:${now}`');
   });
 
+  it('logs sanitized provider rejection metadata for the bank-list GET', () => {
+    const getImplementation = snap.split('export async function gdcGet')[1] || '';
+    expect(getImplementation).toContain('GDC SNAP API GET request rejected');
+    expect(getImplementation).toContain('httpStatus: result.status');
+    expect(getImplementation).toContain('responseCode');
+    expect(getImplementation).toContain('rejectionReason');
+    expect(getImplementation).not.toContain('providerMessage:');
+  });
+
   it('verifies merchant settlement accounts with the existing GDC inquiry for IDR 10,000', () => {
     const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(merchantInquiry).toContain('API.accountInquiry');
