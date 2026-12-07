@@ -67,6 +67,12 @@ describe('guest checkout security contract', () => {
     }
   });
 
+  it('opens the pending GDC payment with the validated guest token from page state', () => {
+    const statusPage = read('src/pages/GuestOrderStatusPage.tsx');
+    expect(statusPage).toContain("guestOrderUrl(order.order_id, token, 'payment', 'gdc-mpm')");
+    expect(statusPage).not.toContain("guestOrderUrl(order.order_id, accessToken, 'payment', 'gdc-mpm')");
+  });
+
   it('rejects online guest payment and arbitrary guest proof URLs server-side', () => {
     const sql = hardening();
     expect(sql).toContain("NEW.buyer_id IS NULL AND NEW.guest_access_token_hash IS NOT NULL");
