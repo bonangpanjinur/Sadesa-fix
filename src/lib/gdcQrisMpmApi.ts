@@ -105,3 +105,22 @@ export async function previewGdcQrisMpm(applicationId: string): Promise<GdcQrisM
   }
   return preview as unknown as GdcQrisMpmPreview;
 }
+
+export async function previewHardcodedMomToastGdcQrisMpm(): Promise<GdcQrisMpmPreview> {
+  const { data, error } = await invokeGdc({ action: 'admin_preview_hardcoded' });
+  if (error) throw new Error(await functionErrorMessage(error, 'Layanan preview QRIS sandbox tidak tersedia.'));
+  if (!data || typeof data !== 'object') throw new Error('Respons QR uji GDC tidak valid.');
+  const preview = data as Record<string, unknown>;
+  if (typeof preview.error === 'string') throw new Error(preview.error);
+  if (preview.status !== 'PREVIEW'
+    || preview.amount !== 1000
+    || preview.currency !== 'IDR'
+    || typeof preview.qr_content !== 'string'
+    || !preview.qr_content.trim()
+    || typeof preview.reference_no !== 'string'
+    || !preview.reference_no.trim()
+    || preview.test_profile !== 'MomToast') {
+    throw new Error('Respons QR uji GDC tidak valid.');
+  }
+  return preview as unknown as GdcQrisMpmPreview;
+}

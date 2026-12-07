@@ -135,9 +135,11 @@ async function processAdminPreview(
   admin: SupabaseClient,
   userClient: SupabaseClient | null,
   userId: string | null,
-  applicationId: string,
+  applicationId: string | null,
   req: Request,
+  hardcodedMomToastTest = false,
 ): Promise<Response> {
+  const testIdentity = { merchantId: '804641371356', accountNumber: '000237709506' };
   const sandboxHost = (() => {
     try { return new URL(Deno.env.get('GDC_API_BASE_URL') || 'https://neo-sandbox-api.gdc.co.id/snap').hostname.includes('sandbox'); } catch { return false; }
   })();
@@ -145,24 +147,31 @@ async function processAdminPreview(
   if (!userId || !userClient) return json({ error: 'Sesi admin diperlukan.' }, 401, req);
   const { data: isAdmin, error: adminError } = await userClient.rpc('is_admin');
   if (adminError || isAdmin !== true) return json({ error: 'Akses admin diperlukan.' }, 403, req);
-  const { data: application, error: applicationError } = await admin.from('qris_applications')
-    .select('id, gdc_merchant_id, gdc_account_number')
-    .eq('id', applicationId).eq('status', 'ISSUED_PENDING_ACTIVATION').maybeSingle();
-  if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
-    return json({ error: 'Mapping QRIS MPM sandbox belum aktif atau datanya belum lengkap.' }, 409, req);
+  let merchantId = testIdentity.merchantId;
+  let accountNumber = testIdentity.accountNumber;
+  if (!hardcodedMomToastTest) {
+    if (!applicationId) return json({ error: 'Mapping QRIS sandbox tidak valid.' }, 400, req);
+    const { data: application, error: applicationError } = await admin.from('qris_applications')
+      .select('id, gdc_merchant_id, gdc_account_number')
+      .eq('id', applicationId).eq('status', 'ISSUED_PENDING_ACTIVATION').maybeSingle();
+    if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
+      return json({ error: 'Mapping QRIS MPM sandbox belum aktif atau datanya belum lengkap.' }, 409, req);
+    }
+    merchantId = String(application.gdc_merchant_id);
+    accountNumber = String(application.gdc_account_number);
   }
   try {
     const credentials = getGdcCredentials();
     const generated = await gdcPost(credentials, API_PATHS.generate, {
       partnerReferenceNo: crypto.randomUUID(),
       amount: { value: '1000.00', currency: 'IDR' },
-      merchantId: String(application.gdc_merchant_id),
-      additionalInfo: { accountNumber: String(application.gdc_account_number) },
+      merchantId,
+      additionalInfo: { accountNumber },
     }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
     if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
       throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
     }
-    return json({ status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: generated.qrContent, reference_no: generated.referenceNo }, 200, req);
+    return json({ status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: generated.qrContent, reference_no: generated.referenceNo, test_profile: hardcodedMomToastTest ? 'MomToast' : undefined }, 200, req);
   } catch (error) {
     logFailure('GDC QR MPM admin preview failed', error);
     return json(failurePayload(error, 'QR uji sandbox gagal dibuat.'), 502, req);
@@ -205,12 +214,15 @@ async function processRequest(req: Request): Promise<Response> {
   if (!userId && !guestToken) return json({ error: 'Sesi login atau akses guest tidak ditemukan.' }, 401, req);
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const input = await req.json().catch(() => null) as { action?: string; order_id?: string; application_id?: string } | null;
-  if (!input || !['create', 'status', 'admin_preview'].includes(input.action || '')) {
+  if (!input || !['create', 'status', 'admin_preview', 'admin_preview_hardcoded'].includes(input.action || '')) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   }
   if (input.action === 'admin_preview') {
     if (!input.application_id || !/^[0-9a-f-]{36}$/i.test(input.application_id)) return json({ error: 'Mapping QRIS sandbox tidak valid.' }, 400, req);
     return processAdminPreview(admin, userClient, userId, input.application_id, req);
+  }
+  if (input.action === 'admin_preview_hardcoded') {
+    return processAdminPreview(admin, userClient, userId, null, req, true);
   }
   if (!input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);

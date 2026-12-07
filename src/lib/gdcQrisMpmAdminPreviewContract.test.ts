@@ -20,6 +20,15 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain("status', 'ISSUED_PENDING_ACTIVATION'");
   });
 
+  it('keeps the hardcoded MomToast QR test admin-only, fixed at Rp1,000, and sandbox-only', () => {
+    expect(source).toContain("input.action === 'admin_preview_hardcoded'");
+    expect(source).toContain("merchantId: '804641371356', accountNumber: '000237709506'");
+    expect(source).toContain("amount: { value: '1000.00', currency: 'IDR' }");
+    expect(source).toContain("Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' || !sandboxHost");
+    expect(source).toContain('if (adminError || isAdmin !== true)');
+    expect(source).toContain("test_profile: hardcodedMomToastTest ? 'MomToast' : undefined");
+  });
+
   it('distinguishes missing Supabase runtime configuration from an invalid user session', () => {
     expect(authGuard).toContain('GDC QR MPM Supabase runtime configuration is incomplete');
     expect(authGuard).toContain('Konfigurasi runtime Supabase Edge Function belum lengkap.');

@@ -12,7 +12,7 @@ import { ImageUpload } from '@/components/ui/ImageUpload';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { QRCodeSVG } from 'qrcode.react';
-import { previewGdcQrisMpm, type GdcQrisMpmPreview } from '@/lib/gdcQrisMpmApi';
+import { previewGdcQrisMpm, previewHardcodedMomToastGdcQrisMpm, type GdcQrisMpmPreview } from '@/lib/gdcQrisMpmApi';
 import { AdminCopyButton } from '@/components/admin/AdminCopyButton';
 import { copyAdminApplicationValue, downloadAdminApplicationSummary, downloadPrivateStorageDocument } from '@/lib/adminApplicationData';
 
@@ -66,7 +66,7 @@ export default function AdminQrisApplicationsPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const [qrisPreview, setQrisPreview] = useState<{ applicationId: string; payment: GdcQrisMpmPreview } | null>(null);
+  const [qrisPreview, setQrisPreview] = useState<{ applicationId: string; label: string; payment: GdcQrisMpmPreview } | null>(null);
   const [selectedLegacyMerchantIds, setSelectedLegacyMerchantIds] = useState<string[]>([]);
   const selected = applications.find((item) => item.id === selectedId) || null;
   const selectedMappingDirty = Boolean(selected && (
@@ -225,8 +225,23 @@ export default function AdminQrisApplicationsPage() {
     setQrisPreview(null);
     try {
       const payment = await previewGdcQrisMpm(application.id);
-      setQrisPreview({ applicationId: application.id, payment });
+      setQrisPreview({ applicationId: application.id, label: application.merchant?.name || 'Merchant', payment });
       toast.success('QR uji GDC sandbox berhasil dibuat. QR ini bukan untuk pembayaran produksi.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Preview QRIS dinamis gagal dibuat.');
+    } finally {
+      setPreviewing(false);
+    }
+  };
+
+  const previewHardcodedMomToast = async () => {
+    if (!user) return toast.error('Login admin diperlukan untuk membuat QR uji.');
+    setPreviewing(true);
+    setQrisPreview(null);
+    try {
+      const payment = await previewHardcodedMomToastGdcQrisMpm();
+      setQrisPreview({ applicationId: 'momtoast-hardcoded-test', label: 'MomToast (identitas hardcoded sandbox)', payment });
+      toast.success('QR uji MomToast sandbox berhasil dibuat. Jangan gunakan untuk menerima pembayaran.');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Preview QRIS dinamis gagal dibuat.');
     } finally {
@@ -352,6 +367,7 @@ export default function AdminQrisApplicationsPage() {
   const missingDocuments = selected ? requiredDocumentCodes.filter((code) => !selected.documents?.[code]?.trim()) : [];
   const isLegacyImport = selected?.business_age_code === 'LEGACY_IMPORT_REQUIRES_REVIEW';
   return <AdminLayout title="QRIS Merchant" subtitle="Kelola pengajuan, penerbitan, aktivasi, dan kesiapan QRIS MPM dalam satu alur.">
+    <Card className="mb-4 border-amber-300"><CardHeader><CardTitle>Uji QR Dinamis GDC Sandbox</CardTitle><CardDescription>Profil uji MomToast memakai MID dan nomor akun yang di-hardcode dari data uji; nominal tetap Rp1.000. Tidak menyimpan atau mengubah profil merchant, tidak membuat order, dan hanya tersedia jika Edge Function dikonfigurasi ke sandbox serta user memiliki role admin.</CardDescription></CardHeader><CardContent className="space-y-3"><Button type="button" variant="outline" disabled={previewing} onClick={() => void previewHardcodedMomToast()}><QrCode className="mr-2 h-4 w-4" />{previewing ? 'Membuat QR sandbox…' : 'Buat QR Uji MomToast · Rp1.000'}</Button>{qrisPreview && <div className="flex flex-col items-center gap-3 rounded-md border bg-white p-4"><p className="text-center text-sm font-semibold">{qrisPreview.label}</p><p className="rounded bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">QR UJI SANDBOX — JANGAN DIBAYAR</p><QRCodeSVG value={qrisPreview.payment.qr_content} size={240} aria-label={`QRIS dinamis sandbox ${qrisPreview.label}`} /><p className="text-center text-xs text-muted-foreground">Rp1.000 IDR · Referensi sandbox: {qrisPreview.payment.reference_no}</p></div>}</CardContent></Card>
     <div className="grid gap-4 xl:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.5fr)]">
       <Card className="h-fit"><CardHeader><div className="flex items-center justify-between gap-2"><div><CardTitle className="flex items-center gap-2"><QrCode className="h-5 w-5" />Antrean Pengajuan</CardTitle><CardDescription>{pendingCount} pengajuan perlu ditangani</CardDescription></div><Button variant="outline" size="icon" onClick={() => void load()} aria-label="Muat ulang"><RefreshCw className="h-4 w-4" /></Button></div></CardHeader><CardContent className="space-y-3">
         {legacyProfiles.length > 0 && <div className="space-y-3 rounded-lg border border-amber-300 bg-amber-50 p-3"><div><p className="font-semibold text-amber-950">Profil GDC legacy perlu diimpor</p><p className="mt-1 text-xs text-amber-900">Import membuat pengajuan berstatus NEEDS_CORRECTION dan menyalin identifier GDC. Dokumen, review, penerbitan, dan aktivasi tetap wajib dilakukan.</p></div><div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-200 bg-white p-2"><label className="flex items-center gap-2 text-sm font-medium"><input type="checkbox" checked={selectedLegacyMerchantIds.length === legacyProfiles.length} onChange={(event) => setSelectedLegacyMerchantIds(event.target.checked ? legacyProfiles.map((profile) => profile.merchant_id) : [])} />Pilih semua ({legacyProfiles.length})</label><Button size="sm" disabled={saving || selectedLegacyMerchantIds.length === 0} onClick={() => void importSelectedLegacyProfiles()}>Impor terpilih ({selectedLegacyMerchantIds.length})</Button></div>{legacyProfiles.map((profile) => <div key={profile.merchant_id} className="flex items-center justify-between gap-2 rounded-md border border-amber-200 bg-white p-2"><label className="flex min-w-0 items-center gap-2"><input type="checkbox" checked={selectedLegacyMerchantIds.includes(profile.merchant_id)} onChange={(event) => setSelectedLegacyMerchantIds((current) => event.target.checked ? [...new Set([...current, profile.merchant_id])] : current.filter((id) => id !== profile.merchant_id))} /><span className="min-w-0"><span className="block truncate text-sm font-medium">{profile.merchant?.name || profile.merchant_id}</span><span className="block truncate text-[11px] text-muted-foreground">{profile.provider_merchant_id} · {maskAccountNumber(profile.provider_account_number)}</span></span></label><Button size="sm" variant="outline" disabled={saving} onClick={() => void importLegacyProfile(profile)}>Impor</Button></div>)}</div>}
