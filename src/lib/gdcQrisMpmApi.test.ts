@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { invoke, getSession } = vi.hoisted(() => ({ invoke: vi.fn(), getSession: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({
@@ -11,6 +11,10 @@ describe('GDC QRIS MPM client contract', () => {
   beforeEach(() => {
     invoke.mockReset();
     getSession.mockReset().mockResolvedValue({ data: { session: { access_token: 'buyer-jwt' } }, error: null });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   it('requests QR creation through the authenticated server function for the logged-in buyer', async () => {
@@ -69,5 +73,37 @@ describe('GDC QRIS MPM client contract', () => {
   it('surfaces backend errors without requiring provider secrets in the browser', async () => {
     invoke.mockResolvedValue({ data: null, error: new Error('401 Unauthorized') });
     await expect(createOrGetGdcQrisMpm('order-3')).rejects.toThrow('401 Unauthorized');
+  });
+
+  it('reports a session timeout instead of waiting forever', async () => {
+    vi.useFakeTimers();
+    getSession.mockReturnValue(new Promise(() => {}));
+    const request = createOrGetGdcQrisMpm('order-4');
+    const rejection = expect(request).rejects.toThrow('Pemeriksaan sesi login terlalu lama');
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await rejection;
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('reports an Edge Function timeout instead of leaving QR loading active forever', async () => {
+    vi.useFakeTimers();
+    invoke.mockReturnValue(new Promise(() => {}));
+    const request = createOrGetGdcQrisMpm('order-5');
+    const rejection = expect(request).rejects.toThrow('Layanan QRIS belum memberi respons setelah 30 detik');
+
+    await vi.advanceTimersByTimeAsync(0);
+    await vi.advanceTimersByTimeAsync(30_000);
+    await rejection;
+  });
+
+  it('does not wait on auth session when a valid guest token is available', async () => {
+    getSession.mockReturnValue(new Promise(() => {}));
+    const payment = { order_id: 'order-guest', status: 'PENDING', amount: 25000, currency: 'IDR', qr_content: 'emv', reference_no: 'gdc-guest', paid_at: null };
+    invoke.mockResolvedValue({ data: payment, error: null });
+    const token = 'a'.repeat(64);
+
+    await expect(createOrGetGdcQrisMpm('order-guest', token)).resolves.toEqual(payment);
+    expect(getSession).not.toHaveBeenCalled();
   });
 });
