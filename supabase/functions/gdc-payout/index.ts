@@ -1,4 +1,3 @@
-import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
 import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
@@ -602,4 +601,4 @@ async function handle(req: Request): Promise<Response> {
     return json(req, { status: "NEEDS_REVIEW", error: "Provider status could not be confirmed. Do not resubmit the transfer." }, 202);
   }
 }
-serve(handle);
+Deno.serve(handle);
