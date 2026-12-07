@@ -189,6 +189,7 @@ export async function gdcGet(
   const { response: result, data } = await timedJson(`${GDC_API_BASE}${path}`, {
     method: "GET",
     headers: {
+      "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
       "X-TIMESTAMP": now,
       "X-PARTNER-ID": credentials.partnerId,
@@ -203,7 +204,19 @@ export async function gdcGet(
       ? data.responseCode
       : null;
     const providerMessage = (data.responseMessage || "").toLowerCase();
-    const rejectionReason = providerMessage.includes("signature") ? "signature_rejected"
+    const normalizedProviderMessage = providerMessage.replace(/[^a-z0-9]/g, "");
+    const safeFields = [
+      ["contenttype", "Content-Type"],
+      ["authorization", "Authorization"],
+      ["xtimestamp", "X-TIMESTAMP"],
+      ["xpartnerid", "X-PARTNER-ID"],
+      ["xexternalid", "X-EXTERNAL-ID"],
+      ["xsignature", "X-Signature"],
+      ["channelid", "CHANNEL-ID"],
+    ] as const;
+    const requiredField = safeFields.find(([key]) => normalizedProviderMessage.includes(key))?.[1] ?? null;
+    const rejectionReason = result.status === 400 && responseCode === "400B002" ? "mandatory_field_invalid"
+      : providerMessage.includes("signature") ? "signature_rejected"
       : providerMessage.includes("timestamp") ? "timestamp_rejected"
       : providerMessage.includes("channel") ? "channel_rejected"
       : providerMessage.includes("merchant") ? "merchant_rejected"
@@ -215,6 +228,8 @@ export async function gdcGet(
       httpStatus: result.status,
       responseCode,
       rejectionReason,
+      requiredField,
+      hasChannelId: Boolean(credentials.channelId),
     });
     throw new Error("Daftar bank GDC belum dapat dimuat.");
   }

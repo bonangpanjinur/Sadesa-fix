@@ -35,6 +35,10 @@ describe('GDC dynamic bank list contract', () => {
     expect(getImplementation).toContain('httpStatus: result.status');
     expect(getImplementation).toContain('responseCode');
     expect(getImplementation).toContain('rejectionReason');
+    expect(getImplementation).toContain('Content-Type": "application/json"');
+    expect(getImplementation).toContain('responseCode === "400B002" ? "mandatory_field_invalid"');
+    expect(getImplementation).toContain('requiredField');
+    expect(getImplementation).toContain('hasChannelId: Boolean(credentials.channelId)');
     expect(getImplementation).not.toContain('providerMessage:');
   });
 
