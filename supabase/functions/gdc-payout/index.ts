@@ -410,14 +410,102 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   if (error) throw new Error("Unable to persist GDC reconciliation result");
   return typeof data === "string" ? data : "NEEDS_REVIEW";
 }
+const HISTORY_TYPES = new Set(["WITHDRAWAL", "RECEIVE_MONEY"]);
+const HISTORY_INFO_FIELDS = new Set([
+  "partnerReferenceNo", "referenceNo", "accountType", "channel", "feeAmount", "totalAmount",
+  "amountTotal", "fee", "remarks", "isRefund", "isSettlement", "otcChannel",
+]);
+function safeHistoryInfo(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => HISTORY_INFO_FIELDS.has(key))
+    .map(([key, item]) => [key, item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item as Record<string, unknown>).filter(([nestedKey]) => ["value", "currency"].includes(nestedKey)))
+      : item]));
+}
+function historyItem(row: Record<string, unknown>) {
+  const amount = row.amount && typeof row.amount === "object" ? row.amount as Record<string, unknown> : {};
+  return {
+    dateTime: typeof row.dateTime === "string" ? row.dateTime : null,
+    amount: { value: typeof amount.value === "string" ? amount.value : null, currency: typeof amount.currency === "string" ? amount.currency : null },
+    remark: typeof row.remark === "string" ? row.remark : null,
+    status: typeof row.status === "string" ? row.status : null,
+    type: typeof row.type === "string" ? row.type : null,
+    additionalInfo: safeHistoryInfo(row.additionalInfo),
+  };
+}
+function validHistoryDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+    && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+function historyDateWindow(fromDate: unknown, toDate: unknown): { fromDateTime: string; toDateTime: string } | null {
+  if (!validHistoryDate(fromDate) || !validHistoryDate(toDate)) return null;
+  const fromDay = Date.parse(`${fromDate}T00:00:00Z`);
+  const toDay = Date.parse(`${toDate}T00:00:00Z`);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  const todayDay = Date.parse(`${today}T00:00:00Z`);
+  if (toDay < fromDay || toDay > todayDay || (toDay - fromDay) / 86_400_000 > 6 || (todayDay - fromDay) / 86_400_000 > 30) return null;
+  return { fromDateTime: `${fromDate}T00:00:00+07:00`, toDateTime: `${toDate}T23:59:59+07:00` };
+}
+async function transactionHistoryList(input: { from_date?: unknown; to_date?: unknown; type?: unknown; page_number?: unknown }) {
+  const window = historyDateWindow(input.from_date, input.to_date);
+  const type = typeof input.type === "string" ? input.type : "";
+  const pageNumber = Number(input.page_number);
+  if (!window || !HISTORY_TYPES.has(type) || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 20) {
+    return { error: "Periksa rentang tanggal, tipe transaksi, dan nomor halaman. Maksimal 7 hari, data hingga 30 hari terakhir, dan 20 halaman." };
+  }
+  const account = sourceAccountConfig();
+  const accountType = configuredAccountType();
+  if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
+  const response = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyList, {
+    ...window,
+    pageSize: 25,
+    pageNumber,
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },
+  }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
+  if (!(response.responseCode === "2001200" || response.responseCode === "2001300") || !Array.isArray(response.detailData)) {
+    throw new Error("GDC history list response is invalid");
+  }
+  const rows = response.detailData.filter((row) => row && typeof row === "object" && row.type === type).map(historyItem);
+  const totalPages = Number(response.additionalInfo?.pageTotal || 1);
+  return { status: "HISTORY_LIST_CONFIRMED", transactions: rows, page_number: pageNumber, page_size: 25,
+    page_total: Number.isSafeInteger(totalPages) && totalPages > 0 ? Math.min(totalPages, 20) : 1,
+    page_limit_reached: Number.isSafeInteger(totalPages) && totalPages > 20 };
+}
+async function transactionHistoryDetail(input: { original_partner_reference_no?: unknown; original_reference_no?: unknown; type?: unknown }) {
+  const partnerReferenceNo = typeof input.original_partner_reference_no === "string" ? input.original_partner_reference_no.trim() : "";
+  const referenceNo = typeof input.original_reference_no === "string" ? input.original_reference_no.trim() : "";
+  const type = typeof input.type === "string" ? input.type : "";
+  if (!partnerReferenceNo || partnerReferenceNo.length > 128 || !referenceNo || referenceNo.length > 128 || !HISTORY_TYPES.has(type)) {
+    return { error: "Reference partner, reference GDC, dan tipe transaksi valid diperlukan." };
+  }
+  const account = sourceAccountConfig();
+  const accountType = configuredAccountType();
+  if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
+  const response = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
+    originalPartnerReferenceNo: partnerReferenceNo,
+    originalReferenceNo: referenceNo,
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type },
+  }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
+  if (response.responseCode !== "2001300" || response.partnerReferenceNo !== partnerReferenceNo
+      || response.referenceNo !== referenceNo || response.type !== type) {
+    throw new Error("GDC history detail response did not match the requested references");
+  }
+  return { status: "HISTORY_DETAIL_CONFIRMED", transaction: historyItem(response as unknown as Record<string, unknown>) };
+}
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string } | null;
+  const input = await req.json().catch(() => null) as {
+    action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string;
+    from_date?: string; to_date?: string; type?: string; page_number?: number;
+    original_partner_reference_no?: string; original_reference_no?: string;
+  } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
   const merchantInquiry = action === "merchant_account_inquiry";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry"].includes(action)
+  const historyAction = action === "history_list" || action === "history_detail";
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
@@ -450,6 +538,18 @@ async function handle(req: Request): Promise<Response> {
     } catch (error) {
       console.warn("GDC balance inquiry failed", error instanceof Error ? error.message : "unknown");
       return json(req, { error: "Saldo account GDC belum dapat dikonfirmasi." }, 502);
+    }
+  }
+  if (historyAction) {
+    try {
+      const result = action === "history_list"
+        ? await transactionHistoryList(input)
+        : await transactionHistoryDetail(input);
+      if ("error" in result) return json(req, result, 400);
+      return json(req, result);
+    } catch (error) {
+      console.warn("GDC transaction history request failed", { action, name: error instanceof Error ? error.name : "unknown" });
+      return json(req, { error: "Riwayat transaksi GDC belum dapat dimuat. Periksa konfigurasi dan coba lagi." }, 502);
     }
   }
   const withdrawal = await loadWithdrawal(admin, input.withdrawal_id);
