@@ -292,7 +292,7 @@ async function processRequest(req: Request): Promise<Response> {
   if (input.action === 'create') {
     try {
       const credentials = getGdcCredentials();
-      // Send the officially configured CHANNEL-ID when supplied; do not send X-DEVICE-ID for MPM.
+      // Send configured CHANNEL-ID and X-DEVICE-ID headers when supplied.
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
@@ -300,7 +300,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: true, includeChannelId: true });
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }

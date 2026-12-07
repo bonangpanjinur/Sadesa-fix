@@ -7,8 +7,9 @@ const handler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris
 const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mpm-sandbox-runbook.md'), 'utf8');
 
 describe('GDC QRIS MPM optional-header contract', () => {
-  it('includes configured CHANNEL-ID but omits X-DEVICE-ID on Generate, Query, and admin preview requests', () => {
-    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(3);
+  it('includes configured CHANNEL-ID and sends X-DEVICE-ID only on Generate when configured', () => {
+    expect(handler).toMatch(/API_PATHS\.generate, requestBody, payment\.external_id, 12_000, \{ includeChannelDeviceHeaders: true, includeChannelId: true \}\)/);
+    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
     expect(handler.match(/includeChannelId: true/g)).toHaveLength(3);
     expect(handler).not.toContain('GDC_CHANNEL_ID');
     expect(handler).not.toContain('GDC_DEVICE_ID');
@@ -33,8 +34,8 @@ describe('GDC QRIS MPM optional-header contract', () => {
 
   it('documents the partner-specific CHANNEL-ID observation and keeps core credentials mandatory', () => {
     expect(runbook).toContain('`CHANNEL-ID` serta `X-DEVICE-ID` tidak ditandai wajib');
-    expect(runbook).toContain('Source sekarang mengirim `CHANNEL-ID` hanya bila `GDC_CHANNEL_ID` berisi nilai yang diberikan/ditetapkan resmi untuk partner ini');
-    expect(runbook).toContain('source tetap tidak mengirim `X-DEVICE-ID`');
+    expect(runbook).toContain('Source mengirim `CHANNEL-ID` hanya bila `GDC_CHANNEL_ID` berisi nilai resmi untuk partner ini.');
+    expect(runbook).toContain('Untuk request Generate, source juga mengirim `X-DEVICE-ID` hanya bila `GDC_DEVICE_ID` telah dikonfigurasi; Query dan preview admin tetap tidak mengirim header tersebut.');
     expect(runbook).toContain('Jangan gunakan nilai fallback/placeholder `95223`');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
     expect(runbook).toContain('mengambil `merchantId` dari `qris_applications.gdc_merchant_id`');
