@@ -24,7 +24,8 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain("input.action === 'admin_preview_hardcoded'");
     expect(source).toContain("merchantId: '804641371356', accountNumber: '000237709506'");
     expect(source).toContain("amount: { value: '1000.00', currency: 'IDR' }");
-    expect(source).toContain("Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' || !sandboxHost");
+    expect(source).toContain("if (!sandboxHost) return json({ error: 'Preview diblokir karena endpoint GDC belum menunjuk ke sandbox.' }, 409, req);");
+    expect(source).toContain("if (!hardcodedMomToastTest && Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true')");
     expect(source).toContain('if (adminError || isAdmin !== true)');
     expect(source).toContain("test_profile: hardcodedMomToastTest ? 'MomToast' : undefined");
   });
