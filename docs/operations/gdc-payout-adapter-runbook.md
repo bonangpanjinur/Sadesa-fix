@@ -29,7 +29,7 @@ Mock lifecycle coverage lokal kini juga memakai helper yang sama dengan handler 
 
 ## Konfigurasi server yang dibutuhkan
 
-Selain secret GDC SNAP yang telah dipakai QRIS (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, `GDC_PARTNER_ID`, serta opsional `GDC_CHANNEL_ID`, `GDC_DEVICE_ID`, `GDC_API_BASE_URL`), fungsi memerlukan `GDC_PAYOUT_CUSTOMER_NUMBER` dan `GDC_PAYOUT_ACCOUNT_TYPE` untuk rekening sumber GDC. Konfigurasi ini hanya boleh disimpan sebagai Supabase Edge Function secrets. Jangan simpan nilai rahasia di `.env.example`, source code, atau browser.
+Selain secret GDC SNAP yang telah dipakai QRIS (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, `GDC_PARTNER_ID`, `GDC_CHANNEL_ID` wajib untuk shared adapter, serta opsional `GDC_DEVICE_ID` dan `GDC_API_BASE_URL`), fungsi memerlukan `GDC_PAYOUT_CUSTOMER_NUMBER` dan `GDC_PAYOUT_ACCOUNT_TYPE` untuk rekening sumber GDC. `GDC_CHANNEL_ID` harus berupa nilai resmi untuk partner; jika tidak ada, `getGdcCredentials()` menghentikan request. Konfigurasi ini hanya boleh disimpan sebagai Supabase Edge Function secrets. Jangan simpan nilai rahasia di `.env.example`, source code, atau browser.
 
 ## Deployment dan validasi yang masih wajib
 

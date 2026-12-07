@@ -6,8 +6,8 @@ const snap = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdc
 const handler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mpm-sandbox-runbook.md'), 'utf8');
 
-describe('GDC QRIS MPM optional identifier-header contract', () => {
-  it('keeps the credentials optional and opts in only on Generate', () => {
+describe('GDC QRIS MPM header contract', () => {
+  it('requires configured CHANNEL-ID and opts in to optional headers only on Generate', () => {
     expect(snap).toContain('channelId?: string;');
     expect(snap).toContain('deviceId?: string;');
     expect(handler).toContain('includeChannelDeviceHeaders: false');
@@ -18,6 +18,8 @@ describe('GDC QRIS MPM optional identifier-header contract', () => {
     expect(snap).toContain('options: { includeChannelDeviceHeaders?: boolean } = {},');
     expect(snap).toContain('options.includeChannelDeviceHeaders !== false && credentials.deviceId');
     expect(snap).toContain('options.includeChannelDeviceHeaders !== false && credentials.channelId');
+    expect(snap).toContain('if (!credentials.channelId) {');
+    expect(snap).toContain('throw new Error("GDC_CHANNEL_ID belum dikonfigurasi.");');
 
     // Generate opts in; Query and the admin sandbox preview remain opted out.
     expect(handler.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(1);
@@ -25,12 +27,14 @@ describe('GDC QRIS MPM optional identifier-header contract', () => {
     expect(handler).not.toContain('includeChannelId: true');
   });
 
-  it('does not treat GDC_CHANNEL_ID as a required credential in the staging runbook', () => {
-    expect(runbook).toContain('`GDC_CHANNEL_ID` dan `GDC_DEVICE_ID` juga opsional');
+  it('documents the shared GDC_CHANNEL_ID requirement and optional device ID', () => {
+    expect(runbook).toContain('`GDC_CHANNEL_ID` wajib diisi dengan nilai resmi partner');
+    expect(runbook).toContain('`GDC_DEVICE_ID` tetap opsional.');
+    expect(runbook).toContain('GDC_CHANNEL_ID belum dikonfigurasi.');
     expect(runbook).toContain('`includeChannelDeviceHeaders: true` pada Generate');
     expect(runbook).toContain('`includeChannelDeviceHeaders: false` pada Query dan admin preview');
-    expect(runbook).toContain('`CHANNEL-ID` dan `X-DEVICE-ID`');
-    expect(runbook).toContain('`4004702`');
+    expect(runbook).toContain('`CHANNEL-ID` maupun `X-DEVICE-ID`');
+    expect(runbook).toContain('4004702 / Invalid Mandatory Field Channel-Id');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
   });
 });

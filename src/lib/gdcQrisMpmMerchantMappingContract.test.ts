@@ -53,8 +53,9 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
     expect(generateBody).not.toContain('feeAmount');
   });
 
-  it('omits optional CHANNEL-ID and X-DEVICE-ID headers from every MPM request', () => {
-    expect(source.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(3);
+  it('opts Generate into configured identifier headers and omits them on Query and admin preview', () => {
+    expect(source.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(1);
+    expect(source.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
     expect(gdcSnap).toContain('...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {})');
     expect(gdcSnap).toContain('...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {})');
   });
