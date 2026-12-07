@@ -168,7 +168,7 @@ async function processAdminPreview(
       amount: { value: '1000.00', currency: 'IDR' },
       merchantId,
       additionalInfo: { accountNumber },
-    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
+    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: true });
     if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
       throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
     }
@@ -323,7 +323,7 @@ async function processRequest(req: Request): Promise<Response> {
     if (retryError || !retried) return json({ error: 'QR pembayaran sedang diproses. Coba lagi sebentar.' }, 409, req);
     payment = retried;
   }
-  // Generate includes configured identifier headers; Query and preview opt out.
+  // Generate and admin preview include configured identifier headers; Query opts out.
   if (input.action === 'create') {
     try {
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);

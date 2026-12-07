@@ -7,7 +7,7 @@ const handler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris
 const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mpm-sandbox-runbook.md'), 'utf8');
 
 describe('GDC QRIS MPM header contract', () => {
-  it('requires configured CHANNEL-ID and opts in to optional headers only on Generate', () => {
+  it('requires configured CHANNEL-ID and includes it on Generate and admin preview', () => {
     expect(snap).toContain('channelId?: string;');
     expect(snap).toContain('deviceId?: string;');
     expect(handler).toContain('includeChannelDeviceHeaders: false');
@@ -21,9 +21,9 @@ describe('GDC QRIS MPM header contract', () => {
     expect(snap).toContain('if (!credentials.channelId) {');
     expect(snap).toContain('throw new Error("GDC_CHANNEL_ID belum dikonfigurasi.");');
 
-    // Generate opts in; Query and the admin sandbox preview remain opted out.
-    expect(handler.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(1);
-    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
+    // Generate and preview opt in; only Query opts out.
+    expect(handler.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(2);
+    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(1);
     expect(handler).not.toContain('includeChannelId: true');
   });
 
@@ -32,8 +32,8 @@ describe('GDC QRIS MPM header contract', () => {
     expect(runbook).toContain('`GDC_DEVICE_ID` tetap opsional.');
     expect(runbook).toContain('GDC_CHANNEL_ID belum dikonfigurasi.');
     expect(runbook).toContain('`includeChannelDeviceHeaders: true` pada Generate');
-    expect(runbook).toContain('`includeChannelDeviceHeaders: false` pada Query dan admin preview');
-    expect(runbook).toContain('`CHANNEL-ID` maupun `X-DEVICE-ID`');
+    expect(runbook).toContain('`includeChannelDeviceHeaders: false` pada Query');
+    expect(runbook).toContain('menghilangkan `CHANNEL-ID` dan `X-DEVICE-ID`');
     expect(runbook).toContain('4004702 / Invalid Mandatory Field Channel-Id');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
   });
@@ -52,7 +52,7 @@ describe('GDC QRIS MPM header contract', () => {
   it('rotates the provider external ID before retrying a failed QR creation', () => {
     const retryBlock = handler.slice(
       handler.indexOf("} else if (payment.status === 'FAILED' && input.action === 'create') {"),
-      handler.indexOf('// Generate includes configured identifier headers; Query and preview opt out.'),
+      handler.indexOf('// Generate and admin preview include configured identifier headers; Query opts out.'),
     );
 
     expect(retryBlock).toContain('const retryExternalId = crypto.randomUUID();');

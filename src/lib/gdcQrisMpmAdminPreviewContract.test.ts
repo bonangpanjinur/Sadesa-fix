@@ -30,6 +30,11 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain("test_profile: hardcodedMomToastTest ? 'MomToast' : undefined");
   });
 
+  it('sends the configured GDC Channel-Id for the QR generation preview', () => {
+    const previewSource = source.split('async function processAdminPreview')[1]?.split('async function processRequest')[0] ?? '';
+    expect(previewSource).toContain('includeChannelDeviceHeaders: true');
+  });
+
   it('distinguishes missing Supabase runtime configuration from an invalid user session', () => {
     expect(authGuard).toContain('GDC QR MPM Supabase runtime configuration is incomplete');
     expect(authGuard).toContain('Konfigurasi runtime Supabase Edge Function belum lengkap.');
