@@ -330,7 +330,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
@@ -375,6 +375,12 @@ async function processRequest(req: Request): Promise<Response> {
     return json(responsePayment(existingPayment), 200, req);
   } catch (error) {
     logFailure('GDC QR MPM status query failed', error);
+    if (existingPayment.status === 'PENDING' && existingPayment.qr_content) {
+      return json({
+        ...responsePayment(existingPayment),
+        status_check_warning: 'QR pembayaran tersedia, tetapi status GDC belum dapat diperiksa. QR tetap dapat digunakan; status akan diperiksa ulang.',
+      }, 200, req);
+    }
     return json(failurePayload(error, 'Status pembayaran belum dapat diperiksa.'), 502, req);
   }
 }

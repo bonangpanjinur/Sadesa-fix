@@ -8,6 +8,7 @@ export interface GdcQrisMpmPayment {
   qr_content: string | null;
   reference_no: string | null;
   paid_at: string | null;
+  status_check_warning?: string | null;
 }
 
 export interface GdcQrisMpmPreview {

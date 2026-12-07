@@ -155,6 +155,7 @@ export default function PaymentConfirmationPage() {
       .then((payment) => {
         if (cancelled) return;
         setGdcPayment(payment);
+        setGdcPaymentError(payment.status_check_warning || null);
         setGdcPaymentLoading(false);
         if (payment.status === 'PAID') void loadOrderAndPaymentInfo(false);
       })
@@ -175,6 +176,7 @@ export default function PaymentConfirmationPage() {
       void queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined).then((latest) => {
         if (cancelled) return;
         setGdcPayment(latest);
+        setGdcPaymentError(latest.status_check_warning || null);
         if (latest.status === 'PAID') void loadOrderAndPaymentInfo(false);
       }).catch((error: unknown) => {
         if (!cancelled) setGdcPaymentError(error instanceof Error ? error.message : 'Status pembayaran belum dapat diperiksa.');
@@ -188,9 +190,11 @@ export default function PaymentConfirmationPage() {
     setGdcPaymentLoading(true);
     setGdcPaymentError(null);
     try {
-      setGdcPayment(usesGdcMpm
-        ? await createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
-        : await statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined));
+      const payment = await (usesGdcMpm
+        ? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
+        : statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined));
+      setGdcPayment(payment);
+      setGdcPaymentError(payment.status_check_warning || null);
     } catch (error) {
       setGdcPaymentError(error instanceof Error ? error.message : 'QRIS dinamis gagal dibuat.');
     } finally {
@@ -326,7 +330,7 @@ export default function PaymentConfirmationPage() {
               <div className="flex items-center gap-2 mb-3"><QrCode className="h-5 w-5 text-primary" /><h3 className="font-bold">QRIS MPM Dinamis</h3></div>
               <p className="mb-3 text-sm text-muted-foreground">Pembayaran diproses langsung oleh GDC ke merchant. Pindai QR ini dan bayar nominal yang tertera; status akan diperiksa otomatis.</p>
               {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{usesGdcMpm ? 'Membuat QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>}
-              {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin /></div>}
+              {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin aria-label="QRIS dinamis pembayaran" /></div>}
               {gdcPayment?.status === 'PAID' && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Pembayaran terverifikasi oleh GDC.</p>}
               {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">QRIS gagal diproses. Coba buat ulang atau hubungi merchant.</p>}
               {gdcPaymentError && <p role="alert" className="mt-3 rounded-lg bg-destructive/5 p-3 text-sm text-destructive">{gdcPaymentError}</p>}

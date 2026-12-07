@@ -9,7 +9,8 @@ const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mp
 describe('GDC QRIS MPM channel/device header contract', () => {
   it('includes configured CHANNEL-ID on Query while omitting X-DEVICE-ID there', () => {
     expect(handler).toMatch(/API_PATHS\.generate, requestBody, payment\.external_id, 12_000, \{ includeChannelDeviceHeaders: true, includeChannelId: true \}\)/);
-    expect(handler).toMatch(/API_PATHS\.query, queryBody, existingPayment\.provider_external_id, 12_000, \{ includeChannelDeviceHeaders: false, includeChannelId: true \}\)/);
+    expect(handler).toMatch(/API_PATHS\.query, queryBody, crypto\.randomUUID\(\), 12_000, \{ includeChannelDeviceHeaders: false, includeChannelId: true \}\)/);
+    expect(handler).toContain('originalExternalId: existingPayment.provider_external_id');
     expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
     expect(handler.match(/includeChannelId: true/g)).toHaveLength(3);
     expect(handler).not.toContain('GDC_CHANNEL_ID');
@@ -31,6 +32,10 @@ describe('GDC QRIS MPM channel/device header contract', () => {
   it('catches QR-create credential failures so a retry does not remain stuck in CREATING', () => {
     expect(handler).toMatch(/if \(input\.action === 'create'\) \{\s*try \{\s*const credentials = getGdcCredentials\(\);/);
     expect(handler).toMatch(/catch \(error\) \{\s*await admin\.from\('gdc_qris_mpm_payments'\)\.update\(\{ status: 'FAILED', error_code: 'QR_CREATE_FAILED'/);
+  });
+
+  it('returns a persisted pending QR when status Query is temporarily rejected', () => {
+    expect(handler).toMatch(/if \(existingPayment\.status === 'PENDING' && existingPayment\.qr_content\)[\s\S]*responsePayment\(existingPayment\)[\s\S]*status_check_warning:/);
   });
 
   it('documents mandatory CHANNEL-ID on Query and separates it from merchant mapping fields', () => {
