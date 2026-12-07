@@ -294,7 +294,18 @@ async function processRequest(req: Request): Promise<Response> {
     }
     payment = inserted;
   } else if (payment.status === 'FAILED' && input.action === 'create') {
-    const { data: retried, error: retryError } = await admin.from('gdc_qris_mpm_payments').update({ status: 'CREATING', error_code: null, updated_at: new Date().toISOString() })
+    // Each retry is a new provider attempt. GDC requires a fresh X-EXTERNAL-ID.
+    const retryExternalId = crypto.randomUUID();
+    const { data: retried, error: retryError } = await admin.from('gdc_qris_mpm_payments').update({
+      external_id: retryExternalId,
+      provider_external_id: retryExternalId,
+      status: 'CREATING',
+      error_code: null,
+      provider_response_code: null,
+      reference_no: null,
+      qr_content: null,
+      updated_at: new Date().toISOString(),
+    })
       .eq('order_id', order.id).eq('status', 'FAILED').select('*').maybeSingle();
     if (retryError || !retried) return json({ error: 'QR pembayaran sedang diproses. Coba lagi sebentar.' }, 409, req);
     payment = retried;

@@ -42,10 +42,24 @@ describe('GDC QRIS MPM header contract', () => {
     const requestFlow = handler.slice(handler.indexOf('async function processRequest'));
     const validation = requestFlow.indexOf('const credentials = getGdcCredentials();');
     const insertAttempt = requestFlow.indexOf("admin.from('gdc_qris_mpm_payments').insert({");
-    const retryAttempt = requestFlow.indexOf("admin.from('gdc_qris_mpm_payments').update({ status: 'CREATING'");
+    const retryAttempt = requestFlow.indexOf('const retryExternalId = crypto.randomUUID();');
 
     expect(validation).toBeGreaterThanOrEqual(0);
     expect(insertAttempt).toBeGreaterThan(validation);
     expect(retryAttempt).toBeGreaterThan(validation);
+  });
+
+  it('rotates the provider external ID before retrying a failed QR creation', () => {
+    const retryBlock = handler.slice(
+      handler.indexOf("} else if (payment.status === 'FAILED' && input.action === 'create') {"),
+      handler.indexOf('// Generate includes configured identifier headers; Query and preview opt out.'),
+    );
+
+    expect(retryBlock).toContain('const retryExternalId = crypto.randomUUID();');
+    expect(retryBlock).toContain('external_id: retryExternalId');
+    expect(retryBlock).toContain('provider_external_id: retryExternalId');
+    expect(retryBlock).toContain(".eq('status', 'FAILED')");
+    expect(retryBlock).toContain('reference_no: null');
+    expect(retryBlock).toContain('qr_content: null');
   });
 });
