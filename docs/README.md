@@ -48,6 +48,7 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [Panduan merchant: area pelanggan teramai di POS](operations/panduan-merchant-area-pelanggan-teramai.md)
 - [Hasil uji E2E pembayaran POS dan kesiapan print — 2 Oktober 2026](audits/hasil-uji-e2e-pos-payment-print-2026-10-02.md)
 - [Rencana perbaikan keseluruhan](plans/rencana-perbaikan-keseluruhan-2026-09-11.md)
+- [Rencana perbaikan QR MPM Generate GDC](plans/rencana-perbaikan-qr-mpm-generate.md)
 - [Rancangan UI/UX laporan dan analitik penjualan merchant](plans/desain-ui-ux-laporan-analitik-penjualan-merchant-2026-10-04.md)
 - [Panduan admin BUMDes: produk Oleh-oleh Desa](operations/panduan-admin-bumdes-produk-oleh-oleh-desa.md)
 - [Panduan Admin Desa: Laporan Keuangan BUMDes](operations/panduan-admin-desa-laporan-keuangan-bumdes.md)
