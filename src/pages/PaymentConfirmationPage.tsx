@@ -66,7 +66,13 @@ export default function PaymentConfirmationPage() {
   const [gdcPaymentError, setGdcPaymentError] = useState<string | null>(null);
   const [gdcPaymentLoading, setGdcPaymentLoading] = useState(false);
   const gdcInitStartedForOrder = useRef<string | null>(null);
+  const isPaymentPageMounted = useRef(false);
   const isGdcMpmPayment = usesGdcMpm || order?.payment_channel === 'QRIS_MPM_GDC';
+
+  useEffect(() => {
+    isPaymentPageMounted.current = true;
+    return () => { isPaymentPageMounted.current = false; };
+  }, []);
 
   const loadOrderAndPaymentInfo = useCallback(async (showLoading = true) => {
     if (showLoading) setLoading(true);
@@ -144,29 +150,27 @@ export default function PaymentConfirmationPage() {
       || (!user && !guestToken)
       || ['PAID', 'VERIFIED', 'COMPLETED', 'SUCCESS'].includes(order?.payment_status.toUpperCase() || '')
       || gdcInitStartedForOrder.current === orderId) return;
+    // Keep this one-shot request attached across auth refreshes; canceling it here can leave the guard and spinner stuck.
     gdcInitStartedForOrder.current = orderId;
-    let cancelled = false;
     setGdcPaymentLoading(true);
     setGdcPaymentError(null);
     const loadPayment = usesGdcMpm
       ? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
       : statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined);
-    loadPayment
+    void loadPayment
       .then((payment) => {
-        if (cancelled) return;
+        if (!isPaymentPageMounted.current) return;
         setGdcPayment(payment);
         setGdcPaymentError(payment.status_check_warning || null);
-        setGdcPaymentLoading(false);
         if (payment.status === 'PAID') void loadOrderAndPaymentInfo(false);
       })
       .catch((error: unknown) => {
-        if (cancelled) return;
+        if (!isPaymentPageMounted.current) return;
         setGdcPaymentError(error instanceof Error ? error.message : 'QRIS dinamis gagal dibuat.');
-        setGdcPaymentLoading(false);
+      })
+      .finally(() => {
+        if (isPaymentPageMounted.current) setGdcPaymentLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
   }, [usesGdcMpm, order?.payment_channel, order?.payment_status, orderId, user, guestToken, loadOrderAndPaymentInfo]);
 
   useEffect(() => {

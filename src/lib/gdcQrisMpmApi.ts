@@ -19,6 +19,21 @@ export interface GdcQrisMpmPreview {
   reference_no: string;
 }
 
+const SESSION_LOOKUP_TIMEOUT_MS = 10_000;
+const FUNCTION_REQUEST_TIMEOUT_MS = 30_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  return Promise.race([
+    promise,
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    }),
+  ]).finally(() => {
+    if (timer !== undefined) clearTimeout(timer);
+  });
+}
+
 async function functionErrorMessage(error: unknown, fallback: string): Promise<string> {
   if (!error || typeof error !== 'object') return fallback;
   const functionError = error as { message?: unknown; context?: unknown };
@@ -41,21 +56,30 @@ async function functionErrorMessage(error: unknown, fallback: string): Promise<s
 }
 
 async function invokeGdc(body: Record<string, string>, guestAccessToken?: string) {
-  const { data: { session }, error: sessionError } = await supabase.auth.getSession();
-  const accessToken = !sessionError ? session?.access_token : null;
-  if (!accessToken && !guestAccessToken) {
-    throw new Error('Sesi login atau akses guest tidak ditemukan. Silakan buka kembali link pembayaran.');
-  }
   if (guestAccessToken && (guestAccessToken.length !== 64 || !/^[0-9a-f]+$/i.test(guestAccessToken))) {
     throw new Error('Token akses guest tidak valid. Buka kembali link pembayaran dari status pesanan.');
+  }
+  let accessToken: string | null = null;
+  if (!guestAccessToken) {
+    const sessionResult = await withTimeout(
+      supabase.auth.getSession(),
+      SESSION_LOOKUP_TIMEOUT_MS,
+      'Pemeriksaan sesi login terlalu lama. Muat ulang halaman dan masuk kembali sebelum mencoba QRIS.',
+    );
+    const { data: { session }, error: sessionError } = sessionResult;
+    accessToken = !sessionError ? session?.access_token || null : null;
+  }
+  if (!accessToken && !guestAccessToken) {
+    throw new Error('Sesi login atau akses guest tidak ditemukan. Silakan buka kembali link pembayaran.');
   }
   const headers: Record<string, string> = {};
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (guestAccessToken) headers['x-guest-access-token'] = guestAccessToken;
-  return supabase.functions.invoke('gdc-qris-mpm', {
-    body,
-    headers,
-  });
+  return withTimeout(
+    supabase.functions.invoke('gdc-qris-mpm', { body, headers }),
+    FUNCTION_REQUEST_TIMEOUT_MS,
+    'Layanan QRIS belum memberi respons setelah 30 detik. Periksa koneksi, lalu coba lagi; jika tetap gagal, periksa Network → gdc-qris-mpm.',
+  );
 }
 
 function parsePayment(value: unknown): GdcQrisMpmPayment {
