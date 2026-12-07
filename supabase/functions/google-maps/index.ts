@@ -1,9 +1,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { isAllowedSadesaOrigin } from '../_shared/cors.ts'
 
-const allowedOrigins = new Set([
-  'https://sadesa.id',
-  'https://www.sadesa.id',
-])
+function isAllowedOrigin(origin: string | null): boolean {
+  return isAllowedSadesaOrigin(origin, Deno.env.get('ALLOWED_ORIGINS') ?? '')
+}
 const routeCache = new Map<string, { expiresAt: number; value: RouteResult }>()
 const geocodeCache = new Map<string, { expiresAt: number; value: GoogleGeocodeResult | null }>()
 const CACHE_TTL_MS = 5 * 60_000
@@ -36,7 +36,7 @@ interface GoogleGeocodeResult {
 function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get('Origin') ?? ''
   return {
-    'Access-Control-Allow-Origin': allowedOrigins.has(origin) ? origin : 'https://sadesa.id',
+    'Access-Control-Allow-Origin': isAllowedOrigin(origin) ? origin : 'https://sadesa.id',
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, accept, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
     'Access-Control-Allow-Methods': 'POST, OPTIONS',
     'Access-Control-Max-Age': '86400',
@@ -291,7 +291,7 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') return jsonResponse(req, { error: 'Method not allowed' }, 405)
 
   const origin = req.headers.get('Origin')
-  if (origin && !allowedOrigins.has(origin)) return jsonResponse(req, { error: 'Origin not allowed' }, 403)
+  if (origin && !isAllowedOrigin(origin)) return jsonResponse(req, { error: 'Origin not allowed' }, 403)
   if (!req.headers.get('Authorization')?.startsWith('Bearer ') || !req.headers.get('apikey')) {
     return jsonResponse(req, { error: 'Supabase client headers required' }, 401)
   }

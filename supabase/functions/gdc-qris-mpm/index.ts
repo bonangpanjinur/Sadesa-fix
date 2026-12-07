@@ -2,6 +2,7 @@ import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { gdcPost, getGdcCredentials, GdcSnapApiError, type GdcResponse } from "../_shared/gdcSnap.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
+import { isAllowedSadesaOrigin } from "../_shared/cors.ts";
 
 const API_PATHS = {
   generate: "/v1.0/qr/qr-mpm-generate",
@@ -13,9 +14,11 @@ const corsHeaders = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
-const allowedOrigins = new Set(["https://sadesa.id", "https://www.sadesa.id", "https://staging.sadesa.id"]);
+function isAllowedOrigin(origin: string | null): boolean {
+  return Boolean(origin && (isAllowedSadesaOrigin(origin, Deno.env.get('ALLOWED_ORIGINS') ?? '') || origin.startsWith("http://localhost:")));
+}
 function getAllowedOrigin(origin: string | null): string {
-  return origin && (allowedOrigins.has(origin) || origin.startsWith("http://localhost:")) ? origin : "https://sadesa.id";
+  return isAllowedOrigin(origin) ? origin! : "https://sadesa.id";
 }
 interface PaymentRow {
   id: string;
