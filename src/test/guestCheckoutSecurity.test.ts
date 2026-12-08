@@ -67,6 +67,12 @@ describe('guest checkout security contract', () => {
     }
   });
 
+  it('uses the retained guest token when opening the payment route from order status', () => {
+    const status = read('src/pages/GuestOrderStatusPage.tsx');
+    expect(status).toContain("guestOrderUrl(order.order_id, token, 'payment', 'gdc-mpm')");
+    expect(status).not.toContain("guestOrderUrl(order.order_id, accessToken, 'payment', 'gdc-mpm')");
+  });
+
   it('rejects online guest payment and arbitrary guest proof URLs server-side', () => {
     const sql = hardening();
     expect(sql).toContain("NEW.buyer_id IS NULL AND NEW.guest_access_token_hash IS NOT NULL");

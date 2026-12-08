@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
 import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
@@ -488,6 +488,11 @@ function historyItem(row: Record<string, unknown>) {
     additionalInfo: safeHistoryInfo(row.additionalInfo),
   };
 }
+function historyCredentials() {
+  const credentials = getGdcCredentials();
+  if (!credentials.channelId) throw new Error("GDC_HISTORY_CHANNEL_ID_MISSING");
+  return credentials;
+}
 function validHistoryDate(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
@@ -511,13 +516,20 @@ async function transactionHistoryList(input: { from_date?: unknown; to_date?: un
   const account = sourceAccountConfig();
   const accountType = configuredAccountType();
   if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
-  const response = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyList, {
+  const credentials = historyCredentials();
+  const response = await boundedReadRetry(() => gdcPost(credentials, API.historyList, {
     ...window,
     pageSize: 25,
     pageNumber,
-    additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type },
   }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
   if (!(response.responseCode === "2001200" || response.responseCode === "2001300") || !Array.isArray(response.detailData)) {
+    console.warn("GDC history list returned unexpected response", {
+      responseCode: typeof response.responseCode === "string" && /^[A-Z0-9-]{1,32}$/i.test(response.responseCode)
+        ? response.responseCode
+        : null,
+      detailDataIsArray: Array.isArray(response.detailData),
+    });
     throw new Error("GDC history list response is invalid");
   }
   const rows = response.detailData.filter((row) => row && typeof row === "object" && row.type === type).map(historyItem);
@@ -536,7 +548,8 @@ async function transactionHistoryDetail(input: { original_partner_reference_no?:
   const account = sourceAccountConfig();
   const accountType = configuredAccountType();
   if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
-  const response = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
+  const credentials = historyCredentials();
+  const response = await boundedReadRetry(() => gdcPost(credentials, API.historyDetail, {
     originalPartnerReferenceNo: partnerReferenceNo,
     originalReferenceNo: referenceNo,
     additionalInfo: { accountNumber: account.customerNumber, accountType, type },
@@ -612,7 +625,23 @@ async function handle(req: Request): Promise<Response> {
       if ("error" in result) return json(req, result, 400);
       return json(req, result);
     } catch (error) {
-      console.warn("GDC transaction history request failed", { action, name: error instanceof Error ? error.name : "unknown" });
+      if (error instanceof Error && error.message === "GDC_HISTORY_CHANNEL_ID_MISSING") {
+        console.warn("GDC transaction history is not configured: Channel-Id is missing", { action });
+        return json(req, { error: "Channel-Id GDC belum dikonfigurasi untuk riwayat transaksi." }, 503);
+      }
+      console.warn("GDC transaction history request failed", {
+        action,
+        failureKind: error instanceof GdcSnapApiError ? "provider_http_rejection"
+          : error instanceof Error && error.message === "GDC history list response is invalid" ? "provider_business_response_invalid"
+          : error instanceof Error && error.name === "AbortError" ? "provider_timeout"
+          : error instanceof TypeError ? "network_or_parse_error"
+          : "unexpected_error",
+        ...(error instanceof GdcSnapApiError ? {
+          httpStatus: error.httpStatus,
+          responseCode: error.responseCode,
+          rejectionReason: error.rejectionReason,
+        } : {}),
+      });
       return json(req, { error: "Riwayat transaksi GDC belum dapat dimuat. Periksa konfigurasi dan coba lagi." }, 502);
     }
   }
