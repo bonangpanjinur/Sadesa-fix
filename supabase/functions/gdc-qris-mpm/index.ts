@@ -9,6 +9,15 @@ const API_PATHS = {
   generate: "/v1.0/qr/qr-mpm-generate",
   query: "/v1.0/qr/qr-mpm-query",
 } as const;
+
+function isGdcSandbox(): boolean {
+  try {
+    return new URL(Deno.env.get('GDC_API_BASE_URL') || 'https://neo-sandbox-api.gdc.co.id/snap').hostname.includes('sandbox');
+  } catch {
+    return false;
+  }
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "https://sadesa.id",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-guest-access-token",
@@ -398,6 +407,16 @@ async function processRequest(req: Request): Promise<Response> {
         console.error('GDC payment amount mismatch', { orderId: order.id, hasAmount: paidAmount !== null });
         await auditPolling(admin, { orderId: order.id, paymentId: existingPayment.id, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: amount, providerAmount: paidAmount === null ? null : paidAmount / 100, currency: queried.amount?.currency, responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime, source: 'polling', result: 'MISMATCH', errorCode: 'AMOUNT_MISMATCH' });
         return json({ error: 'Nominal pembayaran tidak cocok. Status memerlukan pemeriksaan admin.' }, 409, req);
+      }
+      // GDC sandbox can report the simulator's success state immediately after
+      // QR creation, even when nobody has scanned or paid the QR. Never turn
+      // that synthetic state into a real order settlement in staging.
+      if (isGdcSandbox()) {
+        await auditPolling(admin, { orderId: order.id, paymentId: existingPayment.id, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: amount, providerAmount: paidAmount / 100, currency: queried.amount?.currency, responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime, source: 'polling', result: 'PENDING' });
+        return json({
+          ...responsePayment(existingPayment),
+          status_check_warning: 'Sandbox GDC mengembalikan status simulasi berhasil. QR tetap ditampilkan sampai pembayaran nyata terverifikasi di lingkungan produksi.',
+        }, 200, req);
       }
       const { data: settled, error: settleError } = await admin.rpc('settle_gdc_qris_mpm_payment', {
         p_order_id: order.id,
