@@ -12,7 +12,7 @@ const access = read('src/lib/adminPageAccess.ts');
 describe('GDC transaction history admin page contract', () => {
   it('exposes provider list and detail actions only behind the existing admin context', () => {
     expect(edge).toContain('"history_list", "history_detail"');
-    expect(edge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry"].includes(action))');
+    expect(edge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"].includes(action))');
     expect(edge).toContain('API.historyList');
     expect(edge).toContain('API.historyDetail');
   });
