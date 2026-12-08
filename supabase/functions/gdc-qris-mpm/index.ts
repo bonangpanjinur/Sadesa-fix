@@ -383,7 +383,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false });
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
