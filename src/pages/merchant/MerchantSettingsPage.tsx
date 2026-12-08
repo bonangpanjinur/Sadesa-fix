@@ -104,7 +104,7 @@ export default function MerchantSettingsPage() {
     staleTime: 60_000,
   });
 
-  const { data: payoutBanks = [], isLoading: payoutBanksLoading, isError: payoutBanksError } = useQuery({
+  const { data: payoutBanks = [], isLoading: payoutBanksLoading, isError: payoutBanksError, refetch: refetchPayoutBanks, isFetching: payoutBanksFetching } = useQuery({
     queryKey: ['gdc-bank-list'],
     queryFn: async () => {
       const { data, error } = await supabase.functions.invoke<{ status?: string; banks?: unknown; error?: string }>('gdc-payout', {
@@ -118,6 +118,8 @@ export default function MerchantSettingsPage() {
       return banks;
     },
     staleTime: 30 * 60_000,
+    retry: 2,
+    refetchOnWindowFocus: false,
   });
 
   const { isLoading: merchantCategoriesLoading } = useQuery({
@@ -566,7 +568,7 @@ export default function MerchantSettingsPage() {
                     </SelectTrigger>
                     <SelectContent>{payoutBanks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectContent>
                   </Select>
-                  {payoutBanksError && <p className="text-xs text-destructive">Daftar bank GDC tidak dapat dimuat. Coba muat ulang sebelum memverifikasi rekening.</p>}
+                  {payoutBanksError && <div className="space-y-2 text-xs text-destructive"><p>Daftar bank GDC tidak dapat dimuat. Coba muat ulang sebelum memverifikasi rekening.</p><Button type="button" variant="outline" size="sm" onClick={() => void refetchPayoutBanks()} disabled={payoutBanksFetching}>{payoutBanksFetching ? 'Memuat ulang...' : 'Muat ulang daftar bank'}</Button></div>}
                   {formData.bank_name && !selectedPayoutBank && !payoutBanksLoading && !payoutBanksError && <p className="text-xs text-amber-700">Bank tersimpan “{formData.bank_name}” belum cocok dengan katalog GDC. Pilih ulang bank dari daftar.</p>}
                 </div>
                 <div className="space-y-2">
