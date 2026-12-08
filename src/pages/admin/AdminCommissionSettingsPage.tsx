@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Calculator, CheckCircle2, Percent, Save, Wallet } from 'lucide-react';
+import { AlertCircle, Calculator, CheckCircle2, History, LockKeyhole, Percent, Save } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -14,122 +14,105 @@ import { supabase } from '@/integrations/supabase/client';
 import { formatPrice } from '@/lib/utils';
 import { toast } from 'sonner';
 
-type OwnerType = 'MERCHANT' | 'COURIER_RIDE' | 'COURIER_DELIVERY';
-type Merchant = { id: string; name: string };
-type FeeSetting = { owner_type: OwnerType; rate_percent: number; is_enabled: boolean; effective_from: string };
-type Wallet = { balance_rupiah: number; debt_rupiah: number; is_active: boolean };
+type PolicyKey = 'MERCHANT' | 'COURIER_RIDE' | 'COURIER_DELIVERY' | 'TOURISM_BOOKING' | 'SERVICE_PROVIDER';
+type Basis = 'SUBTOTAL' | 'RIDE_FARE' | 'DELIVERY_FARE' | 'BOOKING_TOTAL' | 'SERVICE_PRICE';
+type Policy = { id: string; owner_type: PolicyKey; policy_version: string | null; rate_percent: number; is_enabled: boolean; effective_from: string; calculation_basis: Basis; includes_mdr: boolean; provider_fee_percent: number };
+type Audit = { id: string; owner_type: PolicyKey; action: string; snapshot: Record<string, unknown>; created_at: string };
+
+type PolicyMeta = { key: PolicyKey; title: string; description: string; basis: Basis; basisLabel: string; locked?: boolean };
+const POLICY_META: PolicyMeta[] = [
+  { key: 'MERCHANT', title: 'Merchant / UMKM', description: 'Pesanan produk berdasarkan subtotal yang menjadi dasar komisi.', basis: 'SUBTOTAL', basisLabel: 'Subtotal' },
+  { key: 'COURIER_RIDE', title: 'Ojek — perjalanan', description: 'Earning perjalanan ojek yang memenuhi syarat.', basis: 'RIDE_FARE', basisLabel: 'Tarif perjalanan' },
+  { key: 'COURIER_DELIVERY', title: 'Ojek — pengiriman', description: 'Earning pengiriman barang yang memenuhi syarat.', basis: 'DELIVERY_FARE', basisLabel: 'Tarif pengiriman' },
+  { key: 'TOURISM_BOOKING', title: 'Wisata desa', description: 'Belum diaktifkan sampai alur settlement GDC dan pembagian hak disahkan.', basis: 'BOOKING_TOTAL', basisLabel: 'Nilai booking', locked: true },
+  { key: 'SERVICE_PROVIDER', title: 'Penyedia jasa', description: 'Belum diaktifkan sampai tarif, penanggung biaya, dan migrasi sumber lama disetujui.', basis: 'SERVICE_PRICE', basisLabel: 'Harga jasa', locked: true },
+];
 
 const localDateTimeInput = (date: Date) => {
   const offset = date.getTimezoneOffset() * 60_000;
   return new Date(date.getTime() - offset).toISOString().slice(0, 16);
 };
+const policyLabel = (key: PolicyKey) => POLICY_META.find((item) => item.key === key)?.title ?? key;
 
 export default function AdminCommissionSettingsPage() {
-  const [feePercent, setFeePercent] = useState('0');
-  const [isEnabled, setIsEnabled] = useState(false);
-  const [courierRideRate, setCourierRideRate] = useState('0');
-  const [courierRideEnabled, setCourierRideEnabled] = useState(false);
-  const [courierDeliveryRate, setCourierDeliveryRate] = useState('0');
-  const [courierDeliveryEnabled, setCourierDeliveryEnabled] = useState(false);
   const [effectiveFrom, setEffectiveFrom] = useState(() => localDateTimeInput(new Date()));
   const [simulationAmount, setSimulationAmount] = useState('100000');
-  const [selectedMerchant, setSelectedMerchant] = useState('');
-  const [saving, setSaving] = useState<OwnerType | null>(null);
+  const [saving, setSaving] = useState<PolicyKey | null>(null);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
-  const { data, isLoading, refetch } = useQuery<{ merchants: Merchant[]; setting: FeeSetting | null; courierSettings: FeeSetting[] }>({
-    queryKey: ['admin-commission-settings'],
-    queryFn: async () => {
-      const [merchantRes, settingsRes] = await Promise.all([
-        supabase.from('merchants').select('id,name').order('name'),
-        supabase.from('payout_commission_settings' as never)
-          .select('owner_type,rate_percent,is_enabled,effective_from')
-          .in('owner_type' as never, ['MERCHANT', 'COURIER_RIDE', 'COURIER_DELIVERY'] as never)
-          .lte('effective_from' as never, new Date().toISOString() as never)
-          .order('effective_from' as never, { ascending: false } as never)
-          .order('updated_at' as never, { ascending: false } as never)
-          .limit(20),
-      ]);
-      if (merchantRes.error) throw merchantRes.error;
-      if (settingsRes.error) throw settingsRes.error;
-      const settings = (settingsRes.data ?? []) as unknown as FeeSetting[];
-      const latest = (ownerType: OwnerType) => settings.find((item) => item.owner_type === ownerType) ?? null;
-      const setting = latest('MERCHANT');
-      const courierSettings = settings.filter((item) => item.owner_type !== 'MERCHANT');
-      if (setting) {
-        setFeePercent(String(setting.rate_percent));
-        setIsEnabled(setting.is_enabled);
-      }
-      const ride = latest('COURIER_RIDE');
-      const delivery = latest('COURIER_DELIVERY');
-      if (ride) { setCourierRideRate(String(ride.rate_percent)); setCourierRideEnabled(ride.is_enabled); }
-      if (delivery) { setCourierDeliveryRate(String(delivery.rate_percent)); setCourierDeliveryEnabled(delivery.is_enabled); }
-      return { merchants: (merchantRes.data ?? []) as Merchant[], setting, courierSettings };
-    },
+  const [drafts, setDrafts] = useState<Record<PolicyKey, { rate: string; enabled: boolean }>>({
+    MERCHANT: { rate: '0', enabled: false }, COURIER_RIDE: { rate: '0', enabled: false }, COURIER_DELIVERY: { rate: '0', enabled: false }, TOURISM_BOOKING: { rate: '0', enabled: false }, SERVICE_PROVIDER: { rate: '0', enabled: false },
   });
-  const merchants = useMemo(() => data?.merchants ?? [], [data?.merchants]);
-  const { data: wallet } = useQuery<Wallet | null>({
-    queryKey: ['admin-commission-wallet-preview', selectedMerchant],
-    enabled: !!selectedMerchant,
-    queryFn: async () => {
-      const { data: walletData, error } = await supabase.from('commission_wallets' as never)
-        .select('balance_rupiah,debt_rupiah,is_active')
-        .eq('owner_type' as never, 'MERCHANT' as never)
-        .eq('merchant_id' as never, selectedMerchant as never)
-        .maybeSingle();
-      if (error) throw error;
-      return walletData as unknown as Wallet | null;
-    },
-  });
-  const amount = Math.max(0, Number(simulationAmount) || 0);
-  const parsedRate = Number(feePercent);
-  const rate = Number.isFinite(parsedRate) ? Math.min(100, Math.max(0, parsedRate)) : 0;
-  const simulatedFee = isEnabled ? Math.floor(amount * rate / 100) : 0;
-  const startingBalance = Number(wallet?.balance_rupiah ?? 0);
-  const startingDebt = Number(wallet?.debt_rupiah ?? 0);
-  const balanceAfter = Math.max(0, startingBalance - simulatedFee);
-  const newDebt = startingDebt + Math.max(0, simulatedFee - startingBalance);
-  const merchantName = useMemo(() => merchants.find((merchant) => merchant.id === selectedMerchant)?.name ?? 'Merchant terpilih', [merchants, selectedMerchant]);
+  const [simulationKey, setSimulationKey] = useState<PolicyKey>('MERCHANT');
 
-  const savePolicy = async (ownerType: OwnerType, rawRate: string, enabled: boolean) => {
-    const exactRate = Number(rawRate);
+  const { data, isLoading, refetch } = useQuery<{ policies: Policy[]; audit: Audit[] }>({
+    queryKey: ['admin-transaction-commission-policies'],
+    queryFn: async () => {
+      const [policyRes, auditRes] = await Promise.all([
+        supabase.from('payout_commission_settings' as never).select('id,owner_type,policy_version,rate_percent,is_enabled,effective_from,calculation_basis,includes_mdr,provider_fee_percent').in('owner_type' as never, POLICY_META.map((item) => item.key) as never).order('effective_from' as never, { ascending: false } as never).limit(50),
+        supabase.from('payout_policy_audit' as never).select('id,owner_type,action,snapshot,created_at').order('created_at' as never, { ascending: false } as never).limit(12),
+      ]);
+      if (policyRes.error) throw policyRes.error;
+      if (auditRes.error) throw auditRes.error;
+      const policies = (policyRes.data ?? []) as unknown as Policy[];
+      const latest = (key: PolicyKey) => policies.find((item) => item.owner_type === key) ?? null;
+      setDrafts((current) => Object.fromEntries(POLICY_META.map((meta) => {
+        const policy = latest(meta.key);
+        return [meta.key, policy ? { rate: String(policy.rate_percent), enabled: policy.is_enabled } : current[meta.key]];
+      })) as Record<PolicyKey, { rate: string; enabled: boolean }>);
+      return { policies, audit: (auditRes.data ?? []) as unknown as Audit[] };
+    },
+  });
+
+  const activePolicy = (key: PolicyKey) => data?.policies.find((item) => item.owner_type === key) ?? null;
+  const selectedPolicy = activePolicy(simulationKey);
+  const amount = Math.max(0, Number(simulationAmount) || 0);
+  const rate = selectedPolicy?.is_enabled ? Number(selectedPolicy.rate_percent) : 0;
+  const providerFee = selectedPolicy?.is_enabled ? Math.floor(amount * Number(selectedPolicy.provider_fee_percent || 0) / 100) : 0;
+  const commission = Math.floor(amount * rate / 100);
+  const beneficiaryNet = Math.max(0, amount - providerFee - commission);
+
+  const updateDraft = (key: PolicyKey, patch: Partial<{ rate: string; enabled: boolean }>) => setDrafts((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
+  const savePolicy = async (meta: PolicyMeta) => {
+    const draft = drafts[meta.key];
+    const exactRate = Number(draft.rate);
     const effectiveDate = new Date(effectiveFrom);
-    if (!Number.isFinite(exactRate) || exactRate < 0 || exactRate > 100) {
-      toast.error('Tarif komisi harus berada di antara 0% dan 100%');
-      return;
-    }
-    if (Number.isNaN(effectiveDate.getTime())) {
-      toast.error('Tanggal mulai tarif tidak valid');
-      return;
-    }
-    setSaving(ownerType);
-    const { data: userData } = await supabase.auth.getUser();
-    const { error } = await supabase.from('payout_commission_settings' as never).insert({
-      owner_type: ownerType,
-      rate_percent: exactRate,
-      is_enabled: enabled,
-      effective_from: effectiveDate.toISOString(),
-      updated_by: userData.user?.id ?? null,
+    if (!Number.isFinite(exactRate) || exactRate < 0 || exactRate > 100) return void toast.error('Tarif komisi harus berada di antara 0% dan 100%');
+    if (Number.isNaN(effectiveDate.getTime())) return void toast.error('Tanggal mulai tarif tidak valid');
+    if (meta.locked && draft.enabled) return void toast.error('Kategori ini belum siap diaktifkan: selesaikan keputusan bisnis dan settlement terlebih dahulu');
+    setSaving(meta.key);
+    const { error } = await supabase.rpc('admin_save_transaction_commission_policy' as never, {
+      p_policy_key: meta.key, p_rate_percent: exactRate, p_is_enabled: meta.locked ? false : draft.enabled,
+      p_effective_from: effectiveDate.toISOString(), p_calculation_basis: meta.basis,
+      p_includes_mdr: false, p_provider_fee_percent: 0, p_reason: `Perubahan policy ${meta.title} melalui halaman admin`,
     } as never);
     setSaving(null);
-    if (error) {
-      toast.error(`Pengaturan gagal disimpan: ${error.message}`);
-      return;
-    }
+    if (error) return void toast.error(`Policy gagal disimpan: ${error.message}`);
     setSavedAt(new Date());
     await refetch();
-    toast.success('Snapshot policy payout berhasil disimpan');
+    toast.success(`Snapshot policy ${meta.title} berhasil disimpan`);
   };
 
+  const policiesByKey = useMemo(() => new Map((data?.policies ?? []).map((policy) => [policy.owner_type, policy])), [data?.policies]);
+
   return (
-    <AdminLayout title="Policy Komisi & Payout Transaksi" subtitle="Satu sumber pengaturan untuk potongan transaksi merchant dan courier">
+    <AdminLayout title="Policy Komisi & Payout Transaksi" subtitle="Satu pusat policy, snapshot konsisten, dan audit perubahan per domain">
       <div className="space-y-6">
-        <Alert className="border-primary/20 bg-primary/5"><Percent className="h-4 w-4" /><AlertTitle>Policy canonical untuk transaksi baru</AlertTitle><AlertDescription>Setiap penyimpanan membuat snapshot di <code>payout_commission_settings</code>. Rate yang sudah dipakai ledger tidak berubah dan wallet legacy tidak menjadi sumber komisi transaksi baru.</AlertDescription></Alert>
-        <Card><CardHeader><CardTitle>Aturan pengelolaan</CardTitle><CardDescription>Gunakan halaman ini untuk semua rate payout. Tanggal berlaku membuat perubahan dapat diaudit tanpa mengubah transaksi lama.</CardDescription></CardHeader><CardContent className="grid gap-3 md:grid-cols-3"><div className="rounded-lg border p-3 text-sm"><p className="font-semibold">Merchant</p><p className="text-muted-foreground">Potongan berdasarkan subtotal produk. MDR dapat ditandai sudah termasuk dalam rate.</p></div><div className="rounded-lg border p-3 text-sm"><p className="font-semibold">Courier ride</p><p className="text-muted-foreground">Rate khusus earning perjalanan ojek.</p></div><div className="rounded-lg border p-3 text-sm"><p className="font-semibold">Courier delivery</p><p className="text-muted-foreground">Rate dan status terpisah untuk pengiriman barang.</p></div></CardContent></Card>
-        <div className="grid gap-6 lg:grid-cols-2">
-          <Card><CardHeader><CardTitle className="flex items-center gap-2"><Percent className="h-5 w-5 text-primary" />Tarif payout merchant</CardTitle><CardDescription>Pengaturan canonical untuk payout ledger, bukan wallet komisi legacy.</CardDescription></CardHeader><CardContent className="space-y-5"><div className="space-y-2"><Label htmlFor="merchant-fee-percent">Tarif komisi (%)</Label><div className="relative"><Input id="merchant-fee-percent" type="number" min="0" max="100" step="0.01" value={feePercent} onChange={(event) => setFeePercent(event.target.value)} className="pr-10 text-lg font-semibold" /><span className="absolute right-3 top-2.5 text-sm text-muted-foreground">%</span></div><p className="text-xs text-muted-foreground">Nilai dibatasi server pada 0% sampai 100% dan dibulatkan ke bawah dalam rupiah.</p></div><div className="space-y-2"><Label htmlFor="merchant-fee-effective-from">Berlaku mulai</Label><Input id="merchant-fee-effective-from" type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /><p className="text-xs text-muted-foreground">Hindari membuat dua policy owner type dengan waktu berlaku yang sama.</p></div><div className="flex items-center justify-between rounded-xl border p-4"><div><Label htmlFor="merchant-fee-enabled">Aktifkan rate</Label><p className="mt-1 text-xs text-muted-foreground">Rate aktif dipilih RPC hanya jika sudah mencapai waktu berlaku.</p></div><Switch id="merchant-fee-enabled" checked={isEnabled} onCheckedChange={setIsEnabled} /></div><Button className="w-full" onClick={() => void savePolicy('MERCHANT', feePercent, isEnabled)} disabled={saving !== null || isLoading}><Save className="mr-2 h-4 w-4" />{saving === 'MERCHANT' ? 'Menyimpan...' : 'Simpan snapshot merchant'}</Button></CardContent></Card>
-          <Card><CardHeader><CardTitle className="flex items-center gap-2"><Percent className="h-5 w-5 text-primary" />Tarif payout courier</CardTitle><CardDescription>Ride dan delivery memiliki policy canonical terpisah agar cakupan potongan tidak ambigu.</CardDescription></CardHeader><CardContent className="space-y-5"><div className="space-y-2"><Label htmlFor="courier-ride-rate">Komisi perjalanan ojek (%)</Label><Input id="courier-ride-rate" type="number" min="0" max="100" step="0.01" value={courierRideRate} onChange={(event) => setCourierRideRate(event.target.value)} /></div><div className="flex items-center justify-between rounded-xl border p-3"><div><Label htmlFor="courier-ride-enabled">Aktifkan komisi perjalanan</Label><p className="text-xs text-muted-foreground">Dipakai untuk earning dengan source RIDE.</p></div><Switch id="courier-ride-enabled" checked={courierRideEnabled} onCheckedChange={setCourierRideEnabled} /></div><div className="space-y-2"><Label htmlFor="courier-delivery-rate">Komisi pengiriman barang (%)</Label><Input id="courier-delivery-rate" type="number" min="0" max="100" step="0.01" value={courierDeliveryRate} onChange={(event) => setCourierDeliveryRate(event.target.value)} /></div><div className="flex items-center justify-between rounded-xl border p-3"><div><Label htmlFor="courier-delivery-enabled">Aktifkan komisi pengiriman</Label><p className="text-xs text-muted-foreground">Dipakai untuk earning dengan source COURIER_DELIVERY.</p></div><Switch id="courier-delivery-enabled" checked={courierDeliveryEnabled} onCheckedChange={setCourierDeliveryEnabled} /></div><div className="grid gap-2 sm:grid-cols-2"><Button variant="outline" onClick={() => void savePolicy('COURIER_RIDE', courierRideRate, courierRideEnabled)} disabled={saving !== null}>{saving === 'COURIER_RIDE' ? 'Menyimpan...' : 'Simpan ride'}</Button><Button variant="outline" onClick={() => void savePolicy('COURIER_DELIVERY', courierDeliveryRate, courierDeliveryEnabled)} disabled={saving !== null}>{saving === 'COURIER_DELIVERY' ? 'Menyimpan...' : 'Simpan delivery'}</Button></div>{savedAt && <p className="flex items-center justify-center gap-1.5 text-xs text-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" />Snapshot terakhir tersimpan {savedAt.toLocaleTimeString('id-ID')}</p>}</CardContent></Card>
+        <Alert className="border-primary/20 bg-primary/5"><Percent className="h-4 w-4" /><AlertTitle>Policy berlaku ke transaksi baru saja</AlertTitle><AlertDescription>Perubahan membuat versi snapshot baru melalui RPC admin. Transaksi lama, ledger historis, dan payout yang sudah direkonsiliasi tidak dihitung ulang.</AlertDescription></Alert>
+        <div className="grid gap-4 md:grid-cols-3"><div className="rounded-xl border p-4 text-sm"><p className="font-semibold">Komisi platform</p><p className="mt-1 text-muted-foreground">Potongan sesuai snapshot policy, bukan saldo umum.</p></div><div className="rounded-xl border p-4 text-sm"><p className="font-semibold">Provider fee / MDR</p><p className="mt-1 text-muted-foreground">Biaya provider ditampilkan terpisah dari komisi platform.</p></div><div className="rounded-xl border p-4 text-sm"><p className="font-semibold">Snapshot server-side</p><p className="mt-1 text-muted-foreground">Basis, tarif, fee, dan hak bersih dikunci saat transaksi ditetapkan.</p></div></div>
+        <div className="grid gap-6 xl:grid-cols-2">
+          {POLICY_META.map((meta) => {
+            const policy = policiesByKey.get(meta.key);
+            const draft = drafts[meta.key];
+            return <Card key={meta.key} className={meta.locked ? 'border-dashed' : undefined}>
+              <CardHeader><div className="flex items-start justify-between gap-3"><div><CardTitle className="flex items-center gap-2">{meta.locked ? <LockKeyhole className="h-5 w-5 text-muted-foreground" /> : <Percent className="h-5 w-5 text-primary" />}{meta.title}</CardTitle><CardDescription>{meta.description}</CardDescription></div><Badge variant={meta.locked ? 'secondary' : policy?.is_enabled ? 'default' : 'outline'}>{meta.locked ? 'Belum diaktifkan' : policy?.is_enabled ? 'Aktif' : 'Nonaktif'}</Badge></div></CardHeader>
+              <CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor={`${meta.key}-rate`}>Tarif komisi (%)</Label><Input id={`${meta.key}-rate`} type="number" min="0" max="100" step="0.01" value={draft.rate} onChange={(event) => updateDraft(meta.key, { rate: event.target.value })} disabled={isLoading} /></div><div><Label>Basis perhitungan</Label><div className="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">{meta.basisLabel}</div></div></div><div className="flex items-center justify-between rounded-xl border p-3"><div><Label htmlFor={`${meta.key}-enabled`}>Aktifkan policy</Label><p className="text-xs text-muted-foreground">{meta.locked ? 'Menunggu persetujuan settlement dan penanggung biaya.' : 'Hanya transaksi baru setelah tanggal efektif.'}</p></div><Switch id={`${meta.key}-enabled`} checked={meta.locked ? false : draft.enabled} onCheckedChange={(checked) => updateDraft(meta.key, { enabled: checked })} disabled={meta.locked} /></div><p className="text-xs text-muted-foreground">Tarif saat ini: {policy ? `${policy.rate_percent}% · v${policy.policy_version ?? 'legacy'} · mulai ${new Date(policy.effective_from).toLocaleString('id-ID')}` : 'Belum ada policy'}{policy?.includes_mdr ? ' · MDR termasuk' : ''}</p><Button className="w-full" variant={meta.locked ? 'outline' : 'default'} onClick={() => void savePolicy(meta)} disabled={saving !== null || isLoading}><Save className="mr-2 h-4 w-4" />{saving === meta.key ? 'Menyimpan...' : meta.locked ? 'Simpan sebagai nonaktif' : 'Buat perubahan'}</Button></CardContent>
+            </Card>;
+          })}
         </div>
-        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Calculator className="h-5 w-5 text-primary" />Simulasi payout merchant</CardTitle><CardDescription>Simulasi ini tidak mengubah wallet atau membuat ledger. Saldo yang terlihat hanya referensi wallet legacy.</CardDescription></CardHeader><CardContent className="space-y-5"><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label>Merchant</Label><Select value={selectedMerchant} onValueChange={setSelectedMerchant}><SelectTrigger><SelectValue placeholder="Pilih merchant" /></SelectTrigger><SelectContent>{merchants.map((merchant) => <SelectItem key={merchant.id} value={merchant.id}>{merchant.name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="simulation-amount">Nilai transaksi (Rp)</Label><Input id="simulation-amount" type="number" min="0" value={simulationAmount} onChange={(event) => setSimulationAmount(event.target.value)} /></div></div><div className="rounded-2xl bg-muted/50 p-4"><div className="flex items-center justify-between gap-3"><div><p className="text-sm font-medium">{selectedMerchant ? merchantName : 'Belum ada merchant dipilih'}</p><p className="text-xs text-muted-foreground">{selectedMerchant ? 'Wallet legacy sebagai referensi saja' : 'Pilih merchant untuk melihat saldo referensi'}</p></div><Badge variant={isEnabled ? 'default' : 'secondary'}>{isEnabled ? `${rate}% aktif` : 'Rate nonaktif'}</Badge></div><div className="mt-4 grid gap-3 sm:grid-cols-3"><div className="rounded-xl border bg-background p-3"><p className="text-xs text-muted-foreground">Saldo awal</p><p className="mt-1 font-semibold">{formatPrice(startingBalance)}</p></div><div className="rounded-xl border bg-background p-3"><p className="text-xs text-muted-foreground">Potongan komisi</p><p className="mt-1 font-semibold text-orange-600">-{formatPrice(simulatedFee)}</p></div><div className="rounded-xl border bg-background p-3"><p className="text-xs text-muted-foreground">Saldo setelah potong</p><p className="mt-1 font-semibold text-emerald-600">{formatPrice(balanceAfter)}</p></div></div></div>{selectedMerchant && simulatedFee > startingBalance && <Alert variant="destructive"><AlertCircle className="h-4 w-4" /><AlertTitle>Saldo legacy tidak mencukupi</AlertTitle><AlertDescription>Kekurangan {formatPrice(simulatedFee - startingBalance)} hanya ditampilkan sebagai referensi wallet lama.</AlertDescription></Alert>}{selectedMerchant && simulatedFee <= startingBalance && <Alert><Wallet className="h-4 w-4" /><AlertTitle>Saldo legacy mencukupi</AlertTitle><AlertDescription>Informasi ini tidak memengaruhi payout ledger.</AlertDescription></Alert>}</CardContent></Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><Calculator className="h-5 w-5 text-primary" />Simulasi transaksi</CardTitle><CardDescription>Simulasi tidak membuat payment intent, saldo, ledger, atau payout.</CardDescription></CardHeader><CardContent className="space-y-4"><div className="grid gap-4 sm:grid-cols-3"><div><Label>Jenis transaksi</Label><Select value={simulationKey} onValueChange={(value) => setSimulationKey(value as PolicyKey)}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent>{POLICY_META.map((meta) => <SelectItem key={meta.key} value={meta.key}>{meta.title}</SelectItem>)}</SelectContent></Select></div><div><Label htmlFor="simulation-amount">Nilai bruto (Rp)</Label><Input id="simulation-amount" type="number" min="0" value={simulationAmount} onChange={(event) => setSimulationAmount(event.target.value)} /></div><div><Label>Berlaku</Label><div className="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">{selectedPolicy?.is_enabled ? `${rate}% · ${selectedPolicy.calculation_basis}` : 'Policy nonaktif'}</div></div></div><div className="grid gap-3 sm:grid-cols-4"><div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Basis hitung</p><p className="mt-1 font-semibold">{formatPrice(amount)}</p></div><div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Komisi platform</p><p className="mt-1 font-semibold text-orange-600">-{formatPrice(commission)}</p></div><div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Provider fee / MDR</p><p className="mt-1 font-semibold">-{formatPrice(providerFee)}</p></div><div className="rounded-xl border p-3"><p className="text-xs text-muted-foreground">Hak bersih penerima</p><p className="mt-1 font-semibold text-emerald-600">{formatPrice(beneficiaryNet)}</p></div></div><Alert><AlertCircle className="h-4 w-4" /><AlertTitle>Catatan simulasi</AlertTitle><AlertDescription>Biaya provider berbeda dari komisi platform. Simulasi bukan settlement dan tidak mengubah saldo. Komisi wisata belum dapat diperlakukan sebagai potongan dana desa sebelum alurnya disahkan.</AlertDescription></Alert></CardContent></Card>
+        <Card><CardHeader><CardTitle className="flex items-center gap-2"><History className="h-5 w-5" />Audit perubahan policy</CardTitle><CardDescription>Nilai sebelum/sesudah dan alasan perubahan disimpan di server tanpa data rekening payout.</CardDescription></CardHeader><CardContent>{(data?.audit ?? []).length === 0 ? <p className="text-sm text-muted-foreground">Belum ada perubahan policy.</p> : <div className="space-y-2">{data?.audit.map((item) => <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 text-sm"><div><p className="font-medium">{policyLabel(item.owner_type)} <Badge variant="outline" className="ml-2">{item.action}</Badge></p><p className="text-xs text-muted-foreground">{new Date(item.created_at).toLocaleString('id-ID')} · {String(item.snapshot.reason ?? 'Alasan tidak tersedia')}</p></div><p className="text-muted-foreground">{String(item.snapshot.rate_percent ?? '—')}% · {String(item.snapshot.calculation_basis ?? '—')}</p></div>)}</div>}</CardContent></Card>
+        {savedAt && <p className="flex items-center justify-center gap-1.5 text-xs text-emerald-600"><CheckCircle2 className="h-3.5 w-3.5" />Snapshot terakhir tersimpan {savedAt.toLocaleTimeString('id-ID')}</p>}
+        <div className="grid gap-3 sm:grid-cols-2"><div><Label htmlFor="global-effective-from">Tanggal efektif perubahan</Label><Input id="global-effective-from" type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></div><p className="self-end text-xs text-muted-foreground">Gunakan tanggal efektif mendatang untuk rollout bertahap. Rollback dilakukan dengan membuat versi policy baru, bukan menghapus histori.</p></div>
       </div>
     </AdminLayout>
   );
