@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 457,
-  "bundle_count": 251,
+  "migration_count": 458,
+  "bundle_count": 252,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2217,6 +2217,14 @@
       ],
       "sha256": "fcf7f7dcdb53060f57e7350627b692cfce12cc4fed430ef11151ce695f070464",
       "bytes": 2884
+    },
+    {
+      "file": "225_20261208090000_merchant_gdc_payout_safety_contract.sql",
+      "source_files": [
+        "225_20261208090000_merchant_gdc_payout_safety_contract.sql"
+      ],
+      "sha256": "fe8abc4ac451fed5dcd218574358f6bf4571fe9f5ca47c797b4d3eb99372ca9c",
+      "bytes": 4742
     }
   ]
 }
