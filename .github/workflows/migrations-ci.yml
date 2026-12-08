@@ -122,6 +122,44 @@ jobs:
           EOF
           docker cp /tmp/pg_cron.control "$container:/usr/share/postgresql/15/extension/pg_cron.control"
           docker cp /tmp/pg_cron--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_cron--1.0.sql"
+          cat > /tmp/pg_net.control <<'EOF'
+          comment = 'CI compatibility fixture for pg_net'
+          default_version = '1.0'
+          relocatable = false
+          EOF
+          cat > /tmp/pg_net--1.0.sql <<'EOF'
+          CREATE SCHEMA IF NOT EXISTS net;
+          CREATE OR REPLACE FUNCTION net.http_post(
+            url text,
+            headers jsonb DEFAULT '{}'::jsonb,
+            body jsonb DEFAULT '{}'::jsonb,
+            timeout_milliseconds integer DEFAULT 1000
+          ) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
+          EOF
+          cat > /tmp/supabase_vault.control <<'EOF'
+          comment = 'CI compatibility fixture for Supabase Vault'
+          default_version = '1.0'
+          relocatable = false
+          EOF
+          cat > /tmp/supabase_vault--1.0.sql <<'EOF'
+          CREATE SCHEMA IF NOT EXISTS vault;
+          CREATE TABLE IF NOT EXISTS vault.decrypted_secrets (
+            name text PRIMARY KEY,
+            decrypted_secret text
+          );
+          INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES
+            ('SUPABASE_URL', 'https://ci-placeholder.supabase.co'),
+            ('GDC_RECONCILE_CRON_SECRET', 'ci-cron-secret'),
+            ('sadesa_project_url', 'https://ci-placeholder.supabase.co'),
+            ('sadesa_publishable_key', 'ci-publishable-key'),
+            ('sadesa_notification_worker_secret', 'ci-worker-secret')
+          ON CONFLICT (name) DO NOTHING;
+          EOF
+          docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
+          docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"
+          docker cp /tmp/supabase_vault.control "$container:/usr/share/postgresql/15/extension/supabase_vault.control"
+          docker cp /tmp/supabase_vault--1.0.sql "$container:/usr/share/postgresql/15/extension/supabase_vault--1.0.sql"
+          docker exec "$container" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE SCHEMA IF NOT EXISTS net; CREATE SCHEMA IF NOT EXISTS vault;'
 
       - name: Bootstrap Supabase-like roles and schemas
         run: |
