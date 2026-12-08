@@ -7,10 +7,13 @@ const handler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris
 const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mpm-sandbox-runbook.md'), 'utf8');
 
 describe('GDC QRIS MPM optional-header contract', () => {
-  it('includes configured CHANNEL-ID and sends X-DEVICE-ID only on Generate when configured', () => {
+  it('includes configured CHANNEL-ID across GDC flows and sends X-DEVICE-ID only on Generate', () => {
     expect(handler).toMatch(/API_PATHS\.generate, requestBody, payment\.external_id, 12_000, \{ includeChannelDeviceHeaders: true, includeChannelId: true \}\)/);
-    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
-    expect(handler.match(/includeChannelId: true/g)).toHaveLength(3);
+    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(4);
+    expect(handler.match(/includeChannelId: true/g)).toHaveLength(7);
+    expect(handler).toMatch(/API_PATHS\.generate,[\s\S]*?includeChannelDeviceHeaders: true, includeChannelId: true/);
+    expect(handler).toContain("action: 'courier_topup_create' | 'courier_topup_status'");
+    expect(handler).toContain("action: 'service_create' | 'service_status'");
     expect(handler).not.toContain('GDC_CHANNEL_ID');
     expect(handler).not.toContain('GDC_DEVICE_ID');
     expect(snap).toContain('options: { includeChannelDeviceHeaders?: boolean; includeChannelId?: boolean } = {}');

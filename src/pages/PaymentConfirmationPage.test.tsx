@@ -119,16 +119,17 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     vi.clearAllMocks();
   });
 
-  it('preserves legacy payment instructions for an unmarked legacy order', async () => {
+  it('fails closed for an unmarked legacy order instead of showing manual payment instructions', async () => {
     render(<PaymentConfirmationPage />);
 
     await waitFor(() => expect(screen.getByText('Total Pembayaran')).toBeInTheDocument());
     expect(screen.getByText((content) => content.replace(/[\s\u00a0]/g, '') === formatPrice(125_000).replace(/[\s\u00a0]/g, ''))).toBeInTheDocument();
-    expect(screen.getByAltText('QRIS Payment')).toBeInTheDocument();
-    expect(screen.getByText('123456789')).toBeInTheDocument();
-    expect(screen.getByText('Bank Test')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Transfer Bank' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Upload Bukti Pembayaran' })).toBeInTheDocument();
+    expect(screen.getByText('QRIS Dinamis belum tersedia untuk pesanan ini')).toBeInTheDocument();
+    expect(screen.queryByAltText('QRIS Payment')).not.toBeInTheDocument();
+    expect(screen.queryByText('123456789')).not.toBeInTheDocument();
+    expect(screen.queryByText('Bank Test')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Transfer Bank' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Upload Bukti Pembayaran' })).not.toBeInTheDocument();
     expect(mocks.createGdcPayment).not.toHaveBeenCalled();
   });
 
