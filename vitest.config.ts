@@ -12,7 +12,7 @@ export default defineConfig({
   },
   define: {
     // Synthetic public values keep unit tests deterministic without using production credentials.
-    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify("https://unit-test.supabase.local"),
+    "import.meta.env.VITE_SUPABASE_URL": JSON.stringify("https://unit-test.supabase.co"),
     "import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY": JSON.stringify("unit-test-anon-key"),
   },
   resolve: {
