@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 460,
-  "bundle_count": 254,
+  "migration_count": 461,
+  "bundle_count": 255,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2209,6 +2209,14 @@
       ],
       "sha256": "1034a60dd18347cdb79bc547bebcb93ad6998d8c2d8c1af37aacfb1dd0deafe2",
       "bytes": 597
+    },
+    {
+      "file": "223_20261208181000_transaction_commission_policy_and_tourism_ledger.sql",
+      "source_files": [
+        "223_20261208181000_transaction_commission_policy_and_tourism_ledger.sql"
+      ],
+      "sha256": "be8e4d2ba5c9c9945b943545e1e3c3993d25e4bb71814fa4c6cdefdb4f336dcf",
+      "bytes": 15358
     },
     {
       "file": "224_20261207175400_order_status_push_notification_safety.sql",
