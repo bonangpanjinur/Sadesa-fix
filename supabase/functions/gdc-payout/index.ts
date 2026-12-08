@@ -417,11 +417,12 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string } | null;
+  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string; limit?: number } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
+  const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry"].includes(action)
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "reconcile_queue", "merchant_account_inquiry"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
@@ -455,6 +456,26 @@ async function handle(req: Request): Promise<Response> {
       console.warn("GDC balance inquiry failed", error instanceof Error ? error.message : "unknown");
       return json(req, { error: "Saldo account GDC belum dapat dikonfirmasi." }, 502);
     }
+  }
+  if (batchReconcile) {
+    const requestedLimit = Number(input.limit ?? 10);
+    const limit = Number.isSafeInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 20) : 10;
+    const { data: attempts, error: queueError } = await admin.from("gdc_payout_transfer_attempts")
+      .select("id,withdrawal_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
+      .in("status", ["SUBMITTED", "NEEDS_REVIEW"])
+      .order("created_at", { ascending: true })
+      .limit(limit);
+    if (queueError) return json(req, { error: "Antrean rekonsiliasi GDC belum dapat dimuat." }, 502);
+    const results: Array<{ attempt_id: string; withdrawal_id: string; status: string }> = [];
+    for (const row of (attempts || []) as Attempt[]) {
+      try {
+        const status = await reconcileAttempt(admin, row);
+        results.push({ attempt_id: row.id, withdrawal_id: row.withdrawal_id, status });
+      } catch {
+        results.push({ attempt_id: row.id, withdrawal_id: row.withdrawal_id, status: "NEEDS_REVIEW" });
+      }
+    }
+    return json(req, { status: "RECONCILIATION_BATCH_COMPLETED", processed: results.length, results });
   }
   const withdrawal = await loadWithdrawal(admin, input.withdrawal_id);
   if (!withdrawal) return json(req, { error: "Payout withdrawal not found." }, 404);

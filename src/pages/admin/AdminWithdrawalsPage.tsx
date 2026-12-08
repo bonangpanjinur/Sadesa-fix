@@ -113,6 +113,7 @@ export default function AdminWithdrawalsPage() {
   const [attemptError, setAttemptError] = useState<string | null>(null);
   const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [batchReconciling, setBatchReconciling] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const detailRequestId = useRef(0);
@@ -265,6 +266,27 @@ export default function AdminWithdrawalsPage() {
     }
   };
 
+  const reconcileQueueWithGdc = async () => {
+    setBatchReconciling(true);
+    try {
+      const { data, error } = await supabase.functions.invoke<{
+        status?: string;
+        processed?: number;
+        error?: string;
+      }>('gdc-payout', { body: { action: 'reconcile_queue', limit: 20 } });
+      if (error) throw error;
+      if (data?.status !== 'RECONCILIATION_BATCH_COMPLETED') {
+        throw new Error(data?.error || 'Antrean rekonsiliasi belum dapat diproses.');
+      }
+      toast({ title: 'Rekonsiliasi antrean selesai', description: `${data.processed ?? 0} attempt diproses melalui history GDC.` });
+      await fetchWithdrawals();
+    } catch (error) {
+      toast({ title: 'Rekonsiliasi antrean gagal', description: error instanceof Error ? error.message : 'Status provider belum dapat dikonfirmasi.', variant: 'destructive' });
+    } finally {
+      setBatchReconciling(false);
+    }
+  };
+
   const inquireDestination = async (withdrawal: PayoutWithdrawal) => {
     setInquiringId(withdrawal.id);
     try {
@@ -307,7 +329,7 @@ export default function AdminWithdrawalsPage() {
           <TabsTrigger value="FAILED">Review</TabsTrigger>
           <TabsTrigger value="REJECTED">Ditolak</TabsTrigger>
         </TabsList></div>
-        <AdminFilterBar search={search} onSearchChange={setSearch} searchPlaceholder="Cari merchant, pemilik, provider, atau rekening..." hasFilters={Boolean(search)} onReset={() => setSearch('')} actions={<Button variant="outline" size="sm" onClick={() => void fetchWithdrawals()} disabled={loading} className="gap-2"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />Segarkan</Button>} />
+        <AdminFilterBar search={search} onSearchChange={setSearch} searchPlaceholder="Cari merchant, pemilik, provider, atau rekening..." hasFilters={Boolean(search)} onReset={() => setSearch('')} actions={<div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => void reconcileQueueWithGdc()} disabled={batchReconciling || loading} className="gap-2"><SearchCheck className={batchReconciling ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />Rekonsiliasi antrean</Button><Button variant="outline" size="sm" onClick={() => void fetchWithdrawals()} disabled={loading} className="gap-2"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />Segarkan</Button></div>} />
         <div className="overflow-hidden rounded-xl border border-border bg-card">
           {loading ? <AdminStatePanel type="loading" title="Memuat antrean payout" description="Menyiapkan ledger, tujuan payout, dan status transfer." /> : errorMessage ? <AdminStatePanel type="error" description={errorMessage} actionLabel="Coba lagi" onAction={() => void fetchWithdrawals()} /> : filteredWithdrawals.length === 0 ? <AdminStatePanel type="empty" title={search ? 'Tidak ada hasil yang cocok' : 'Tidak ada payout'} description={search ? 'Ubah kata kunci pencarian.' : 'Belum ada data pada status ini.'} /> : <Table>
             <TableHeader><TableRow><TableHead>Merchant</TableHead><TableHead>Pokok / Transfer</TableHead><TableHead>Tujuan</TableHead><TableHead>Status</TableHead><TableHead>Tanggal</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
