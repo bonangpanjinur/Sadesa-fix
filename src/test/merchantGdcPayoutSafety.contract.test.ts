@@ -4,7 +4,9 @@ import { resolve } from 'node:path';
 
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
 const migration = read('supabase/bootstrap/225_20261208090000_merchant_gdc_payout_safety_contract.sql');
+const reasonMigration = read('supabase/bootstrap/227_20261208110000_merchant_payout_admin_reason.sql');
 const merchantUi = read('src/components/merchant/WithdrawalManager.tsx');
+const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
 
 describe('merchant GDC payout safety contract', () => {
   it('requires merchant withdrawals to use the verified bank destination and immutable snapshot', () => {
@@ -23,6 +25,15 @@ describe('merchant GDC payout safety contract', () => {
     expect(migration).toContain('NEW.approved_at := now()');
     expect(migration).toContain('OLD.approved_by = COALESCE(NEW.processed_by, auth.uid())');
     expect(migration).toContain('Maker dan checker payout harus merupakan admin yang berbeda');
+  });
+
+  it('requires an audited 5-300 character reason for merchant status transitions in RPC and admin UI', () => {
+    expect(reasonMigration).toContain("v_row.owner_type = 'MERCHANT'");
+    expect(reasonMigration).toContain("length(btrim(COALESCE(p_note, ''))) NOT BETWEEN 5 AND 300");
+    expect(reasonMigration).toContain('Alasan 5–300 karakter wajib untuk perubahan status payout merchant');
+    expect(reasonMigration).toContain('payout_withdrawal_events');
+    expect(adminUi).toContain('Alasan wajib (5–300 karakter)');
+    expect(adminUi).toContain('reason.length < 5 || reason.length > 300');
   });
 
   it('rejects merchant PAID transitions without a matching successful GDC attempt', () => {
