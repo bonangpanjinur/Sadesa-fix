@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -123,6 +123,10 @@ function parseWholeRupiah(value: unknown): number | null {
   if (typeof value !== "string" || !/^\d+(?:\.00)?$/.test(value)) return null;
   const amount = Number(value.split(".")[0]);
   return Number.isSafeInteger(amount) ? amount : null;
+}
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 function parseBalanceAmount(value: unknown): number | null {
   if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : null;
@@ -506,6 +510,7 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { status: claim.attempt_status, message: "This withdrawal already has a provider attempt; reconcile it instead of submitting again." }, 409);
     }
     const account = sourceAccountConfig();
+    let providerResponse: GdcPayoutResponse | null = null;
     const submission = await submitGdcTransferOnce(
       claim.partner_reference_no,
       () => gdcPost(getGdcCredentials(), API.transferBank, {
@@ -517,9 +522,28 @@ async function handle(req: Request): Promise<Response> {
         amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
         sessionId: confirmed.sessionId || "",
         additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-      }, claim.partner_reference_no, 12_000) as Promise<GdcPayoutResponse>,
+      }, claim.partner_reference_no, 12_000).then((response) => {
+        providerResponse = response as GdcPayoutResponse;
+        return response as GdcPayoutResponse;
+      }),
       (status, referenceNo, code, safeErrorCode) => recordResult(admin, claim.attempt_id, status, referenceNo, code, safeErrorCode),
     );
+    if (providerResponse) {
+      const redactedEvidence = redactGdcEvidence(providerResponse) as Record<string, unknown>;
+      const evidenceJson = JSON.stringify(redactedEvidence);
+      const { error: evidenceError } = await admin.rpc("gdc_payout_record_transfer_evidence", {
+        p_attempt_id: claim.attempt_id,
+        p_provider_reference_no: providerResponse.referenceNo || submission.referenceNo,
+        p_provider_reference_number: providerResponse.referenceNumber || null,
+        p_transaction_date: providerResponse.transactionDate || null,
+        p_evidence_hash: await sha256Hex(evidenceJson),
+        p_redacted_evidence: redactedEvidence,
+      });
+      if (evidenceError) {
+        console.warn("GDC payout evidence could not be persisted", { attemptId: claim.attempt_id });
+        return json(req, { status: "NEEDS_REVIEW", message: "Transfer tercatat tetapi evidence belum tersimpan; rekonsiliasi diperlukan." }, 202);
+      }
+    }
     if (submission.status === "NEEDS_REVIEW") {
       return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown or unconfirmed. Reconcile before any further action; automatic retry is blocked." }, 202);
     }
