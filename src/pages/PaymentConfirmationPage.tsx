@@ -50,6 +50,18 @@ async function statusOrRecoverGdcQr(orderId: string, guestToken?: string): Promi
   }
 }
 
+async function createOrResumeGdcQr(orderId: string, guestToken?: string): Promise<GdcQrisMpmPayment> {
+  try {
+    return await createOrGetGdcQrisMpm(orderId, guestToken);
+  } catch (error) {
+    // Another tab/request can be creating the same QR. Resume through the
+    // status endpoint instead of showing a dead-end error state.
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('sedang dibuat')) return statusOrRecoverGdcQr(orderId, guestToken);
+    throw error;
+  }
+}
+
 export default function PaymentConfirmationPage() {
   const navigate = useNavigate();
   const { orderId } = useParams();
@@ -149,7 +161,7 @@ export default function PaymentConfirmationPage() {
     setGdcPaymentLoading(true);
     setGdcPaymentError(null);
     const loadPayment = usesGdcMpm
-      ? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)
+      ? createOrResumeGdcQr(orderId, user ? undefined : guestToken || undefined)
       : statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined);
     loadPayment
       .then((payment) => {
@@ -325,7 +337,17 @@ export default function PaymentConfirmationPage() {
             <CardContent className="p-4">
               <div className="flex items-center gap-2 mb-3"><QrCode className="h-5 w-5 text-primary" /><h3 className="font-bold">QRIS MPM Dinamis</h3></div>
               <p className="mb-3 text-sm text-muted-foreground">Pembayaran diproses langsung oleh GDC ke merchant. Pindai QR ini dan bayar nominal yang tertera; status akan diperiksa otomatis.</p>
-              {gdcPaymentLoading && !gdcPayment?.qr_content && <p role="status" className="py-6 text-center text-sm text-muted-foreground">{usesGdcMpm ? 'Membuat QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>}
+              {gdcPaymentLoading && !gdcPayment?.qr_content && (
+                <div role="status" className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-6 text-center">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+                    <QrCode className="h-6 w-6 animate-pulse text-primary" />
+                  </span>
+                  <div>
+                    <p className="font-semibold">{usesGdcMpm ? 'Menyiapkan QR pembayaran…' : 'Memuat pembayaran QRIS…'}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">QR akan tampil setelah server menerima kode dinamis dari GDC. Jangan tutup halaman ini.</p>
+                  </div>
+                </div>
+              )}
               {gdcPayment?.qr_content && gdcPayment.status !== 'PAID' && <div className="mx-auto w-fit rounded-lg border bg-white p-4"><QRCodeSVG value={gdcPayment.qr_content} size={260} level="M" includeMargin /></div>}
               {gdcPayment?.status === 'PAID' && <p role="status" className="rounded-lg bg-emerald-50 p-3 text-sm font-semibold text-emerald-800">Pembayaran terverifikasi oleh GDC.</p>}
               {gdcPayment?.status === 'FAILED' && <p role="alert" className="rounded-lg bg-destructive/5 p-3 text-sm text-destructive">QRIS gagal diproses. Coba buat ulang atau hubungi merchant.</p>}
