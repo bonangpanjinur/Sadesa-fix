@@ -65,7 +65,8 @@ describe('Fase 3 dynamic payout commission contract', () => {
     expect(repair).toContain('rate_percent,');
     expect(adminPage).toContain("payout_commission_settings' as never");
     expect(adminPage).toContain('effective_from');
-    expect(adminPage).toContain('.insert({');
+    expect(adminPage).toContain("supabase.rpc('admin_save_transaction_commission_policy'");
+    expect(adminPage).not.toContain(".from('payout_commission_settings' as never).insert");
     expect(adminPage).not.toContain("commission_fee_settings' as never");
     expect(adminPage).not.toContain('.upsert({ owner_type: \'MERCHANT\'');
   });
