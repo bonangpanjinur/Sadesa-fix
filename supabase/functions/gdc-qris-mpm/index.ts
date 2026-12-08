@@ -368,6 +368,12 @@ async function processRequest(req: Request): Promise<Response> {
     }
   }
   const existingPayment = payment as PaymentRow;
+  // A concurrent create request may still be writing the provider QR. Treat
+  // this as a non-terminal pending state so the payment page can keep polling
+  // instead of replacing the QR area with an error and appearing stuck.
+  if (input.action === 'status' && existingPayment.status === 'CREATING') {
+    return json(responsePayment(existingPayment), 200, req);
+  }
   if (!existingPayment.reference_no || !existingPayment.qr_content) return json({ error: 'QR pembayaran belum tersedia.' }, 409, req);
   try {
     const queryBody = {
