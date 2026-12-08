@@ -33,6 +33,7 @@ describe('GDC dynamic bank list contract', () => {
     const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(merchantInquiry).toContain('API.accountInquiry');
     expect(merchantInquiry).toContain('amount: { value: "10000.00", currency: "IDR" }');
+    expect(merchantInquiry).toContain('deviceId: credentials.deviceId');
     expect(merchantInquiry).toContain('beneficiaryBankCode: bankCode');
     expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
