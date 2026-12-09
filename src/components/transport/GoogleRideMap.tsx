@@ -59,11 +59,11 @@ export function GoogleRideMap({
   onReady,
 }: GoogleRideMapProps) {
   return (
-    <div className="relative h-full min-h-[320px] w-full">
+    <div className="relative h-full min-h-0 w-full">
       <MapContainer
         center={[center.lat, center.lng]}
         zoom={14}
-        className="h-full min-h-[320px] w-full"
+        className="h-full min-h-0 w-full"
         scrollWheelZoom
         zoomControl
       >

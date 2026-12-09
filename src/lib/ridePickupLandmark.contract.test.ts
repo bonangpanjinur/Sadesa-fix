@@ -47,4 +47,14 @@ describe('Ojek pickup landmark and free map contract', () => {
       && /^[a-f0-9]{64}$/.test(bundle.sha256)
     ))).toBe(true);
   });
+
+  it('keeps booking details responsive and the order action inside its panel', () => {
+    expect(booking).toContain('flex min-h-0 flex-1 flex-col lg:flex-row');
+    expect(booking).toContain('h-[38dvh] min-h-[260px] max-h-[44dvh]');
+    expect(booking).toContain('overflow-y-auto overscroll-contain');
+    expect(booking).toContain('Tarif final dikonfirmasi sistem saat pesanan dibuat.');
+    expect(booking).toContain('shrink-0 border-t border-border bg-background px-4');
+    expect(booking).not.toContain('fixed inset-x-0 bottom-0');
+    expect(map).toContain('className="h-full min-h-0 w-full"');
+  });
 });
