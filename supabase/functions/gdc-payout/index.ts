@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, type GdcBalanceInfo, type GdcResponse } from "./gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -318,77 +318,6 @@ async function merchantBankAccountInquiry(
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
-async function serviceProviderBankAccountInquiry(
-  admin: AdminClient,
-  userId: string,
-  methodId: string,
-  bankCode: string,
-): Promise<Response> {
-  const { data, error } = await admin.from("service_payout_methods")
-    .select("id,provider_id,method_type,provider_name,account_holder_name,account_reference")
-    .eq("id", methodId).maybeSingle();
-  if (error) return new Response(JSON.stringify({ error: "Metode payout provider belum dapat dimuat." }), { status: 500 });
-  const method = data as {
-    id: string; provider_id: string; method_type: string; provider_name: string;
-    account_holder_name: string; account_reference: string;
-  } | null;
-  if (!method || method.provider_id !== userId) {
-    return new Response(JSON.stringify({ error: "Metode payout tidak ditemukan atau bukan milik akun ini." }), { status: 403 });
-  }
-  if (method.method_type !== "BANK") {
-    return new Response(JSON.stringify({ error: "GDC account inquiry hanya tersedia untuk rekening bank; metode QRIS tetap mengikuti review manual." }), { status: 400 });
-  }
-  const { data: profile, error: profileError } = await admin.from("service_profiles")
-    .select("provider_id,is_active,verification_status")
-    .eq("provider_id", userId).eq("is_active", true).eq("verification_status", "VERIFIED").maybeSingle();
-  if (profileError || !profile) {
-    return new Response(JSON.stringify({ error: "Profil penyedia jasa belum aktif dan terverifikasi." }), { status: 403 });
-  }
-  const accountNumber = method.account_reference.trim();
-  const accountName = method.account_holder_name.trim();
-  if (!/^\d{1,50}$/.test(accountNumber) || !accountName) {
-    return new Response(JSON.stringify({ error: "Inquiry GDC hanya mendukung nomor rekening bank angka 1–50 digit." }), { status: 400 });
-  }
-  try {
-    const bank = (await bankList()).find((item) => item.code === bankCode);
-    if (!bank || normalizeName(bank.name) !== normalizeName(method.provider_name)) {
-      return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC dan simpan ulang metode payout." }), { status: 409 });
-    }
-    const sourceAccount = sourceAccountConfig();
-    const partnerReferenceNo = crypto.randomUUID();
-    const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
-      partnerReferenceNo,
-      customerNumber: sourceAccount.customerNumber,
-      amount: { value: "10000.00", currency: "IDR" },
-      beneficiaryAccountNumber: accountNumber,
-      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Service provider payout account verification" },
-    }, crypto.randomUUID()) as GdcPayoutResponse;
-    if (result.responseCode !== "2004200"
-        || result.partnerReferenceNo !== partnerReferenceNo
-        || result.beneficiaryAccountNumber !== accountNumber
-        || result.beneficiaryBankCode !== bankCode
-        || result.amount?.value !== "10000.00"
-        || result.amount?.currency !== "IDR"
-        || !result.beneficiaryAccountName?.trim()) {
-      return new Response(JSON.stringify({ error: "GDC belum dapat mengonfirmasi nomor rekening dan bank tersebut." }), { status: 422 });
-    }
-    if (normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)) {
-      return new Response(JSON.stringify({ error: "Nama pemilik rekening tidak cocok dengan hasil pemeriksaan GDC.", beneficiary_name: result.beneficiaryAccountName }), { status: 422 });
-    }
-    return new Response(JSON.stringify({
-      status: "SERVICE_PROVIDER_ACCOUNT_INQUIRY_CONFIRMED",
-      beneficiary_name: result.beneficiaryAccountName,
-      bank_name: result.beneficiaryBankName || bank.name,
-      bank_code: bankCode,
-      account_number_masked: `${accountNumber.slice(0, 2)}••••${accountNumber.slice(-3)}`,
-      verified_at: new Date().toISOString(),
-      transfer_initiated: false,
-    }), { status: 200 });
-  } catch (error) {
-    console.warn("GDC service-provider bank inquiry failed", error instanceof Error ? error.name : "unknown");
-    return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
-  }
-}
 async function merchantPayoutDestinationInquiry(
   admin: AdminClient,
   userId: string,
@@ -401,13 +330,12 @@ async function merchantPayoutDestinationInquiry(
     .select("id,user_id,status,registration_status")
     .eq("id", merchantId).maybeSingle();
   if (error) return new Response(JSON.stringify({ error: "Data merchant belum dapat dimuat." }), { status: 500 });
-  if (!data || data.user_id !== userId) { // merchant.user_id !== userId
+  if (!data || data.user_id !== userId) {
     return new Response(JSON.stringify({ error: "Merchant tidak ditemukan atau bukan milik akun ini." }), { status: 403 });
   }
   if (data.status !== "ACTIVE" || data.registration_status !== "APPROVED") {
     return new Response(JSON.stringify({ error: "Hanya merchant aktif yang dapat memverifikasi tujuan payout." }), { status: 403 });
   }
-
   try {
     const bank = (await bankList()).find((item) => item.code === bankCode);
     if (!bank) return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
@@ -562,31 +490,127 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   if (error) throw new Error("Unable to persist GDC reconciliation result");
   return typeof data === "string" ? data : "NEEDS_REVIEW";
 }
+const HISTORY_TYPES = new Set(["WITHDRAWAL", "RECEIVE_MONEY"]);
+const HISTORY_INFO_FIELDS = new Set([
+  "partnerReferenceNo", "referenceNo", "accountType", "channel", "feeAmount", "totalAmount",
+  "amountTotal", "fee", "remarks", "isRefund", "isSettlement", "otcChannel",
+]);
+function safeHistoryInfo(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  return Object.fromEntries(Object.entries(value as Record<string, unknown>)
+    .filter(([key]) => HISTORY_INFO_FIELDS.has(key))
+    .map(([key, item]) => [key, item && typeof item === "object" && !Array.isArray(item)
+      ? Object.fromEntries(Object.entries(item as Record<string, unknown>).filter(([nestedKey]) => ["value", "currency"].includes(nestedKey)))
+      : item]));
+}
+function historyItem(row: Record<string, unknown>) {
+  const amount = row.amount && typeof row.amount === "object" ? row.amount as Record<string, unknown> : {};
+  return {
+    dateTime: typeof row.dateTime === "string" ? row.dateTime : null,
+    amount: { value: typeof amount.value === "string" ? amount.value : null, currency: typeof amount.currency === "string" ? amount.currency : null },
+    remark: typeof row.remark === "string" ? row.remark : null,
+    status: typeof row.status === "string" ? row.status : null,
+    type: typeof row.type === "string" ? row.type : null,
+    additionalInfo: safeHistoryInfo(row.additionalInfo),
+  };
+}
+function historyCredentials() {
+  const credentials = getGdcCredentials();
+  if (!credentials.channelId) throw new Error("GDC_HISTORY_CHANNEL_ID_MISSING");
+  return credentials;
+}
+function validHistoryDate(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+    && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+}
+function historyDateWindow(fromDate: unknown, toDate: unknown): { fromDateTime: string; toDateTime: string } | null {
+  if (!validHistoryDate(fromDate) || !validHistoryDate(toDate)) return null;
+  const fromDay = Date.parse(`${fromDate}T00:00:00Z`);
+  const toDay = Date.parse(`${toDate}T00:00:00Z`);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+  const todayDay = Date.parse(`${today}T00:00:00Z`);
+  if (toDay < fromDay || toDay > todayDay || (toDay - fromDay) / 86_400_000 > 6 || (todayDay - fromDay) / 86_400_000 > 30) return null;
+  return { fromDateTime: `${fromDate}T00:00:00+07:00`, toDateTime: `${toDate}T23:59:59+07:00` };
+}
+async function transactionHistoryList(input: { from_date?: unknown; to_date?: unknown; type?: unknown; page_number?: unknown }) {
+  const window = historyDateWindow(input.from_date, input.to_date);
+  const type = typeof input.type === "string" ? input.type : "";
+  const pageNumber = Number(input.page_number);
+  if (!window || !HISTORY_TYPES.has(type) || !Number.isInteger(pageNumber) || pageNumber < 1 || pageNumber > 20) {
+    return { error: "Periksa rentang tanggal, tipe transaksi, dan nomor halaman. Maksimal 7 hari, data hingga 30 hari terakhir, dan 20 halaman." };
+  }
+  const account = sourceAccountConfig();
+  const accountType = configuredAccountType();
+  if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
+  const credentials = historyCredentials();
+  const response = await boundedReadRetry(() => gdcPost(credentials, API.historyList, {
+    ...window,
+    pageSize: 25,
+    pageNumber,
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type },
+  }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
+  if (!(response.responseCode === "2001200" || response.responseCode === "2001300") || !Array.isArray(response.detailData)) {
+    console.warn("GDC history list returned unexpected response", {
+      responseCode: typeof response.responseCode === "string" && /^[A-Z0-9-]{1,32}$/i.test(response.responseCode)
+        ? response.responseCode
+        : null,
+      detailDataIsArray: Array.isArray(response.detailData),
+    });
+    throw new Error("GDC history list response is invalid");
+  }
+  const rows = response.detailData.filter((row) => row && typeof row === "object" && row.type === type).map(historyItem);
+  const totalPages = Number(response.additionalInfo?.pageTotal || 1);
+  return { status: "HISTORY_LIST_CONFIRMED", transactions: rows, page_number: pageNumber, page_size: 25,
+    page_total: Number.isSafeInteger(totalPages) && totalPages > 0 ? Math.min(totalPages, 20) : 1,
+    page_limit_reached: Number.isSafeInteger(totalPages) && totalPages > 20 };
+}
+async function transactionHistoryDetail(input: { original_partner_reference_no?: unknown; original_reference_no?: unknown; type?: unknown }) {
+  const partnerReferenceNo = typeof input.original_partner_reference_no === "string" ? input.original_partner_reference_no.trim() : "";
+  const referenceNo = typeof input.original_reference_no === "string" ? input.original_reference_no.trim() : "";
+  const type = typeof input.type === "string" ? input.type : "";
+  if (!partnerReferenceNo || partnerReferenceNo.length > 128 || !referenceNo || referenceNo.length > 128 || !HISTORY_TYPES.has(type)) {
+    return { error: "Reference partner, reference GDC, dan tipe transaksi valid diperlukan." };
+  }
+  const account = sourceAccountConfig();
+  const accountType = configuredAccountType();
+  if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
+  const credentials = historyCredentials();
+  const response = await boundedReadRetry(() => gdcPost(credentials, API.historyDetail, {
+    originalPartnerReferenceNo: partnerReferenceNo,
+    originalReferenceNo: referenceNo,
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type },
+  }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
+  if (response.responseCode !== "2001300" || response.partnerReferenceNo !== partnerReferenceNo
+      || response.referenceNo !== referenceNo || response.type !== type) {
+    throw new Error("GDC history detail response did not match the requested references");
+  }
+  return { status: "HISTORY_DETAIL_CONFIRMED", transaction: historyItem(response as unknown as Record<string, unknown>) };
+}
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; method_id?: string; bank_code?: string; account_number?: string; account_name?: string; limit?: number } | null;
-  const input = await req.json().catch(() => null) as { action?: string; withdrawal_id?: string; merchant_id?: string; method_id?: string; bank_code?: string } | null;
+  const input = await req.json().catch(() => null) as {
+    action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string; account_number?: string; account_name?: string;
+    from_date?: string; to_date?: string; type?: string; page_number?: number;
+    original_partner_reference_no?: string; original_reference_no?: string;
+  } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
   const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
-  const serviceProviderInquiry = action === "service_provider_method_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
-  // merchantPayoutInquiry validates active merchant, bank code, account number, and account name before inquiry.
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "reconcile_queue", "merchant_account_inquiry", "service_provider_method_inquiry", "merchant_payout_destination_inquiry"].includes(action)
-  const serviceProviderInquiry = action === "service_provider_method_inquiry";
-  const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
-  // merchantPayoutInquiry validates active merchant, bank code, account number, and account name before inquiry.
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry", "service_provider_method_inquiry", "merchant_payout_destination_inquiry"].includes(action)
+  const historyAction = action === "history_list" || action === "history_detail";
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
-      || (serviceProviderInquiry && (!validUuid(input.method_id) || !/^\d{3}$/.test(input.bank_code || "")))) {
+      || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
+        || !/^\d{3}$/.test(input.bank_code || "")
+        || !/^\d{1,50}$/.test(input.account_number || "")
+        || !input.account_name?.trim()
+        || input.account_name.trim().length > 120))) {
     return json(req, { error: "Invalid GDC payout request." }, 400);
   }
-  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry", "service_provider_method_inquiry", "merchant_payout_destination_inquiry"].includes(action));
-  // getAdminContext(req, !["bank_list", "merchant_account_inquiry", "service_provider_method_inquiry"].includes(action))
-  // getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"].includes(action))
+  const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"].includes(action));
   if (context instanceof Response) return context;
   const { admin, userId } = context;
   if (action === "bank_list") {
@@ -599,10 +623,6 @@ async function handle(req: Request): Promise<Response> {
   }
   if (action === "merchant_account_inquiry") {
     const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!);
-    return json(req, await result.json(), result.status);
-  }
-  if (action === "service_provider_method_inquiry") {
-    const result = await serviceProviderBankAccountInquiry(admin, userId, input.method_id!, input.bank_code!);
     return json(req, await result.json(), result.status);
   }
   if (action === "merchant_payout_destination_inquiry") {
@@ -624,25 +644,33 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { error: "Saldo account GDC belum dapat dikonfirmasi." }, 502);
     }
   }
-  if (batchReconcile) {
-    const requestedLimit = Number(input.limit ?? 10);
-    const limit = Number.isSafeInteger(requestedLimit) ? Math.min(Math.max(requestedLimit, 1), 20) : 10;
-    const { data: attempts, error: queueError } = await admin.from("gdc_payout_transfer_attempts")
-      .select("id,withdrawal_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
-      .in("status", ["SUBMITTED", "NEEDS_REVIEW"])
-      .order("created_at", { ascending: true })
-      .limit(limit);
-    if (queueError) return json(req, { error: "Antrean rekonsiliasi GDC belum dapat dimuat." }, 502);
-    const results: Array<{ attempt_id: string; withdrawal_id: string; status: string }> = [];
-    for (const row of (attempts || []) as Attempt[]) {
-      try {
-        const status = await reconcileAttempt(admin, row);
-        results.push({ attempt_id: row.id, withdrawal_id: row.withdrawal_id, status });
-      } catch {
-        results.push({ attempt_id: row.id, withdrawal_id: row.withdrawal_id, status: "NEEDS_REVIEW" });
+  if (historyAction) {
+    try {
+      const result = action === "history_list"
+        ? await transactionHistoryList(input)
+        : await transactionHistoryDetail(input);
+      if ("error" in result) return json(req, result, 400);
+      return json(req, result);
+    } catch (error) {
+      if (error instanceof Error && error.message === "GDC_HISTORY_CHANNEL_ID_MISSING") {
+        console.warn("GDC transaction history is not configured: Channel-Id is missing", { action });
+        return json(req, { error: "Channel-Id GDC belum dikonfigurasi untuk riwayat transaksi." }, 503);
       }
+      console.warn("GDC transaction history request failed", {
+        action,
+        failureKind: error instanceof GdcSnapApiError ? "provider_http_rejection"
+          : error instanceof Error && error.message === "GDC history list response is invalid" ? "provider_business_response_invalid"
+          : error instanceof Error && error.name === "AbortError" ? "provider_timeout"
+          : error instanceof TypeError ? "network_or_parse_error"
+          : "unexpected_error",
+        ...(error instanceof GdcSnapApiError ? {
+          httpStatus: error.httpStatus,
+          responseCode: error.responseCode,
+          rejectionReason: error.rejectionReason,
+        } : {}),
+      });
+      return json(req, { error: "Riwayat transaksi GDC belum dapat dimuat. Periksa konfigurasi dan coba lagi." }, 502);
     }
-    return json(req, { status: "RECONCILIATION_BATCH_COMPLETED", processed: results.length, results });
   }
   const withdrawal = await loadWithdrawal(admin, input.withdrawal_id);
   if (!withdrawal) return json(req, { error: "Payout withdrawal not found." }, 404);
