@@ -61,6 +61,7 @@ export function DesaSidebar() {
     { label: 'Profil Desa',         href: '/desa/profil',              icon: <Building2 className="h-4 w-4" /> },
     { label: 'Destinasi Wisata',    href: '/desa/tourism',             icon: <Mountain className="h-4 w-4" /> },
     { label: 'Paket Wisata',        href: '/desa/paket-wisata',        icon: <Package className="h-4 w-4" /> },
+    { label: 'Iklan Wisata Desa',   href: '/desa/iklan-wisata',        icon: <Megaphone className="h-4 w-4" /> },
     { label: 'Pemandu Wisata',      href: '/desa/pemandu',             icon: <User className="h-4 w-4" /> },
     { label: 'Verifikasi Pedagang', href: '/desa/merchants',           icon: <ShieldCheck className="h-4 w-4" />, badge: pendingMerchants },
     { label: 'Laporan Keuangan',    href: '/desa/laporan-keuangan',    icon: <DollarSign className="h-4 w-4" /> },
