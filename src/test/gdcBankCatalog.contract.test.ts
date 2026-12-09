@@ -27,6 +27,8 @@ describe('GDC dynamic bank list contract', () => {
     expect(adapter).not.toContain('GDC_BANK_CODES');
     expect(snap).toContain('export async function gdcGet');
     expect(snap).toContain('`GET:${path}:${token}:${payloadHash}:${now}`');
+    const signedGet = snap.split('export async function gdcGet')[1] || '';
+    expect(signedGet).toContain('"Content-Type": "application/json"');
   });
 
   it('verifies merchant settlement accounts with the existing GDC inquiry for IDR 10,000', () => {

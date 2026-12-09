@@ -189,6 +189,7 @@ export async function gdcGet(
   const { response: result, data } = await timedJson(`${GDC_API_BASE}${path}`, {
     method: "GET",
     headers: {
+      "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
       "X-TIMESTAMP": now,
       "X-PARTNER-ID": credentials.partnerId,

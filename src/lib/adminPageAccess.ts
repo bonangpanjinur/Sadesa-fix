@@ -23,6 +23,7 @@ export const ADMIN_PAGE_ACCESS_ROUTES = [
   '/admin/couriers',
   '/admin/expeditions',
   '/admin/shipping-rates',
+  '/admin/shipping-approval',
   '/admin/promotions',
   '/admin/codes',
   '/admin/orders',

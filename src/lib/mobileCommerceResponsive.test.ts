@@ -46,6 +46,8 @@ describe('mobile commerce responsive contract', () => {
     expect(heroCarousel).toContain('getOptimizedImageSrcSet(currentSlide.image, [480, 768, 960, 1280])');
     expect(checkoutPage).toContain('getOptimizedImageSrcSet(item.product.image, [160, 240])');
     expect(checkoutPage).toContain('QRIS Dinamis GDC');
-    expect(checkoutPage).toContain('dynamicQrisAvailable');
+    expect(checkoutPage).toContain("supabase.rpc('merchant_has_active_gdc_qris' as never, { p_merchant_id: firstMerchantId } as never)");
+    expect(checkoutPage).toContain('setGdcAvailable(!error && data === true)');
+    expect(checkoutPage).toContain('&& Boolean(!hasMultipleMerchants && gdcAvailable)');
   });
 });
