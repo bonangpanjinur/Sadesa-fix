@@ -124,6 +124,10 @@ function parseWholeRupiah(value: unknown): number | null {
   const amount = Number(value.split(".")[0]);
   return Number.isSafeInteger(amount) ? amount : null;
 }
+async function sha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 function parseBalanceAmount(value: unknown): number | null {
   if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : null;
   if (typeof value === "string") return parseWholeRupiah(value);
@@ -169,7 +173,19 @@ function normalizeName(value: string): string {
 }
 type GdcBankOption = { code: string; name: string };
 async function bankList(): Promise<GdcBankOption[]> {
-  const response = await gdcGet(getGdcCredentials(), API.bankList, crypto.randomUUID());
+  const credentials = getGdcCredentials();
+  let response: GdcResponse | null = null;
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await gdcGet(credentials, API.bankList, crypto.randomUUID(), 12_000);
+      break;
+    } catch (error) {
+      lastError = error;
+      if (attempt === 0) await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+  }
+  if (!response) throw lastError instanceof Error ? lastError : new Error("GDC bank list request failed");
   const result = response as GdcBankListResponse;
   const banks = (result.items || [])
     .map((item) => ({ code: item.code?.trim() || "", name: item.name?.trim() || "" }))
@@ -186,6 +202,7 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
 }
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   const account = sourceAccountConfig();
+  const credentials = getGdcCredentials();
   const bankCode = withdrawal.destination_provider.trim();
   const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
   const partnerReferenceNo = crypto.randomUUID();
@@ -198,7 +215,11 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
     customerNumber: account.customerNumber,
     amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
-    additionalInfo: { beneficiaryBankCode: bankCode, remarks: `Payout account check ${withdrawal.id}` },
+    additionalInfo: {
+      ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
+      beneficiaryBankCode: bankCode,
+      remarks: `Payout account check ${withdrawal.id}`,
+    },
   }, crypto.randomUUID());
   const result = response as GdcPayoutResponse;
   if (result.responseCode !== "2004200"
@@ -244,13 +265,18 @@ async function merchantBankAccountInquiry(
       return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
     }
     const sourceAccount = sourceAccountConfig();
+    const credentials = getGdcCredentials();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
       customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant settlement account verification" },
+      additionalInfo: {
+        ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
+        beneficiaryBankCode: bankCode,
+        remarks: "Merchant settlement account verification",
+      },
     }, crypto.randomUUID()) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
@@ -570,6 +596,7 @@ async function handle(req: Request): Promise<Response> {
   } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
+  const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
@@ -699,6 +726,7 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { status: claim.attempt_status, message: "This withdrawal already has a provider attempt; reconcile it instead of submitting again." }, 409);
     }
     const account = sourceAccountConfig();
+    let providerResponse: GdcPayoutResponse | null = null;
     const submission = await submitGdcTransferOnce(
       claim.partner_reference_no,
       () => gdcPost(getGdcCredentials(), API.transferBank, {
@@ -710,9 +738,28 @@ async function handle(req: Request): Promise<Response> {
         amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
         sessionId: confirmed.sessionId || "",
         additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-      }, claim.partner_reference_no, 12_000) as Promise<GdcPayoutResponse>,
+      }, claim.partner_reference_no, 12_000).then((response) => {
+        providerResponse = response as GdcPayoutResponse;
+        return response as GdcPayoutResponse;
+      }),
       (status, referenceNo, code, safeErrorCode) => recordResult(admin, claim.attempt_id, status, referenceNo, code, safeErrorCode),
     );
+    if (providerResponse) {
+      const redactedEvidence = redactGdcEvidence(providerResponse) as Record<string, unknown>;
+      const evidenceJson = JSON.stringify(redactedEvidence);
+      const { error: evidenceError } = await admin.rpc("gdc_payout_record_transfer_evidence", {
+        p_attempt_id: claim.attempt_id,
+        p_provider_reference_no: providerResponse.referenceNo || submission.referenceNo,
+        p_provider_reference_number: providerResponse.referenceNumber || null,
+        p_transaction_date: providerResponse.transactionDate || null,
+        p_evidence_hash: await sha256Hex(evidenceJson),
+        p_redacted_evidence: redactedEvidence,
+      });
+      if (evidenceError) {
+        console.warn("GDC payout evidence could not be persisted", { attemptId: claim.attempt_id });
+        return json(req, { status: "NEEDS_REVIEW", message: "Transfer tercatat tetapi evidence belum tersimpan; rekonsiliasi diperlukan." }, 202);
+      }
+    }
     if (submission.status === "NEEDS_REVIEW") {
       return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown or unconfirmed. Reconcile before any further action; automatic retry is blocked." }, 202);
     }

@@ -16,6 +16,14 @@ const authoritativeBootstrap = readFileSync(
   resolve(process.cwd(), 'supabase/bootstrap/115_20261014090000_to_20261014090000.sql'),
   'utf8',
 );
+const manualPaymentRetirement = readFileSync(
+  resolve(process.cwd(), 'supabase/bootstrap/197_20261127170000_retire_marketplace_manual_payment_proof.sql'),
+  'utf8',
+);
+const gdcPaymentEnforcement = readFileSync(
+  resolve(process.cwd(), 'supabase/bootstrap/213_20261201193000_enforce_gdc_qris_only.sql'),
+  'utf8',
+);
 
 describe('checkout P2 readiness and presentation contracts', () => {
   it('fails closed until payment settings for the selected merchant have loaded', () => {
@@ -48,9 +56,10 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(paymentPage).toContain('QRIS Dinamis belum tersedia untuk pesanan ini');
     expect(paymentPage).toContain('Jangan melakukan pembayaran di luar instruksi QRIS Dinamis di aplikasi');
     expect(paymentPage).toContain('!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
-    expect(paymentPage).not.toContain('QRIS Toko');
-    expect(paymentPage).not.toContain('Transfer Bank</h3>');
-    expect(paymentPage).not.toContain('PaymentProofUpload');
+    expect(paymentPage).not.toContain('<PaymentProofUpload');
+    expect(manualPaymentRetirement).toContain('Marketplace payment proof is read-only; use the configured payment provider');
+    expect(manualPaymentRetirement).toContain('Marketplace transfer payment must be confirmed by the payment provider');
+    expect(gdcPaymentEnforcement).toContain('Marketplace payment must use QRIS Dinamis GDC; manual transfer is disabled');
   });
 
   it('shows authoritative payment time and verification-safe pending state', () => {
@@ -67,12 +76,15 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(paymentPage).toContain('isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
   });
 
-  it('clears purchased cart lines before redirecting to a successful online invoice', () => {
-    const invoiceRedirect = checkout.indexOf('window.location.href = invoice.invoice_url;');
-    const cartClear = checkout.lastIndexOf('selectedItems.forEach(item =>', invoiceRedirect);
-    expect(invoiceRedirect).toBeGreaterThan(-1);
+  it('creates the MPM payment, clears purchased cart lines, then navigates to the order payment route', () => {
+    const paymentCreate = checkout.indexOf('await createOrGetGdcQrisMpm(authoritativeOrderId, guestAccessToken);');
+    const cartClear = checkout.indexOf('selectedItems.forEach(item => {', paymentCreate);
+    const paymentNavigate = checkout.indexOf('navigate(user', cartClear);
+    expect(paymentCreate).toBeGreaterThan(-1);
     expect(cartClear).toBeGreaterThan(-1);
-    expect(cartClear).toBeLessThan(invoiceRedirect);
+    expect(paymentNavigate).toBeGreaterThan(cartClear);
+    expect(checkout).toContain('`/payment/${authoritativeOrderId}?provider=gdc-mpm`');
+    expect(checkout).toContain("guestOrderUrl(authoritativeOrderId, guestAccessToken || '', 'payment', 'gdc-mpm')");
     expect(checkout).toContain('setMerchantLocation(null);');
   });
 

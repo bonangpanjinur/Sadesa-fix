@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 const edge = read('supabase/functions/gdc-qris-mpm/index.ts');
 const config = read('supabase/config.toml');
 const paymentPage = read('src/pages/PaymentConfirmationPage.tsx');
+const api = read('src/lib/gdcQrisMpmApi.ts');
 
 describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
   it('only accepts guest access through a hash- and expiry-scoped order lookup', () => {
@@ -33,13 +34,16 @@ describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
     expect(edge).not.toContain("update({ payment_channel: 'QRIS_MPM_GDC' })");
   });
 
-  it('creates on explicit MPM checkout routes and queries before recovering a resumed order', () => {
-    expect(paymentPage).toContain("const loadPayment = usesGdcMpm");
+  it('makes generic order revisits query-only and reserves create for explicit checkout routes', () => {
     expect(paymentPage).toContain("? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)");
-    expect(paymentPage).toContain(': statusOrRecoverGdcQr(orderId, user ? undefined : guestToken || undefined)');
-    expect(paymentPage).toContain('return await queryGdcQrisMpmStatus(orderId, guestToken);');
-    expect(paymentPage).toContain("if (message === 'QR pembayaran belum tersedia.' || message === 'QRIS pembayaran belum dibuat.')");
-    expect(paymentPage).toContain('return createOrGetGdcQrisMpm(orderId, guestToken);');
+    expect(paymentPage).toContain('queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined)');
     expect(paymentPage).toContain("searchParams.get('provider') === 'gdc-mpm'");
+  });
+
+  it('delegates explicit QR creation to the MPM API and recovers an in-flight create race through status', () => {
+    expect(paymentPage).toContain('async function createOrResumeGdcQr(orderId: string, guestToken?: string)');
+    expect(paymentPage).toContain('return await createOrGetGdcQrisMpm(orderId, guestToken);');
+    expect(paymentPage).toContain("if (message.includes('sedang dibuat')) return statusOrRecoverGdcQr(orderId, guestToken);");
+    expect(api).toContain("return requestPayment('create', orderId, guestAccessToken);");
   });
 });

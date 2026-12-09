@@ -7,6 +7,7 @@ export type MarketplacePayment = {
   reference_no: string | null;
   amount: number;
   status: string;
+  error_code?: string | null;
 };
 
 export type ProviderQueryResult = {
@@ -56,6 +57,15 @@ export type MarketplaceSettlementPort = {
 
 const RECONCILIATION_MISMATCH_FLAG = "GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW";
 const PAID_AFTER_EXPIRY_FLAG = "PAID_AFTER_EXPIRY_NEEDS_REVIEW";
+
+export function isLatePaymentSettlementRejection(
+  payment: Pick<MarketplacePayment, "status" | "error_code">,
+  error: SettlementError | null,
+): boolean {
+  return payment.status === "EXPIRED"
+    && payment.error_code === "PAYMENT_DEADLINE_EXPIRED"
+    && error?.code === "22023";
+}
 
 function paidAmountCents(value: unknown): number | null {
   if (!value || typeof value !== "object") return null;
@@ -127,7 +137,7 @@ export async function reconcileMarketplacePayment(
       errorCode: "SETTLEMENT_REJECTED",
     });
 
-    if (payment.status === "EXPIRED" && settleError.code === "22023") {
+    if (isLatePaymentSettlementRejection(payment, settleError)) {
       await port.markForReview(payment, PAID_AFTER_EXPIRY_FLAG);
       return "flagged";
     }

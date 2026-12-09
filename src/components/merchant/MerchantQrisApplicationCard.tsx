@@ -95,6 +95,9 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName }: { merc
   };
   const submit = async () => {
     if (!user) return;
+    if (!payoutDetailsSaved) return toast.error('Simpan data rekening payout terlebih dahulu sebelum mengajukan QRIS.');
+    if (!payoutDetailsVerified) return toast.error('Verifikasi nama bank, nomor rekening, dan pemilik melalui GDC sebelum mengajukan QRIS.');
+    if (!bankName?.trim() || !accountNumber?.trim() || !accountName?.trim()) return toast.error('Lengkapi rekening bank default di Pengaturan Pembayaran sebelum mengajukan QRIS.');
     if (!criteria || !businessAge || !merchantQrisName.trim()) return toast.error('Lengkapi semua informasi usaha dan nama merchant QRIS.');
     if (merchantQrisName.trim().length > 25) return toast.error('Nama merchant QRIS maksimal 25 karakter.')
     const missing = requiredDocuments.filter(({ code }) => !files[code] && !application?.documents?.[code]);

@@ -154,6 +154,7 @@ const AdminLoginActivityPage = lazy(() => import("./pages/admin/AdminLoginActivi
 const AdminOrderFraudBlocksPage = lazy(() => import("./pages/admin/AdminOrderFraudBlocksPage"));
 const AdminCashbackPage = lazy(() => import("./pages/admin/AdminCashbackPage"));
 const AdminIklanPage = lazy(() => import("./pages/admin/AdminIklanPage"));
+const AdminTourismAdsPage = lazy(() => import("./pages/admin/AdminTourismAdsPage"));
 const AdminIklanLaporanPage = lazy(() => import("./pages/admin/AdminIklanLaporanPage"));
 const AdminRealtimeDashboardPage = lazy(() => import("./pages/admin/AdminRealtimeDashboardPage"));
 const AdminSupportTicketsPage = lazy(() => import("./pages/admin/AdminSupportTicketsPage"));
@@ -306,6 +307,7 @@ const DesaMerchantPage = lazy(() => import("./pages/desa/DesaMerchantPage"));
 const DesaBumdesPage = lazy(() => import("./pages/desa/DesaBumdesPage"));
 const DesaBumdesFinancialPage = lazy(() => import("./pages/desa/DesaBumdesFinancialPage"));
 const DesaTourismPage = lazy(() => import("./pages/desa/DesaTourismPage"));
+const DesaTourismAdsPage = lazy(() => import("./pages/desa/DesaTourismAdsPage"));
 const DesaEkonomiPage = lazy(() => import("./pages/desa/DesaEkonomiPage"));
 const DesaEventPage = lazy(() => import("./pages/desa/DesaEventPage"));
 const DesaKeanggotaanPage = lazy(() => import("./pages/desa/DesaKeanggotaanPage"));
@@ -1220,6 +1222,11 @@ const App = () => (
                   <AdminIklanPage />
                 </ProtectedRoute>
               } />
+              <Route path="/admin/iklan-wisata" element={
+                <ProtectedRoute allowedRoles={['admin']}>
+                  <AdminTourismAdsPage />
+                </ProtectedRoute>
+              } />
               <Route path="/admin/iklan/laporan" element={
                 <ProtectedRoute allowedRoles={['admin']}>
                   <AdminIklanLaporanPage />
@@ -1483,6 +1490,11 @@ const App = () => (
               <Route path="/desa/tourism" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaTourismPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/iklan-wisata" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaTourismAdsPage />
                 </ProtectedRoute>
               } />
               <Route path="/desa/ekonomi" element={

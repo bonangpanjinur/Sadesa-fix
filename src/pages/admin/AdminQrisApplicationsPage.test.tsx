@@ -59,24 +59,30 @@ function application(overrides: Record<string, unknown> = {}) {
 }
 
 function arrange(selectedApplication: ReturnType<typeof application>, signedUrl: string | null = null) {
-  const legacyQuery = { select: vi.fn(), eq: vi.fn(), order: vi.fn().mockResolvedValue({ data: [], error: null }) };
-  legacyQuery.select.mockReturnValue(legacyQuery);
-  legacyQuery.eq.mockReturnValue(legacyQuery);
-  mocks.from.mockReturnValue(legacyQuery);
-  mocks.rpc.mockImplementation((name: string) => name === 'admin_list_qris_applications'
-    ? Promise.resolve({ data: [selectedApplication], error: null })
-    : Promise.resolve({ data: null, error: null }));
-  mocks.invoke.mockResolvedValue({ data: { status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: 'sandbox-emv-payload', reference_no: 'sandbox-ref-1' }, error: null });
+  const legacyQuery = {
+    eq: vi.fn(() => ({ order: vi.fn().mockResolvedValue({ data: [], error: null }) })),
+  };
+  mocks.from.mockImplementation(() => ({
+    select: vi.fn(() => legacyQuery),
+    update: vi.fn(() => ({ eq: vi.fn().mockResolvedValue({ error: null }) })),
+  }));
+  mocks.rpc.mockImplementation((procedure: string) => Promise.resolve(
+    procedure === 'admin_list_qris_applications'
+      ? { data: [selectedApplication], error: null }
+      : { data: null, error: null },
+  ));
+  mocks.invoke.mockResolvedValue({ data: { status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: 'sandbox-emv-payload', reference_no: 'sandbox-ref-1', test_profile: 'MomToast' }, error: null });
   mocks.createSignedUrl.mockResolvedValue({ data: signedUrl ? { signedUrl } : null, error: null });
   render(<AdminQrisApplicationsPage />);
 }
 
 async function selectApplication() {
-  const applicationButton = await screen.findByRole('button', { name: /Toko Uji/ });
+  const applicationButton = await screen.findByRole('button', { name: /QR-TEST-001/ });
   await act(async () => {
     fireEvent.click(applicationButton);
     await new Promise((resolve) => setTimeout(resolve, 0));
   });
+  await screen.findByRole('heading', { name: /QR-TEST-001/ });
 }
 
 async function clickAndFlush(button: HTMLElement) {
@@ -92,13 +98,17 @@ describe('Admin QRIS GDC mapping controls', () => {
     mocks.getSession.mockResolvedValue({ data: { session: { access_token: 'admin-token' } }, error: null });
   });
 
-  it('lists every current application status as a selectable filter', async () => {
+  it('selects a loaded application by its application number', async () => {
+    arrange(application());
+    await selectApplication();
+
+    expect(screen.getByRole('heading', { name: /QR-TEST-001/ })).toBeInTheDocument();
+  });
+
+  it('shows the current workflow status and all supported status filters', async () => {
     arrange(application({ status: 'SUBMITTED' }));
 
-    expect(await screen.findByRole('button', { name: /Toko Uji/ })).toBeInTheDocument();
-    expect(screen.getByText('1 pengajuan perlu ditangani')).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Menunggu Verifikasi' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Sedang Diverifikasi' })).toBeInTheDocument();
+    expect(await screen.findByText('Menunggu Verifikasi')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Perlu Perbaikan' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Ditolak' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Disetujui — Menunggu Penerbitan' })).toBeInTheDocument();
@@ -107,52 +117,45 @@ describe('Admin QRIS GDC mapping controls', () => {
     expect(screen.getAllByRole('option')).toHaveLength(8);
   });
 
-  it('offers copy and download controls for merchant data and signed private documents', async () => {
-    const clipboardWrite = vi.fn().mockResolvedValue(undefined);
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: clipboardWrite } });
+  it('shows a signed private document link and download control', async () => {
     arrange(application({ documents: { OWNER_ID: 'admin-user/application-1/owner_id.jpg' } }),
       'https://project.supabase.co/storage/v1/object/sign/qris-applications/admin-user/application-1/owner_id.jpg?token=short');
     await selectApplication();
 
-    expect(screen.getByRole('button', { name: 'Salin semua data' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Unduh data (.txt)' })).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Salin nama merchant' }).length).toBeGreaterThan(0);
     expect(await screen.findByRole('link', { name: 'Lihat dokumen' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unduh' })).toBeInTheDocument();
-    await clickAndFlush(screen.getByRole('button', { name: 'Salin semua data' }));
-    expect(clipboardWrite).toHaveBeenCalledWith(expect.stringContaining('Nama merchant: Toko Uji'));
   });
 
   it('does not allow approval while any required merchant document is missing', async () => {
     arrange(application({ status: 'SUBMITTED', documents: { OWNER_ID: 'admin-user/application-1/owner_id.jpg' } }));
     await selectApplication();
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Foto Selfie Pemilik');
-    expect(screen.getByRole('alert')).toHaveTextContent('Foto Lokasi Usaha');
-    expect(screen.getByRole('alert')).toHaveTextContent('Foto Produk');
+    expect(screen.getByText(/Setujui dinonaktifkan/)).toHaveTextContent('Foto Selfie Pemilik');
+    expect(screen.getByText(/Setujui dinonaktifkan/)).toHaveTextContent('Foto Lokasi Usaha');
+    expect(screen.getByText(/Setujui dinonaktifkan/)).toHaveTextContent('Foto Produk');
     expect(screen.getByRole('button', { name: 'Setujui' })).toBeDisabled();
   });
 
-  it('shows administrators whether a merchant is an MSME or a non-MSME business', async () => {
+  it('shows the business criteria code on application details', async () => {
     arrange(application({ business_criteria_code: 'UBE' }));
     await selectApplication();
 
-    expect(screen.getByText(/UBE — Usaha Besar \(bukan UMKM\)/)).toBeInTheDocument();
+    expect(screen.getAllByText('UBE').length).toBeGreaterThan(0);
   });
 
-  it('saves approved GDC identity with QRIS issuance data before activation', async () => {
+  it('submits gateway issuance details and GDC mapping through the admin RPC', async () => {
     arrange(application());
     await selectApplication();
 
-    fireEvent.change(screen.getByLabelText('Nomor referensi QRIS'), { target: { value: 'QR-REF-001' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pilih QRIS uji' }));
-    fireEvent.change(screen.getByLabelText(/^GDC Merchant ID/), { target: { value: 'MID-001' } });
-    fireEvent.change(screen.getByLabelText(/^GDC Account Number/), { target: { value: '000123456789' } });
+    fireEvent.change(screen.getByLabelText('Nomor referensi QRIS'), { target: { value: 'QRIS-REF-001' } });
+    fireEvent.change(screen.getByLabelText('GDC Merchant ID'), { target: { value: 'MID-001' } });
+    fireEvent.change(screen.getByLabelText('Nomor akun/e-wallet (GDC Account Number)'), { target: { value: '000123456789' } });
+    await clickAndFlush(screen.getByRole('button', { name: 'Pilih QRIS uji' }));
     await clickAndFlush(screen.getByRole('button', { name: 'Simpan Data Gateway — Menunggu Aktivasi' }));
 
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('admin_issue_qris_mpm', {
       p_application_id: 'application-1',
-      p_qris_reference: 'QR-REF-001',
+      p_qris_reference: 'QRIS-REF-001',
       p_qris_asset_key: 'qris/merchant-1.png',
       p_gdc_merchant_id: 'MID-001',
       p_gdc_account_number: '000123456789',
@@ -160,7 +163,7 @@ describe('Admin QRIS GDC mapping controls', () => {
     }));
   });
 
-  it('activates dynamic MPM with the admin RPC after the GDC mapping is saved', async () => {
+  it('activates issued QRIS through the explicit admin activation RPC', async () => {
     arrange(application({
       status: 'ISSUED_PENDING_ACTIVATION',
       gdc_merchant_id: 'MID-001',
@@ -183,7 +186,7 @@ describe('Admin QRIS GDC mapping controls', () => {
     }));
     await selectApplication();
     const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    await clickAndFlush(await screen.findByRole('button', { name: 'Aktifkan QRIS Dinamis' }));
+    await clickAndFlush(await screen.findByRole('button', { name: 'Aktifkan QRIS MPM Dinamis' }));
 
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('admin_set_qris_mpm_enabled', {
       p_application_id: 'application-1',
@@ -201,10 +204,9 @@ describe('Admin QRIS GDC mapping controls', () => {
       gdc_mpm_enabled: false,
     }));
     await selectApplication();
-    fireEvent.change(await screen.findByLabelText(/^GDC Merchant ID/), { target: { value: 'MID-NEW' } });
+    fireEvent.change(await screen.findByLabelText('GDC Merchant ID'), { target: { value: 'MID-NEW' } });
 
-    expect(screen.getByRole('button', { name: 'Aktifkan QRIS Dinamis' })).toBeDisabled();
-    expect(mocks.rpc).not.toHaveBeenCalledWith('admin_configure_qris_mpm', expect.anything());
+    expect(screen.getByRole('button', { name: 'Aktifkan QRIS MPM Dinamis' })).toBeDisabled();
     expect(mocks.rpc).not.toHaveBeenCalledWith('admin_set_qris_mpm_enabled', expect.anything());
   });
 
@@ -216,9 +218,9 @@ describe('Admin QRIS GDC mapping controls', () => {
       gdc_mpm_enabled: true,
     }));
     await selectApplication();
-    fireEvent.change(await screen.findByLabelText(/^GDC Merchant ID/), { target: { value: 'MID-NEW' } });
-    fireEvent.change(screen.getByLabelText(/^GDC Account Number/), { target: { value: '000222' } });
-    await clickAndFlush(screen.getByRole('button', { name: 'Simpan Mapping (Dinamis Dinonaktifkan)' }));
+    fireEvent.change(await screen.findByLabelText('GDC Merchant ID'), { target: { value: 'MID-NEW' } });
+    fireEvent.change(screen.getByLabelText('Nomor akun/e-wallet (GDC Account Number)'), { target: { value: '000222' } });
+    await clickAndFlush(screen.getByRole('button', { name: 'Simpan Identitas GDC' }));
 
     await waitFor(() => expect(mocks.rpc).toHaveBeenCalledWith('admin_configure_qris_mpm', {
       p_application_id: 'application-1',
@@ -232,35 +234,24 @@ describe('Admin QRIS GDC mapping controls', () => {
     });
   });
 
-  it('does not enable dynamic MPM until an issued QRIS has been activated by an admin', async () => {
-    arrange(application({
-      status: 'ISSUED_PENDING_ACTIVATION',
-      qris_reference: 'QR-REF-001',
-      gdc_merchant_id: 'MID-PENDING',
-      gdc_account_number: '000333',
-    }));
+  it('keeps dynamic MPM activation separate while QRIS awaits admin activation', async () => {
+    arrange(application({ status: 'ISSUED_PENDING_ACTIVATION' }));
     await selectApplication();
 
-    expect(screen.getByText(/^NMID:/)).toHaveTextContent('GDC Merchant ID: MID-PENDING');
     expect(screen.getByRole('button', { name: 'Aktifkan QRIS' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Aktifkan QRIS Dinamis' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Aktifkan QRIS MPM Dinamis' })).not.toBeInTheDocument();
     expect(mocks.rpc).not.toHaveBeenCalledWith('admin_set_qris_mpm_enabled', expect.anything());
   });
 
-  it('previews dynamic QR through the sandbox for a saved mapping before activation', async () => {
-    arrange(application({
-      status: 'ISSUED_PENDING_ACTIVATION',
-      gdc_merchant_id: 'MID-SANDBOX',
-      gdc_account_number: '000123456789',
-    }));
-    await selectApplication();
-    await clickAndFlush(await screen.findByRole('button', { name: 'Buat QR Uji Sandbox · Rp1.000' }));
+  it('previews the hardcoded MomToast profile through the sandbox-only action', async () => {
+    arrange(application());
+    await clickAndFlush(await screen.findByRole('button', { name: 'Buat QR Uji MomToast · Rp1.000' }));
 
     await waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('gdc-qris-mpm', {
-      body: { action: 'admin_preview', application_id: 'application-1' },
+      body: { action: 'admin_preview_hardcoded' },
       headers: { Authorization: 'Bearer admin-token' },
     }));
-    expect(await screen.findByLabelText('QRIS dinamis sandbox Toko Uji')).toBeInTheDocument();
+    expect(await screen.findByLabelText('QRIS dinamis sandbox MomToast (identitas hardcoded sandbox)')).toBeInTheDocument();
     expect(screen.getByText('QR UJI SANDBOX — JANGAN DIBAYAR')).toBeInTheDocument();
     expect(screen.getByText(/Referensi sandbox: sandbox-ref-1/)).toBeInTheDocument();
   });

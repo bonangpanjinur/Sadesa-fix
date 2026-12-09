@@ -83,6 +83,12 @@ from public.payout_withdrawals;
 
 Dashboard/alert channel belum dianggap aktif hanya karena query atau halaman admin tersedia. Scheduler, notification channel, threshold, owner, dan acknowledgement policy harus dikonfigurasi serta diuji pada environment target.
 
+## Batch history reconciliation
+
+Adapter menyediakan action admin `reconcile_queue` untuk memproses antrean attempt berstatus `SUBMITTED` atau `NEEDS_REVIEW` secara terbatas. Parameter `limit` dibatasi server maksimal 20 record per pemanggilan. Setiap record menjalankan history list/detail dan validasi reference, nominal, currency, tipe transaksi, serta status provider yang sama dengan rekonsiliasi satu withdrawal.
+
+Action ini hanya melakukan operasi read-only ke provider dan tidak pernah membuat `gdc_payout_claim_transfer` atau memanggil `transfer-bank`. Timeout, status tidak dikenal, dan mismatch tetap menghasilkan `NEEDS_REVIEW`, membuka atau mempertahankan case pada `payout_reconciliation_cases`, dan tidak melepaskan hold. Scheduler belum boleh dianggap aktif hanya karena action tersedia; jadwal, owner, alert, dan bukti recovery harus dikonfigurasi di environment staging terlebih dahulu.
+
 ## Prosedur `NEEDS_REVIEW`
 
 1. **Stop.** Jangan menekan submit ulang dan jangan membuat attempt baru untuk withdrawal yang sama.

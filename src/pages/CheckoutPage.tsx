@@ -879,7 +879,7 @@ export default function CheckoutPage() {
           console.error('Payment error:', paymentError);
           toast({
             title: 'QRIS GDC belum berhasil dibuat',
-            description: 'Pesanan tersimpan dan Anda dapat mencoba pembayaran lagi.',
+            description: paymentError instanceof Error ? paymentError.message : 'Pesanan tersimpan dan Anda dapat mencoba pembayaran lagi.',
             variant: 'destructive',
           });
           setPaymentRecoveryError(true);
@@ -951,7 +951,7 @@ export default function CheckoutPage() {
       if (!orderId || retryingPayment) return;
       setRetryingPayment(true);
       try {
-        if (paymentRecoveryProvider === 'GDC' && gdcAvailable) {
+        if (paymentRecoveryProvider === 'GDC') {
           const guestAccessToken = user ? undefined : guestToken || undefined;
           await createOrGetGdcQrisMpm(orderId, guestAccessToken);
           navigate(user
@@ -963,7 +963,7 @@ export default function CheckoutPage() {
         console.error('Payment retry error:', error);
         toast({
           title: 'QRIS GDC belum berhasil dibuat',
-          description: 'Silakan coba lagi beberapa saat lagi.',
+          description: error instanceof Error ? error.message : 'Silakan coba lagi beberapa saat lagi.',
           variant: 'destructive',
         });
       } finally {

@@ -267,6 +267,8 @@ ORDER BY c.relname;
 
 SELECT code, name, is_active FROM public.subscription_plans ORDER BY sort_order, code;
 SQL
+  echo "[smoke] Checking tourism advertising RLS, payment gate, proof policies, and expiry worker"
+  run_psql -f "$ROOT_DIR/scripts/tourism-ads-security-smoke.sql"
 }
 
 validate_repo

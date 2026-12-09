@@ -1,7 +1,8 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
+import { isFreshGdcTimestamp, isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
+import { isLatePaymentSettlementRejection } from "../_shared/gdcMarketplaceSettlement.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -16,6 +17,7 @@ type Payment = {
   amount: number;
   currency: string;
   status: string;
+  error_code: string | null;
 };
 
 type WebhookEvent = {
@@ -102,11 +104,11 @@ async function handle(req: Request): Promise<Response> {
   const partnerId = req.headers.get("X-PARTNER-ID") || "";
   if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) return reply("4010000", "Partner tidak valid.", 401);
   const timestampHeader = req.headers.get("X-TIMESTAMP");
-  if (!isValidGdcTimestamp(timestampHeader)) return reply("4000000", "Timestamp callback tidak valid.", 400);
+  if (!isValidGdcTimestamp(timestampHeader) || !isFreshGdcTimestamp(timestampHeader)) {
+    return reply("4000000", "Timestamp callback tidak valid atau sudah kedaluwarsa.", 400);
+  }
   const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || "";
   if (!externalIdHeader) return reply("4000000", "External ID callback wajib diisi.", 400);
-  // The timestamp format is validated here. Freshness tolerance and signature canonicalization remain
-  // disabled behind the provider-contract gate until GDC confirms the callback security contract.
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
   if (!await verifyGdcWebhookSignature(bodyBytes, req.headers.get("X-Signature"), secret)) {
@@ -124,7 +126,7 @@ async function handle(req: Request): Promise<Response> {
   const digest = await sha256Hex(bodyBytes);
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   const { data: paymentRow, error: paymentError } = await admin.from("gdc_qris_mpm_payments")
-    .select("id,order_id,partner_reference_no,external_id,provider_external_id,reference_no,amount,currency,status")
+    .select("id,order_id,partner_reference_no,external_id,provider_external_id,reference_no,amount,currency,status,error_code")
     .eq("partner_reference_no", callback.originalPartnerReferenceNo)
     .maybeSingle();
   if (paymentError) return reply("5000000", "Data pembayaran belum dapat dimuat.", 503);
@@ -168,6 +170,14 @@ async function handle(req: Request): Promise<Response> {
     return reply("5000000", "Event callback belum dapat dicatat.", 503);
   }
 
+  // If the payment marker committed but finalizing this callback event failed,
+  // a provider retry must close the event without trying settlement again.
+  if (callback.latestTransactionStatus === "00" && payment.status === "EXPIRED"
+    && payment.error_code === "PAID_AFTER_EXPIRY_NEEDS_REVIEW") {
+    await setEventStatus(admin, webhookEvent!.id, "FAILED");
+    return reply(SUCCESS_CODE, "Late payment is already flagged for manual review.");
+  }
+
   try {
     if (callback.latestTransactionStatus === "06") {
       const { data: failedPayment, error: failError } = await admin.from("gdc_qris_mpm_payments")
@@ -201,6 +211,21 @@ async function handle(req: Request): Promise<Response> {
     const code = typeof error === "object" && error !== null && "code" in error
       ? String((error as { code?: unknown }).code || "PROCESSING_ERROR")
       : "PROCESSING_ERROR";
+    if (isLatePaymentSettlementRejection(payment, typeof error === "object" && error !== null ? error as { code?: string } : null)) {
+      const { data: markedPayment, error: markerError } = await admin.from("gdc_qris_mpm_payments")
+        .update({ error_code: "PAID_AFTER_EXPIRY_NEEDS_REVIEW", provider_response_code: "00", updated_at: new Date().toISOString() })
+        .eq("id", payment.id)
+        .eq("status", "EXPIRED")
+        .eq("error_code", "PAYMENT_DEADLINE_EXPIRED")
+        .select("id")
+        .maybeSingle();
+      if (markerError) throw markerError;
+      if (markedPayment?.id) {
+        await setEventStatus(admin, webhookEvent!.id, "FAILED");
+        console.error("GDC QRIS payment received after expiry; manual refund review required", { paymentId: payment.id, code: "PAID_AFTER_EXPIRY_NEEDS_REVIEW" });
+        return reply(SUCCESS_CODE, "Late payment flagged for manual review.");
+      }
+    }
     console.error("GDC QRIS webhook processing failed", { paymentId: payment.id, code });
     // Leave the digest in RECEIVED so a provider retry can safely re-run the
     // canonical idempotent settlement and merchant-credit bridge.

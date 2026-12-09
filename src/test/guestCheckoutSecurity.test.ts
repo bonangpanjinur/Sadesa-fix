@@ -91,12 +91,15 @@ describe('guest checkout security contract', () => {
     expect(checkout).toContain('Jangan melakukan transfer manual.');
   });
 
-  it('keeps legacy payment instructions separate from the dynamic GDC QRIS branch', () => {
+  it('fails closed for legacy payment details outside the dynamic GDC QRIS branch', () => {
     const paymentPage = read('src/pages/PaymentConfirmationPage.tsx');
     expect(paymentPage).toContain('{isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
-    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && paymentInfo.bankName");
-    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && paymentInfo.qrisImageUrl");
-    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && hasPaymentInstructions");
+    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && (");
+    expect(paymentPage).toContain('QRIS Dinamis belum tersedia untuk pesanan ini');
+    expect(paymentPage).not.toContain('paymentInfo.bankName');
+    expect(paymentPage).not.toContain('paymentInfo.qrisImageUrl');
+    expect(paymentPage).not.toContain('<PaymentProofUpload');
+    expect(paymentPage).not.toContain('Transfer Bank</h3>');
     expect(paymentPage).toContain('Jangan membayar dari QR lain atau mengirim bukti transfer untuk metode ini.');
   });
 });

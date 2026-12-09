@@ -38,6 +38,16 @@ describe('payout UI migration contract', () => {
     expect(adminWithdrawal).toContain('INQUIRY_CONFIRMED');
   });
 
+  it('requires an account inquiry for merchant bank payout before creating the withdrawal', () => {
+    expect(merchantWithdrawal).toContain("ownerType === 'MERCHANT' && destinationType === 'BANK'");
+    expect(merchantWithdrawal).toContain("action: 'merchant_payout_destination_inquiry'");
+    expect(merchantWithdrawal).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
+    expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
+    expect(merchantWithdrawal).toContain('setDestinationInquiry(null)');
+    expect(merchantWithdrawal).toContain('Periksa rekening dengan GDC');
+    expect(merchantWithdrawal).toContain('Pemeriksaan ini tidak mengirim transfer.');
+  });
+
   it('routes processing through GDC submit/reconcile and never manually marks PAID', () => {
     expect(adminWithdrawal).toContain("invokeGdcPayout('submit'");
     expect(adminWithdrawal).toContain("invokeGdcPayout('reconcile'");
@@ -55,6 +65,17 @@ describe('payout UI migration contract', () => {
     expect(adminWithdrawal).toContain("'PAID'");
     expect(adminWithdrawal).not.toContain('withdrawal_requests');
     expect(adminWithdrawal).not.toContain('process_merchant_withdrawal');
+  });
+
+  it('shows safe GDC attempt and reconciliation metadata in admin withdrawal details', () => {
+    expect(adminWithdrawal).toContain(".from('gdc_payout_transfer_attempts')");
+    expect(adminWithdrawal).toContain('provider_status,provider_reference_no,safe_error_code,created_at,reconciled_at');
+    expect(adminWithdrawal).toContain('Attempt dan rekonsiliasi GDC');
+    expect(adminWithdrawal).toContain('Status provider attempt gagal dimuat.');
+    expect(adminWithdrawal).toContain('Belum ada attempt transfer GDC untuk withdrawal ini.');
+    expect(adminWithdrawal).toContain('detailRequestId.current');
+    expect(adminWithdrawal).not.toContain('customer_number');
+    expect(adminWithdrawal).not.toContain('provider_access_token');
   });
 
   it('does not use legacy merchant balance columns for payout dashboard data', () => {

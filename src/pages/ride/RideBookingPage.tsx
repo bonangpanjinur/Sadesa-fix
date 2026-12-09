@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { safeGoBack } from '@/lib/utils';
-import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock, Banknote, QrCode } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
   AlertDialog,
@@ -367,22 +367,24 @@ export default function RideBookingPage() {
 
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
-      {/* Compact header */}
-      <div className="relative z-20 flex items-center gap-3 px-4 py-3 bg-background/95 backdrop-blur border-b border-border">
-        <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => safeGoBack(navigate)}>
+      {/* Compact, touch-friendly header */}
+      <div className="relative z-20 flex h-14 shrink-0 items-center gap-3 border-b border-border/70 bg-background/90 px-3 backdrop-blur-xl lg:px-6">
+        <Button variant="ghost" size="icon" className="h-10 w-10 rounded-xl" onClick={() => safeGoBack(navigate)} aria-label="Kembali">
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <div className="flex items-center gap-2">
-          <Bike className="h-5 w-5 text-primary" />
-          <h1 className="text-base font-bold">Ojek Desa</h1>
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10">
+            <Bike className="h-5 w-5 text-primary" />
+          </span>
+          <h1 className="text-ui font-bold tracking-tight">Ojek Desa</h1>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
-          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => navigate('/ride/history')}>
+          <Button variant="ghost" size="sm" className="h-10 rounded-xl px-3 text-xs" onClick={() => navigate('/ride/history')}>
             <Clock className="h-3.5 w-3.5 mr-1" /> Riwayat
           </Button>
           <Button
-            variant="outline" size="sm"
-            className="h-8 text-xs"
+            variant="outline" size="icon"
+            className="h-10 w-10 rounded-xl"
             onClick={handleGps} disabled={gettingGps}
             aria-label="Gunakan lokasi saya"
             title="Gunakan lokasi saya"
@@ -418,190 +420,239 @@ export default function RideBookingPage() {
         </div>
       )}
 
-      {/* Fullscreen OpenStreetMap */}
-      <div className="flex-1 relative z-0">
-        <GoogleRideMap
-          center={{ lat: mapCenter[0], lng: mapCenter[1] }}
-          pickupLocation={pickupLocation}
-          destinationLocation={destLocation}
-          drivers={nearbyDrivers}
-          nearestDriverId={nearestDriver?.id}
-          route={fitPoints.length > 1 ? fitPoints : []}
-          mode={mode}
-          onMapClick={({ lat, lng }) => void handleMapClick(lat, lng)}
-        />
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* Map stays prominent on mobile and shares the workspace on wide screens. */}
+        <div className="relative z-0 h-[35dvh] min-h-[240px] max-h-[42dvh] shrink-0 lg:h-auto lg:max-h-none lg:min-h-0 lg:flex-1">
+          <GoogleRideMap
+            center={{ lat: mapCenter[0], lng: mapCenter[1] }}
+            pickupLocation={pickupLocation}
+            destinationLocation={destLocation}
+            drivers={nearbyDrivers}
+            nearestDriverId={nearestDriver?.id}
+            route={fitPoints.length > 1 ? fitPoints : []}
+            mode={mode}
+            onMapClick={({ lat, lng }) => void handleMapClick(lat, lng)}
+          />
 
-        {/* Mode indicator floating on map */}
-        <div className="absolute top-3 left-3 z-[1000]">
-          <div className="bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full text-xs font-semibold shadow border border-border flex items-center gap-2">
-            <span className={`h-2 w-2 rounded-full ${mode === 'pickup' ? 'bg-emerald-500' : 'bg-red-500'}`} />
-            {mode === 'pickup' ? 'Tap peta: pilih jemput' : 'Tap peta: pilih tujuan'}
-          </div>
-        </div>
-
-        {/* Geocoding indicator */}
-        {geocoding && (
-          <div className="absolute top-12 left-3 z-[1000] bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full text-xs shadow border border-border flex items-center gap-1.5">
-            <Loader2 className="h-3 w-3 animate-spin text-primary" />
-            Mengambil alamat...
-          </div>
-        )}
-
-        {/* Driver count */}
-        {nearbyDrivers.length > 0 && (
-          <div className="absolute top-3 right-3 z-[1000] bg-background/90 backdrop-blur-sm px-3 py-1.5 rounded-full text-xs font-medium shadow border border-border flex items-center gap-1.5">
-            <Navigation className="h-3 w-3 text-primary" />
-            {nearbyDrivers.length} ojek aktif
-          </div>
-        )}
-        {driversLoading && (
-          <div className="absolute top-12 right-3 z-[1000] flex items-center gap-1.5 rounded-full border border-border bg-background/90 px-3 py-1.5 text-xs text-muted-foreground shadow backdrop-blur-sm">
-            <Loader2 className="h-3 w-3 animate-spin text-primary" /> Memuat ojek sekitar...
-          </div>
-        )}
-        {!driversLoading && nearbyDrivers.length === 0 && (
-          <div className="absolute top-12 right-3 z-[1000] max-w-[190px] rounded-xl border border-border bg-background/90 px-3 py-2 text-right text-xs text-muted-foreground shadow backdrop-blur-sm">
-            Belum ada ojek aktif di sekitar lokasi ini.
-          </div>
-        )}
-        {nearestDriver && nearestDriverDistance != null && pickupLocation && (
-          <div className="absolute bottom-3 left-3 right-3 z-[1000] rounded-xl border border-primary/20 bg-background/95 px-3 py-2 shadow-lg backdrop-blur">
-            <p className="text-[10px] font-semibold uppercase tracking-wide text-primary">Ojek terdekat tersedia</p>
-            <div className="mt-0.5 flex items-center justify-between gap-3">
-              <span className="truncate text-sm font-semibold">🏍️ Driver tersedia</span>
-              <span className="shrink-0 text-xs text-muted-foreground">{nearestDriverDistance.toFixed(2)} km dari Anda</span>
+          <div className="absolute left-3 top-3 z-[1000]">
+            <div className="flex items-center gap-2 rounded-full border border-border/70 bg-background/95 px-3 py-2 text-xs font-semibold shadow-lg backdrop-blur-xl">
+              <span className={`h-2 w-2 rounded-full ${mode === 'pickup' ? 'bg-success' : 'bg-destructive'}`} />
+              {mode === 'pickup' ? 'Pilih titik jemput di peta' : 'Pilih tujuan di peta'}
             </div>
           </div>
-        )}
-      </div>
 
-      {/* Bottom sheet */}
-      <AnimatePresence>
-        <motion.div
-          initial={{ y: 100, opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          className="relative z-10 max-h-[52dvh] overflow-y-auto overscroll-contain bg-card border-t border-border rounded-t-2xl shadow-lg px-4 pt-4 pb-6 space-y-3"
-        >
-          {/* Address inputs are intentionally independent from the map-mode controls. */}
-          <div className="space-y-2">
-            <label className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition ${
-              mode === 'pickup' ? 'border-emerald-500 bg-emerald-50/50 ring-1 ring-emerald-500/30' : 'border-border bg-muted/30'
-            }`}>
-              <span className="h-3 w-3 shrink-0 rounded-full bg-emerald-500" />
-              <NominatimAddressInput
-                id="ride-pickup-address"
-                placeholder="Ketik alamat titik jemput"
-                value={pickupAddress}
-                onFocus={() => setMode('pickup')}
-                onChange={(value) => {
-                  manualAddressRef.current.pickup = true;
-                  setGpsAccuracy(null);
-                  setPickupLocation(null);
-                  setPickupAddress(value);
-                }}
-                className="relative z-10 h-auto min-w-0 border-0 bg-transparent p-0 text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
-                onPlaceSelected={({ address, location }) => {
-                  manualAddressRef.current.pickup = false;
-                  setGpsAccuracy(null);
-                  setPickupAddress(address);
-                  setPickupLocation(location);
-                  setMode('destination');
-                }}
-              />
-            </label>
-            <label className={`flex w-full items-center gap-3 rounded-xl border px-3 py-2.5 text-left text-sm transition ${
-              mode === 'destination' ? 'border-red-500 bg-red-50/50 ring-1 ring-red-500/30' : 'border-border bg-muted/30'
-            }`}>
-              <span className="h-3 w-3 shrink-0 rounded-full bg-red-500" />
-              <NominatimAddressInput
-                id="ride-destination-address"
-                placeholder="Ketik alamat tujuan"
-                value={destAddress}
-                onFocus={() => setMode('destination')}
-                onChange={(value) => {
-                  manualAddressRef.current.destination = true;
-                  setDestLocation(null);
-                  setDestAddress(value);
-                }}
-                className="relative z-10 h-auto min-w-0 border-0 bg-transparent p-0 text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
-                onPlaceSelected={({ address, location }) => {
-                  manualAddressRef.current.destination = false;
-                  setDestAddress(address);
-                  setDestLocation(location);
-                }}
-              />
-            </label>
-          </div>
-          <p className="flex items-center gap-1.5 px-1 text-[10px] text-muted-foreground">
-            <MapPin className="h-3 w-3 text-primary" />
-            Ketuk peta atau ketik alamat. {gpsAccuracy != null && `Akurasi GPS ±${gpsAccuracy} m.`}
-          </p>
-          <div className="space-y-1.5">
-            <label htmlFor="ride-pickup-landmark" className="text-xs font-semibold text-foreground">
-              Catatan / patokan rumah <span className="text-destructive"> wajib</span>
-            </label>
-            <Textarea
-              id="ride-pickup-landmark"
-              value={pickupLandmark}
-              onChange={(event) => setPickupLandmark(event.target.value)}
-              placeholder="Contoh: depan Madrasah Al-Barokah, pagar biru"
-              maxLength={RIDE_PICKUP_LANDMARK_MAX_LENGTH}
-              rows={2}
-              required
-              aria-describedby="ride-pickup-landmark-help"
-            />
-            <p id="ride-pickup-landmark-help" className="text-[10px] text-muted-foreground">
-              Bantu driver menemukan titik persis di gang atau sekitar rumah Anda. {pickupLandmark.length}/{RIDE_PICKUP_LANDMARK_MAX_LENGTH}
-            </p>
-          </div>
+          {geocoding && (
+            <div className="absolute left-3 top-14 z-[1000] flex items-center gap-1.5 rounded-full border border-border/70 bg-background/95 px-3 py-2 text-xs shadow-lg backdrop-blur-xl">
+              <Loader2 className="h-3 w-3 animate-spin text-primary" /> Mengambil alamat...
+            </div>
+          )}
 
-          {/* Fare estimation + Order */}
-          {canOrder && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-              <div className="flex items-center justify-between text-sm bg-muted/50 rounded-xl px-4 py-3">
-                <div className="space-y-0.5">
-                  <p className="text-muted-foreground text-xs">Jarak</p>
-                  <p className="font-semibold">{routeLoading ? 'Menghitung…' : `${distanceKm.toFixed(1)} km via jalan`}</p>
-                </div>
-                <div className="h-8 w-px bg-border" />
-                <div className="space-y-0.5 text-center">
-                  <p className="text-muted-foreground text-xs">Waktu</p>
-                  <p className="font-semibold">~{formatETA(etaMinutes)}</p>
-                </div>
-                <div className="h-8 w-px bg-border" />
-                <div className="space-y-0.5 text-right">
-                  <p className="text-muted-foreground text-xs">Estimasi</p>
-                  <p className="font-bold text-primary text-base">{formatPrice(estimatedFare)}</p>
+          {nearbyDrivers.length > 0 && (
+            <div className="absolute right-3 top-3 z-[1000] flex items-center gap-1.5 rounded-full border border-border/70 bg-background/95 px-3 py-2 text-xs font-medium shadow-lg backdrop-blur-xl">
+              <Navigation className="h-3 w-3 text-primary" /> {nearbyDrivers.length} ojek aktif
+            </div>
+          )}
+          {driversLoading && (
+            <div className="absolute right-3 top-14 z-[1000] flex items-center gap-1.5 rounded-full border border-border/70 bg-background/95 px-3 py-2 text-xs text-muted-foreground shadow-lg backdrop-blur-xl">
+              <Loader2 className="h-3 w-3 animate-spin text-primary" /> Memuat ojek sekitar...
+            </div>
+          )}
+          {!driversLoading && nearbyDrivers.length === 0 && (
+            <div className="absolute right-3 top-14 z-[1000] max-w-[190px] rounded-xl border border-border/70 bg-background/95 px-3 py-2 text-right text-xs text-muted-foreground shadow-lg backdrop-blur-xl">
+              Belum ada ojek aktif di sekitar lokasi ini.
+            </div>
+          )}
+          {nearestDriver && nearestDriverDistance != null && pickupLocation && (
+            <div className="absolute bottom-3 left-3 right-3 z-[1000] flex items-center gap-3 rounded-2xl border border-border/70 bg-background/95 px-3 py-2.5 shadow-lg backdrop-blur-xl">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-success/10">
+                <Bike className="h-4 w-4 text-success" />
+              </span>
+              <div className="min-w-0 flex-1">
+              <p className="text-overline font-semibold uppercase tracking-wide text-success">Ojek terdekat tersedia</p>
+                <div className="mt-0.5 flex items-center justify-between gap-3">
+                  <span className="truncate text-sm font-semibold">Driver tersedia</span>
+                  <span className="shrink-0 text-xs text-muted-foreground">{nearestDriverDistance.toFixed(2)} km</span>
                 </div>
               </div>
-            </motion.div>
+            </div>
           )}
-
-          {!canOrder && (
-            <p className="text-center text-xs text-muted-foreground py-1">
-              {activeRideCheckStatus === 'checking' ? 'Menunggu pemeriksaan perjalanan aktif…' :
-               activeRideCheckStatus === 'error' ? 'Perbaiki koneksi lalu coba periksa kembali sebelum memesan' :
-               activeRide ? 'Perjalanan aktif sedang berjalan; buka banner di atas untuk melihat statusnya' :
-               !pickupLocation ? 'Pilih titik jemput di peta atau gunakan GPS' :
-               !destLocation ? 'Tap peta untuk pilih tujuan' :
-               !normalizeRidePickupLandmark(pickupLandmark) ? 'Isi catatan patokan jemput (minimal 3 karakter)' : 'Jarak terlalu dekat'}
-            </p>
-          )}
-        </motion.div>
-      </AnimatePresence>
-
-      {canOrder && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 border-t border-border/70 bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-[0_-6px_20px_rgba(0,0,0,0.08)] backdrop-blur">
-          <Button
-            className="pointer-events-auto mx-auto flex h-12 w-full max-w-2xl rounded-xl text-sm font-bold shadow-lg"
-            onClick={() => setShowConfirm(true)}
-            disabled={submitting}
-          >
-            <Bike className="mr-2 h-4 w-4" />
-            Pesan Ojek · {formatPrice(estimatedFare)}
-          </Button>
         </div>
-      )}
+
+        <section className="relative z-10 -mt-4 flex min-h-0 flex-1 flex-col rounded-t-3xl border-t border-border/70 bg-background shadow-xl lg:mt-0 lg:w-[min(42vw,32rem)] lg:flex-none lg:rounded-none lg:border-l lg:border-t-0 lg:shadow-none">
+          <div className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-muted-foreground/25 lg:hidden" aria-hidden="true" />
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 pb-4 pt-3 lg:px-5 lg:py-5">
+            <div className="space-y-1">
+              <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-overline font-semibold tracking-wide text-primary">PESAN PERJALANAN</span>
+              <h2 className="text-section-title font-bold tracking-tight">Atur perjalanan</h2>
+              <p className="text-sm text-muted-foreground">Tentukan jemput, tujuan, dan cara bayar.</p>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
+              <div className="flex items-center justify-between gap-3">
+                <h3 className="text-sm font-semibold">Lokasi perjalanan</h3>
+                <span className="rounded-full bg-muted px-2.5 py-1 text-overline font-medium text-muted-foreground">2 TITIK</span>
+              </div>
+              <div className="relative space-y-3">
+                <span aria-hidden="true" className="absolute bottom-5 left-[17px] top-9 border-l border-dashed border-border" />
+                <div className="flex items-start gap-3">
+                  <span className="mt-5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-success/10">
+                    <span className="h-2.5 w-2.5 rounded-full bg-success" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="ride-pickup-address" className="mb-1 block text-overline font-semibold uppercase tracking-wide text-muted-foreground">Titik jemput</label>
+                    <NominatimAddressInput
+                      id="ride-pickup-address"
+                      placeholder="Ketik alamat titik jemput"
+                      value={pickupAddress}
+                      onFocus={() => setMode('pickup')}
+                      onChange={(value) => {
+                        manualAddressRef.current.pickup = true;
+                        setGpsAccuracy(null);
+                        setPickupLocation(null);
+                        setPickupAddress(value);
+                      }}
+                      className={`h-11 min-w-0 rounded-xl text-sm transition ${mode === 'pickup' ? 'border-primary/50 bg-background ring-1 ring-primary/15' : 'border-border bg-muted/30'}`}
+                      onPlaceSelected={({ address, location }) => {
+                        manualAddressRef.current.pickup = false;
+                        setGpsAccuracy(null);
+                        setPickupAddress(address);
+                        setPickupLocation(location);
+                        setMode('destination');
+                      }}
+                    />
+                  </div>
+                </div>
+                <div className="flex items-start gap-3">
+                  <span className="mt-5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-destructive/10">
+                    <span className="h-2.5 w-2.5 rounded-full bg-destructive" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <label htmlFor="ride-destination-address" className="mb-1 block text-overline font-semibold uppercase tracking-wide text-muted-foreground">Tujuan</label>
+                    <NominatimAddressInput
+                      id="ride-destination-address"
+                      placeholder="Ketik alamat tujuan"
+                      value={destAddress}
+                      onFocus={() => setMode('destination')}
+                      onChange={(value) => {
+                        manualAddressRef.current.destination = true;
+                        setDestLocation(null);
+                        setDestAddress(value);
+                      }}
+                      className={`h-11 min-w-0 rounded-xl text-sm transition ${mode === 'destination' ? 'border-destructive/50 bg-background ring-1 ring-destructive/15' : 'border-border bg-muted/30'}`}
+                      onPlaceSelected={({ address, location }) => {
+                        manualAddressRef.current.destination = false;
+                        setDestAddress(address);
+                        setDestLocation(location);
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+              <p className="flex items-start gap-2 rounded-xl bg-muted/50 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">
+                <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+                <span>Ketuk peta atau ketik alamat.{gpsAccuracy != null && ` Akurasi GPS ±${gpsAccuracy} m.`}</span>
+              </p>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
+              <div className="flex items-center justify-between gap-3">
+                <label htmlFor="ride-pickup-landmark" className="text-sm font-semibold text-foreground">Patokan titik jemput</label>
+                <span className="rounded-full bg-destructive/10 px-2.5 py-1 text-overline font-semibold text-destructive">WAJIB</span>
+              </div>
+              <Textarea
+                id="ride-pickup-landmark"
+                value={pickupLandmark}
+                onChange={(event) => setPickupLandmark(event.target.value)}
+                placeholder="Contoh: depan madrasah, pagar biru, masuk gang kedua"
+                maxLength={RIDE_PICKUP_LANDMARK_MAX_LENGTH}
+                rows={2}
+                required
+                aria-describedby="ride-pickup-landmark-help"
+                className="min-h-20 resize-none rounded-xl border-border bg-background leading-relaxed focus-visible:ring-primary/20"
+              />
+              <div id="ride-pickup-landmark-help" className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
+                <span>Bantu ojek menemukan lokasi persis.</span>
+                <span className="shrink-0 tabular-nums">{pickupLandmark.length}/{RIDE_PICKUP_LANDMARK_MAX_LENGTH}</span>
+              </div>
+            </div>
+
+            {canOrder ? (
+              <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="overflow-hidden rounded-2xl border border-primary/15 bg-primary/5 shadow-sm">
+                <div className="flex items-center justify-between gap-3 p-4">
+                  <div>
+                    <p className="text-xs font-medium text-muted-foreground">Perkiraan tarif</p>
+                    <p className="mt-0.5 text-2xl font-bold tracking-tight text-primary">{formatPrice(estimatedFare)}</p>
+                  </div>
+                  <span className="grid h-11 w-11 place-items-center rounded-2xl bg-primary/10">
+                    <Bike className="h-5 w-5 text-primary" />
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-2 px-4 pb-3">
+                  <div className="rounded-xl border border-border/70 bg-background/80 px-3 py-2">
+                    <p className="text-overline font-medium text-muted-foreground">Jarak rute</p>
+                    <p className="mt-0.5 text-sm font-semibold">{routeLoading ? 'Menghitung…' : `${distanceKm.toFixed(1)} km`}</p>
+                  </div>
+                  <div className="rounded-xl border border-border/70 bg-background/80 px-3 py-2">
+                    <p className="text-overline font-medium text-muted-foreground">Perkiraan waktu</p>
+                    <p className="mt-0.5 text-sm font-semibold">~{formatETA(etaMinutes)}</p>
+                  </div>
+                </div>
+                <p className="px-4 pb-3 text-caption leading-relaxed text-muted-foreground">Tarif final dikonfirmasi sistem saat pesanan dibuat.</p>
+              </motion.div>
+            ) : (
+              <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                {activeRideCheckStatus === 'checking' ? 'Menunggu pemeriksaan perjalanan aktif…' :
+                 activeRideCheckStatus === 'error' ? 'Periksa koneksi, lalu coba verifikasi perjalanan aktif kembali.' :
+                 activeRide ? 'Perjalanan aktif sedang berjalan. Buka banner di atas untuk melihat statusnya.' :
+                 !pickupLocation ? 'Pilih titik jemput di peta atau gunakan lokasi GPS.' :
+                 !destLocation ? 'Pilih alamat tujuan untuk melanjutkan.' :
+                 !normalizeRidePickupLandmark(pickupLandmark) ? 'Tambahkan patokan jemput (minimal 3 karakter).' : 'Jarak terlalu dekat.'}
+              </p>
+            )}
+
+          </div>
+
+          {canOrder && (
+            <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl backdrop-blur-xl lg:px-5">
+              <div className="mb-3 space-y-2">
+                <p className="text-xs font-semibold text-foreground">Cara bayar</p>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pilih cara bayar">
+                  {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => {
+                    const isCash = method === 'CASH';
+                    const selected = paymentMethod === method;
+                    const MethodIcon = isCash ? Banknote : QrCode;
+
+                    return (
+                      <Button
+                        key={method}
+                        type="button"
+                        variant={selected ? 'default' : 'outline'}
+                        aria-pressed={selected}
+                        className={`h-11 rounded-xl text-xs font-semibold ${selected ? 'shadow-sm' : 'border-border bg-card hover:border-primary/40 hover:bg-muted/50 hover:text-foreground'}`}
+                        onClick={() => setPaymentMethod(method)}
+                      >
+                        <MethodIcon className={`h-4 w-4 ${selected ? 'text-primary-foreground' : 'text-primary'}`} />
+                        {isCash ? 'Tunai' : 'QRIS dinamis'}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] leading-snug text-muted-foreground">
+                  {paymentMethod === 'CASH' ? 'Bayar tunai langsung kepada ojek.' : 'QRIS menggunakan akun ojek yang aktif.'}
+                </p>
+              </div>
+              <Button
+                className="flex h-12 w-full rounded-xl text-sm font-bold shadow-lg"
+                onClick={() => setShowConfirm(true)}
+                disabled={submitting}
+              >
+                <Bike className="mr-2 h-4 w-4" />
+                Pesan ojek · {formatPrice(estimatedFare)}
+              </Button>
+            </div>
+          )}
+        </section>
+      </div>
 
       {/* Booking Confirmation Dialog */}
       <AlertDialog open={showConfirm} onOpenChange={setShowConfirm}>
@@ -632,15 +683,12 @@ export default function RideBookingPage() {
                   <span>~<strong>{formatETA(etaMinutes)}</strong></span>
                 </div>
                 <div className="rounded-lg border border-border p-3 text-sm">
-                  <p className="mb-2 text-xs font-semibold text-muted-foreground">Metode pembayaran</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => (
-                      <Button key={method} type="button" variant={paymentMethod === method ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod(method)}>
-                        {method === 'CASH' ? 'Cash' : 'QRIS dinamis'}
-                      </Button>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">{paymentMethod === 'CASH' ? 'Komisi akan tercatat sebagai kewajiban saldo ojek.' : 'Pembayaran diarahkan ke akun QRIS ojek yang aktif.'}</p>
+                  <p className="text-xs font-semibold text-muted-foreground">Metode pembayaran</p>
+                  <p className="mt-1 flex items-center gap-2 font-semibold text-foreground">
+                    {paymentMethod === 'CASH' ? <Banknote className="h-4 w-4 text-primary" /> : <QrCode className="h-4 w-4 text-primary" />}
+                    {paymentMethod === 'CASH' ? 'Tunai' : 'QRIS dinamis'}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{paymentMethod === 'CASH' ? 'Bayar tunai langsung kepada ojek.' : 'QRIS menggunakan akun ojek yang aktif.'}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground">Estimasi Tarif</p>
