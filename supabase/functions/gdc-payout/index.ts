@@ -201,8 +201,6 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
   return data as Withdrawal | null;
 }
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
-  const account = sourceAccountConfig();
-  const credentials = getGdcCredentials();
   const bankCode = withdrawal.destination_provider.trim();
   const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
   const partnerReferenceNo = crypto.randomUUID();
@@ -212,12 +210,10 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
     partnerReferenceNo,
-    customerNumber: account.customerNumber,
     amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
-    beneficiaryBankCode: bankCode,
     additionalInfo: {
-      ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
+      beneficiaryBankCode: bankCode,
       remarks: `Payout account check ${withdrawal.id}`,
     },
   }, crypto.randomUUID());
@@ -264,17 +260,13 @@ async function merchantBankAccountInquiry(
     if (!bank || normalizeName(bank.name) !== normalizeName(bankName)) {
       return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
     }
-    const sourceAccount = sourceAccountConfig();
-    const credentials = getGdcCredentials();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
-      customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      beneficiaryBankCode: bankCode,
       additionalInfo: {
-        ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
+        beneficiaryBankCode: bankCode,
         remarks: "Merchant settlement account verification",
       },
     }, crypto.randomUUID()) as GdcPayoutResponse;
@@ -339,15 +331,12 @@ async function merchantPayoutDestinationInquiry(
   try {
     const bank = (await bankList()).find((item) => item.code === bankCode);
     if (!bank) return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
-    const sourceAccount = sourceAccountConfig();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
-      customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      beneficiaryBankCode: bankCode,
-      additionalInfo: { remarks: "Merchant payout destination verification" },
+      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
     }, crypto.randomUUID()) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo

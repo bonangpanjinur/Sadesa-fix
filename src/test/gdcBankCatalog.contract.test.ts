@@ -48,9 +48,9 @@ describe('GDC dynamic bank list contract', () => {
     const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(merchantInquiry).toContain('API.accountInquiry');
     expect(merchantInquiry).toContain('amount: { value: "10000.00", currency: "IDR" }');
-    expect(merchantInquiry).toContain('deviceId: credentials.deviceId');
     expect(merchantInquiry).toContain('beneficiaryBankCode: bankCode');
-    expect(merchantInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeLessThan(merchantInquiry.indexOf('additionalInfo:'));
+    expect(merchantInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(merchantInquiry.indexOf('additionalInfo:'));
+    expect(merchantInquiry).not.toContain('customerNumber: sourceAccount.customerNumber');
     expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
     expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
@@ -68,7 +68,8 @@ describe('GDC dynamic bank list contract', () => {
     expect(payoutInquiry).toContain('result.partnerReferenceNo !== partnerReferenceNo');
     expect(payoutInquiry).toContain('result.beneficiaryAccountNumber !== accountNumber');
     expect(payoutInquiry).toContain('result.beneficiaryBankCode !== bankCode');
-    expect(payoutInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeLessThan(payoutInquiry.indexOf('additionalInfo:'));
+    expect(payoutInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(payoutInquiry.indexOf('additionalInfo:'));
+    expect(payoutInquiry).not.toContain('customerNumber: sourceAccount.customerNumber');
     expect(payoutInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(payoutInquiry).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(payoutInquiry).not.toContain('API.transferBank');
