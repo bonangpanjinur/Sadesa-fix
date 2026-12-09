@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminFilterBar, AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { supabase } from '@/integrations/supabase/client';
@@ -35,6 +35,9 @@ interface PayoutWithdrawal {
   created_at: string;
   updated_at: string;
   paid_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  processed_by: string | null;
   merchant: { name: string; phone: string | null } | null;
 }
 
@@ -49,9 +52,32 @@ interface PayoutWithdrawalEvent {
   created_at: string;
 }
 
+interface GdcPayoutAttempt {
+  status: string;
+  provider_status: string | null;
+  provider_reference_no: string | null;
+  safe_error_code: string | null;
+  created_at: string;
+  reconciled_at: string | null;
+}
+
 const STATUS_LABELS: Record<PayoutStatus, string> = {
   PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', PAID: 'Dibayar',
   REJECTED: 'Ditolak', CANCELLED: 'Dibatalkan', FAILED: 'Gagal / review',
+};
+
+const ATTEMPT_STATUS_LABELS: Record<string, string> = {
+  SUBMITTING: 'Pengiriman sedang dimulai',
+  SUBMITTED: 'Menunggu rekonsiliasi provider',
+  SUCCEEDED: 'Sukses terkonfirmasi',
+  FAILED: 'Provider menyatakan gagal',
+  NEEDS_REVIEW: 'Perlu tinjauan manual',
+};
+
+const SAFE_ERROR_LABELS: Record<string, string> = {
+  amount_or_reference_mismatch: 'Nominal atau referensi provider tidak cocok.',
+  provider_status_unresolved: 'Status provider belum dapat dipetakan.',
+  withdrawal_state_mismatch: 'Status withdrawal tidak cocok dengan attempt provider.',
 };
 
 function formatCurrency(amount: number) {
@@ -82,10 +108,15 @@ export default function AdminWithdrawalsPage() {
   const [withdrawalEvents, setWithdrawalEvents] = useState<PayoutWithdrawalEvent[]>([]);
   const [eventsLoading, setEventsLoading] = useState(false);
   const [eventsError, setEventsError] = useState<string | null>(null);
+  const [payoutAttempt, setPayoutAttempt] = useState<GdcPayoutAttempt | null>(null);
+  const [attemptLoading, setAttemptLoading] = useState(false);
+  const [attemptError, setAttemptError] = useState<string | null>(null);
   const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
+  const [batchReconciling, setBatchReconciling] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const detailRequestId = useRef(0);
 
   const fetchWithdrawals = useCallback(async () => {
     setLoading(true);
@@ -94,7 +125,7 @@ export default function AdminWithdrawalsPage() {
       let query = supabase.from('payout_withdrawals').select(`
         id,owner_type,merchant_id,principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,status,
         destination_type,destination_provider,destination_account,destination_name,admin_note,transfer_reference,
-        proof_path,created_at,updated_at,paid_at,merchant:merchants(name,phone)
+        proof_path,created_at,updated_at,paid_at,approved_by,approved_at,processed_by,merchant:merchants(name,phone)
       `).order('created_at', { ascending: false });
       if (filter !== 'all') query = query.eq('status', filter);
       const { data, error } = await query;
@@ -113,7 +144,12 @@ export default function AdminWithdrawalsPage() {
 
   const runAction = async () => {
     if (!selectedWithdrawal || !dialogAction) return;
-    if (dialogAction === 'REJECT' && !adminNote.trim()) return;
+    const reason = adminNote.trim();
+    const merchantReasonRequired = selectedWithdrawal.owner_type === 'MERCHANT';
+    if ((dialogAction === 'REJECT' && !reason) || (merchantReasonRequired && (reason.length < 5 || reason.length > 300))) {
+      toast({ title: 'Alasan wajib', description: merchantReasonRequired ? 'Masukkan alasan 5–300 karakter untuk perubahan status payout merchant.' : 'Jelaskan alasan penolakan payout.', variant: 'destructive' });
+      return;
+    }
     setProcessing(true);
     try {
       const { error } = await supabase.rpc('process_payout_withdrawal', {
@@ -145,24 +181,46 @@ export default function AdminWithdrawalsPage() {
   };
 
   const openWithdrawalDetail = async (withdrawal: PayoutWithdrawal) => {
+    const requestId = ++detailRequestId.current;
     setSelectedWithdrawal(withdrawal);
     setWithdrawalEvents([]);
     setEventsError(null);
     setEventsLoading(true);
+    setPayoutAttempt(null);
+    setAttemptError(null);
+    setAttemptLoading(true);
     setShowDetailDialog(true);
-    try {
-      const { data, error } = await supabase
-        .from('payout_withdrawal_events')
-        .select('id,from_status,to_status,note,transfer_reference,proof_path,actor_id,created_at')
-        .eq('withdrawal_id', withdrawal.id)
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      setWithdrawalEvents((data || []) as unknown as PayoutWithdrawalEvent[]);
-    } catch {
-      setEventsError('Riwayat perubahan status gagal dimuat. Informasi status saat ini tetap tersedia di atas.');
-    } finally {
-      setEventsLoading(false);
-    }
+    const loadEvents = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('payout_withdrawal_events')
+          .select('id,from_status,to_status,note,transfer_reference,proof_path,actor_id,created_at')
+          .eq('withdrawal_id', withdrawal.id)
+          .order('created_at', { ascending: true });
+        if (error) throw error;
+        if (requestId === detailRequestId.current) setWithdrawalEvents((data || []) as unknown as PayoutWithdrawalEvent[]);
+      } catch {
+        if (requestId === detailRequestId.current) setEventsError('Riwayat perubahan status gagal dimuat. Informasi status saat ini tetap tersedia di atas.');
+      } finally {
+        if (requestId === detailRequestId.current) setEventsLoading(false);
+      }
+    };
+    const loadAttempt = async () => {
+      try {
+        const { data, error } = await supabase
+          .from('gdc_payout_transfer_attempts')
+          .select('status,provider_status,provider_reference_no,safe_error_code,created_at,reconciled_at')
+          .eq('withdrawal_id', withdrawal.id)
+          .maybeSingle();
+        if (error) throw error;
+        if (requestId === detailRequestId.current) setPayoutAttempt(data as GdcPayoutAttempt | null);
+      } catch {
+        if (requestId === detailRequestId.current) setAttemptError('Status provider attempt gagal dimuat.');
+      } finally {
+        if (requestId === detailRequestId.current) setAttemptLoading(false);
+      }
+    };
+    await Promise.all([loadEvents(), loadAttempt()]);
   };
 
   const closeActionDialog = () => {
@@ -213,6 +271,27 @@ export default function AdminWithdrawalsPage() {
     }
   };
 
+  const reconcileQueueWithGdc = async () => {
+    setBatchReconciling(true);
+    try {
+      const { data, error } = await supabase.functions.invoke<{
+        status?: string;
+        processed?: number;
+        error?: string;
+      }>('gdc-payout', { body: { action: 'reconcile_queue', limit: 20 } });
+      if (error) throw error;
+      if (data?.status !== 'RECONCILIATION_BATCH_COMPLETED') {
+        throw new Error(data?.error || 'Antrean rekonsiliasi belum dapat diproses.');
+      }
+      toast({ title: 'Rekonsiliasi antrean selesai', description: `${data.processed ?? 0} attempt diproses melalui history GDC.` });
+      await fetchWithdrawals();
+    } catch (error) {
+      toast({ title: 'Rekonsiliasi antrean gagal', description: error instanceof Error ? error.message : 'Status provider belum dapat dikonfirmasi.', variant: 'destructive' });
+    } finally {
+      setBatchReconciling(false);
+    }
+  };
+
   const inquireDestination = async (withdrawal: PayoutWithdrawal) => {
     setInquiringId(withdrawal.id);
     try {
@@ -255,7 +334,7 @@ export default function AdminWithdrawalsPage() {
           <TabsTrigger value="FAILED">Review</TabsTrigger>
           <TabsTrigger value="REJECTED">Ditolak</TabsTrigger>
         </TabsList></div>
-        <AdminFilterBar search={search} onSearchChange={setSearch} searchPlaceholder="Cari merchant, pemilik, provider, atau rekening..." hasFilters={Boolean(search)} onReset={() => setSearch('')} actions={<Button variant="outline" size="sm" onClick={() => void fetchWithdrawals()} disabled={loading} className="gap-2"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />Segarkan</Button>} />
+        <AdminFilterBar search={search} onSearchChange={setSearch} searchPlaceholder="Cari merchant, pemilik, provider, atau rekening..." hasFilters={Boolean(search)} onReset={() => setSearch('')} actions={<div className="flex gap-2"><Button variant="outline" size="sm" onClick={() => void reconcileQueueWithGdc()} disabled={batchReconciling || loading} className="gap-2"><SearchCheck className={batchReconciling ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />Rekonsiliasi antrean</Button><Button variant="outline" size="sm" onClick={() => void fetchWithdrawals()} disabled={loading} className="gap-2"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />Segarkan</Button></div>} />
         <div className="overflow-hidden rounded-xl border border-border bg-card">
           {loading ? <AdminStatePanel type="loading" title="Memuat antrean payout" description="Menyiapkan ledger, tujuan payout, dan status transfer." /> : errorMessage ? <AdminStatePanel type="error" description={errorMessage} actionLabel="Coba lagi" onAction={() => void fetchWithdrawals()} /> : filteredWithdrawals.length === 0 ? <AdminStatePanel type="empty" title={search ? 'Tidak ada hasil yang cocok' : 'Tidak ada payout'} description={search ? 'Ubah kata kunci pencarian.' : 'Belum ada data pada status ini.'} /> : <Table>
             <TableHeader><TableRow><TableHead>Merchant</TableHead><TableHead>Pokok / Transfer</TableHead><TableHead>Tujuan</TableHead><TableHead>Status</TableHead><TableHead>Tanggal</TableHead><TableHead className="text-right">Aksi</TableHead></TableRow></TableHeader>
@@ -277,9 +356,9 @@ export default function AdminWithdrawalsPage() {
         </div>
       </Tabs>
 
-      <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}><DialogContent><DialogHeader><DialogTitle>Detail payout</DialogTitle></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg bg-muted/50 p-4"><div className="flex items-center gap-3"><Building className="h-8 w-8 text-muted-foreground" /><div><p className="font-semibold">{selectedWithdrawal.merchant?.name}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone}</p></div></div></div><div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Pokok</p><p className="text-lg font-bold text-primary">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Transfer bersih</p><p className="font-bold">{formatCurrency(Number(selectedWithdrawal.transfer_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Status</p><div className="mt-1">{getStatusBadge(selectedWithdrawal.status)}</div></div><div><p className="text-muted-foreground">Tujuan</p><p className="font-medium">{selectedWithdrawal.destination_provider}</p></div><div><p className="text-muted-foreground">Rekening / HP</p><p className="font-medium">{maskDestination(selectedWithdrawal.destination_account)}</p></div><div><p className="text-muted-foreground">Atas nama</p><p className="font-medium">{selectedWithdrawal.destination_name}</p></div><div className="col-span-2"><p className="text-muted-foreground">Diajukan</p><p className="font-medium">{format(new Date(selectedWithdrawal.created_at), 'dd MMMM yyyy, HH:mm', { locale: id })}</p></div></div>{selectedWithdrawal.transfer_reference && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Reference transfer</p><p className="font-medium">{selectedWithdrawal.transfer_reference}</p></div>}{selectedWithdrawal.admin_note && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Catatan admin saat ini</p><p>{selectedWithdrawal.admin_note}</p></div>}<section className="border-t pt-4"><h3 className="mb-3 font-semibold">Timeline pencatatan status</h3>{eventsLoading ? <p className="text-sm text-muted-foreground">Memuat riwayat perubahan…</p> : eventsError ? <p role="alert" className="text-sm text-destructive">{eventsError}</p> : withdrawalEvents.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada riwayat transisi yang tersimpan.</p> : <ol className="space-y-3">{withdrawalEvents.map((event) => <li key={event.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{event.from_status ? `${STATUS_LABELS[event.from_status as PayoutStatus] || event.from_status} → ` : ''}{STATUS_LABELS[event.to_status as PayoutStatus] || event.to_status}</p><time className="text-xs text-muted-foreground">{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}</time></div>{event.actor_id && <p className="mt-1 text-xs text-muted-foreground">Aktor: {event.actor_id}</p>}{event.note && <p className="mt-2 whitespace-pre-wrap">Catatan: {event.note}</p>}{event.transfer_reference && <p className="mt-1 break-all text-xs">Reference transfer: {event.transfer_reference}</p>}{event.proof_path && <p className="mt-1 break-all text-xs text-muted-foreground">Referensi bukti: {event.proof_path}</p>}</li>)}</ol>}</section></div>}</DialogContent></Dialog>
+          <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}><DialogContent><DialogHeader><DialogTitle>Detail payout</DialogTitle></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg bg-muted/50 p-4"><div className="flex items-center gap-3"><Building className="h-8 w-8 text-muted-foreground" /><div><p className="font-semibold">{selectedWithdrawal.merchant?.name}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone}</p></div></div></div><div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Pokok</p><p className="text-lg font-bold text-primary">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Transfer bersih</p><p className="font-bold">{formatCurrency(Number(selectedWithdrawal.transfer_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Status</p><div className="mt-1">{getStatusBadge(selectedWithdrawal.status)}</div></div><div><p className="text-muted-foreground">Tujuan</p><p className="font-medium">{selectedWithdrawal.destination_provider}</p></div><div><p className="text-muted-foreground">Rekening</p><p className="font-medium">{maskDestination(selectedWithdrawal.destination_account)}</p></div><div><p className="text-muted-foreground">Atas nama</p><p className="font-medium">{selectedWithdrawal.destination_name}</p></div><div className="col-span-2"><p className="text-muted-foreground">Diajukan</p><p className="font-medium">{format(new Date(selectedWithdrawal.created_at), 'dd MMMM yyyy, HH:mm', { locale: id })}</p></div><div><p className="text-muted-foreground">Maker approval</p><p className="font-medium">{selectedWithdrawal.approved_by || 'Belum disetujui'}{selectedWithdrawal.approved_at ? ` · ${format(new Date(selectedWithdrawal.approved_at), 'dd MMM yyyy, HH:mm', { locale: id })}` : ''}</p></div><div><p className="text-muted-foreground">Checker / pemroses</p><p className="font-medium">{selectedWithdrawal.processed_by || 'Belum diproses'}</p></div></div><section className="rounded-lg border p-4" aria-label="Status attempt GDC"><h3 className="mb-3 font-semibold">Attempt dan rekonsiliasi GDC</h3>{attemptLoading ? <p className="text-sm text-muted-foreground">Memuat status attempt provider…</p> : attemptError ? <p role="alert" className="text-sm text-destructive">{attemptError}</p> : !payoutAttempt ? <p className="text-sm text-muted-foreground">Belum ada attempt transfer GDC untuk withdrawal ini.</p> : <div className="space-y-2 text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</span><Badge variant={payoutAttempt.status === 'SUCCEEDED' ? 'success' : payoutAttempt.status === 'NEEDS_REVIEW' || payoutAttempt.status === 'FAILED' ? 'pending' : 'info'}>{payoutAttempt.status}</Badge></div>{payoutAttempt.provider_status && <p><span className="text-muted-foreground">Status provider: </span>{payoutAttempt.provider_status}</p>}{payoutAttempt.provider_reference_no && <p className="break-all"><span className="text-muted-foreground">Reference provider: </span>{payoutAttempt.provider_reference_no}</p>}{payoutAttempt.safe_error_code && <p role="alert" className="text-warning">{SAFE_ERROR_LABELS[payoutAttempt.safe_error_code] || `Perlu tinjauan: ${payoutAttempt.safe_error_code}`}</p>}<p className="text-xs text-muted-foreground">Dibuat: {format(new Date(payoutAttempt.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}{payoutAttempt.reconciled_at ? ` · Direkonsiliasi: ${format(new Date(payoutAttempt.reconciled_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}` : ''}</p></div>}</section>{selectedWithdrawal.transfer_reference && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Reference transfer</p><p className="font-medium">{selectedWithdrawal.transfer_reference}</p></div>}{selectedWithdrawal.admin_note && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Catatan admin saat ini</p><p>{selectedWithdrawal.admin_note}</p></div>}<section className="border-t pt-4"><h3 className="mb-3 font-semibold">Timeline pencatatan status</h3>{eventsLoading ? <p className="text-sm text-muted-foreground">Memuat riwayat perubahan…</p> : eventsError ? <p role="alert" className="text-sm text-destructive">{eventsError}</p> : withdrawalEvents.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada riwayat transisi yang tersimpan.</p> : <ol className="space-y-3">{withdrawalEvents.map((event) => <li key={event.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{event.from_status ? `${STATUS_LABELS[event.from_status as PayoutStatus] || event.from_status} → ` : ''}{STATUS_LABELS[event.to_status as PayoutStatus] || event.to_status}</p><time className="text-xs text-muted-foreground">{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}</time></div>{event.actor_id && <p className="mt-1 text-xs text-muted-foreground">Aktor: {event.actor_id}</p>}{event.note && <p className="mt-2 whitespace-pre-wrap">Catatan: {event.note}</p>}{event.transfer_reference && <p className="mt-1 break-all text-xs">Reference transfer: {event.transfer_reference}</p>}{event.proof_path && <p className="mt-1 break-all text-xs text-muted-foreground">Referensi bukti: {event.proof_path}</p>}</li>)}</ol>}</section></div>}</DialogContent></Dialog>
 
-      <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}><DialogContent><DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Server akan melakukan inquiry rekening lalu mengirim satu attempt transfer ke GDC. Status PAID hanya ditetapkan oleh rekonsiliasi provider.' : 'Pastikan tindakan ini sesuai hasil verifikasi Finance.'}</DialogDescription></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {maskDestination(selectedWithdrawal.destination_account)}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">Catatan {dialogAction === 'REJECT' ? '*' : '(opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={1000} /></div></div>}<DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim())}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter></DialogContent></Dialog>
+      <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}><DialogContent><DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Server akan melakukan inquiry rekening lalu mengirim satu attempt transfer ke GDC. Status PAID hanya ditetapkan oleh rekonsiliasi provider.' : 'Pastikan tindakan ini sesuai hasil verifikasi Finance.'}</DialogDescription></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {maskDestination(selectedWithdrawal.destination_account)}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">{selectedWithdrawal.owner_type === 'MERCHANT' ? 'Alasan wajib (5–300 karakter)' : dialogAction === 'REJECT' ? 'Catatan *' : 'Catatan (opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={selectedWithdrawal.owner_type === 'MERCHANT' ? 'Jelaskan alasan tindakan payout...' : dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={selectedWithdrawal.owner_type === 'MERCHANT' ? 300 : 1000} /></div></div>}<DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5)}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter></DialogContent></Dialog>
     </AdminLayout>
   );
 }

@@ -38,8 +38,7 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
 
   it('queries provider for an existing pending payment on status and converts provider minor units before canonical settlement', () => {
     expect(checkout).toContain("payment?.status === 'PENDING' && input.action === 'create'");
-    expect(checkout).toContain("if (input.action === 'create' && (!payment || (payment.status === 'FAILED' && payment.error_code === 'QR_CREATE_FAILED')))");
-    expect(checkout).toContain("if (input.action === 'create') {\n    try {\n      const credentials = getGdcCredentials();");
+    expect(checkout).toContain(".eq('merchant_id', order.merchant_id).eq('status', 'ACTIVE')");
     expect(checkout).toContain('const queried = await gdcPost(credentials, API_PATHS.query, queryBody');
     expect(checkout).toContain('paidAmount !== Math.round(amount * 100)');
     expect(checkout).toContain('p_paid_amount: paidAmount / 100');

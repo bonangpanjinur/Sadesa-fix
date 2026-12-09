@@ -1,21 +1,34 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { gdcPost, getGdcCredentials, GdcSnapApiError, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { isDefinitiveGdcMpmRejection } from "../_shared/gdcQrisMpmOutcome.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
+import { isAllowedSadesaOrigin } from "../_shared/cors.ts";
 
 const API_PATHS = {
   generate: "/v1.0/qr/qr-mpm-generate",
   query: "/v1.0/qr/qr-mpm-query",
 } as const;
+
+function isGdcSandbox(): boolean {
+  try {
+    return new URL(Deno.env.get('GDC_API_BASE_URL') || 'https://neo-sandbox-api.gdc.co.id/snap').hostname.includes('sandbox');
+  } catch {
+    return false;
+  }
+}
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "https://sadesa.id",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-guest-access-token",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
   "Vary": "Origin",
 };
-const allowedOrigins = new Set(["https://sadesa.id", "https://www.sadesa.id", "https://staging.sadesa.id"]);
+function isAllowedOrigin(origin: string | null): boolean {
+  return Boolean(origin && (isAllowedSadesaOrigin(origin, Deno.env.get('ALLOWED_ORIGINS') ?? '') || origin.startsWith("http://localhost:")));
+}
 function getAllowedOrigin(origin: string | null): string {
-  return origin && (allowedOrigins.has(origin) || origin.startsWith("http://localhost:")) ? origin : "https://sadesa.id";
+  return isAllowedOrigin(origin) ? origin! : "https://sadesa.id";
 }
 interface PaymentRow {
   id: string;
@@ -28,7 +41,7 @@ interface PaymentRow {
   amount: number;
   currency: string;
   qr_content: string | null;
-  status: 'CREATING' | 'PENDING' | 'PAID' | 'FAILED';
+  status: 'CREATING' | 'PENDING' | 'UNKNOWN' | 'PAID' | 'FAILED';
   paid_at: string | null;
 }
 interface CheckoutOrder {
@@ -86,7 +99,7 @@ function logFailure(scope: string, error: unknown): void {
     });
     return;
   }
-  console.error(scope, error instanceof Error ? error.message : 'unknown');
+  console.error(scope, { errorType: error instanceof Error ? error.name : 'unknown' });
 }
 function json(data: unknown, status = 200, req?: Request): Response {
   const origin = req?.headers.get('origin');
@@ -235,7 +248,7 @@ async function processServicePayment(
         amount: { value: moneyValue(amount), currency: 'IDR' },
         merchantId,
         additionalInfo: { accountNumber },
-      }, payment!.external_id, 12_000, { includeChannelDeviceHeaders: true, includeChannelId: true });
+      }, payment!.external_id, 12_000);
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment!.partner_reference_no
         || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) throw new Error('Provider tidak mengembalikan QR jasa yang valid.');
       const { data: saved, error: saveError } = await admin.from('service_qris_mpm_payments').update({
@@ -259,7 +272,7 @@ async function processServicePayment(
     const queried = await gdcPost(getGdcCredentials(), API_PATHS.query, {
       originalReferenceNo: payment.reference_no, originalPartnerReferenceNo: payment.partner_reference_no,
       originalExternalId: payment.external_id, serviceCode: '47', additionalInfo: {},
-    }, payment.external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+    }, payment.external_id, 12_000);
     if (queried.responseCode !== '2005100' || queried.originalReferenceNo !== payment.reference_no
       || queried.originalPartnerReferenceNo !== payment.partner_reference_no
       || queried.originalExternalId !== payment.external_id || queried.serviceCode !== '47') {
@@ -342,7 +355,7 @@ async function processCourierTopup(
         amount: { value: moneyValue(amount), currency: 'IDR' },
         ['merchant' + 'Id']: String(account.provider_merchant_reference),
         additionalInfo: { ['account' + 'Number']: String(account.provider_account_number) },
-      }, String(topup.id), 12_000, { includeChannelDeviceHeaders: true, includeChannelId: true });
+      }, String(topup.id), 12_000);
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== topup.partner_reference_no
         || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) throw new Error('Provider tidak mengembalikan QR top-up yang valid.');
       const { data: saved, error: saveError } = await admin.from('courier_qris_topups').update({
@@ -360,7 +373,7 @@ async function processCourierTopup(
   const queried = await gdcPost(getGdcCredentials(), API_PATHS.query, {
     originalReferenceNo: topup.provider_reference, originalPartnerReferenceNo: topup.partner_reference_no,
     originalExternalId: topup.id, serviceCode: '47', additionalInfo: {},
-  }, String(topup.id), 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+  }, String(topup.id), 12_000);
   if (queried.responseCode !== '2005100' || queried.originalReferenceNo !== topup.provider_reference
     || queried.originalPartnerReferenceNo !== topup.partner_reference_no || queried.originalExternalId !== topup.id || queried.serviceCode !== '47') {
     return { body: { error: 'Respons status QRIS courier tidak cocok.' }, status: 502 };
@@ -405,39 +418,50 @@ async function processAdminPreview(
   admin: SupabaseClient,
   userClient: SupabaseClient | null,
   userId: string | null,
-  applicationId: string,
+  applicationId: string | null,
   req: Request,
+  hardcodedMomToastTest = false,
 ): Promise<Response> {
+  const testIdentity = { merchantId: '804641371356', accountNumber: '000237709506' };
   const sandboxHost = (() => {
     try { return new URL(Deno.env.get('GDC_API_BASE_URL') || 'https://neo-sandbox-api.gdc.co.id/snap').hostname.includes('sandbox'); } catch { return false; }
   })();
-  if (Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true' || !sandboxHost) return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
+  if (!sandboxHost) return json({ error: 'Preview diblokir karena endpoint GDC belum menunjuk ke sandbox.' }, 409, req);
+  if (!hardcodedMomToastTest && Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true') return json({ error: 'Preview QRIS sandbox belum diaktifkan.' }, 404, req);
   if (!userId || !userClient) return json({ error: 'Sesi admin diperlukan.' }, 401, req);
   const { data: isAdmin, error: adminError } = await userClient.rpc('is_admin');
   if (adminError || isAdmin !== true) return json({ error: 'Akses admin diperlukan.' }, 403, req);
-  const { data: application, error: applicationError } = await admin.from('qris_applications')
-    .select('id, gdc_merchant_id, gdc_account_number')
-    .eq('id', applicationId).eq('status', 'ISSUED_PENDING_ACTIVATION').maybeSingle();
-  if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
-    return json({ error: 'Mapping QRIS MPM sandbox belum aktif atau datanya belum lengkap.' }, 409, req);
+  let merchantId = testIdentity.merchantId;
+  let accountNumber = testIdentity.accountNumber;
+  if (!hardcodedMomToastTest) {
+    if (!applicationId) return json({ error: 'Mapping QRIS sandbox tidak valid.' }, 400, req);
+    const { data: application, error: applicationError } = await admin.from('qris_applications')
+      .select('id, gdc_merchant_id, gdc_account_number')
+      .eq('id', applicationId).eq('status', 'ISSUED_PENDING_ACTIVATION').maybeSingle();
+    if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number) {
+      return json({ error: 'Mapping QRIS MPM sandbox belum aktif atau datanya belum lengkap.' }, 409, req);
+    }
+    merchantId = String(application.gdc_merchant_id);
+    accountNumber = String(application.gdc_account_number);
   }
   try {
     const credentials = getGdcCredentials();
     const generated = await gdcPost(credentials, API_PATHS.generate, {
       partnerReferenceNo: crypto.randomUUID(),
       amount: { value: '1000.00', currency: 'IDR' },
-      merchantId: String(application.gdc_merchant_id),
-      additionalInfo: { accountNumber: String(application.gdc_account_number) },
-    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+      merchantId,
+      additionalInfo: { accountNumber },
+    }, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: true });
     if (generated.responseCode !== '2004700' || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
       throw new Error('Provider mengembalikan data QR uji yang tidak lengkap.');
     }
-    return json({ status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: generated.qrContent, reference_no: generated.referenceNo }, 200, req);
+    return json({ status: 'PREVIEW', amount: 1000, currency: 'IDR', qr_content: generated.qrContent, reference_no: generated.referenceNo, test_profile: hardcodedMomToastTest ? 'MomToast' : undefined }, 200, req);
   } catch (error) {
     logFailure('GDC QR MPM admin preview failed', error);
     return json(failurePayload(error, 'QR uji sandbox gagal dibuat.'), 502, req);
   }
 }
+
 async function processRequest(req: Request): Promise<Response> {
   if (req.method === 'OPTIONS') {
     const origin = req.headers.get('origin');
@@ -473,8 +497,18 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (!userId && !guestToken) return json({ error: 'Sesi login atau akses guest tidak ditemukan.' }, 401, req);
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const input = await req.json().catch(() => null) as { action?: string; order_id?: string; application_id?: string; service_request_id?: string; topup_id?: string; amount_rupiah?: number } | null;
-  if (!input || !['create', 'status', 'admin_preview', 'service_create', 'service_status', 'courier_topup_create', 'courier_topup_status'].includes(input.action || '')) {
+  const input = await req.json().catch(() => null) as { action?: string; order_id?: string; application_id?: string } | null;
+  if (!input || !['create', 'status', 'admin_preview', 'admin_preview_hardcoded'].includes(input.action || '')) {
+    return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
+  }
+  if (input.action === 'admin_preview') {
+    if (!input.application_id || !/^[0-9a-f-]{36}$/i.test(input.application_id)) return json({ error: 'Mapping QRIS sandbox tidak valid.' }, 400, req);
+    return processAdminPreview(admin, userClient, userId, input.application_id, req);
+  }
+  if (input.action === 'admin_preview_hardcoded') {
+    return processAdminPreview(admin, userClient, userId, null, req, true);
+  }
+  if (!input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   }
   if (input.action === 'service_create' || input.action === 'service_status') {
@@ -535,18 +569,29 @@ async function processRequest(req: Request): Promise<Response> {
       .eq('merchant_id', order.merchant_id).eq('status', 'ACTIVE').eq('gdc_mpm_enabled', true)
       .order('activated_at', { ascending: false }).limit(1).maybeSingle();
     application = mapping as typeof application;
-    if (applicationError || !application?.gdc_merchant_id || !application?.gdc_account_number || application.merchant_id !== order.merchant_id) {
-      return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
+    if (applicationError) {
+      console.error('GDC QRIS merchant mapping lookup failed', { code: applicationError.code || null });
+      return json({ error: 'Status pemetaan QRIS merchant belum dapat diverifikasi. Coba lagi atau hubungi merchant.' }, 503, req);
+    }
+    if (!application?.gdc_merchant_id || !application?.gdc_account_number || application.merchant_id !== order.merchant_id) {
+      return json({ error: 'QRIS MPM merchant belum diaktifkan admin atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
     }
   }
   if (payment?.status === 'PAID' || (payment?.status === 'PENDING' && input.action === 'create')) {
     if (payment.status === 'PAID') await postMerchantCredit(admin, payment.id);
     return json(responsePayment(payment as PaymentRow));
   }
+  if (payment?.status === 'UNKNOWN') {
+    // The provider may have accepted the request; never generate another QR
+    // until this exact reference has been reconciled by an authoritative path.
+    return json(responsePayment(payment as PaymentRow), 200, req);
+  }
   if (payment?.status === 'FAILED' && input.action === 'create' && payment.error_code !== 'QR_CREATE_FAILED') {
     return json({ error: 'Pembayaran ini sudah dinyatakan gagal oleh provider. Hubungi merchant untuk instruksi berikutnya.' }, 409, req);
   }
   if (input.action === 'status' && !payment) return json({ error: 'QRIS pembayaran belum dibuat.' }, 404, req);
+  if (payment?.status === 'CREATING') return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
+  const credentials = getGdcCredentials();
   if (!payment) {
     const externalId = crypto.randomUUID();
     const { data: inserted, error: insertError } = await admin.from('gdc_qris_mpm_payments').insert({
@@ -566,13 +611,23 @@ async function processRequest(req: Request): Promise<Response> {
     }
     payment = inserted;
   } else if (payment.status === 'FAILED' && input.action === 'create') {
-    const { data: retried, error: retryError } = await admin.from('gdc_qris_mpm_payments').update({ status: 'CREATING', error_code: null, updated_at: new Date().toISOString() })
+    // Each retry is a new provider attempt. GDC requires a fresh X-EXTERNAL-ID.
+    const retryExternalId = crypto.randomUUID();
+    const { data: retried, error: retryError } = await admin.from('gdc_qris_mpm_payments').update({
+      external_id: retryExternalId,
+      provider_external_id: retryExternalId,
+      status: 'CREATING',
+      error_code: null,
+      provider_response_code: null,
+      reference_no: null,
+      qr_content: null,
+      updated_at: new Date().toISOString(),
+    })
       .eq('order_id', order.id).eq('status', 'FAILED').select('*').maybeSingle();
     if (retryError || !retried) return json({ error: 'QR pembayaran sedang diproses. Coba lagi sebentar.' }, 409, req);
     payment = retried;
-  } else if (payment.status === 'CREATING') {
-    return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   }
+  // Generate and admin preview include configured identifier headers; Query opts out.
   if (input.action === 'create') {
     try {
       const credentials = getGdcCredentials();
@@ -584,7 +639,7 @@ async function processRequest(req: Request): Promise<Response> {
         merchantId: String(application.gdc_merchant_id),
         additionalInfo: { accountNumber: String(application.gdc_account_number) },
       };
-      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: true, includeChannelId: true });
+      const generated = await gdcPost(credentials, API_PATHS.generate, requestBody, payment.external_id, 12_000, { includeChannelDeviceHeaders: true });
       if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
         throw new Error('Provider mengembalikan data QR yang tidak lengkap.');
       }
@@ -598,8 +653,17 @@ async function processRequest(req: Request): Promise<Response> {
       if (saveError || !saved) throw new Error('QR pembayaran belum dapat disimpan.');
       return json(responsePayment(saved as PaymentRow), 200, req);
     } catch (error) {
-      await admin.from('gdc_qris_mpm_payments').update({ status: 'FAILED', error_code: 'QR_CREATE_FAILED', updated_at: new Date().toISOString() }).eq('order_id', order.id).eq('status', 'CREATING');
+      const providerHttpStatus = error instanceof GdcSnapApiError ? error.httpStatus : null;
+      const definitiveRejection = error instanceof GdcSnapApiError && isDefinitiveGdcMpmRejection(providerHttpStatus);
+      const outcomeStatus: PaymentRow['status'] = definitiveRejection ? 'FAILED' : 'UNKNOWN';
+      const errorCode = definitiveRejection ? 'QR_CREATE_FAILED' : 'GDC_CREATE_OUTCOME_UNKNOWN';
+      const { data: outcomePayment } = await admin.from('gdc_qris_mpm_payments')
+        .update({ status: outcomeStatus, error_code: errorCode, updated_at: new Date().toISOString() })
+        .eq('order_id', order.id).eq('status', 'CREATING').select('*').maybeSingle();
       logFailure('GDC QR MPM create failed', error);
+      if (!definitiveRejection) {
+        return json(responsePayment((outcomePayment || { ...payment, status: 'UNKNOWN' }) as PaymentRow), 200, req);
+      }
       return json(failurePayload(error, 'QR pembayaran gagal dibuat.'), 502, req);
     }
   }
@@ -620,7 +684,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, existingPayment.provider_external_id, 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
@@ -635,6 +699,16 @@ async function processRequest(req: Request): Promise<Response> {
         console.error('GDC payment amount mismatch', { orderId: order.id, hasAmount: paidAmount !== null });
         await auditPolling(admin, { orderId: order.id, paymentId: existingPayment.id, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: amount, providerAmount: paidAmount === null ? null : paidAmount / 100, currency: queried.amount?.currency, responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime, source: 'polling', result: 'MISMATCH', errorCode: 'AMOUNT_MISMATCH' });
         return json({ error: 'Nominal pembayaran tidak cocok. Status memerlukan pemeriksaan admin.' }, 409, req);
+      }
+      // GDC sandbox can report the simulator's success state immediately after
+      // QR creation, even when nobody has scanned or paid the QR. Never turn
+      // that synthetic state into a real order settlement in staging.
+      if (isGdcSandbox()) {
+        await auditPolling(admin, { orderId: order.id, paymentId: existingPayment.id, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: amount, providerAmount: paidAmount / 100, currency: queried.amount?.currency, responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime, source: 'polling', result: 'PENDING' });
+        return json({
+          ...responsePayment(existingPayment),
+          status_check_warning: 'Sandbox GDC mengembalikan status simulasi berhasil. QR tetap ditampilkan sampai pembayaran nyata terverifikasi di lingkungan produksi.',
+        }, 200, req);
       }
       const { data: settled, error: settleError } = await admin.rpc('settle_gdc_qris_mpm_payment', {
         p_order_id: order.id,
@@ -665,6 +739,12 @@ async function processRequest(req: Request): Promise<Response> {
     return json(responsePayment(existingPayment), 200, req);
   } catch (error) {
     logFailure('GDC QR MPM status query failed', error);
+    if (existingPayment.status === 'PENDING' && existingPayment.qr_content) {
+      return json({
+        ...responsePayment(existingPayment),
+        status_check_warning: 'QR pembayaran tersedia, tetapi status GDC belum dapat diperiksa. QR tetap dapat digunakan; status akan diperiksa ulang.',
+      }, 200, req);
+    }
     return json(failurePayload(error, 'Status pembayaran belum dapat diperiksa.'), 502, req);
   }
 }

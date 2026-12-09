@@ -347,13 +347,56 @@ interface HubCategory {
 
 function CategoryHubView({ categories, products, searchQuery, setSearchQuery, loading, flashSalesByProduct }: { categories: HubCategory[]; products: Product[]; searchQuery: string; setSearchQuery: (value: string) => void; loading: boolean; flashSalesByProduct: ReadonlyMap<string, FlashSale> }) {
   const results = searchQuery.trim() ? products.filter((product) => `${product.name} ${product.description} ${product.merchantName} ${product.category}`.toLowerCase().includes(searchQuery.trim().toLowerCase())).slice(0, 6) : [];
-  return <div className="mobile-shell min-h-screen bg-[#f8fbf7] pb-28 text-[#18372a]">
-    <header className="sticky top-0 z-40 border-b border-[#edf1eb] bg-white/95 px-5 py-4 backdrop-blur-xl"><h1 className="text-[20px] font-extrabold">Jelajah</h1><p className="mt-1 text-xs text-[#718077]">Pilih kategori produk atau temukan destinasi wisata desa di sekitarmu.</p></header>
-    <main className="space-y-5 px-5 pt-4">
-      <div className="relative"><Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#7b887f]" /><input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Cari produk, toko, atau kategori" aria-label="Cari produk, toko, atau kategori" className="h-12 w-full rounded-2xl border border-[#e4eae2] bg-white pl-11 pr-4 text-sm shadow-[0_8px_22px_-18px_rgba(12,62,38,0.6)] outline-none focus:border-[#86bc79] focus:ring-4 focus:ring-[#86bc79]/15" /></div>
-      {searchQuery.trim() ? <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[15px] font-extrabold">Hasil pencarian</h2><span className="text-xs text-[#718077]">{results.length} produk</span></div>{loading ? <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#718077]">Memuat produk...</div> : results.length ? <div className="grid grid-cols-2 gap-3">{results.map((product, index) => <div key={product.id} className="relative"><ProductCard product={product} index={index} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} /><span className="absolute left-2 top-2 rounded-full bg-white/90 px-2 py-1 text-[9px] font-bold text-[#0b7549] shadow-sm">{product.category || 'Produk'}</span></div>)}</div> : <div className="rounded-2xl bg-white p-6 text-center text-sm text-[#718077]">Produk atau toko belum ditemukan.</div>}</section> : <>
-        <section><div className="mb-3 flex items-center justify-between"><h2 className="text-[16px] font-extrabold">Pilih kategori</h2><span className="text-xs text-[#718077]">{categories.length + 1} pilihan</span></div><div className="grid grid-cols-2 gap-3"><Link to="/tourism" data-testid="explore-category-tourism" className="group rounded-2xl border border-[#bfe5eb] bg-gradient-to-br from-[#effcff] to-white p-4 shadow-[0_8px_20px_-18px_rgba(12,62,38,0.7)] transition hover:-translate-y-0.5 hover:border-[#7fcbd8]"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#dff6fa] text-[#08788b]"><MapIcon className="h-5 w-5" /></span><ChevronRight className="h-4 w-4 text-[#6aaeba] transition group-hover:translate-x-0.5 group-hover:text-[#08788b]" /></div><p className="mt-3 text-sm font-extrabold">Wisata Desa</p><p className="mt-1 text-[11px] text-[#5f8790]">Destinasi alam dan budaya</p></Link>{categories.map((category) => <Link key={category.slug} to={`/products?type=${category.slug === 'belanja' ? 'kelontongan' : category.slug}`} className="group rounded-2xl border border-[#e4eae2] bg-white p-4 shadow-[0_8px_20px_-18px_rgba(12,62,38,0.7)] transition hover:-translate-y-0.5 hover:border-[#b8dcae]"><div className="flex items-center justify-between"><span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#e8f5e3] text-2xl">{category.icon}</span><ChevronRight className="h-4 w-4 text-[#9aaa9f] transition group-hover:translate-x-0.5 group-hover:text-[#0b7549]" /></div><p className="mt-3 text-sm font-extrabold">{category.name}</p><p className="mt-1 text-[11px] text-[#718077]">{category.count} produk tersedia</p></Link>)}</div></section>
-        <section className="rounded-2xl border border-[#dcebd7] bg-gradient-to-br from-[#eff8eb] to-white p-4"><p className="text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#0b7549]">Tips menjelajah</p><p className="mt-1 text-sm font-bold text-[#18372a]">Masuk ke kategori agar filter dan pencarian lebih relevan.</p><p className="mt-1 text-xs leading-relaxed text-[#718077]">Setiap kategori memiliki pilihan produk, toko, jarak, harga, promo, dan stok yang disesuaikan.</p></section>
+  const categoryIconTones: Record<string, string> = {
+    kuliner: 'bg-category-kuliner/10 text-category-kuliner ring-category-kuliner/15',
+    belanja: 'bg-warning/10 text-warning ring-warning/15',
+    kelontongan: 'bg-warning/10 text-warning ring-warning/15',
+    pertanian: 'bg-success/10 text-success ring-success/15',
+    sembako: 'bg-warning/10 text-warning ring-warning/15',
+    sayuran: 'bg-success/10 text-success ring-success/15',
+    buah: 'bg-destructive/10 text-destructive ring-destructive/15',
+    elektronik: 'bg-info/10 text-info ring-info/15',
+  };
+  return <div className="mobile-shell min-h-screen bg-muted/20 pb-28 text-foreground">
+    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/95 px-5 py-3 backdrop-blur-xl">
+      <p className="text-overline font-semibold uppercase tracking-[0.14em] text-primary">Jelajah SaDesa</p>
+      <h1 className="mt-0.5 font-heading text-section-title font-bold tracking-tight">Temukan yang kamu butuhkan</h1>
+      <p className="mt-1 text-caption text-muted-foreground">Produk lokal, toko, dan wisata di sekitar desa.</p>
+    </header>
+    <main className="space-y-5 px-4 pt-4 sm:px-5">
+      <section className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-primary to-primary/85 p-4 text-primary-foreground shadow-lg sm:p-5">
+        <span aria-hidden="true" className="pointer-events-none absolute -right-8 -top-10 h-36 w-36 rounded-full border-[18px] border-primary-foreground/10" />
+        <div className="relative flex items-start gap-3">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-2xl bg-primary-foreground/15 ring-1 ring-primary-foreground/15"><MapIcon className="h-5 w-5" /></span>
+          <div className="min-w-0">
+            <h2 className="font-heading text-ui font-bold">Jelajahi potensi lokal</h2>
+            <p className="mt-1 max-w-sm text-caption leading-relaxed text-primary-foreground/80">Cari produk dan pengalaman menarik dari warga sekitar.</p>
+          </div>
+        </div>
+        <label className="relative mt-4 block">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+          <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Cari produk, toko, atau kategori" aria-label="Cari produk, toko, atau kategori" className="h-12 w-full rounded-2xl border border-border/70 bg-background pl-10 pr-11 text-sm text-foreground shadow-sm outline-none transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring" />
+          {searchQuery && <button type="button" onClick={() => setSearchQuery('')} aria-label="Hapus pencarian" className="absolute right-2 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" /></button>}
+        </label>
+      </section>
+      {searchQuery.trim() ? <section aria-live="polite"><div className="mb-3 flex items-center justify-between"><div><p className="text-overline font-semibold uppercase tracking-wide text-muted-foreground">Hasil jelajah</p><h2 className="font-heading text-section-title font-bold">Produk yang cocok</h2></div><span className="rounded-full bg-card px-3 py-1 text-caption font-medium text-muted-foreground">{results.length} hasil</span></div>{loading ? <div className="rounded-2xl border border-border/70 bg-card p-6 text-center text-sm text-muted-foreground">Memuat produk...</div> : results.length ? <div className="grid grid-cols-2 gap-3">{results.map((product, index) => <div key={product.id} className="relative"><ProductCard product={product} index={index} flashSaleOverride={flashSalesByProduct.get(product.id) ?? null} /><span className="absolute left-2 top-2 rounded-full bg-background/90 px-2 py-1 text-overline font-semibold text-primary shadow-sm">{product.category || 'Produk'}</span></div>)}</div> : <div className="rounded-2xl border border-dashed border-border bg-card p-7 text-center"><PackageOpen className="mx-auto mb-2 h-8 w-8 text-muted-foreground" /><p className="font-semibold text-foreground">Produk atau toko belum ditemukan</p><p className="mt-1 text-caption text-muted-foreground">Coba kata kunci lain atau hapus pencarian.</p></div>}</section> : <>
+        <section aria-labelledby="explore-categories-title">
+          <div className="mb-3 flex items-end justify-between gap-3">
+            <div><p className="text-overline font-semibold uppercase tracking-wide text-muted-foreground">Pilih tujuan</p><h2 id="explore-categories-title" className="font-heading text-section-title font-bold">Jelajahi kategori</h2></div>
+            <span className="rounded-full border border-border/70 bg-card px-3 py-1 text-caption font-medium text-muted-foreground">{categories.length + 1} pilihan</span>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Link to="/tourism" data-testid="explore-category-tourism" className="group relative min-h-36 overflow-hidden rounded-2xl border border-info/20 bg-card p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-info/40 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <div className="flex items-center justify-between"><span className="grid h-12 w-12 place-items-center rounded-full bg-info/10 text-info ring-1 ring-info/15"><MapPin className="h-5 w-5" /></span><ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-info" /></div>
+              <p className="mt-4 text-body font-bold text-foreground">Wisata Desa</p><p className="mt-0.5 text-caption text-muted-foreground">Destinasi alam dan budaya</p>
+            </Link>
+            {categories.map((category) => <Link key={category.slug} to={`/products?type=${category.slug === 'belanja' ? 'kelontongan' : category.slug}`} className="group relative min-h-36 overflow-hidden rounded-2xl border border-border/70 bg-card p-4 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <div className="flex items-center justify-between"><span className={cn('grid h-12 w-12 place-items-center rounded-full text-2xl ring-1', categoryIconTones[category.slug] || 'bg-primary/10 text-primary ring-primary/15')}>{category.icon}</span><ChevronRight className="h-4 w-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-primary" /></div>
+              <p className="mt-4 line-clamp-1 text-body font-bold text-foreground">{category.name}</p><p className="mt-0.5 text-caption text-muted-foreground">{category.count.toLocaleString('id-ID')} produk tersedia</p>
+            </Link>)}
+          </div>
+        </section>
+        <section className="flex items-start gap-3 rounded-2xl border border-border/70 bg-card p-4 shadow-sm"><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-success/10 text-success"><Zap className="h-4 w-4" /></span><div><p className="text-body font-semibold text-foreground">Pencarian yang lebih relevan</p><p className="mt-1 text-caption leading-relaxed text-muted-foreground">Pilih kategori untuk melihat produk, toko, jarak, harga, dan promo yang sesuai.</p></div></section>
       </>}
     </main><BottomNav />
   </div>;

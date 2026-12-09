@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 454,
-  "bundle_count": 248,
+  "migration_count": 461,
+  "bundle_count": 255,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2171,6 +2171,14 @@
       "bytes": 2911
     },
     {
+      "file": "220_20261207190500_gdc_qris_p0_integrity_and_idempotency.sql",
+      "source_files": [
+        "220_20261207190500_gdc_qris_p0_integrity_and_idempotency.sql"
+      ],
+      "sha256": "ef55c1b3f46ca22093ff061901b48b77801f20defc9b586ba56072e6ad3cd51b",
+      "bytes": 4087
+    },
+    {
       "file": "221_20261202090000_global_village_souvenir_category.sql",
       "source_files": [
         "221_20261202090000_global_village_souvenir_category.sql"
@@ -2179,12 +2187,28 @@
       "bytes": 567
     },
     {
-      "file": "222_20261203170000_qris_dynamic_application_independent_of_payout.sql",
+      "file": "221_20261207191000_gdc_qris_provider_validation_gate.sql",
       "source_files": [
-        "222_20261203170000_qris_dynamic_application_independent_of_payout.sql"
+        "221_20261207191000_gdc_qris_provider_validation_gate.sql"
       ],
-      "sha256": "09e20b1aeba1fc8e77226c7140814f338026b7e1379674644967c72080bcb5ba",
-      "bytes": 369
+      "sha256": "6be02f20eca2449f8c45bc39c981c018595de0296ce465d7a898aea9b95fa195",
+      "bytes": 3630
+    },
+    {
+      "file": "222_20261206161500_fix_qris_gdc_mapping_save.sql",
+      "source_files": [
+        "222_20261206161500_fix_qris_gdc_mapping_save.sql"
+      ],
+      "sha256": "118d033cc57676fd22e23532e9fd99250e3f6fc4b26e5bdcfc46ccb432049b33",
+      "bytes": 3848
+    },
+    {
+      "file": "223_20261207193000_gdc_qris_mpm_unknown_outcome.sql",
+      "source_files": [
+        "223_20261207193000_gdc_qris_mpm_unknown_outcome.sql"
+      ],
+      "sha256": "1034a60dd18347cdb79bc547bebcb93ad6998d8c2d8c1af37aacfb1dd0deafe2",
+      "bytes": 597
     },
     {
       "file": "223_20261208181000_transaction_commission_policy_and_tourism_ledger.sql",
@@ -2193,6 +2217,38 @@
       ],
       "sha256": "be8e4d2ba5c9c9945b943545e1e3c3993d25e4bb71814fa4c6cdefdb4f336dcf",
       "bytes": 15358
+    },
+    {
+      "file": "224_20261207175400_order_status_push_notification_safety.sql",
+      "source_files": [
+        "224_20261207175400_order_status_push_notification_safety.sql"
+      ],
+      "sha256": "fcf7f7dcdb53060f57e7350627b692cfce12cc4fed430ef11151ce695f070464",
+      "bytes": 2884
+    },
+    {
+      "file": "225_20261208090000_merchant_gdc_payout_safety_contract.sql",
+      "source_files": [
+        "225_20261208090000_merchant_gdc_payout_safety_contract.sql"
+      ],
+      "sha256": "fe8abc4ac451fed5dcd218574358f6bf4571fe9f5ca47c797b4d3eb99372ca9c",
+      "bytes": 4742
+    },
+    {
+      "file": "226_20261208103000_gdc_payout_phase6_8_evidence.sql",
+      "source_files": [
+        "226_20261208103000_gdc_payout_phase6_8_evidence.sql"
+      ],
+      "sha256": "3c41d6b608a07f097676a17467ca45c5b6846d46d7367b7503ce67256958ef78",
+      "bytes": 9772
+    },
+    {
+      "file": "227_20261208110000_merchant_payout_admin_reason.sql",
+      "source_files": [
+        "227_20261208110000_merchant_payout_admin_reason.sql"
+      ],
+      "sha256": "68578ba9ad359552332ac4147a6bd8edf2fe61484feba7225f552799e5b7826a",
+      "bytes": 5200
     }
   ]
 }

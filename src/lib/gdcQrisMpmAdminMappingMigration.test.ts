@@ -18,6 +18,10 @@ const manualApprovalActivationMigration = readFileSync(
   resolve(process.cwd(), 'supabase/bootstrap/143_20261121001000_manual_gdc_approval_activation.sql'),
   'utf8',
 );
+const mappingSaveFixMigration = readFileSync(
+  resolve(process.cwd(), 'supabase/bootstrap/222_20261206161500_fix_qris_gdc_mapping_save.sql'),
+  'utf8',
+);
 const edgeFunction = readFileSync(
   resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'),
   'utf8',
@@ -70,5 +74,16 @@ describe('GDC QRIS admin mapping migration contract', () => {
     expect(manualApprovalActivationMigration).not.toContain('v_application.qris_reference');
     expect(manualApprovalActivationMigration).not.toContain('v_application.qris_asset_key');
     expect(manualApprovalActivationMigration).toContain("'APPROVED_PENDING_ISSUANCE' THEN 'ISSUED_PENDING_ACTIVATION'");
+  });
+
+  it('accepts NMID in the admin mapping RPC and persists it with the GDC profile', () => {
+    expect(mappingSaveFixMigration).toContain('DROP FUNCTION IF EXISTS public.admin_configure_qris_mpm(uuid, text, text)');
+    expect(mappingSaveFixMigration).toMatch(/p_gdc_account_number text,\s+p_nmid text DEFAULT NULL/);
+    expect(mappingSaveFixMigration).toContain('gdc_merchant_id = btrim(p_gdc_merchant_id)');
+    expect(mappingSaveFixMigration).toContain('gdc_account_number = btrim(p_gdc_account_number)');
+    expect(mappingSaveFixMigration).toContain('NULLIF(btrim(COALESCE(p_nmid, \'\')), \'\')');
+    expect(mappingSaveFixMigration).toContain('nmid = COALESCE(EXCLUDED.nmid, gdc_payment_profiles.nmid)');
+    expect(mappingSaveFixMigration).toContain('gdc_mpm_enabled = false');
+    expect(mappingSaveFixMigration).toContain('GRANT EXECUTE ON FUNCTION public.admin_configure_qris_mpm(uuid, text, text, text) TO authenticated');
   });
 });

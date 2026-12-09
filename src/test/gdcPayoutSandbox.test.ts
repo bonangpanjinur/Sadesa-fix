@@ -46,6 +46,21 @@ describe('GDC payout sandbox helpers (mocked only)', () => {
     expect(record).toHaveBeenCalledWith('SUBMITTED', 'provider-ref-1', '2004300', null);
   });
 
+  it.each([
+    ['response code is not a confirmed transfer', { responseCode: '5000000', partnerReferenceNo: 'withdrawal-ref-5' }],
+    ['partner reference is missing', { responseCode: '2004300' }],
+    ['partner reference does not match', { responseCode: '2004300', partnerReferenceNo: 'another-withdrawal' }],
+  ])('keeps a single %s response in manual review', async (_scenario, response) => {
+    const submit = vi.fn().mockResolvedValue(response);
+    const record = vi.fn().mockResolvedValue(undefined);
+
+    await expect(submitGdcTransferOnce('withdrawal-ref-5', submit, record)).resolves.toEqual({
+      status: 'NEEDS_REVIEW', referenceNo: null,
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith('NEEDS_REVIEW', null, response.responseCode || null, 'provider_response_unconfirmed');
+  });
+
   it('sends a mocked timeout to NEEDS_REVIEW without retrying the transfer', async () => {
     const submit = vi.fn().mockRejectedValue(new Error('mock timeout after provider may have accepted'));
     const record = vi.fn().mockResolvedValue(undefined);

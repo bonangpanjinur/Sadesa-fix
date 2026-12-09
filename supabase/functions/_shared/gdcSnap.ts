@@ -92,6 +92,9 @@ export function getGdcCredentials(): GdcCredentials {
   if ([credentials.clientKey, credentials.clientSecret, credentials.privateKeyPem, credentials.partnerId].some((value) => !value)) {
     throw new Error("Konfigurasi pembayaran GDC belum lengkap.");
   }
+  if (!credentials.channelId) {
+    throw new Error("GDC_CHANNEL_ID belum dikonfigurasi.");
+  }
   if (!/^[0-9a-f-]{36}$/i.test(credentials.partnerId)) throw new Error("Konfigurasi partner GDC tidak valid.");
   if (!GDC_API_BASE.startsWith("https://")) throw new Error("Base URL GDC harus menggunakan HTTPS.");
   return credentials;
@@ -132,7 +135,7 @@ export async function gdcPost(
   body: Record<string, unknown>,
   externalId?: string,
   timeoutMs = 12_000,
-  options: { includeChannelDeviceHeaders?: boolean; includeChannelId?: boolean } = {},
+  options: { includeChannelDeviceHeaders?: boolean } = {},
 ): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
@@ -148,7 +151,7 @@ export async function gdcPost(
       "X-PARTNER-ID": credentials.partnerId,
       "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
       ...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
-      ...((options.includeChannelId ?? (options.includeChannelDeviceHeaders !== false)) && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      ...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
       "X-Signature": base64(new Uint8Array(signature)),
     },
     body: JSON.stringify(body),

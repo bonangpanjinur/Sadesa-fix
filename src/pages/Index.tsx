@@ -1,10 +1,11 @@
 import { useMemo, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronRight, Sparkles, Flame, MapPin, ShoppingBag, Store, Receipt, Truck, Clock3, Search, X } from 'lucide-react';
+import { ArrowUpRight, ChevronRight, Sparkles, Flame, MapPin, ShoppingBag, Store, Receipt, Truck, Clock3, Search, X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { VillageCard } from '@/components/common/VillageCard';
 import { ProductCard } from '@/components/commerce/ProductCard';
 import { HeroCarousel, type BannerSlide } from '@/components/home/HeroCarousel';
@@ -27,6 +28,7 @@ import { getShoppingCategoryQueryFilter, groupNewestProductsByCategory, selectNe
 import { getTourismCategorySlugs, TOURISM_CATEGORIES, type TourismCategorySlug } from '@/lib/tourismCategories';
 import { useHomepageLayout } from '@/hooks/useHomepageLayout';
 import { useAdminCategories } from '@/hooks/useAdminCategories';
+import { formatPrice } from '@/lib/utils';
 import { CarouselSkeleton, ProductGridSkeleton } from '@/components/home/HomeSkeletons';
 import { SectionError } from '@/components/home/SectionError';
 import { logHomeSectionError } from '@/lib/homeErrorLog';
@@ -62,6 +64,33 @@ const newestFoodDrinkFilterOptions: { value: NewestFoodDrinkFilter; label: strin
 
 const RECENT_TOURISM_SEARCHES_KEY = 'sadesa:recent-tourism-searches';
 const MAX_RECENT_TOURISM_SEARCHES = 5;
+
+const activeOrderStatusLabels: Record<string, string> = {
+  NEW: 'Pesanan baru',
+  PENDING_PAYMENT: 'Menunggu pembayaran',
+  PENDING_CONFIRMATION: 'Menunggu konfirmasi',
+  PROCESSED: 'Sedang disiapkan',
+  ASSIGNED: 'Kurir ditugaskan',
+  PICKED_UP: 'Pesanan dijemput',
+  DELIVERING: 'Dalam perjalanan',
+  SENT: 'Dalam perjalanan',
+  DELIVERED: 'Terkirim',
+};
+
+function getActiveOrderStatusLabel(status: string) {
+  return activeOrderStatusLabels[status] || status.replaceAll('_', ' ').toLocaleLowerCase('id');
+}
+
+function getActiveOrderStatusVariant(status: string): 'pending' | 'info' | 'success' | 'secondary' {
+  if (['NEW', 'PENDING_PAYMENT', 'PENDING_CONFIRMATION'].includes(status)) return 'pending';
+  if (['ASSIGNED', 'PICKED_UP', 'DELIVERING', 'SENT', 'PROCESSED'].includes(status)) return 'info';
+  if (status === 'DELIVERED') return 'success';
+  return 'secondary';
+}
+
+function isActiveOrderInDelivery(status: string) {
+  return ['ASSIGNED', 'PICKED_UP', 'DELIVERING', 'SENT'].includes(status);
+}
 
 function readRecentTourismSearches(): string[] {
   if (typeof window === 'undefined') return [];
@@ -939,15 +968,29 @@ const Index = () => {
           {activeOrder && (
             <Dialog>
               <DialogTrigger asChild>
-                <button type="button" className="fixed bottom-[calc(var(--bottom-nav-space)+4.25rem)] right-4 z-20 flex items-center gap-2 rounded-full border border-primary/20 bg-white px-3 py-2 text-left shadow-[0_12px_28px_-12px_hsl(4_78%_47%_/_0.55)] transition hover:-translate-y-0.5 hover:border-primary/40 sm:bottom-40 sm:right-7">
-                  <span className="relative flex h-8 w-8 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                    {['ASSIGNED', 'PICKED_UP', 'DELIVERING', 'SENT'].includes(activeOrder.status) ? <Truck className="h-4 w-4" /> : <Receipt className="h-4 w-4" />}
-                    <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-green-500" />
+                <button
+                  type="button"
+                  aria-label={`Buka detail pesanan ${activeOrder.id.slice(0, 8)}, ${getActiveOrderStatusLabel(activeOrder.status)}`}
+                  className="group fixed bottom-[calc(var(--bottom-nav-space)+4.25rem)] right-3 z-20 flex w-[min(21rem,calc(100vw-1.5rem))] items-center gap-3 overflow-hidden rounded-2xl border border-border/70 bg-card p-3 text-left shadow-xl transition duration-200 hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-2xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.99] sm:bottom-40 sm:right-7"
+                >
+                  <span className="absolute inset-y-0 left-0 w-1 bg-primary" aria-hidden="true" />
+                  <span className="relative ml-1 grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary">
+                    {isActiveOrderInDelivery(activeOrder.status) ? <Truck className="h-5 w-5" /> : <Receipt className="h-5 w-5" />}
+                    <span className="absolute -right-1 -top-1 h-3 w-3 rounded-full border-2 border-card bg-success" />
                   </span>
-                  <span>
-                    <span className="block text-[9px] font-bold uppercase tracking-[0.12em] text-primary">Pesanan aktif</span>
-                    <span className="block max-w-[115px] truncate text-[11px] font-bold text-foreground">#{activeOrder.id.slice(0, 8)} · Ketuk detail</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-overline font-semibold uppercase tracking-wide text-muted-foreground">Pesanan aktif</span>
+                      <Badge variant={getActiveOrderStatusVariant(activeOrder.status)} className="shrink-0 px-2 py-0.5 text-[10px]">
+                        {getActiveOrderStatusLabel(activeOrder.status)}
+                      </Badge>
+                    </span>
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-sm font-bold text-foreground">#{activeOrder.id.slice(0, 8)}</span>
+                      <span className="shrink-0 text-xs font-semibold text-primary">{formatPrice(activeOrder.total)}</span>
+                    </span>
                   </span>
+                  <ArrowUpRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-primary" aria-hidden="true" />
                 </button>
               </DialogTrigger>
               <DialogContent className="max-w-[calc(100%-2rem)] rounded-2xl sm:max-w-md">
@@ -955,13 +998,22 @@ const Index = () => {
                   <DialogTitle className="flex items-center gap-2"><Receipt className="h-5 w-5 text-primary" /> Pesanan aktif</DialogTitle>
                   <DialogDescription>Ringkasan status pesanan yang sedang berjalan.</DialogDescription>
                 </DialogHeader>
-                <div className="flex items-center gap-3 rounded-xl bg-primary/5 p-4">
-                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-                    {['ASSIGNED', 'PICKED_UP', 'DELIVERING', 'SENT'].includes(activeOrder.status) ? <Truck className="h-5 w-5" /> : <Receipt className="h-5 w-5" />}
-                  </span>
-                  <div className="min-w-0">
-                    <p className="font-bold text-foreground">Pesanan #{activeOrder.id.slice(0, 8)}</p>
-                    <p className="text-xs capitalize text-muted-foreground">Status: {activeOrder.status.replaceAll('_', ' ').toLowerCase()}</p>
+                <div className="space-y-4 rounded-2xl border border-border/70 bg-muted/30 p-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                      {isActiveOrderInDelivery(activeOrder.status) ? <Truck className="h-5 w-5" /> : <Receipt className="h-5 w-5" />}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="font-bold text-foreground">Pesanan #{activeOrder.id.slice(0, 8)}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">Status pesanan</p>
+                    </div>
+                    <Badge variant={getActiveOrderStatusVariant(activeOrder.status)}>
+                      {getActiveOrderStatusLabel(activeOrder.status)}
+                    </Badge>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-border/70 pt-3 text-sm">
+                    <span className="text-muted-foreground">Total pesanan</span>
+                    <span className="font-bold text-foreground">{formatPrice(activeOrder.total)}</span>
                   </div>
                 </div>
                 <DialogFooter>

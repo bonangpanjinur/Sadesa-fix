@@ -7,7 +7,7 @@ Panduan ini untuk memasang dan menguji QRIS dinamis GDC pada **Supabase sandbox/
 - Pastikan project ref berasal dari Supabase Dashboard → Project Settings → General dan environment-nya memang staging/sandbox.
 - Pastikan URL Supabase yang dipakai frontend cocok dengan project ref tersebut. `supabase/config.toml` mencantumkan project ref repo, tetapi jangan anggap itu bukti bahwa production/staging yang aktif sama.
 - Siapkan kredensial sandbox dari portal atau petugas GDC. Jangan memasukkan kredensial produksi.
-- Pastikan perubahan database GDC sudah diterapkan ke project yang sama. Migration source GDC ada di bootstrap `134`, `140`, `141`, `142`, dan `143`, sesuai urutan bootstrap. Workflow `scripts/deploy-supabase-staging.sh` menerapkan semua bootstrap, bukan hanya migration GDC; tinjau target dan prosedur database sebelum menjalankannya.
+- Pastikan perubahan database GDC sudah diterapkan ke project yang sama. Migration source GDC ada di bootstrap `134`, `140`, `141`, `142`, `143`, dan `223`, sesuai urutan bootstrap. Workflow `scripts/deploy-supabase-staging.sh` menerapkan semua bootstrap, bukan hanya migration GDC; tinjau target dan prosedur database sebelum menjalankannya.
 - Jangan menaruh GDC private key, client secret, service-role key, atau token pada frontend, variabel `VITE_*`, Vercel/Railway, Git, tiket, atau log.
 
 ### Batas environment: Vercel vs Supabase
@@ -20,6 +20,8 @@ Panduan ini untuk memasang dan menguji QRIS dinamis GDC pada **Supabase sandbox/
 `ALLOWED_ORIGINS` berisi daftar origin yang dipisahkan koma dan sudah disetujui. `GDC_ADMIN_PREVIEW_ENABLED=true` hanya untuk preview sandbox; production harus `false`.
 
 `gdc-qris-reconcile` adalah worker service-role-backed yang menerima hanya header `x-cron-secret` dengan nilai `CRON_SECRET` khusus. Worker mengambil maksimal 20 payment `PENDING` per run, query GDC satu per satu, memvalidasi reference/nominal, lalu memanggil `settle_gdc_qris_mpm_payment`. Payment baru boleh di-expire setelah masa tenggang 15 menit dan setelah kesempatan query worker. Migration `147` menjadwalkannya melalui `pg_cron` + `pg_net`; URL Supabase dan `GDC_RECONCILE_CRON_SECRET` harus tersedia di Supabase Vault.
+
+Jika `qr-mpm-generate` mengalami timeout, respons tidak lengkap, atau gagal menyimpan respons setelah request provider mungkin terkirim, payment dicatat sebagai `UNKNOWN`. Jangan mengulangi Generate atau mengganti `X-EXTERNAL-ID` untuk status ini. Hubungi admin untuk query/reconciliation memakai referensi transaksi yang sama; migration `223` harus diterapkan sebelum Edge Function yang mengeluarkan `UNKNOWN` dideploy. Hanya rejection HTTP provider yang definitif dan tidak ambigu tetap berstatus `FAILED` sehingga retry terkontrol dapat memakai external ID baru.
 
 ### 1a. Jadwal rekonsiliasi (pg_cron + pg_net + Vault)
 
@@ -65,7 +67,7 @@ Tambahkan skenario ini ke uji staging: bayar QR setelah deadline + masa tenggang
 
 ## 2. Konfigurasi gateway dan deploy function
 
-`supabase/config.toml` menetapkan `functions.gdc-qris-mpm` dengan `verify_jwt = false` agar handler dapat menerima user login maupun guest checkout. Handler memvalidasi sendiri access token user melalui `auth.getUser()` dan memvalidasi token akses guest; preview admin juga memeriksa RPC `is_admin()`. Jangan mengubah pengamanan ini tanpa meninjau ulang kontrak autentikasi kedua alur.
+`supabase/config.toml` menetapkan `functions.gdc-qris-mpm` dengan `verify_jwt = false` agar handler dapat menerima user login maupun guest checkout. Handler memvalidasi sendiri access token user melalui `auth.getUser()` dan memvalidasi token akses guest; preview admin juga memeriksa RPC `is_admin()`. Jangan mengubah pengamanan ini tanpa meninjau ulang kontrak autentikasi kedua alur. Handler mengambil `merchantId` dari `qris_applications.gdc_merchant_id` dan `accountNumber` dari `qris_applications.gdc_account_number` milik merchant pada order.
 
 Di mesin tepercaya yang sudah login Supabase CLI, set ref yang telah diverifikasi:
 
@@ -96,21 +98,10 @@ GDC_CLIENT_SECRET=<client-secret-sandbox>
 GDC_PRIVATE_KEY_PEM=<PKCS8-PEM-sandbox-dengan-baris-baru-di-escape-sebagai-\n>
 GDC_PARTNER_ID=<partner-id-UUID-sandbox>
 GDC_API_BASE_URL=https://neo-sandbox-api.gdc.co.id/snap
-# GDC_CHANNEL_ID=<nilai-resmi-jika-dikonfirmasi-oleh-GDC>
-# GDC_DEVICE_ID=<nilai-resmi-jika-dikonfirmasi-oleh-GDC>
+GDC_CHANNEL_ID=<nilai-resmi-channel-id-dari-GDC>
 ```
 
-`GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
-
-### Header opsional dan mapping merchant (audit dokumentasi GDC, 2026-12-04)
-
-Pada tabel header QRIS MPM Generate, GDC menandai `Authorization`, `X-TIMESTAMP`, `X-PARTNER-ID`, `X-EXTERNAL-ID`, dan `X-Signature` sebagai wajib. `CHANNEL-ID` serta `X-DEVICE-ID` tidak ditandai wajib. Source mengirim `CHANNEL-ID` hanya bila `GDC_CHANNEL_ID` berisi nilai resmi untuk partner ini. Untuk request Generate, source juga mengirim `X-DEVICE-ID` hanya bila `GDC_DEVICE_ID` telah dikonfigurasi; Query dan preview admin tetap tidak mengirim header tersebut. Jangan gunakan nilai fallback/placeholder `95223`. `GDC_CHANNEL_ID` bukan credential inti dan tidak wajib menurut tabel publik; pertahankan kosong kecuali GDC mengonfirmasi nilai partner yang benar. Nilai `GDC_DEVICE_ID` juga harus berasal dari konfigurasi resmi, bukan nilai tebakan.
-
-Ada bukti yang bertentangan dan belum terselesaikan: log staging tertanggal 2026-12-02 mencatat Generate tanpa `CHANNEL-ID` ditolak dengan `4004702 / Invalid Mandatory Field Channel-Id`. Source mendukung pengiriman `CHANNEL-ID` terkonfigurasi dan akan menyertakan `X-DEVICE-ID` pada Generate bila nilainya dikonfigurasi; jika `GDC_CHANNEL_ID` kosong, header itu tetap dihilangkan. Sebelum UAT provider atau production, minta GDC mengonfirmasi secara tertulis apakah partner ini memerlukan `CHANNEL-ID` atau `X-DEVICE-ID` dan nilai resminya, lalu uji sandbox terkontrol. Jangan menyimpulkan nilai dari placeholder.
-
-Untuk Generate, request body mengikuti contoh GDC: `partnerReferenceNo`, `amount`, `merchantId`, dan `additionalInfo.accountNumber`. Aplikasi mengambil `merchantId` dari `qris_applications.gdc_merchant_id` serta `accountNumber` dari `qris_applications.gdc_account_number` milik merchant pada order. `nmid` disimpan sebagai identifier QRIS terpisah dan tidak dikirim sebagai `merchantId`; rekening bank untuk payout juga bukan `accountNumber` GDC. Body tidak mengirim `terminalId`, `validityPeriod`, atau `feeAmount` karena tidak tercantum dalam request schema.
-
-Contoh status Callback menyebut `00` sukses dan `06` gagal. Bila environment provider secara aktual menolak request karena header yang dokumentasi tandai opsional, catat kode respons tanpa secret dan minta konfirmasi nilai/kontrak resmi GDC; jangan mengaktifkan nilai tebakan atau menambahkan header global tanpa perubahan teruji.
+`GDC_API_BASE_URL` bersifat opsional karena source memakai host sandbox tersebut sebagai default. `GDC_CHANNEL_ID` wajib diisi dengan nilai resmi partner karena helper bersama `getGdcCredentials()` menolak konfigurasi kosong dengan `GDC_CHANNEL_ID belum dikonfigurasi.` sebelum request provider; aturan lokal ini berlaku bagi semua Edge Function GDC yang memakai helper tersebut. Dokumentasi publik GDC tidak menandai header ini wajib, tetapi log staging mencatat `4004702 / Invalid Mandatory Field Channel-Id` ketika Generate preview dikirim tanpa header. `GDC_DEVICE_ID` tetap opsional. Pada fungsi `gdc-qris-mpm`, `includeChannelDeviceHeaders: true` pada Generate dan admin preview mengirim header yang tersedia; `includeChannelDeviceHeaders: false` pada Query menghilangkan `CHANNEL-ID` dan `X-DEVICE-ID`. Jangan memakai nilai tebakan atau placeholder `95223`; konfirmasi nilai resmi ke GDC. Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib. Kunci privat harus berupa PEM PKCS#8 private-key envelope; kode mengubah escape literal `\n` menjadi baris baru. Hindari format PEM RSA legacy kecuali GDC memberi instruksi dan source disesuaikan secara teruji.
 
 Kirim env-file ke project staging yang sama:
 

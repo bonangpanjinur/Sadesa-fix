@@ -6,6 +6,9 @@ import { resolve } from 'node:path';
 // using store B's GDC identity. They do not replace the staging end-to-end test
 // with two real sandbox mappings (see the runbook).
 const source = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
+const gdcSnap = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
+const adminPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminQrisApplicationsPage.tsx'), 'utf8');
+const checkoutPage = readFileSync(resolve(process.cwd(), 'src/pages/CheckoutPage.tsx'), 'utf8');
 const lines = source.split('\n');
 
 function between(start: string, end: string): string {
@@ -41,6 +44,22 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
     for (const line of accountNumbers) expect(line).toContain('application.gdc_account_number');
   });
 
+  it('keeps the MPM generate body minimal and does not add an undocumented fee field', () => {
+    const generateBody = between('const requestBody = {', 'const generated = await gdcPost');
+    expect(generateBody).toContain('partnerReferenceNo: payment.partner_reference_no');
+    expect(generateBody).toContain('amount: { value: moneyValue(amount), currency: \'IDR\' }');
+    expect(generateBody).toContain('merchantId: String(application.gdc_merchant_id)');
+    expect(generateBody).toContain('additionalInfo: { accountNumber: String(application.gdc_account_number) }');
+    expect(generateBody).not.toContain('feeAmount');
+  });
+
+  it('opts Generate into configured identifier headers and omits them on Query and admin preview', () => {
+    expect(source.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(1);
+    expect(source.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
+    expect(gdcSnap).toContain('...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {})');
+    expect(gdcSnap).toContain('...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {})');
+  });
+
   it('never falls back to a global MID, account number, or browser-supplied value', () => {
     expect(source).not.toMatch(/Deno\.env\.get\(['"]GDC_(MERCHANT_ID|MID|ACCOUNT_NUMBER)['"]\)/);
     expect(source).not.toMatch(/input\.(merchant_id|merchantId|mid|account_number|accountNumber|amount)/);
@@ -50,5 +69,27 @@ describe('GDC QRIS MPM per-merchant mapping contract', () => {
   it('stores the order merchant on the payment and rejects a mismatching existing payment', () => {
     expect(source).toContain('merchant_id: order.merchant_id');
     expect(source).toContain('payment.merchant_id !== order.merchant_id');
+  });
+
+  it('shows true MPM readiness and exposes the explicit per-merchant enable/disable control to admins', () => {
+    expect(adminPage).toContain('gdc_mpm_enabled: boolean');
+    expect(adminPage).toContain('application.gdc_mpm_enabled === true');
+    expect(adminPage).toContain('setGdcMpmEnabled(selected, !selected.gdc_mpm_enabled)');
+    expect(adminPage).toContain("'Aktifkan QRIS MPM Dinamis'");
+    expect(adminPage).toContain("'Nonaktifkan QRIS MPM Dinamis'");
+    expect(adminPage).toContain("db.rpc('admin_set_qris_mpm_enabled'");
+    expect(adminPage).toContain('selectedMappingDirty');
+  });
+
+  it('allows checkout payment retry after preflight readiness becomes stale and surfaces server errors', () => {
+    expect(checkoutPage).toContain("if (paymentRecoveryProvider === 'GDC') {");
+    expect(checkoutPage).toContain('description: paymentError instanceof Error ? paymentError.message');
+    expect(checkoutPage).toContain('description: error instanceof Error ? error.message');
+  });
+
+  it('distinguishes a database mapping lookup failure from a disabled/incomplete merchant mapping', () => {
+    expect(source).toContain("console.error('GDC QRIS merchant mapping lookup failed'");
+    expect(source).toContain("'Status pemetaan QRIS merchant belum dapat diverifikasi. Coba lagi atau hubungi merchant.' }, 503");
+    expect(source).toContain("'QRIS MPM merchant belum diaktifkan admin atau data akun GDC belum lengkap. Hubungi merchant.' }, 409");
   });
 });

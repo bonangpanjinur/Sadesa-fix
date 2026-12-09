@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { formatPrice } from '@/lib/utils';
 
@@ -175,6 +175,42 @@ describe('PaymentConfirmationPage authoritative order total', () => {
       p_order_id: 'order-1',
       p_guest_access_token: guestToken,
     });
+  });
+
+  it('keeps a successful QR response when the auth object changes during initialization', async () => {
+    mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
+    let resolvePayment!: (payment: {
+      order_id: string;
+      status: 'PENDING';
+      amount: number;
+      currency: 'IDR';
+      qr_content: string;
+      reference_no: string;
+      paid_at: null;
+    }) => void;
+    mocks.createGdcPayment.mockReturnValueOnce(new Promise((resolve) => {
+      resolvePayment = resolve;
+    }));
+
+    const { rerender } = render(<PaymentConfirmationPage />);
+    await waitFor(() => expect(mocks.createGdcPayment).toHaveBeenCalledTimes(1));
+
+    mocks.user = { id: 'buyer-1' };
+    rerender(<PaymentConfirmationPage />);
+    await act(async () => {
+      resolvePayment({
+        order_id: 'order-1',
+        status: 'PENDING',
+        amount: 125000,
+        currency: 'IDR',
+        qr_content: 'resolved-after-auth-refresh',
+        reference_no: 'gdc-1',
+        paid_at: null,
+      });
+    });
+
+    expect(await screen.findByLabelText('QRIS dinamis pembayaran')).toBeInTheDocument();
+    expect(screen.queryByText('Membuat QR pembayaran…')).not.toBeInTheDocument();
   });
 
   it('restores an existing dynamic QRIS from orders with a status query and never creates a second QR', async () => {
