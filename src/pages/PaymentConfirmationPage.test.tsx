@@ -234,6 +234,26 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     expect(screen.getByText(/Pindai QR ini/)).toBeInTheDocument();
   });
 
+  it('keeps the stored QR visible with a warning when status lookup temporarily fails', async () => {
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.queryGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'persisted-qris-payload',
+      reference_no: 'gdc-1',
+      paid_at: null,
+      status_check_warning: 'QR pembayaran tersedia, tetapi status GDC belum dapat diperiksa.',
+    });
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByLabelText('QRIS dinamis pembayaran')).toBeInTheDocument();
+    expect(await screen.findByText('QR pembayaran tersedia, tetapi status GDC belum dapat diperiksa.')).toBeInTheDocument();
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+  });
+
   it('keeps payment in verification when status query fails and retries status only', async () => {
     mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
     mocks.createGdcPayment.mockResolvedValue({

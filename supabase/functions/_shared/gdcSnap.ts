@@ -207,24 +207,32 @@ export async function gdcGet(
       ? data.responseCode
       : null;
     const providerMessage = (data.responseMessage || "").toLowerCase();
-    const rejectionReason = providerMessage.includes("signature") ? "signature_rejected"
+    const normalizedProviderMessage = providerMessage.replace(/[^a-z0-9]/g, "");
+    const safeFields = [
+      ["contenttype", "Content-Type"],
+      ["authorization", "Authorization"],
+      ["xtimestamp", "X-TIMESTAMP"],
+      ["xpartnerid", "X-PARTNER-ID"],
+      ["xexternalid", "X-EXTERNAL-ID"],
+      ["xsignature", "X-Signature"],
+      ["channelid", "CHANNEL-ID"],
+    ] as const;
+    const requiredField = safeFields.find(([key]) => normalizedProviderMessage.includes(key))?.[1] ?? null;
+    const rejectionReason = result.status === 400 && responseCode === "400B002" ? "mandatory_field_invalid"
+      : providerMessage.includes("signature") ? "signature_rejected"
       : providerMessage.includes("timestamp") ? "timestamp_rejected"
       : providerMessage.includes("channel") ? "channel_rejected"
+      : providerMessage.includes("merchant") ? "merchant_rejected"
       : providerMessage.includes("partner") ? "partner_rejected"
+      : providerMessage.includes("client") ? "client_rejected"
       : "unclassified";
-    const normalizedProviderMessage = providerMessage.replace(/[^a-z0-9]/g, "");
-    const requiredField = responseCode === "400B002" ? "mandatory_field_invalid" : null;
-    const safeProviderMessage = typeof data.responseMessage === "string"
-      ? data.responseMessage.replace(/[\r\n\t]+/g, " ").slice(0, 160)
-      : null;
     console.warn("GDC SNAP API GET request rejected", {
+      path,
       httpStatus: result.status,
       responseCode,
       rejectionReason,
       requiredField,
       hasChannelId: Boolean(credentials.channelId),
-      contentType: "Content-Type": "application/json",
-      normalizedProviderMessage,
     });
     throw new Error("Daftar bank GDC belum dapat dimuat.");
   }

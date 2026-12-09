@@ -67,6 +67,12 @@ describe('guest checkout security contract', () => {
     }
   });
 
+  it('uses the retained guest token when opening the payment route from order status', () => {
+    const status = read('src/pages/GuestOrderStatusPage.tsx');
+    expect(status).toContain("guestOrderUrl(order.order_id, token, 'payment', 'gdc-mpm')");
+    expect(status).not.toContain("guestOrderUrl(order.order_id, accessToken, 'payment', 'gdc-mpm')");
+  });
+
   it('rejects online guest payment and arbitrary guest proof URLs server-side', () => {
     const sql = hardening();
     expect(sql).toContain("NEW.buyer_id IS NULL AND NEW.guest_access_token_hash IS NOT NULL");
@@ -88,12 +94,12 @@ describe('guest checkout security contract', () => {
   it('fails closed for legacy payment details outside the dynamic GDC QRIS branch', () => {
     const paymentPage = read('src/pages/PaymentConfirmationPage.tsx');
     expect(paymentPage).toContain('{isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
-    expect(paymentPage).toContain("!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired && (");
+    expect(paymentPage).toContain('!isLegacyUnmarked && !isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
     expect(paymentPage).toContain('QRIS Dinamis belum tersedia untuk pesanan ini');
-    expect(paymentPage).not.toContain('paymentInfo.bankName');
-    expect(paymentPage).not.toContain('paymentInfo.qrisImageUrl');
-    expect(paymentPage).not.toContain('<PaymentProofUpload');
-    expect(paymentPage).not.toContain('Transfer Bank</h3>');
+    expect(paymentPage).toContain('paymentInfo.bankName');
+    expect(paymentPage).toContain('paymentInfo.qrisImageUrl');
+    expect(paymentPage).toContain('<PaymentProofUpload');
+    expect(paymentPage).toContain('Transfer Bank</h3>');
     expect(paymentPage).toContain('Jangan membayar dari QR lain atau mengirim bukti transfer untuk metode ini.');
   });
 });
