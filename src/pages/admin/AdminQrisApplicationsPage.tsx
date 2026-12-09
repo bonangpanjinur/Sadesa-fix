@@ -39,6 +39,12 @@ const displayStatusFor = (status: AppStatus): DisplayStatus => {
 };
 const docLabels: Record<string,string> = { OWNER_ID:'Foto KTP Pemilik', OWNER_SELFIE:'Foto Selfie Pemilik', BUSINESS_LOCATION:'Foto Lokasi Usaha', PRODUCT:'Foto Produk' };
 const requiredDocumentCodes = Object.keys(docLabels);
+const businessCriteriaLabels: Record<string, string> = {
+  UMI: 'UMI — Usaha Mikro (UMKM)',
+  UME: 'UME — Usaha Menengah (UMKM)',
+  UBE: 'UBE — Usaha Besar (bukan UMKM)',
+};
+const businessCriteriaLabel = (code: string) => businessCriteriaLabels[code] || code;
 const maskAccountNumber = (value: string) => value.length <= 4 ? '******' + value : '******' + value.slice(-4);
 
 export default function AdminQrisApplicationsPage() {
@@ -276,6 +282,13 @@ export default function AdminQrisApplicationsPage() {
     if (!user || !gdcMerchantId.trim() || !gdcAccountNumber.trim()) return toast.error('Merchant ID dan Account Number GDC wajib diisi.');
     setSaving(true);
     try {
+      if (application.gdc_mpm_enabled) {
+        const { error: disableError } = await db.rpc('admin_set_qris_mpm_enabled', {
+          p_application_id: application.id,
+          p_enabled: false,
+        });
+        if (disableError) throw disableError;
+      }
       const { error } = await db.rpc('admin_configure_qris_mpm', {
         p_application_id: application.id,
         p_gdc_merchant_id: gdcMerchantId.trim(),
@@ -366,6 +379,18 @@ export default function AdminQrisApplicationsPage() {
   const shown = applications.filter((item) => filter === 'ALL' || item.status === filter);
   const missingDocuments = selected ? requiredDocumentCodes.filter((code) => !selected.documents?.[code]?.trim()) : [];
   const isLegacyImport = selected?.business_age_code === 'LEGACY_IMPORT_REQUIRES_REVIEW';
+  const applicationSummary = selected ? [
+    `ID pengajuan: ${selected.application_number}`,
+    `Nama merchant: ${selected.merchant?.name || '—'}`,
+    `ID akun default: ${selected.default_account_id || '—'}`,
+    `Nama QRIS: ${selected.qris_merchant_name || '—'}`,
+    `Bank default: ${selected.default_bank_name || '—'}`,
+    `Nomor akun merchant: ${selected.default_account_number || '—'}`,
+    `NMID gateway: ${selected.nmid || '—'}`,
+    `GDC Merchant ID: ${selected.gdc_merchant_id || '—'}`,
+    `GDC Account Number: ${selected.gdc_account_number || '—'}`,
+    `Status: ${labels[selected.status]}`,
+  ].join('\n') : '';
   return <AdminLayout title="QRIS Merchant" subtitle="Kelola pengajuan, penerbitan, aktivasi, dan kesiapan QRIS MPM dalam satu alur.">
     <Card className="mb-4 border-amber-300"><CardHeader><CardTitle>Uji QR Dinamis GDC Sandbox</CardTitle><CardDescription>Profil uji MomToast memakai MID dan nomor akun yang di-hardcode dari data uji; nominal tetap Rp1.000. Tidak menyimpan atau mengubah profil merchant, tidak membuat order, dan hanya tersedia jika Edge Function dikonfigurasi ke sandbox serta user memiliki role admin.</CardDescription></CardHeader><CardContent className="space-y-3"><Button type="button" variant="outline" disabled={previewing} onClick={() => void previewHardcodedMomToast()}><QrCode className="mr-2 h-4 w-4" />{previewing ? 'Membuat QR sandbox…' : 'Buat QR Uji MomToast · Rp1.000'}</Button>{qrisPreview && <div className="flex flex-col items-center gap-3 rounded-md border bg-white p-4"><p className="text-center text-sm font-semibold">{qrisPreview.label}</p><p className="rounded bg-amber-100 px-3 py-1 text-xs font-bold text-amber-950">QR UJI SANDBOX — JANGAN DIBAYAR</p><QRCodeSVG value={qrisPreview.payment.qr_content} size={240} aria-label={`QRIS dinamis sandbox ${qrisPreview.label}`} /><p className="text-center text-xs text-muted-foreground">Rp1.000 IDR · Referensi sandbox: {qrisPreview.payment.reference_no}</p></div>}</CardContent></Card>
     <div className="grid gap-4 xl:grid-cols-[minmax(300px,0.9fr)_minmax(0,1.5fr)]">
@@ -380,7 +405,7 @@ export default function AdminQrisApplicationsPage() {
         <div className="grid gap-3 rounded-lg bg-muted/50 p-4 text-sm sm:grid-cols-2"><p><strong>Nama merchant:</strong> {selected.merchant?.name || '—'}</p><p><strong>ID akun default:</strong> {selected.default_account_id || '—'}</p><p><strong>Kriteria bisnis:</strong> {selected.business_criteria_code}</p><p><strong>Lama usaha:</strong> {selected.business_age_code}</p><p><strong>Nama QRIS (25):</strong> {selected.qris_merchant_name_short}</p><p><strong>Nama QRIS (50):</strong> {selected.qris_merchant_name}</p><p><strong>Bank default:</strong> {selected.default_bank_name || '—'}</p><p><strong>Nomor akun merchant:</strong> {selected.default_account_number || '—'}</p><p><strong>NMID gateway:</strong> {selected.nmid || '—'}</p><p><strong>Atas nama:</strong> {selected.default_account_name || '—'}</p><p><strong>Kesiapan QRIS MPM:</strong> {selected.status === 'ACTIVE' && selected.gdc_mpm_enabled && selected.gdc_merchant_id?.trim() && selected.gdc_account_number?.trim() ? <span className="font-semibold text-emerald-700">Aktif untuk checkout</span> : selected.status === 'ACTIVE' && selected.gdc_merchant_id?.trim() && selected.gdc_account_number?.trim() ? <span className="font-semibold text-amber-700">Mapping lengkap — perlu aktivasi admin</span> : <span className="font-semibold text-amber-700">Belum siap — lengkapi identitas GDC</span>}</p></div>
         <div><h3 className="mb-3 font-semibold">Dokumen Merchant</h3><div className="grid gap-3 sm:grid-cols-2">{Object.entries(docLabels).map(([type,label]) => <div key={type} className="rounded-lg border p-3"><p className="mb-2 text-sm font-medium">{label}</p>{documentUrls[type] ? <div className="flex flex-wrap items-center gap-3"><a href={documentUrls[type]} target="_blank" rel="noreferrer" className="text-sm text-primary underline">Lihat dokumen</a><Button type="button" variant="outline" size="sm" onClick={() => void downloadDocument(selected.documents[type], label)}><Download className="mr-2 h-4 w-4" />Unduh</Button></div> : <p className="text-xs text-destructive">Dokumen tidak ditemukan</p>}</div>)}</div></div>
         {selected.decision_note && <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm"><strong>Catatan sebelumnya:</strong> {selected.decision_note}</div>}
-        {selected.status === 'SUBMITTED' && missingDocuments.length > 0 && <p className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">Setujui dinonaktifkan. Lengkapi dokumen wajib: {missingDocuments.map((code) => docLabels[code]).join(', ')}.</p>}
+        {selected.status === 'SUBMITTED' && missingDocuments.length > 0 && <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">Setujui dinonaktifkan. Lengkapi dokumen wajib: {missingDocuments.map((code) => docLabels[code]).join(', ')}.</p>}
         {['SUBMITTED','IN_REVIEW'].includes(selected.status) && <div className="space-y-3 rounded-lg border p-4"><h3 className="font-semibold">Keputusan Verifikasi</h3><Textarea value={correctionNote} onChange={(event) => setCorrectionNote(event.target.value)} placeholder="Catatan untuk merchant, wajib untuk permintaan perbaikan atau penolakan" /><div className="flex flex-wrap gap-2"><Button variant="outline" disabled={saving} onClick={() => void setStatus(selected, 'IN_REVIEW', 'REVIEW_STARTED')}><Clock3 className="mr-2 h-4 w-4" />Mulai Verifikasi</Button><Button variant="outline" disabled={saving || correctionNote.trim().length < 8} onClick={() => void setStatus(selected, 'NEEDS_CORRECTION', 'CORRECTION_REQUESTED', correctionNote)}><FileText className="mr-2 h-4 w-4" />Minta Perbaikan</Button><Button variant="destructive" disabled={saving || correctionNote.trim().length < 8} onClick={() => void setStatus(selected, 'REJECTED', 'APPLICATION_REJECTED', correctionNote)}><XCircle className="mr-2 h-4 w-4" />Tolak</Button><Button disabled={saving || missingDocuments.length > 0} title={missingDocuments.length > 0 ? `Lengkapi dokumen: ${missingDocuments.map((code) => docLabels[code]).join(', ')}` : undefined} onClick={() => void setStatus(selected, 'APPROVED_PENDING_ISSUANCE', 'APPLICATION_APPROVED', 'Data dan dokumen telah diverifikasi.')}><CheckCircle2 className="mr-2 h-4 w-4" />Setujui</Button></div></div>}
         {selected.status === 'APPROVED_PENDING_ISSUANCE' && <div className="space-y-3 rounded-lg border border-primary/20 p-4"><h3 className="font-semibold">Data hasil payment gateway dan penerbitan QRIS</h3><p className="text-sm text-muted-foreground">Setelah admin mengajukan data merchant ke payment gateway, catat NMID dan kredensial yang dikembalikan di sini. Data tersebut dipakai server untuk QR MPM dinamis.</p><div className="space-y-2"><Label htmlFor="qris-reference">Nomor referensi QRIS</Label><Input id="qris-reference" value={qrisReference} onChange={(event) => setQrisReference(event.target.value)} placeholder="Masukkan ID/referensi penerbitan" /></div><div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="qris-nmid">NMID (dari payment gateway)</Label><Input id="qris-nmid" value={nmid} onChange={(event) => setNmid(event.target.value)} maxLength={160} autoComplete="off" /></div><div className="space-y-2"><Label htmlFor="gdc-merchant-id">GDC Merchant ID</Label><Input id="gdc-merchant-id" value={gdcMerchantId} onChange={(event) => setGdcMerchantId(event.target.value)} autoComplete="off" /></div><div className="space-y-2"><Label htmlFor="gdc-account-number">Nomor akun/e-wallet (GDC Account Number)</Label><Input id="gdc-account-number" value={gdcAccountNumber} onChange={(event) => setGdcAccountNumber(event.target.value)} autoComplete="off" /></div></div><div className="space-y-2"><Label>Gambar QRIS referensi</Label><ImageUpload bucket="merchant-images" path={`qris/${selected.merchant_id}`} value={qrisImageUrl} onChange={setQrisImageUrl} placeholder="Unggah QRIS referensi" /></div><Button disabled={saving} onClick={() => void issue(selected)}>Simpan Data Gateway — Menunggu Aktivasi</Button></div>}
         {selected.status === 'ISSUED_PENDING_ACTIVATION' && <div className="rounded-lg border p-4"><p className="mb-3 text-sm">Referensi: <strong>{selected.qris_reference || '—'}</strong>. Pastikan QRIS tertaut ke merchant yang benar sebelum aktivasi.</p><p className="mb-3 text-sm">NMID: <strong>{selected.nmid || '—'}</strong> · GDC Merchant ID: <strong>{selected.gdc_merchant_id || '—'}</strong> · Nomor akun/e-wallet: <strong>{selected.gdc_account_number || '—'}</strong></p><Button disabled={saving} onClick={() => void activate(selected)}><ShieldCheck className="mr-2 h-4 w-4" />Aktifkan QRIS</Button></div>}

@@ -580,11 +580,11 @@ export default function MerchantSettingsPage() {
                   <Input id="payout-account-name" value={formData.bank_account_name} onChange={(event) => setFormData((prev) => ({ ...prev, bank_account_name: event.target.value }))} maxLength={150} placeholder="Sesuai buku rekening" />
                 </div>
               </div>
-              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening belum disimpan. Klik tombol “Simpan rekening & pengaturan” sebelum mengajukan QRIS.</p>}
+              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening payout belum disimpan. Pengajuan QRIS Dinamis tetap dapat dikirim; simpan rekening secara terpisah jika ingin memperbarui data payout.</p>}
               <p role="status" className={`text-xs ${payoutDetailsVerified ? 'text-emerald-700' : 'text-muted-foreground'}`}>
                 {payoutDetailsVerified
                   ? `Rekening terverifikasi oleh GDC pada ${new Date(merchant.bank_account_verified_at!).toLocaleString('id-ID')}.`
-                  : 'Rekening belum terverifikasi. Pengajuan QRIS hanya dapat dikirim setelah pemeriksaan GDC berhasil.'}
+                  : 'Verifikasi GDC berlaku untuk rekening payout saja dan tidak diperlukan untuk mengajukan QRIS Dinamis.'}
               </p>
               <div className="flex justify-end">
                 <div className="flex flex-wrap justify-end gap-2">
@@ -614,11 +614,6 @@ export default function MerchantSettingsPage() {
               <MerchantQrisApplicationCard
                 merchantId={merchant.id}
                 merchantName={merchant.name}
-                bankName={formData.bank_name}
-                accountNumber={formData.bank_account_number}
-                accountName={formData.bank_account_name}
-                payoutDetailsSaved={payoutDetailsSaved}
-                payoutDetailsVerified={payoutDetailsVerified}
               />
             </div>
           </CardContent>

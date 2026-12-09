@@ -111,6 +111,8 @@ describe('Admin QRIS GDC mapping controls', () => {
     expect(await screen.findByText('Menunggu Verifikasi')).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Perlu Perbaikan' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Ditolak' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Disetujui — Menunggu Penerbitan' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Menunggu Aktivasi' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'QRIS Aktif' })).toBeInTheDocument();
     expect(screen.getAllByRole('option')).toHaveLength(8);
   });
@@ -226,6 +228,10 @@ describe('Admin QRIS GDC mapping controls', () => {
       p_gdc_account_number: '000222',
       p_nmid: null,
     }));
+    expect(mocks.rpc).toHaveBeenCalledWith('admin_set_qris_mpm_enabled', {
+      p_application_id: 'application-1',
+      p_enabled: false,
+    });
   });
 
   it('keeps dynamic MPM activation separate while QRIS awaits admin activation', async () => {

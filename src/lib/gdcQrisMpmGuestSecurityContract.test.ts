@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 const edge = read('supabase/functions/gdc-qris-mpm/index.ts');
 const config = read('supabase/config.toml');
 const paymentPage = read('src/pages/PaymentConfirmationPage.tsx');
+const api = read('src/lib/gdcQrisMpmApi.ts');
 
 describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
   it('only accepts guest access through a hash- and expiry-scoped order lookup', () => {
@@ -37,5 +38,12 @@ describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
     expect(paymentPage).toContain("? createOrGetGdcQrisMpm(orderId, user ? undefined : guestToken || undefined)");
     expect(paymentPage).toContain('queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined)');
     expect(paymentPage).toContain("searchParams.get('provider') === 'gdc-mpm'");
+  });
+
+  it('delegates explicit QR creation to the MPM API and recovers an in-flight create race through status', () => {
+    expect(paymentPage).toContain('async function createOrResumeGdcQr(orderId: string, guestToken?: string)');
+    expect(paymentPage).toContain('return await createOrGetGdcQrisMpm(orderId, guestToken);');
+    expect(paymentPage).toContain("if (message.includes('sedang dibuat')) return statusOrRecoverGdcQr(orderId, guestToken);");
+    expect(api).toContain("return requestPayment('create', orderId, guestAccessToken);");
   });
 });

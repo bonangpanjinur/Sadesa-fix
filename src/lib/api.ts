@@ -510,11 +510,12 @@ export async function fetchTourism(): Promise<Tourism[]> {
         social_media
       )
     `)
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .order('created_at', { ascending: false });
 
   if (error) {
     console.error('Error fetching tourism:', error);
-    return [];
+    throw error;
   }
 
   const result = (data || []).map(t => {

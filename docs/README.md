@@ -37,6 +37,7 @@ Dokumentasi dikelompokkan berdasarkan topik. Nama dan tanggal pada dokumen histo
 - [Audit kesiapan API payment gateway Xendit — 15 Oktober 2026](audits/audit-kesiapan-payment-gateway-xendit-2026-10-15.md)
 - [Implementasi QRIS dinamis GDC Fase 1–3](operations/gdc-qris-dynamic-payment.md)
 - [Dokumentasi teknis QRIS Dinamis GDC Fase 1–5](implementation/dokumentasi-qris-dinamis-gdc.md)
+- [Arsitektur QR MPM GDC per merchant](plans/arsitektur-qr-mpm-gdc-per-merchant.md)
 - [Checklist kesiapan rilis](testing/release-readiness-checklist-2026-09-11.md)
 - [Panduan migrasi dan deployment POS](database/migrations/pos-database-migration-deployment.md)
 - [Runbook GDC QRIS MPM sandbox](operations/gdc-qris-mpm-sandbox-runbook.md)

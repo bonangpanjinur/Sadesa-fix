@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 const source = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris-mpm/index.ts'), 'utf8');
 const supabaseConfig = readFileSync(resolve(process.cwd(), 'supabase/config.toml'), 'utf8');
 const authGuard = source.split("if (!input.order_id")[0] ?? '';
+const adminPreview = source.split('async function processAdminPreview')[1]?.split('async function processRequest')[0] ?? '';
 
 describe('GDC QRIS MPM handler authentication contract', () => {
   it('lets the handler validate the bearer token instead of rejecting it at the gateway', () => {

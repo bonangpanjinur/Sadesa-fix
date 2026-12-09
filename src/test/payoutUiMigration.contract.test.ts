@@ -38,6 +38,16 @@ describe('payout UI migration contract', () => {
     expect(adminWithdrawal).toContain('INQUIRY_CONFIRMED');
   });
 
+  it('requires an account inquiry for merchant bank payout before creating the withdrawal', () => {
+    expect(merchantWithdrawal).toContain("ownerType === 'MERCHANT' && destinationType === 'BANK'");
+    expect(merchantWithdrawal).toContain("action: 'merchant_payout_destination_inquiry'");
+    expect(merchantWithdrawal).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
+    expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
+    expect(merchantWithdrawal).toContain('setDestinationInquiry(null)');
+    expect(merchantWithdrawal).toContain('Periksa rekening dengan GDC');
+    expect(merchantWithdrawal).toContain('Pemeriksaan ini tidak mengirim transfer.');
+  });
+
   it('routes processing through GDC submit/reconcile and never manually marks PAID', () => {
     expect(adminWithdrawal).toContain("invokeGdcPayout('submit'");
     expect(adminWithdrawal).toContain("invokeGdcPayout('reconcile'");

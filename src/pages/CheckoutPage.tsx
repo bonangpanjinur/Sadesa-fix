@@ -890,6 +890,16 @@ export default function CheckoutPage() {
           });
           checkoutKeyRef.current = null;
           setSuccess(true);
+          // The order already exists: open its payment details so the buyer can
+          // see the order and retry QRIS there instead of staying at checkout.
+          navigate(user
+            ? `/payment/${authoritativeOrderId}?provider=gdc-mpm`
+            : guestOrderUrl(
+              authoritativeOrderId,
+              typedCheckoutResult?.guest_access_token || guestToken || '',
+              'payment',
+              'gdc-mpm',
+            ));
           return;
         }
       }

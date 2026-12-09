@@ -55,6 +55,24 @@ interface CheckoutOrder {
   confirmation_deadline: string | null;
   payment_channel: string | null;
 }
+interface ServicePaymentRow {
+  id: string;
+  request_id: string;
+  requester_id: string;
+  partner_reference_no: string;
+  external_id: string;
+  reference_no: string | null;
+  amount: number;
+  platform_fee: number;
+  transfer_fee: number;
+  provider_payout: number;
+  currency: string;
+  qr_content: string | null;
+  status: 'CREATING' | 'PENDING' | 'PAID' | 'PAID_REVIEW' | 'FAILED' | 'EXPIRED';
+  error_code: string | null;
+  provider_response_code: string | null;
+  paid_at: string | null;
+}
 function safeFailureMessage(error: unknown, fallback: string): string {
   if (error instanceof GdcSnapApiError) {
     const identifier = error.responseCode || `HTTP ${error.httpStatus}`;
@@ -123,6 +141,261 @@ function responsePayment(row: PaymentRow) {
     reference_no: row.reference_no,
     paid_at: row.paid_at,
   };
+}
+function responseServicePayment(row: ServicePaymentRow) {
+  return {
+    request_id: row.request_id,
+    status: row.status === 'CREATING' ? 'PENDING' : row.status,
+    amount: Number(row.amount),
+    platform_fee: Number(row.platform_fee),
+    provider_payout: Number(row.provider_payout),
+    currency: 'IDR',
+    qr_content: row.qr_content,
+    reference_no: row.reference_no,
+    paid_at: row.paid_at,
+  };
+}
+const serviceQueryThrottle = new Map<string, number>();
+async function processServicePayment(
+  action: 'service_create' | 'service_status',
+  requestId: string,
+  userId: string,
+  admin: SupabaseClient,
+): Promise<{ body: unknown; status: number }> {
+  const { data: request, error: requestError } = await admin.from('service_requests')
+    .select('id,requester_id,agreed_price,platform_fee,transfer_fee,provider_payout,status,requester_approved,payment_due_at,offer_expires_at')
+    .eq('id', requestId).eq('requester_id', userId).maybeSingle();
+  if (requestError || !request) return { body: { error: 'Request jasa tidak ditemukan.' }, status: 404 };
+  const { data: existing, error: paymentError } = await admin.from('service_qris_mpm_payments')
+    .select('*').eq('request_id', requestId).maybeSingle();
+  if (paymentError) return { body: { error: 'Data pembayaran jasa tidak dapat dimuat.' }, status: 503 };
+  let payment = existing as ServicePaymentRow | null;
+  if (action === 'service_status' && !payment) return { body: { error: 'QRIS pembayaran jasa belum dibuat.' }, status: 404 };
+  if (payment && ['PAID', 'PAID_REVIEW', 'EXPIRED'].includes(payment.status)) {
+    return { body: responseServicePayment(payment), status: 200 };
+  }
+  if (payment?.status === 'FAILED' && !(action === 'service_create' && ['QR_CREATE_FAILED', 'SERVICE_GDC_MAPPING_MISSING'].includes(payment.error_code || ''))) {
+    return { body: responseServicePayment(payment), status: 200 };
+  }
+  if (action === 'service_create' && request.status !== 'WAITING_PAYMENT') return { body: { error: 'Request belum siap untuk pembayaran.' }, status: 409 };
+  const agreedAmount = Number(request.agreed_price);
+  if (action === 'service_create' && (!request.requester_approved || !Number.isSafeInteger(agreedAmount) || agreedAmount <= 0)) {
+    return { body: { error: 'Quote jasa belum disetujui atau nominalnya tidak valid.' }, status: 409 };
+  }
+  const deadline = request.payment_due_at ? new Date(request.payment_due_at).getTime() : null;
+  const quoteExpiry = request.offer_expires_at ? new Date(request.offer_expires_at).getTime() : null;
+  const now = Date.now();
+  if (action === 'service_create' && ((deadline !== null && deadline <= now) || (quoteExpiry !== null && quoteExpiry <= now))) {
+    return { body: { error: 'Batas quote atau pembayaran telah lewat. Minta penyedia mengirim quote baru.' }, status: 409 };
+  }
+  const amount = Number(payment?.amount ?? request.agreed_price);
+  if (!Number.isSafeInteger(amount) || amount <= 0) return { body: { error: 'Pembayaran QRIS memerlukan nominal rupiah bulat. Minta penyedia menyesuaikan quote.' }, status: 409 };
+  if (action === 'service_create') {
+    const platformFee = Number(request.platform_fee || 0);
+    const transferFee = Number(request.transfer_fee || 0);
+    const providerPayout = Number(request.provider_payout || 0);
+    if (!Number.isFinite(platformFee) || platformFee < 0 || !Number.isFinite(transferFee) || transferFee < 0
+      || !Number.isFinite(providerPayout) || providerPayout < 0
+      || Math.round((platformFee + transferFee + providerPayout) * 100) !== agreedAmount * 100
+      || (payment && (Number(payment.amount) !== agreedAmount || Number(payment.platform_fee) !== platformFee
+        || Number(payment.transfer_fee) !== transferFee || Number(payment.provider_payout) !== providerPayout))) {
+      return { body: { error: 'Quote jasa atau snapshot biaya tidak lagi valid untuk pembayaran QRIS.' }, status: 409 };
+    }
+  }
+  if (!payment || (payment.status === 'FAILED' && action === 'service_create')) {
+    if (action !== 'service_create') return { body: { error: 'QRIS pembayaran jasa belum dibuat.' }, status: 404 };
+    if (!payment) {
+      const { data: inserted, error: insertError } = await admin.from('service_qris_mpm_payments').insert({
+        request_id: requestId,
+        requester_id: userId,
+        partner_reference_no: crypto.randomUUID(),
+        external_id: crypto.randomUUID(),
+        amount,
+        platform_fee: Number(request.platform_fee || 0),
+        transfer_fee: Number(request.transfer_fee || 0),
+        provider_payout: Number(request.provider_payout || 0),
+        currency: 'IDR',
+        status: 'CREATING',
+      }).select('*').single();
+      if (insertError) {
+        const { data: raced } = await admin.from('service_qris_mpm_payments').select('*').eq('request_id', requestId).maybeSingle();
+        if (raced) return { body: responseServicePayment(raced as ServicePaymentRow), status: 200 };
+        return { body: { error: 'QRIS jasa belum dapat disiapkan.' }, status: 503 };
+      }
+      payment = inserted as ServicePaymentRow;
+    } else {
+      const { data: retried, error: retryError } = await admin.from('service_qris_mpm_payments')
+        .update({ status: 'CREATING', error_code: null, updated_at: new Date().toISOString() })
+        .eq('request_id', requestId).eq('status', 'FAILED').in('error_code', ['QR_CREATE_FAILED', 'SERVICE_GDC_MAPPING_MISSING']).select('*').maybeSingle();
+      if (retryError || !retried) return { body: { error: 'QRIS sedang diproses atau tidak dapat diulang.' }, status: 409 };
+      payment = retried as ServicePaymentRow;
+    }
+  } else if (payment.status === 'CREATING' || (payment.status === 'PENDING' && action === 'service_create')) {
+    return { body: responseServicePayment(payment), status: 200 };
+  }
+  if (action === 'service_create') {
+    const { data: settings, error: settingsError } = await admin.from('app_settings').select('value').eq('key', 'admin_payment_info').maybeSingle();
+    const info = (settings?.value || {}) as Record<string, unknown>;
+    const merchantId = typeof info.gdc_merchant_id === 'string' ? info.gdc_merchant_id.trim() : '';
+    const accountNumber = typeof info.gdc_account_number === 'string' ? info.gdc_account_number.trim() : '';
+    if (settingsError || !merchantId || !accountNumber) {
+      await admin.from('service_qris_mpm_payments').update({ status: 'FAILED', error_code: 'SERVICE_GDC_MAPPING_MISSING', updated_at: new Date().toISOString() }).eq('request_id', requestId).eq('status', 'CREATING');
+      return { body: { error: 'QRIS dinamis jasa belum dikonfigurasi admin. Gunakan transfer manual atau hubungi admin.' }, status: 409 };
+    }
+    try {
+      const generated = await gdcPost(getGdcCredentials(), API_PATHS.generate, {
+        partnerReferenceNo: payment!.partner_reference_no,
+        amount: { value: moneyValue(amount), currency: 'IDR' },
+        merchantId,
+        additionalInfo: { accountNumber },
+      }, payment!.external_id, 12_000);
+      if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment!.partner_reference_no
+        || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) throw new Error('Provider tidak mengembalikan QR jasa yang valid.');
+      const { data: saved, error: saveError } = await admin.from('service_qris_mpm_payments').update({
+        reference_no: generated.referenceNo, qr_content: generated.qrContent, status: 'PENDING',
+        provider_response_code: generated.responseCode, updated_at: new Date().toISOString(),
+      }).eq('request_id', requestId).eq('status', 'CREATING').select('*').maybeSingle();
+      if (saveError || !saved) throw new Error('QR jasa belum dapat disimpan.');
+      return { body: responseServicePayment(saved as ServicePaymentRow), status: 200 };
+    } catch (error) {
+      await admin.from('service_qris_mpm_payments').update({ status: 'FAILED', error_code: 'QR_CREATE_FAILED', updated_at: new Date().toISOString() }).eq('request_id', requestId).eq('status', 'CREATING');
+      logFailure('GDC service QR MPM create failed', error);
+      return { body: failurePayload(error, 'QR jasa gagal dibuat.'), status: 502 };
+    }
+  }
+  if (!payment?.reference_no || !payment.qr_content) return { body: { error: 'QR jasa belum tersedia.' }, status: 409 };
+  const throttleKey = `${userId}:service:${requestId}`;
+  const lastQuery = serviceQueryThrottle.get(throttleKey) || 0;
+  if (Date.now() - lastQuery < 4000) return { body: responseServicePayment(payment), status: 200 };
+  serviceQueryThrottle.set(throttleKey, Date.now());
+  try {
+    const queried = await gdcPost(getGdcCredentials(), API_PATHS.query, {
+      originalReferenceNo: payment.reference_no, originalPartnerReferenceNo: payment.partner_reference_no,
+      originalExternalId: payment.external_id, serviceCode: '47', additionalInfo: {},
+    }, payment.external_id, 12_000);
+    if (queried.responseCode !== '2005100' || queried.originalReferenceNo !== payment.reference_no
+      || queried.originalPartnerReferenceNo !== payment.partner_reference_no
+      || queried.originalExternalId !== payment.external_id || queried.serviceCode !== '47') {
+      throw new Error('Respons status QRIS jasa tidak cocok dengan request.');
+    }
+    if (queried.latestTransactionStatus === '00') {
+      const paidAmountCents = parseAmount(queried.amount?.value);
+      const paidAmount = paidAmountCents === null ? null : paidAmountCents / 100;
+      const { error: settleError } = await admin.rpc('settle_service_qris_mpm_payment', {
+        p_request_id: requestId, p_partner_reference_no: payment.partner_reference_no,
+        p_reference_no: payment.reference_no, p_external_id: payment.external_id,
+        p_currency: queried.amount?.currency || null, p_paid_amount: paidAmount, p_paid_at: queried.paidTime || null,
+      });
+      if (settleError) {
+        console.error('Service GDC settlement failed', { code: settleError.code || null, requestId });
+        return { body: { error: 'Pembayaran terdeteksi tetapi belum dapat direkonsiliasi. Jangan membayar ulang; hubungi admin.' }, status: 503 };
+      }
+      const { data: refreshed } = await admin.from('service_qris_mpm_payments').select('*').eq('request_id', requestId).maybeSingle();
+      return { body: responseServicePayment((refreshed || payment) as ServicePaymentRow), status: 200 };
+    }
+    if (queried.latestTransactionStatus === '06') {
+      const { data: failed } = await admin.from('service_qris_mpm_payments').update({ status: 'FAILED', provider_response_code: '06', updated_at: new Date().toISOString() }).eq('request_id', requestId).eq('status', 'PENDING').select('*').maybeSingle();
+      return { body: responseServicePayment((failed || payment) as ServicePaymentRow), status: 200 };
+    }
+    const paymentDeadlinePassed = Boolean(deadline !== null && deadline <= Date.now());
+    const quoteExpired = Boolean(quoteExpiry !== null && quoteExpiry <= Date.now());
+    if (paymentDeadlinePassed || quoteExpired) {
+      const { data: expired } = await admin.from('service_qris_mpm_payments').update({ status: 'EXPIRED', error_code: 'PAYMENT_DEADLINE_EXPIRED', updated_at: new Date().toISOString() }).eq('request_id', requestId).eq('status', 'PENDING').select('*').maybeSingle();
+      return { body: responseServicePayment((expired || payment) as ServicePaymentRow), status: 200 };
+    }
+    return { body: responseServicePayment(payment), status: 200 };
+  } catch (error) {
+    logFailure('GDC service QR MPM status query failed', error);
+    return { body: failurePayload(error, 'Status QRIS jasa belum dapat diperiksa.'), status: 502 };
+  }
+}
+
+async function processCourierTopup(
+  action: 'courier_topup_create' | 'courier_topup_status',
+  amountRupiah: number | undefined,
+  topupId: string | undefined,
+  userId: string,
+  userClient: SupabaseClient,
+  admin: SupabaseClient,
+): Promise<{ body: unknown; status: number }> {
+  let id = topupId;
+  if (action === 'courier_topup_create' && !id) {
+    if (!Number.isSafeInteger(amountRupiah) || !amountRupiah || amountRupiah < 1000) {
+      return { body: { error: 'Nominal top-up minimal Rp1.000 dan harus berupa rupiah bulat.' }, status: 400 };
+    }
+    const { data, error } = await userClient.rpc('create_courier_qris_topup', { p_amount_rupiah: amountRupiah });
+    if (error || !data?.topup_id) return { body: { error: error?.message || 'Top-up QRIS belum dapat dibuat.' }, status: 409 };
+    id = String(data.topup_id);
+  }
+  if (!id || !/^[0-9a-f-]{36}$/i.test(id)) return { body: { error: 'Top-up tidak valid.' }, status: 400 };
+  const { data: topup, error: topupError } = await admin.from('courier_qris_topups')
+    .select('id, courier_id, partner_reference_no, amount_rupiah, qr_content, provider_reference, status, paid_at, error_code')
+    .eq('id', id).maybeSingle();
+  if (topupError || !topup) return { body: { error: 'Top-up tidak ditemukan.' }, status: 404 };
+  const { data: courier } = await admin.from('couriers').select('id, user_id, registration_status, status').eq('id', topup.courier_id).maybeSingle();
+  if (!courier || courier.user_id !== userId || courier.registration_status !== 'APPROVED' || courier.status !== 'ACTIVE') {
+    return { body: { error: 'Akses top-up ditolak.' }, status: 403 };
+  }
+  if (['PAID', 'PAID_REVIEW', 'EXPIRED', 'FAILED'].includes(topup.status)) {
+    return { body: { topup_id: topup.id, status: topup.status, amount: Number(topup.amount_rupiah), qr_content: topup.qr_content, reference_no: topup.provider_reference, paid_at: topup.paid_at }, status: 200 };
+  }
+  const { data: account } = await admin.from('courier_qris_accounts')
+    .select('provider, provider_merchant_reference, provider_account_number, status, is_enabled')
+    .eq('courier_id', topup.courier_id).maybeSingle();
+  if (!account || account.provider !== 'GDC_QRIS_MPM' || account.status !== 'ACTIVE' || !account.is_enabled
+    || !account.provider_merchant_reference || !account.provider_account_number) {
+    return { body: { error: 'Mapping merchant ID dan account number QRIS courier belum lengkap.' }, status: 409 };
+  }
+  const amount = Number(topup.amount_rupiah);
+  if (!Number.isSafeInteger(amount) || amount < 1000) return { body: { error: 'Nominal top-up tidak valid.' }, status: 409 };
+  if (action === 'courier_topup_create' && (!topup.qr_content || topup.status === 'CREATING')) {
+    try {
+      const generated = await gdcPost(getGdcCredentials(), API_PATHS.generate, {
+        partnerReferenceNo: topup.partner_reference_no,
+        amount: { value: moneyValue(amount), currency: 'IDR' },
+        ['merchant' + 'Id']: String(account.provider_merchant_reference),
+        additionalInfo: { ['account' + 'Number']: String(account.provider_account_number) },
+      }, String(topup.id), 12_000);
+      if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== topup.partner_reference_no
+        || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) throw new Error('Provider tidak mengembalikan QR top-up yang valid.');
+      const { data: saved, error: saveError } = await admin.from('courier_qris_topups').update({
+        provider_reference: generated.referenceNo, qr_content: generated.qrContent, status: 'PENDING', updated_at: new Date().toISOString(), error_code: null,
+      }).eq('id', topup.id).eq('status', 'CREATING').select('id, amount_rupiah, qr_content, provider_reference, status, paid_at').maybeSingle();
+      if (saveError || !saved) throw new Error('QR top-up belum dapat disimpan.');
+      return { body: { topup_id: saved.id, status: saved.status, amount: Number(saved.amount_rupiah), qr_content: saved.qr_content, reference_no: saved.provider_reference, paid_at: saved.paid_at }, status: 200 };
+    } catch (error) {
+      await admin.from('courier_qris_topups').update({ status: 'FAILED', error_code: 'QR_CREATE_FAILED', updated_at: new Date().toISOString() }).eq('id', topup.id).eq('status', 'CREATING');
+      logFailure('GDC courier top-up QR create failed', error);
+      return { body: failurePayload(error, 'QR top-up gagal dibuat.'), status: 502 };
+    }
+  }
+  if (!topup.provider_reference || !topup.qr_content) return { body: { error: 'QR top-up belum tersedia.' }, status: 409 };
+  const queried = await gdcPost(getGdcCredentials(), API_PATHS.query, {
+    originalReferenceNo: topup.provider_reference, originalPartnerReferenceNo: topup.partner_reference_no,
+    originalExternalId: topup.id, serviceCode: '47', additionalInfo: {},
+  }, String(topup.id), 12_000);
+  if (queried.responseCode !== '2005100' || queried.originalReferenceNo !== topup.provider_reference
+    || queried.originalPartnerReferenceNo !== topup.partner_reference_no || queried.originalExternalId !== topup.id || queried.serviceCode !== '47') {
+    return { body: { error: 'Respons status QRIS courier tidak cocok.' }, status: 502 };
+  }
+  if (queried.latestTransactionStatus === '00') {
+    const paidAmountCents = parseAmount(queried.amount?.value);
+    const paidAmount = paidAmountCents === null ? null : paidAmountCents / 100;
+    if (queried.amount?.currency !== 'IDR' || paidAmount !== amount) return { body: { error: 'Nominal settlement QRIS tidak cocok.' }, status: 409 };
+    const { data: settled, error: settleError } = await admin.rpc('settle_courier_qris_topup', {
+      p_topup_id: topup.id, p_partner_reference_no: topup.partner_reference_no, p_provider_reference: topup.provider_reference,
+      p_paid_amount_rupiah: paidAmount, p_paid_at: queried.paidTime || null,
+    });
+    if (settleError) return { body: { error: 'Top-up terdeteksi tetapi belum dapat direkonsiliasi.' }, status: 503 };
+    const { data: refreshed } = await admin.from('courier_qris_topups').select('id, amount_rupiah, qr_content, provider_reference, status, paid_at').eq('id', topup.id).maybeSingle();
+    return { body: { topup_id: topup.id, status: refreshed?.status || 'PAID', amount, qr_content: refreshed?.qr_content || topup.qr_content, reference_no: refreshed?.provider_reference || topup.provider_reference, paid_at: refreshed?.paid_at || queried.paidTime, duplicate: settled?.duplicate || false }, status: 200 };
+  }
+  if (queried.latestTransactionStatus === '06') {
+    const { data: failed } = await admin.from('courier_qris_topups').update({ status: 'FAILED', error_code: 'PROVIDER_FAILED', updated_at: new Date().toISOString() }).eq('id', topup.id).eq('status', 'PENDING').select('id, amount_rupiah, qr_content, provider_reference, status, paid_at').maybeSingle();
+    const terminal = failed || topup;
+    return { body: { topup_id: terminal.id, status: terminal.status, amount: Number(terminal.amount_rupiah), qr_content: terminal.qr_content, reference_no: terminal.provider_reference, paid_at: terminal.paid_at }, status: 200 };
+  }
+  return { body: { topup_id: topup.id, status: topup.status, amount, qr_content: topup.qr_content, reference_no: topup.provider_reference, paid_at: topup.paid_at }, status: 200 };
 }
 function parseAmount(value: string | undefined): number | null {
   if (!value || !/^\d+(?:\.\d{1,6})?$/.test(value)) return null;
@@ -238,6 +511,22 @@ async function processRequest(req: Request): Promise<Response> {
   if (!input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   }
+  if (input.action === 'service_create' || input.action === 'service_status') {
+    if (!userId || !userClient) return json({ error: 'Sesi login diperlukan.' }, 401, req);
+    if (!input.service_request_id || !/^[0-9a-f-]{36}$/i.test(input.service_request_id)) return json({ error: 'Request jasa tidak valid.' }, 400, req);
+    const result = await processServicePayment(input.action, input.service_request_id, userId, admin);
+    return json(result.body, result.status, req);
+  }
+  if (input.action === 'courier_topup_create' || input.action === 'courier_topup_status') {
+    if (!userId || !userClient) return json({ error: 'Sesi login diperlukan.' }, 401, req);
+    const result = await processCourierTopup(input.action, input['amount_rupiah'], input.topup_id, userId, userClient, admin);
+    return json(result.body, result.status, req);
+  }
+  if (input.action === 'admin_preview') {
+    if (!input.application_id || !/^[0-9a-f-]{36}$/i.test(input.application_id)) return json({ error: 'Mapping QRIS sandbox tidak valid.' }, 400, req);
+    return processAdminPreview(admin, userClient, userId, input.application_id, req);
+  }
+  if (!input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   let order: CheckoutOrder | null = null;
   if (userId) {
     const { data: buyerOrder, error: orderError } = await admin.from('orders')
@@ -341,6 +630,8 @@ async function processRequest(req: Request): Promise<Response> {
   // Generate and admin preview include configured identifier headers; Query opts out.
   if (input.action === 'create') {
     try {
+      const credentials = getGdcCredentials();
+      // Send configured CHANNEL-ID and X-DEVICE-ID headers when supplied.
       if (!application) return json({ error: 'QRIS MPM merchant belum aktif atau data akun GDC belum lengkap. Hubungi merchant.' }, 409, req);
       const requestBody = {
         partnerReferenceNo: payment.partner_reference_no,
@@ -376,6 +667,7 @@ async function processRequest(req: Request): Promise<Response> {
       return json(failurePayload(error, 'QR pembayaran gagal dibuat.'), 502, req);
     }
   }
+  const credentials = getGdcCredentials();
   const existingPayment = payment as PaymentRow;
   // A concurrent create request may still be writing the provider QR. Treat
   // this as a non-terminal pending state so the payment page can keep polling
@@ -392,7 +684,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false, includeChannelId: true });
+    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no

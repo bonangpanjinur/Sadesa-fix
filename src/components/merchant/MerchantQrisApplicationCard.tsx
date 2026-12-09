@@ -26,7 +26,7 @@ const statusLabels: Record<Status,string> = {
   APPROVED_PENDING_ISSUANCE: 'Disetujui — menunggu konfigurasi GDC', ISSUED_PENDING_ACTIVATION: 'Menunggu aktivasi admin', ACTIVE: 'Disetujui — menunggu aktivasi QRIS Dinamis',
 };
 
-export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName, accountNumber, accountName, payoutDetailsSaved, payoutDetailsVerified }: { merchantId: string; merchantName: string; bankName: string | null; accountNumber: string | null; accountName: string | null; payoutDetailsSaved: boolean; payoutDetailsVerified: boolean }) {
+export function MerchantQrisApplicationCard({ merchantId, merchantName }: { merchantId: string; merchantName: string }) {
   const { user } = useAuth();
   const { refreshAccess } = useMerchantQrisApplicationAccess();
   const [application, setApplication] = useState<Application | null>(null);
@@ -125,7 +125,6 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName
         id: applicationId, merchant_id: merchantId, applicant_user_id: user.id,
         business_criteria_code: criteria, business_age_code: businessAge,
         qris_merchant_name_short: merchantQrisName.trim(), qris_merchant_name: merchantQrisName.trim(),
-        default_bank_name: bankName, default_account_number: accountNumber, default_account_name: accountName,
         documents: documentPaths, status: 'SUBMITTED', revision_number: application ? application.revision_number + 1 : 1,
         submitted_at: new Date().toISOString(), updated_at: new Date().toISOString(),
       };
@@ -156,7 +155,7 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName
   return <Card>
     <CardHeader>
       <CardTitle className="flex items-center gap-2 text-base"><QrCode className="h-5 w-5" />Pengajuan QRIS Dinamis GDC</CardTitle>
-      <CardDescription>Ajukan aktivasi QRIS Dinamis GDC untuk toko Anda. Admin memverifikasi data dan dokumen, lalu mengatur mapping merchant GDC. QR pembayaran dibuat otomatis untuk setiap pesanan sesuai total belanja; tidak ada QRIS statis yang perlu Anda kelola di sini.</CardDescription>
+      <CardDescription>Ajukan aktivasi QRIS Dinamis GDC untuk toko Anda. Admin memverifikasi data dan dokumen, lalu mengatur mapping merchant GDC. QR pembayaran dibuat otomatis untuk setiap pesanan sesuai total belanja; rekening payout dikelola terpisah dan bukan prasyarat pengajuan.</CardDescription>
     </CardHeader>
     <CardContent className="space-y-5">
       {loading ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Memuat status pengajuan…</div> : loadError ? (
@@ -173,7 +172,6 @@ export function MerchantQrisApplicationCard({ merchantId, merchantName, bankName
         {dynamicQrisActive && <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4"><p className="font-semibold text-emerald-900">QRIS Dinamis GDC aktif untuk {merchantName}</p><p className="mt-1 text-sm text-emerald-800">Pembeli dapat memilih QRIS Dinamis di checkout. QR pembayaran dibuat berdasarkan total pesanan.</p></div>}
         {canApply && <div className="space-y-4">
           {!application && <div className="rounded-lg bg-muted p-3 text-sm">Lengkapi formulir untuk mengajukan aktivasi QRIS Dinamis GDC bagi <strong>{merchantName}</strong>.</div>}
-          <div className="rounded-lg border bg-muted/40 p-3 text-sm"><p className="font-medium">Rekening payout / settlement</p><p className="mt-1 text-muted-foreground">{bankName && accountNumber && accountName ? `${bankName} · ${accountNumber} · ${accountName}` : 'Lengkapi data rekening pada bagian payout di atas, lalu simpan pengaturan toko.'}</p><p className="mt-2 text-xs text-muted-foreground">{payoutDetailsVerified ? 'Nama, bank, dan nomor rekening telah dikonfirmasi oleh GDC.' : 'Simpan rekening lalu gunakan tombol verifikasi GDC pada bagian payout sebelum mengirim pengajuan.'} Rekening ini bukan pengaturan metode pembayaran pembeli dan tidak mengubah QRIS Dinamis di checkout.</p></div>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2"><Label htmlFor="qris-business-criteria">Kriteria Bisnis</Label><select id="qris-business-criteria" value={criteria} onChange={(event) => setCriteria(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">Pilih kriteria bisnis</option><option value="UMI">UMI — Usaha Mikro (aset maks. Rp50 juta; omzet maks. Rp300 juta)</option><option value="UME">UME — Usaha Menengah (aset Rp500 juta–Rp10 miliar; omzet &gt;Rp2,5–50 miliar)</option><option value="UBE">UBE — Usaha Besar (aset di atas Rp10 miliar)</option></select><p className="text-xs text-muted-foreground">Rentang kriteria yang belum tercakup akan ditinjau manual oleh admin.</p></div>
             <div className="space-y-2"><Label htmlFor="qris-business-age">Lama Usaha</Label><select id="qris-business-age" value={businessAge} onChange={(event) => setBusinessAge(event.target.value)} className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><option value="">Pilih lama usaha</option><option value="LT_6_MONTHS">Kurang dari 6 bulan</option><option value="6_TO_12_MONTHS">6–12 bulan</option><option value="1_TO_3_YEARS">1–3 tahun</option><option value="GT_3_YEARS">Lebih dari 3 tahun</option></select></div>

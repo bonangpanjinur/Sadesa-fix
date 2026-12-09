@@ -86,7 +86,7 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).toContain('.eq("status", "EXPIRED")');
     expect(worker).toContain('LATE_PAYMENT_WINDOW_HOURS = 24');
     expect(worker).toContain('PAID_AFTER_EXPIRY_NEEDS_REVIEW');
-    expect(settlementRuntime).toContain('settleError.code === "22023"');
+    expect(settlementRuntime).toContain('error?.code === "22023"');
     // A late payment must never be settled outside the canonical RPC.
     expect(worker).not.toMatch(/orders["']\)\.update\(\{[^}]*payment_status/);
   });
@@ -136,5 +136,16 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(webhookMigration).toContain("event_digest text NOT NULL UNIQUE");
     expect(webhookMigration).toContain('CREATE POLICY "Admins view GDC QRIS webhook events"');
     expect(webhookMigration).toContain('CREATE POLICY "Service role manages GDC QRIS webhook events"');
+  });
+
+  it('flags a confirmed late webhook payment for manual review before acknowledging it as handled', () => {
+    expect(webhook).toContain('isLatePaymentSettlementRejection(payment');
+    expect(webhook).toContain('error_code: "PAID_AFTER_EXPIRY_NEEDS_REVIEW"');
+    expect(webhook).toContain('.eq("error_code", "PAYMENT_DEADLINE_EXPIRED")');
+    expect(webhook).toContain('setEventStatus(admin, webhookEvent!.id, "FAILED")');
+    expect(webhook).toContain('Late payment flagged for manual review.');
+    expect(webhook).toContain('payment.error_code === "PAID_AFTER_EXPIRY_NEEDS_REVIEW"');
+    expect(webhook).toContain('Late payment is already flagged for manual review.');
+    expect(webhook).toMatch(/if \(markedPayment\?\.id\) \{\s*await setEventStatus\(admin, webhookEvent!\.id, "FAILED"\);/);
   });
 });

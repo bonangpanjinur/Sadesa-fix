@@ -7,7 +7,7 @@ import { reconcileMarketplacePayment } from "../_shared/gdcMarketplaceSettlement
 const QUERY_PATH = "/v1.0/qr/qr-mpm-query";
 type Payment = {
   id: string; order_id: string; partner_reference_no: string; external_id: string; provider_external_id: string;
-  reference_no: string | null; amount: number; status: string;
+  reference_no: string | null; amount: number; status: string; error_code: string | null;
 };
 type ServicePayment = {
   request_id: string; partner_reference_no: string; external_id: string;
@@ -43,7 +43,7 @@ function amount(value: unknown): number | null {
 const LATE_PAYMENT_WINDOW_HOURS = 24;
 const PAID_AFTER_EXPIRY_FLAG = "PAID_AFTER_EXPIRY_NEEDS_REVIEW";
 const RECONCILIATION_MISMATCH_FLAG = "GDC_RECONCILIATION_MISMATCH_NEEDS_REVIEW";
-const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, provider_external_id, reference_no, amount, status";
+const SELECT_COLUMNS = "id, order_id, partner_reference_no, external_id, provider_external_id, reference_no, amount, status, error_code";
 
 type Outcome = "settled" | "failed" | "flagged" | "pending";
 function safeErrorCategory(error: unknown): string {

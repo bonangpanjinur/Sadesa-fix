@@ -36,6 +36,9 @@ describe('GDC QRIS MPM header contract', () => {
     expect(runbook).toContain('menghilangkan `CHANNEL-ID` dan `X-DEVICE-ID`');
     expect(runbook).toContain('4004702 / Invalid Mandatory Field Channel-Id');
     expect(runbook).toContain('Credential utama (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, dan `GDC_PARTNER_ID`) tetap wajib');
+    expect(runbook).toContain('mengambil `merchantId` dari `qris_applications.gdc_merchant_id`');
+    expect(runbook).toContain('`accountNumber` dari `qris_applications.gdc_account_number` milik merchant pada order');
+    expect(runbook).toContain('`verify_jwt = false` agar handler dapat menerima user login maupun guest checkout');
   });
 
   it('validates shared credentials before creating or retrying a payment attempt', () => {

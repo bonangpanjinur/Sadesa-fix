@@ -6,7 +6,9 @@ export interface GdcCredentials {
   clientSecret: string;
   privateKeyPem: string;
   partnerId: string;
+  /** Optional for non-MPM endpoints; MPM requests deliberately omit this header. */
   channelId?: string;
+  /** Optional for non-MPM endpoints; MPM requests deliberately omit this header. */
   deviceId?: string;
 }
 
@@ -133,7 +135,7 @@ export async function gdcPost(
   body: Record<string, unknown>,
   externalId?: string,
   timeoutMs = 12_000,
-  options: { includeChannelDeviceHeaders?: boolean; includeChannelId?: boolean } = {},
+  options: { includeChannelDeviceHeaders?: boolean } = {},
 ): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
@@ -149,7 +151,7 @@ export async function gdcPost(
       "X-PARTNER-ID": credentials.partnerId,
       "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
       ...(options.includeChannelDeviceHeaders !== false && credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
-      ...((options.includeChannelId ?? (options.includeChannelDeviceHeaders !== false)) && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      ...(options.includeChannelDeviceHeaders !== false && credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
       "X-Signature": base64(new Uint8Array(signature)),
     },
     body: JSON.stringify(body),
@@ -210,14 +212,19 @@ export async function gdcGet(
       : providerMessage.includes("channel") ? "channel_rejected"
       : providerMessage.includes("partner") ? "partner_rejected"
       : "unclassified";
+    const normalizedProviderMessage = providerMessage.replace(/[^a-z0-9]/g, "");
+    const requiredField = responseCode === "400B002" ? "mandatory_field_invalid" : null;
     const safeProviderMessage = typeof data.responseMessage === "string"
       ? data.responseMessage.replace(/[\r\n\t]+/g, " ").slice(0, 160)
       : null;
-    console.warn("GDC bank list request rejected", {
+    console.warn("GDC SNAP API GET request rejected", {
       httpStatus: result.status,
       responseCode,
       rejectionReason,
-      providerMessage: safeProviderMessage,
+      requiredField,
+      hasChannelId: Boolean(credentials.channelId),
+      contentType: "Content-Type": "application/json",
+      normalizedProviderMessage,
     });
     throw new Error("Daftar bank GDC belum dapat dimuat.");
   }
