@@ -215,9 +215,9 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
     customerNumber: account.customerNumber,
     amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
+    beneficiaryBankCode: bankCode,
     additionalInfo: {
       ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
-      beneficiaryBankCode: bankCode,
       remarks: `Payout account check ${withdrawal.id}`,
     },
   }, crypto.randomUUID());
@@ -272,9 +272,9 @@ async function merchantBankAccountInquiry(
       customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
+      beneficiaryBankCode: bankCode,
       additionalInfo: {
         ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
-        beneficiaryBankCode: bankCode,
         remarks: "Merchant settlement account verification",
       },
     }, crypto.randomUUID()) as GdcPayoutResponse;
@@ -346,7 +346,8 @@ async function merchantPayoutDestinationInquiry(
       customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
+      beneficiaryBankCode: bankCode,
+      additionalInfo: { remarks: "Merchant payout destination verification" },
     }, crypto.randomUUID()) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
