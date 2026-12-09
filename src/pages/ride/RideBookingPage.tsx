@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { safeGoBack } from '@/lib/utils';
-import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock } from 'lucide-react';
+import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock, Banknote, QrCode } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
@@ -584,10 +584,39 @@ export default function RideBookingPage() {
                  !normalizeRidePickupLandmark(pickupLandmark) ? 'Tambahkan patokan jemput (minimal 3 karakter).' : 'Jarak terlalu dekat.'}
               </p>
             )}
+
           </div>
 
           {canOrder && (
             <div className="shrink-0 border-t border-border bg-background px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 lg:px-5">
+              <div className="mb-2 space-y-1.5">
+                <p className="text-xs font-semibold text-foreground">Cara bayar</p>
+                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pilih cara bayar">
+                  {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => {
+                    const isCash = method === 'CASH';
+                    const selected = paymentMethod === method;
+                    const MethodIcon = isCash ? Banknote : QrCode;
+
+                    return (
+                      <Button
+                        key={method}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-pressed={selected}
+                        className={`h-9 gap-1.5 text-xs ${selected ? 'border-primary bg-primary/5 ring-1 ring-primary/20' : ''}`}
+                        onClick={() => setPaymentMethod(method)}
+                      >
+                        <MethodIcon className="h-3.5 w-3.5 text-primary" />
+                        {isCash ? 'Tunai' : 'QRIS dinamis'}
+                      </Button>
+                    );
+                  })}
+                </div>
+                <p className="text-[10px] leading-snug text-muted-foreground">
+                  {paymentMethod === 'CASH' ? 'Bayar tunai langsung kepada ojek.' : 'QRIS menggunakan akun ojek yang aktif.'}
+                </p>
+              </div>
               <Button
                 className="flex h-12 w-full rounded-xl text-sm font-bold shadow-md"
                 onClick={() => setShowConfirm(true)}
@@ -630,15 +659,12 @@ export default function RideBookingPage() {
                   <span>~<strong>{formatETA(etaMinutes)}</strong></span>
                 </div>
                 <div className="rounded-lg border border-border p-3 text-sm">
-                  <p className="mb-2 text-xs font-semibold text-muted-foreground">Metode pembayaran</p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => (
-                      <Button key={method} type="button" variant={paymentMethod === method ? 'default' : 'outline'} size="sm" onClick={() => setPaymentMethod(method)}>
-                        {method === 'CASH' ? 'Cash' : 'QRIS dinamis'}
-                      </Button>
-                    ))}
-                  </div>
-                  <p className="mt-2 text-xs text-muted-foreground">{paymentMethod === 'CASH' ? 'Komisi akan tercatat sebagai kewajiban saldo ojek.' : 'Pembayaran diarahkan ke akun QRIS ojek yang aktif.'}</p>
+                  <p className="text-xs font-semibold text-muted-foreground">Metode pembayaran</p>
+                  <p className="mt-1 flex items-center gap-2 font-semibold text-foreground">
+                    {paymentMethod === 'CASH' ? <Banknote className="h-4 w-4 text-primary" /> : <QrCode className="h-4 w-4 text-primary" />}
+                    {paymentMethod === 'CASH' ? 'Tunai' : 'QRIS dinamis'}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">{paymentMethod === 'CASH' ? 'Bayar tunai langsung kepada ojek.' : 'QRIS menggunakan akun ojek yang aktif.'}</p>
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground">Estimasi Tarif</p>

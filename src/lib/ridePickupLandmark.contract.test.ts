@@ -57,4 +57,12 @@ describe('Ojek pickup landmark and free map contract', () => {
     expect(booking).not.toContain('fixed inset-x-0 bottom-0');
     expect(map).toContain('className="h-full min-h-0 w-full"');
   });
+
+  it('offers payment choices before confirmation and carries the selection into ride creation', () => {
+    expect(booking).toContain('role="group" aria-label="Pilih cara bayar"');
+    expect(booking).toContain("(['CASH', 'QRIS_DYNAMIC'] as const).map((method)");
+    expect(booking).toContain('aria-pressed={selected}');
+    expect(booking.indexOf('role="group" aria-label="Pilih cara bayar"')).toBeLessThan(booking.indexOf('Pesan ojek · {formatPrice(estimatedFare)}'));
+    expect(booking).toContain('p_payment_method: paymentMethod');
+  });
 });
