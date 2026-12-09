@@ -50,12 +50,22 @@ describe('Ojek pickup landmark and free map contract', () => {
 
   it('keeps booking details responsive and the order action inside its panel', () => {
     expect(booking).toContain('flex min-h-0 flex-1 flex-col lg:flex-row');
-    expect(booking).toContain('h-[38dvh] min-h-[260px] max-h-[44dvh]');
+    expect(booking).toContain('h-[35dvh] min-h-[240px] max-h-[42dvh]');
+    expect(booking).toContain('rounded-t-3xl border-t border-border/70 bg-background shadow-xl');
     expect(booking).toContain('overflow-y-auto overscroll-contain');
     expect(booking).toContain('Tarif final dikonfirmasi sistem saat pesanan dibuat.');
-    expect(booking).toContain('shrink-0 border-t border-border bg-background px-4');
+    expect(booking).toContain('shrink-0 border-t border-border/70 bg-background/95');
     expect(booking).not.toContain('fixed inset-x-0 bottom-0');
     expect(map).toContain('className="h-full min-h-0 w-full"');
+  });
+
+  it('labels the pickup and destination fields and highlights the selected payment method', () => {
+    expect(booking).toContain('htmlFor="ride-pickup-address"');
+    expect(booking).toContain('htmlFor="ride-destination-address"');
+    expect(booking).toContain('Titik jemput</label>');
+    expect(booking).toContain('Tujuan</label>');
+    expect(booking).toContain("variant={selected ? 'default' : 'outline'}");
+    expect(booking).toContain('aria-pressed={selected}');
   });
 
   it('offers payment choices before confirmation and carries the selection into ride creation', () => {
