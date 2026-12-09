@@ -117,6 +117,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.useRealTimers();
   });
 
   it('fails closed for an unmarked legacy order instead of showing manual payment instructions', async () => {
@@ -255,6 +256,30 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     expect(mocks.createGdcPayment).not.toHaveBeenCalled();
     expect(mocks.queryGdcPayment).toHaveBeenCalledTimes(2);
     expect(mocks.queryGdcPayment).toHaveBeenCalledWith('order-1', undefined);
+  });
+
+  it('clears a transient polling error after a later automatic status check succeeds', async () => {
+    vi.useFakeTimers();
+    mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
+    mocks.createGdcPayment.mockResolvedValue({
+      order_id: 'order-1', status: 'PENDING', amount: 125000, currency: 'IDR',
+      qr_content: 'persisted-qris-payload', reference_no: 'gdc-1', paid_at: null,
+    });
+    mocks.queryGdcPayment
+      .mockRejectedValueOnce(new Error('Layanan GDC timeout'))
+      .mockResolvedValue({
+        order_id: 'order-1', status: 'PENDING', amount: 125000, currency: 'IDR',
+        qr_content: 'persisted-qris-payload', reference_no: 'gdc-1', paid_at: null,
+      });
+
+    render(<PaymentConfirmationPage />);
+    await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+    expect(screen.getByText('QRIS MPM Dinamis')).toBeInTheDocument();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.getByText('Layanan GDC timeout')).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    expect(screen.queryByText('Layanan GDC timeout')).not.toBeInTheDocument();
   });
 
   it('shows the expiry message and hides the QR when the dynamic QR deadline has passed', async () => {

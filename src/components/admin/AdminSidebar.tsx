@@ -13,6 +13,7 @@ import {
   FileCheck2,
   FileText,
   Gift,
+  History,
   HeadphonesIcon,
   Image,
   Key,
@@ -37,6 +38,7 @@ import {
   Truck,
   Users,
   Wallet,
+  Wrench,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -118,9 +120,13 @@ export function AdminSidebar({
       items: [
         { label: 'Refund', href: '/admin/refunds', icon: <RotateCcw className="h-4 w-4" />, badge: pendingRefunds },
         { label: 'Approval Center', href: '/admin/approval-center', icon: <FileCheck2 className="h-4 w-4" /> },
+        { label: 'Keuangan Pedagang', href: '/admin/finance/merchants', icon: <Store className="h-4 w-4" /> },
+        { label: 'Keuangan Penyedia Jasa', href: '/admin/finance/services', icon: <Wrench className="h-4 w-4" /> },
         { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <RotateCcw className="h-4 w-4" />, badge: pendingWithdrawals },
         { label: 'Komisi Saldo Pedagang/Ojek', href: '/admin/wallet-commissions', icon: <Percent className="h-4 w-4" /> },
         { label: 'Pengaturan Komisi Merchant', href: '/admin/commission-settings', icon: <Percent className="h-4 w-4" /> },
+        { label: 'Riwayat Pembayaran', href: '/admin/payment-history', icon: <Receipt className="h-4 w-4" /> },
+        { label: 'Histori Transaksi GDC', href: '/admin/gdc-transaction-history', icon: <History className="h-4 w-4" /> },
         { label: 'WD Verifikator', href: '/admin/verifikator-withdrawals', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Komisi Platform', href: '/admin/komisi', icon: <DollarSign className="h-4 w-4" /> },
         { label: 'Komisi Verifikator', href: '/admin/verifikator-commissions', icon: <Percent className="h-4 w-4" />, badge: pendingVerifikatorWithdrawals },
