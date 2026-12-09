@@ -1,6 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
+import { isFreshGdcTimestamp, isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 import { isLatePaymentSettlementRejection } from "../_shared/gdcMarketplaceSettlement.ts";
 
@@ -104,11 +104,11 @@ async function handle(req: Request): Promise<Response> {
   const partnerId = req.headers.get("X-PARTNER-ID") || "";
   if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) return reply("4010000", "Partner tidak valid.", 401);
   const timestampHeader = req.headers.get("X-TIMESTAMP");
-  if (!isValidGdcTimestamp(timestampHeader)) return reply("4000000", "Timestamp callback tidak valid.", 400);
+  if (!isValidGdcTimestamp(timestampHeader) || !isFreshGdcTimestamp(timestampHeader)) {
+    return reply("4000000", "Timestamp callback tidak valid atau sudah kedaluwarsa.", 400);
+  }
   const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || "";
   if (!externalIdHeader) return reply("4000000", "External ID callback wajib diisi.", 400);
-  // The timestamp format is validated here. Freshness tolerance and signature canonicalization remain
-  // disabled behind the provider-contract gate until GDC confirms the callback security contract.
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
   if (!await verifyGdcWebhookSignature(bodyBytes, req.headers.get("X-Signature"), secret)) {

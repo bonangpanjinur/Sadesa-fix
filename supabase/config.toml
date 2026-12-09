@@ -33,8 +33,13 @@ verify_jwt = true
 verify_jwt = false
 
 [functions.gdc-webhook]
-# Provider callbacks do not carry a Supabase JWT. The handler stays fail-closed until
-# GDC confirms the callback signature and Authorization contract.
+# GDC callbacks do not carry a Supabase user JWT. The handler validates the
+# provider bearer token, partner ID, timestamp, signature, and payload.
+verify_jwt = false
+
+[functions.gdc-withdraw-webhook]
+# GDC withdraw callbacks are authenticated inside the handler with the
+# provider callback contract, not with a Supabase user JWT.
 verify_jwt = false
 
 [functions.gdc-qris-payment]
