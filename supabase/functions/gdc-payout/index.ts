@@ -201,6 +201,7 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
   return data as Withdrawal | null;
 }
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
+  const account = sourceAccountConfig();
   const bankCode = withdrawal.destination_provider.trim();
   const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
   const partnerReferenceNo = crypto.randomUUID();
@@ -210,6 +211,7 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
     partnerReferenceNo,
+    customerNumber: account.customerNumber,
     amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
     additionalInfo: {
@@ -260,9 +262,11 @@ async function merchantBankAccountInquiry(
     if (!bank || normalizeName(bank.name) !== normalizeName(bankName)) {
       return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
     }
+    const sourceAccount = sourceAccountConfig();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
+      customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: {
@@ -331,9 +335,11 @@ async function merchantPayoutDestinationInquiry(
   try {
     const bank = (await bankList()).find((item) => item.code === bankCode);
     if (!bank) return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
+    const sourceAccount = sourceAccountConfig();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
+      customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
