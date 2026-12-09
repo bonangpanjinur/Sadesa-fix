@@ -7,6 +7,8 @@ const edge = read('supabase/functions/gdc-qris-mpm/index.ts');
 const config = read('supabase/config.toml');
 const paymentPage = read('src/pages/PaymentConfirmationPage.tsx');
 const api = read('src/lib/gdcQrisMpmApi.ts');
+const checkoutTriggerMigration = read('supabase/bootstrap/228_20261207223000_restore_gdc_qris_checkout_trigger.sql');
+const checkoutIntentMigration = read('supabase/bootstrap/212_20261130102000_bind_gdc_qris_checkout_payment_fields.sql');
 
 describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
   it('only accepts guest access through a hash- and expiry-scoped order lookup', () => {
@@ -32,6 +34,14 @@ describe('GDC QRIS MPM guest and legacy compatibility boundary', () => {
     expect(edge).toContain('QR baru tidak dibuat.');
     expect(edge).toContain("order.payment_channel !== 'QRIS_MPM_GDC'");
     expect(edge).not.toContain("update({ payment_channel: 'QRIS_MPM_GDC' })");
+  });
+
+  it('keeps the order payment-intent trigger installed for new GDC checkouts', () => {
+    expect(checkoutTriggerMigration).toContain('DROP TRIGGER IF EXISTS assign_order_payment_intent_before_insert ON public.orders');
+    expect(checkoutTriggerMigration).toContain('CREATE TRIGGER assign_order_payment_intent_before_insert');
+    expect(checkoutTriggerMigration).toContain('EXECUTE FUNCTION public.assign_order_payment_intent()');
+    expect(checkoutIntentMigration).toContain("NEW.payment_channel := 'QRIS_MPM_GDC'");
+    expect(checkoutIntentMigration).toContain("NEW.payment_intent := 'GDC_MPM'");
   });
 
   it('makes generic order revisits query-only and reserves create for explicit checkout routes', () => {
