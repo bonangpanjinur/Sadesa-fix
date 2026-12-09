@@ -32,6 +32,16 @@ verify_jwt = true
 [functions.xendit-webhook]
 verify_jwt = false
 
+[functions.gdc-webhook]
+# GDC callbacks do not carry a Supabase user JWT. The handler validates the
+# provider bearer token, partner ID, timestamp, signature, and payload.
+verify_jwt = false
+
+[functions.gdc-withdraw-webhook]
+# GDC withdraw callbacks are authenticated inside the handler with the
+# provider callback contract, not with a Supabase user JWT.
+verify_jwt = false
+
 [functions.gdc-qris-payment]
 # Generate/query validate the Supabase user token in the handler; callback uses
 # the GDC callback token because provider callbacks do not carry a user JWT.

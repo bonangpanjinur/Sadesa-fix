@@ -15,6 +15,26 @@ export interface GdcQrisCallback {
   };
 }
 
+export interface GdcWithdrawCallback {
+  partnerReferenceNo: string;
+  referenceNo?: string;
+  amount: { value: string; currency: string };
+  beneficiaryAccountNo: string;
+  beneficiaryAccountName: string;
+  beneficiaryBankCode: string;
+  sourceAccountNo: string;
+  transactionDate: string;
+  additionalInfo: {
+    paymentDate: string;
+    paymentMethod: string;
+    remarks?: string;
+    transactionType: string;
+    latestTransactionStatus: string;
+    transactionStatusDesc: string;
+    transactionId?: string;
+  };
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
@@ -22,6 +42,18 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function isUuid(value: unknown): value is string {
   return typeof value === 'string'
     && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+export function isValidGdcTimestamp(value: string | null): value is string {
+  return value !== null
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/i.test(value)
+    && Number.isFinite(Date.parse(value));
+}
+
+export function isFreshGdcTimestamp(value: string, toleranceSeconds = 300): boolean {
+  const timestampMs = Date.parse(value);
+  return Number.isFinite(timestampMs)
+    && Math.abs(Date.now() - timestampMs) <= toleranceSeconds * 1000;
 }
 
 export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
@@ -56,6 +88,58 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
       paymentMethod: value.additionalInfo.paymentMethod,
       transactionType: value.additionalInfo.transactionType,
       ...(typeof value.additionalInfo.remarks === 'string' ? { remarks: value.additionalInfo.remarks } : {}),
+    },
+  };
+}
+
+export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(rawBody);
+  } catch {
+    return null;
+  }
+  if (!isRecord(value) || !isRecord(value.amount) || !isRecord(value.additionalInfo)) return null;
+  const additionalInfo = value.additionalInfo;
+  const strings = [
+    value.partnerReferenceNo,
+    value.beneficiaryAccountNo,
+    value.beneficiaryAccountName,
+    value.beneficiaryBankCode,
+    value.sourceAccountNo,
+    value.transactionDate,
+    value.amount.value,
+    value.amount.currency,
+    additionalInfo.paymentDate,
+    additionalInfo.paymentMethod,
+    additionalInfo.transactionType,
+    additionalInfo.latestTransactionStatus,
+    additionalInfo.transactionStatusDesc,
+  ];
+  if (strings.some((item) => typeof item !== 'string' || item.trim().length === 0)) return null;
+  if (!Number.isFinite(Date.parse(value.transactionDate as string))
+    || !Number.isFinite(Date.parse(additionalInfo.paymentDate as string))) return null;
+  if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value.amount.value as string)) return null;
+  const referenceNo = typeof value.referenceNo === 'string' ? value.referenceNo.trim() : '';
+  const transactionId = typeof additionalInfo.transactionId === 'string' ? additionalInfo.transactionId.trim() : '';
+  if (!referenceNo && !transactionId) return null;
+  return {
+    partnerReferenceNo: value.partnerReferenceNo as string,
+    ...(referenceNo ? { referenceNo } : {}),
+    amount: { value: value.amount.value as string, currency: value.amount.currency as string },
+    beneficiaryAccountNo: value.beneficiaryAccountNo as string,
+    beneficiaryAccountName: value.beneficiaryAccountName as string,
+    beneficiaryBankCode: value.beneficiaryBankCode as string,
+    sourceAccountNo: value.sourceAccountNo as string,
+    transactionDate: value.transactionDate as string,
+    additionalInfo: {
+      paymentDate: additionalInfo.paymentDate as string,
+      paymentMethod: additionalInfo.paymentMethod as string,
+      transactionType: additionalInfo.transactionType as string,
+      latestTransactionStatus: additionalInfo.latestTransactionStatus as string,
+      transactionStatusDesc: additionalInfo.transactionStatusDesc as string,
+      ...(transactionId ? { transactionId } : {}),
+      ...(typeof additionalInfo.remarks === 'string' ? { remarks: additionalInfo.remarks } : {}),
     },
   };
 }
