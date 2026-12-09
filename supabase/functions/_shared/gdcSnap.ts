@@ -212,14 +212,19 @@ export async function gdcGet(
       : providerMessage.includes("channel") ? "channel_rejected"
       : providerMessage.includes("partner") ? "partner_rejected"
       : "unclassified";
+    const normalizedProviderMessage = providerMessage.replace(/[^a-z0-9]/g, "");
+    const requiredField = responseCode === "400B002" ? "mandatory_field_invalid" : null;
     const safeProviderMessage = typeof data.responseMessage === "string"
       ? data.responseMessage.replace(/[\r\n\t]+/g, " ").slice(0, 160)
       : null;
-    console.warn("GDC bank list request rejected", {
+    console.warn("GDC SNAP API GET request rejected", {
       httpStatus: result.status,
       responseCode,
       rejectionReason,
-      providerMessage: safeProviderMessage,
+      requiredField,
+      hasChannelId: Boolean(credentials.channelId),
+      contentType: "Content-Type": "application/json",
+      normalizedProviderMessage,
     });
     throw new Error("Daftar bank GDC belum dapat dimuat.");
   }
