@@ -1,6 +1,6 @@
 # Rencana perbaikan QRIS, saldo, dan komisi Ojek SaDesa
 
-**Status:** commit `cce499d0` sudah dipush ke branch `fix/courier-qris-topup-security`. Perubahan belum digabungkan ke `staging` atau diterapkan ke database; konfigurasi QRIS pusat tetap nonaktif.
+**Status:** commit `cce499d0` sudah dipush ke branch `fix/courier-qris-topup-security` dan masuk ke `staging` melalui PR #77. Migration belum diterapkan ke database; konfigurasi QRIS pusat tetap nonaktif.
 
 ## Keputusan desain
 
@@ -101,4 +101,4 @@ Di tracking ride, tampilkan tarif quote/final, metode dan status pembayaran, kom
 6. Aktifkan penerima pusat setelah pemilik produk, tim finance, dan provider menyetujui model settlement.
 7. Pantau ledger dan rekonsiliasi harian sebelum memperluas penggunaan.
 
-Migration belum diterapkan ke staging atau produksi. Perubahan kode sudah di-commit dan dipush ke branch fitur, tetapi belum di-merge ke branch `staging`.
+Migration belum diterapkan ke staging atau produksi. Perubahan kode sudah masuk ke branch `staging` melalui PR #77, tetapi rollout dan aktivasi QRIS belum dilakukan.
