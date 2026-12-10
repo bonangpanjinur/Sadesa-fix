@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { safeGoBack } from '@/lib/utils';
-import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock, Banknote, QrCode } from 'lucide-react';
+import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock, Banknote } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
@@ -53,7 +53,7 @@ export default function RideBookingPage() {
   const [gettingGps, setGettingGps] = useState(false);
   const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
   const [pickupLandmark, setPickupLandmark] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'QRIS_DYNAMIC'>('CASH');
+  const paymentMethod = 'CASH' as const;
   const [drivers, setDrivers] = useState<DriverMarker[]>([]);
   const [driversLoading, setDriversLoading] = useState(true);
   const [mapCenter] = useState<[number, number]>([-7.3274, 108.2207]);
@@ -484,7 +484,7 @@ export default function RideBookingPage() {
             <div className="space-y-1">
               <span className="inline-flex rounded-full bg-primary/10 px-2.5 py-1 text-overline font-semibold tracking-wide text-primary">PESAN PERJALANAN</span>
               <h2 className="text-section-title font-bold tracking-tight">Atur perjalanan</h2>
-              <p className="text-sm text-muted-foreground">Tentukan jemput, tujuan, dan cara bayar.</p>
+              <p className="text-sm text-muted-foreground">Tentukan jemput dan tujuan. Pembayaran perjalanan saat ini dilakukan tunai.</p>
             </div>
 
             <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
@@ -614,32 +614,9 @@ export default function RideBookingPage() {
 
           {canOrder && (
             <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl backdrop-blur-xl lg:px-5">
-              <div className="mb-3 space-y-2">
-                <p className="text-xs font-semibold text-foreground">Cara bayar</p>
-                <div className="grid grid-cols-2 gap-2" role="group" aria-label="Pilih cara bayar">
-                  {(['CASH', 'QRIS_DYNAMIC'] as const).map((method) => {
-                    const isCash = method === 'CASH';
-                    const selected = paymentMethod === method;
-                    const MethodIcon = isCash ? Banknote : QrCode;
-
-                    return (
-                      <Button
-                        key={method}
-                        type="button"
-                        variant={selected ? 'default' : 'outline'}
-                        aria-pressed={selected}
-                        className={`h-11 rounded-xl text-xs font-semibold ${selected ? 'shadow-sm' : 'border-border bg-card hover:border-primary/40 hover:bg-muted/50 hover:text-foreground'}`}
-                        onClick={() => setPaymentMethod(method)}
-                      >
-                        <MethodIcon className={`h-4 w-4 ${selected ? 'text-primary-foreground' : 'text-primary'}`} />
-                        {isCash ? 'Tunai' : 'QRIS dinamis'}
-                      </Button>
-                    );
-                  })}
-                </div>
-                <p className="text-[10px] leading-snug text-muted-foreground">
-                  {paymentMethod === 'CASH' ? 'Bayar tunai langsung kepada ojek.' : 'QRIS menggunakan akun ojek yang aktif.'}
-                </p>
+              <div className="mb-3 flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-sm">
+                <Banknote className="h-4 w-4 text-primary" />
+                <span><strong>Pembayaran tunai</strong> — bayar langsung kepada ojek.</span>
               </div>
               <Button
                 className="flex h-12 w-full rounded-xl text-sm font-bold shadow-lg"
@@ -685,10 +662,10 @@ export default function RideBookingPage() {
                 <div className="rounded-lg border border-border p-3 text-sm">
                   <p className="text-xs font-semibold text-muted-foreground">Metode pembayaran</p>
                   <p className="mt-1 flex items-center gap-2 font-semibold text-foreground">
-                    {paymentMethod === 'CASH' ? <Banknote className="h-4 w-4 text-primary" /> : <QrCode className="h-4 w-4 text-primary" />}
-                    {paymentMethod === 'CASH' ? 'Tunai' : 'QRIS dinamis'}
+                    <Banknote className="h-4 w-4 text-primary" />
+                    Tunai
                   </p>
-                  <p className="mt-1 text-xs text-muted-foreground">{paymentMethod === 'CASH' ? 'Bayar tunai langsung kepada ojek.' : 'QRIS menggunakan akun ojek yang aktif.'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">Bayar langsung kepada ojek. QRIS tarif perjalanan belum tersedia.</p>
                 </div>
                 <div className="text-center">
                   <p className="text-xs text-muted-foreground">Estimasi Tarif</p>
