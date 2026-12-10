@@ -708,7 +708,7 @@ async function processRequest(req: Request): Promise<Response> {
       return json(failurePayload(error, 'QR pembayaran gagal dibuat.'), 502, req);
     }
   }
-  const credentials = getGdcCredentials();
+  const queryCredentials = getGdcCredentials();
   const existingPayment = payment as PaymentRow;
   // A concurrent create request may still be writing the provider QR. Treat
   // this as a non-terminal pending state so the payment page can keep polling
@@ -725,7 +725,7 @@ async function processRequest(req: Request): Promise<Response> {
       serviceCode: '47',
       additionalInfo: {},
     };
-    const queried = await gdcPost(credentials, API_PATHS.query, queryBody, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
+    const queried = await gdcPost(queryCredentials, API_PATHS.query, queryBody, crypto.randomUUID(), 12_000, { includeChannelDeviceHeaders: false });
     if (queried.responseCode !== '2005100'
       || queried.originalReferenceNo !== existingPayment.reference_no
       || queried.originalPartnerReferenceNo !== existingPayment.partner_reference_no
