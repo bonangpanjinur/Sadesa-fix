@@ -26,9 +26,9 @@ Validasi bootstrap sebelumnya gagal pada pemeriksaan urutan/coverage bundle terh
 
 ## Validasi dan status perubahan
 
-Tes regresi baru untuk memastikan query admin tidak mengambil `destination_account`: lulus. Build produksi `corepack pnpm@9.15.9 build`: lulus. Tes kontrak gabungan yang dijalankan menunjukkan 15 lulus dan satu gagal pada assertion lama di `merchantGdcPayoutSafety.contract.test.ts:19` yang mencari teks UI e-wallet; tes baru lulus dan komponen merchant tidak diubah. Tes `payoutUiMigration.contract.test.ts`: lulus. Pemeriksaan `git diff --check` dijalankan setelah perubahan.
+Tes `merchantGdcPayoutSafety.contract.test.ts` dan `payoutUiMigration.contract.test.ts`: 16/16 lulus. Assertion payout merchant sekarang memeriksa guard rekening bank terverifikasi yang benar-benar dijalankan UI. Tes regresi query admin dan build produksi `corepack pnpm@9.15.9 build` juga lulus. Pemeriksaan `git diff --check` lulus.
 
-Perbaikan awal telah di-commit dan di-push ke branch `main` pada commit `a86d0317`. Implementasi masking query admin dan revisi laporan saat ini hanya ada di working tree lokal; belum di-commit atau di-push. Tidak ada secrets, transaksi, saldo, migrasi, atau konfigurasi produksi yang diubah.
+Perbaikan awal telah di-commit dan di-push ke branch `main` pada commit `a86d0317`. Implementasi masking query admin beserta laporan telah di-commit dan di-push pada `5c981b30`. Pembaruan assertion tes dan laporan validasi ini masih lokal; belum di-commit atau di-push. Tidak ada secrets, transaksi, saldo, migrasi, atau konfigurasi produksi yang diubah.
 
 ## Referensi
 

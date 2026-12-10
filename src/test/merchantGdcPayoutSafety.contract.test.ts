@@ -16,7 +16,8 @@ describe('merchant GDC payout safety contract', () => {
     expect(migration).toContain('NEW.destination_account');
     expect(migration).toContain("IF OLD.owner_type = 'MERCHANT' AND (");
     expect(merchantUi).toContain('merchantDestinationVerified');
-    expect(merchantUi).toContain('E-wallet tidak didukung untuk payout merchant GDC');
+    expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
+    expect(merchantUi).toContain('provider !== merchantDestination?.bank_account_verified_bank_code');
     expect(merchantUi).toContain('p_idempotency_key: idempotencyKeyRef.current');
   });
 
