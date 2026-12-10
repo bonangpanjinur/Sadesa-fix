@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { PiggyBank, Upload, Clock, CheckCircle, XCircle, Loader2, Info, QrCode, ShieldAlert } from 'lucide-react';
@@ -49,14 +49,14 @@ interface DepositData {
 
 interface QrisTopup {
   topup_id: string;
-  status: 'CREATING' | 'PENDING' | 'PAID' | 'FAILED' | 'EXPIRED' | 'PAID_REVIEW';
+  status: 'CREATING' | 'PENDING' | 'UNKNOWN' | 'PAID' | 'FAILED' | 'EXPIRED' | 'PAID_REVIEW';
   amount: number;
   qr_content: string | null;
   reference_no: string | null;
   paid_at: string | null;
 }
 
-async function invokeCourierTopup(body: { action: string; amount_rupiah?: number; topup_id?: string }): Promise<QrisTopup> {
+async function invokeCourierTopup(body: { action: string; amount_rupiah?: number; topup_id?: string; request_key?: string }): Promise<QrisTopup> {
   const { data: { session }, error: sessionError } = await supabase.auth.getSession();
   if (sessionError || !session?.access_token) throw new Error('Sesi login tidak ditemukan.');
   const { data, error } = await supabase.functions.invoke('gdc-qris-mpm', {
@@ -89,6 +89,7 @@ export default function CourierDepositPage() {
   const [proofUrl, setProofUrl] = useState('');
   const [qrisAmount, setQrisAmount] = useState('');
   const [qrisTopup, setQrisTopup] = useState<QrisTopup | null>(null);
+  const requestKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!authLoading && !user) navigate('/auth');
@@ -113,7 +114,7 @@ export default function CourierDepositPage() {
     staleTime: 60_000,
   });
 
-  const refreshTopup = async (topupId: string) => {
+  const refreshTopup = useCallback(async (topupId: string) => {
     const next = await invokeCourierTopup({ action: 'courier_topup_status', topup_id: topupId });
     setQrisTopup(next);
     if (next.status === 'PAID') {
@@ -121,21 +122,27 @@ export default function CourierDepositPage() {
       toast.success('Top-up QRIS berhasil. Saldo ledger sudah bertambah.');
     }
     return next;
-  };
+  }, [queryClient, user?.id]);
 
   useEffect(() => {
-    if (!qrisTopup?.topup_id || !['CREATING', 'PENDING'].includes(qrisTopup.status)) return undefined;
+    if (!qrisTopup?.topup_id || !['CREATING', 'PENDING', 'UNKNOWN'].includes(qrisTopup.status)) return undefined;
     const timer = window.setInterval(() => { void refreshTopup(qrisTopup.topup_id).catch(() => undefined); }, 5000);
     return () => window.clearInterval(timer);
-  }, [qrisTopup?.topup_id, qrisTopup?.status]);
+  }, [qrisTopup?.topup_id, qrisTopup?.status, refreshTopup]);
 
   const qrisMutation = useMutation({
     mutationFn: async () => {
       const amountNum = Number(qrisAmount);
-      if (!Number.isSafeInteger(amountNum) || amountNum < 1000) throw new Error('Minimal top-up QRIS Rp1.000 dan harus rupiah bulat.');
-      return invokeCourierTopup({ action: 'courier_topup_create', amount_rupiah: amountNum });
+      if (!Number.isSafeInteger(amountNum) || amountNum < 10000) throw new Error('Minimal top-up QRIS Rp10.000 dan harus rupiah bulat.');
+      requestKeyRef.current ??= crypto.randomUUID();
+      return invokeCourierTopup({ action: 'courier_topup_create', amount_rupiah: amountNum, request_key: requestKeyRef.current });
     },
-    onSuccess: next => { setQrisTopup(next); setQrisAmount(''); toast.success('QRIS top-up siap dibayar.'); },
+    onSuccess: next => {
+      setQrisTopup(next);
+      setQrisAmount('');
+      if (['PAID', 'FAILED', 'EXPIRED', 'PAID_REVIEW'].includes(next.status)) requestKeyRef.current = null;
+      toast.success(next.status === 'UNKNOWN' ? 'Hasil QR belum pasti. Jangan membuat top-up baru; hubungi admin.' : 'QRIS top-up siap dibayar.');
+    },
     onError: (err: unknown) => toast.error(err instanceof Error ? err.message : 'QRIS top-up gagal dibuat.'),
   });
 
@@ -172,7 +179,7 @@ export default function CourierDepositPage() {
         {data?.ledgerStatus.blocked && <Alert variant="destructive"><ShieldAlert className="h-4 w-4" /><AlertDescription>Order baru diblokir karena saldo melewati batas {formatPrice(Math.abs(data.ledgerStatus.max_negative_balance_rupiah))}. Silakan top-up.</AlertDescription></Alert>}
         {adminBankInfo && <Alert><Info className="h-4 w-4" /><AlertDescription><p className="font-medium mb-1">Transfer manual ke rekening admin:</p><p className="text-sm">{adminBankInfo.bank_name} - {adminBankInfo.bank_account_number}</p><p className="text-sm">a.n. {adminBankInfo.bank_account_name}</p></AlertDescription></Alert>}
 
-        <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><QrCode className="h-5 w-5" />Top-up melalui QRIS dinamis</CardTitle></CardHeader><CardContent className="space-y-4"><form onSubmit={e => { e.preventDefault(); qrisMutation.mutate(); }} className="flex gap-2"><Input className="flex-1" type="number" value={qrisAmount} onChange={e => setQrisAmount(e.target.value)} placeholder="Nominal minimal Rp1.000" min={1000} /><Button type="submit" disabled={qrisMutation.isPending}>{qrisMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buat QR'}</Button></form>{qrisTopup && <div className="rounded-lg border p-4 text-center space-y-3"><Badge variant={qrisTopup.status === 'PAID' ? 'default' : qrisTopup.status === 'FAILED' || qrisTopup.status === 'EXPIRED' ? 'destructive' : 'secondary'}>{qrisTopup.status === 'PENDING' ? 'MENUNGGU PEMBAYARAN' : qrisTopup.status}</Badge><p className="font-semibold">{formatPrice(qrisTopup.amount)}</p>{qrisTopup.status === 'PENDING' && qrisTopup.qr_content && <div className="mx-auto w-fit rounded-xl border bg-white p-3"><QRCodeSVG value={qrisTopup.qr_content} size={232} level="M" includeMargin aria-label="QRIS dinamis top-up courier" /></div>}<p className="text-xs text-muted-foreground">Referensi: {qrisTopup.reference_no || qrisTopup.topup_id}</p>{qrisTopup.status === 'PENDING' && <Button type="button" variant="outline" onClick={() => void refreshTopup(qrisTopup.topup_id)}>Cek status pembayaran</Button>}</div>}</CardContent></Card>
+        <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><QrCode className="h-5 w-5" />Top-up melalui QRIS dinamis</CardTitle></CardHeader><CardContent className="space-y-4"><Alert><Info className="h-4 w-4" /><AlertDescription>Nominal minimum Rp10.000. Jika hasil pembuatan QR belum pasti, jangan mengulang top-up; hubungi admin untuk rekonsiliasi.</AlertDescription></Alert><form onSubmit={e => { e.preventDefault(); qrisMutation.mutate(); }} className="flex gap-2"><Input className="flex-1" type="number" value={qrisAmount} onChange={e => setQrisAmount(e.target.value)} placeholder="Nominal minimal Rp10.000" min={10000} /><Button type="submit" disabled={qrisMutation.isPending || (!!qrisTopup && ['CREATING', 'PENDING', 'UNKNOWN', 'PAID_REVIEW'].includes(qrisTopup.status))}>{qrisMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buat QR'}</Button></form>{qrisTopup && <div className="rounded-lg border p-4 text-center space-y-3"><Badge variant={qrisTopup.status === 'PAID' ? 'default' : qrisTopup.status === 'FAILED' || qrisTopup.status === 'EXPIRED' ? 'destructive' : 'secondary'}>{qrisTopup.status === 'PENDING' ? 'MENUNGGU PEMBAYARAN' : qrisTopup.status}</Badge><p className="font-semibold">{formatPrice(qrisTopup.amount)}</p>{qrisTopup.status === 'PENDING' && qrisTopup.qr_content && <div className="mx-auto w-fit rounded-xl border bg-white p-3"><QRCodeSVG value={qrisTopup.qr_content} size={232} level="M" includeMargin aria-label="QRIS dinamis top-up courier" /></div>}{qrisTopup.status === 'UNKNOWN' && <p className="text-sm text-destructive">Status provider belum pasti. Jangan membayar ulang atau membuat QR lain; hubungi admin.</p>}<p className="text-xs text-muted-foreground">Referensi: {qrisTopup.reference_no || qrisTopup.topup_id}</p>{['PENDING', 'UNKNOWN'].includes(qrisTopup.status) && <Button type="button" variant="outline" onClick={() => void refreshTopup(qrisTopup.topup_id)}>Cek status pembayaran</Button>}</div>}</CardContent></Card>
 
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}><Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><Upload className="h-5 w-5" />Setor Saldo Manual</CardTitle></CardHeader><CardContent><form onSubmit={e => { e.preventDefault(); submitMutation.mutate(); }} className="space-y-4"><div className="space-y-2"><Label>Jumlah Setoran (Rp)</Label><Input type="number" value={amount} onChange={e => setAmount(e.target.value)} placeholder="Minimal Rp 10.000" min={10000} /></div><div className="space-y-2"><Label>Bukti Transfer (URL gambar)</Label><Input value={proofUrl} onChange={e => setProofUrl(e.target.value)} placeholder="Paste URL bukti transfer" /></div><Button type="submit" className="w-full" disabled={submitMutation.isPending}>{submitMutation.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Upload className="h-4 w-4 mr-2" />}Ajukan Setoran</Button></form></CardContent></Card></motion.div>
 

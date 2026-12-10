@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 372,
-  "bundle_count": 166,
+  "migration_count": 373,
+  "bundle_count": 167,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -1537,6 +1537,14 @@
       ],
       "sha256": "5d5e018f6e3afe94d4524373365d48e6680718d38508f3f51ed934b706e7c22c",
       "bytes": 9452
+    },
+    {
+      "file": "230_20261210114000_courier_qris_topup_security_and_cash_only_ride.sql",
+      "source_files": [
+        "230_20261210114000_courier_qris_topup_security_and_cash_only_ride.sql"
+      ],
+      "sha256": "67159eef18d6e8ce324388fe5db75238b7f78d729eb77bd4a4327c89b1aaabf9",
+      "bytes": 20157
     }
   ]
 }

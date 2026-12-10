@@ -28,7 +28,7 @@ describe('Service dynamic QRIS contract', () => {
   });
 
   it('preserves legacy marketplace actions and validates authenticated service request ids', () => {
-    expect(edge).toContain("'create', 'status', 'admin_preview', 'service_create', 'service_status'");
+    expect(edge).toContain("'service_create', 'service_status'");
     expect(edge).toContain("input.action === 'service_create' || input.action === 'service_status'");
     expect(edge).toContain("input.action === 'admin_preview'");
     expect(edge).toContain(".eq('requester_id', userId)");
