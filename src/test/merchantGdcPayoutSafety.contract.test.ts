@@ -20,6 +20,12 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain('p_idempotency_key: idempotencyKeyRef.current');
   });
 
+  it('keeps full destination account numbers out of the admin browser query', () => {
+    expect(adminUi).not.toContain('destination_account');
+    expect(adminUi).toContain("action, withdrawal_id: withdrawal.id");
+    expect(adminUi).toContain("'Nomor rekening disembunyikan'");
+  });
+
   it('enforces separate maker and checker actors server-side', () => {
     expect(migration).toContain('NEW.approved_by := auth.uid()');
     expect(migration).toContain('NEW.approved_at := now()');

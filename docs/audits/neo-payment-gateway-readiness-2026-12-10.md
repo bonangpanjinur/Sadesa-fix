@@ -18,17 +18,17 @@ Perbaikan kode yang dilakukan: request Transaction History List sekarang mengiri
 
 5. **QRIS MPM Generate dan Query Payment — checkout merchant dan kontrol admin tersedia.** Aplikasi merchant dapat menampilkan QR dinamis dan memeriksa status pembayaran. Admin mengelola aplikasi, pemetaan akun/merchant GDC, aktivasi QRIS, dan pratinjau sandbox. Backend menggunakan nilai order dan mapping dari server; pembayaran baru diselesaikan setelah query provider cocok dengan referensi dan nominal. Rekonsiliasi terjadwal juga tersedia dalam source. UAT dua merchant, konfirmasi kebutuhan header `CHANNEL-ID`, pemasangan secrets, penerapan migrasi dan deployment worker/function belum terverifikasi.
 
-## Temuan yang belum diperbaiki
+## Perbaikan keamanan data rekening
 
-Halaman antrean withdrawal admin mengambil nomor rekening lengkap ke browser, lalu hanya menyamarkannya saat dirender. Jadi penyamaran visual belum mengurangi data yang dikirim ke client. Perbaikan yang aman memerlukan jalur daftar admin yang hanya mengembalikan nilai termasking, sementara transfer tetap membaca data lengkap di server. Saya tidak mengubah kontrak query atau membuat migrasi baru dalam pekerjaan ini.
+Query antrean withdrawal admin sekarang tidak meminta `destination_account`, dan state browser tidak menyimpan nomor rekening penuh. Daftar, dialog detail, dan dialog tindakan menampilkan pesan bahwa nomor disembunyikan. Pencarian tetap mencakup nama merchant, nama penerima, dan provider, tetapi tidak lagi mencari nomor rekening. Inquiry dan transfer tetap mengirim `withdrawal_id` ke Edge Function; server membaca rekening penuh dari database untuk memprosesnya. Tes regresi memeriksa kontrak ini.
 
-Validasi bootstrap yang dijalankan gagal pada pemeriksaan urutan/coverage bundle terhadap manifest. Tidak ada file database yang diubah dalam patch ini. Karena itu saya tidak mengubah manifest atau menjalankan migrasi. Status database target harus diverifikasi lewat proses deployment yang berwenang.
+Validasi bootstrap sebelumnya gagal pada pemeriksaan urutan/coverage bundle terhadap manifest. Perbaikan batas data rekening tidak memerlukan perubahan database, jadi tidak ada file SQL atau manifest yang diubah. Status database target tetap harus diverifikasi melalui proses deployment yang berwenang.
 
 ## Validasi dan status perubahan
 
-Tes `gdcTransactionHistoryAdmin.contract.test.ts`: 5/5 lulus. Build produksi `pnpm build`: lulus. Pemeriksaan `git diff --check`: lulus. Dari empat tes kontrak payment/payout terkait yang dijalankan, 3 lulus dan 1 gagal pada assertion lama di `merchantGdcPayoutSafety.contract.test.ts:19` yang mencari teks UI e-wallet; komponen merchant tidak diubah dalam patch ini. `npm ci` tidak dapat digunakan karena lockfile npm tidak sinkron, maka dependency dipasang melalui `corepack pnpm@9.15.9 install --frozen-lockfile` tanpa perubahan lockfile.
+Tes regresi baru untuk memastikan query admin tidak mengambil `destination_account`: lulus. Build produksi `corepack pnpm@9.15.9 build`: lulus. Tes kontrak gabungan yang dijalankan menunjukkan 15 lulus dan satu gagal pada assertion lama di `merchantGdcPayoutSafety.contract.test.ts:19` yang mencari teks UI e-wallet; tes baru lulus dan komponen merchant tidak diubah. Tes `payoutUiMigration.contract.test.ts`: lulus. Pemeriksaan `git diff --check` dijalankan setelah perubahan.
 
-Perubahan berada di working tree lokal pada branch `main` dan belum di-commit atau di-push. Tidak ada secrets, transaksi, saldo, migrasi, atau konfigurasi produksi yang diubah.
+Perbaikan awal telah di-commit dan di-push ke branch `main` pada commit `a86d0317`. Implementasi masking query admin dan revisi laporan saat ini hanya ada di working tree lokal; belum di-commit atau di-push. Tidak ada secrets, transaksi, saldo, migrasi, atau konfigurasi produksi yang diubah.
 
 ## Referensi
 
