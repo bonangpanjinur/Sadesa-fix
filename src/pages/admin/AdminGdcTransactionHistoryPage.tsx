@@ -40,6 +40,15 @@ function localDateInput(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+function validHistoryDateWindow(fromDate: string, toDate: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate)) return false;
+  const fromDay = Date.parse(`${fromDate}T00:00:00Z`);
+  const toDay = Date.parse(`${toDate}T00:00:00Z`);
+  return Number.isFinite(fromDay) && Number.isFinite(toDay)
+    && toDay >= fromDay
+    && (toDay - fromDay) / 86_400_000 <= 6;
+}
+
 function formatAmount(amount: GdcTransaction['amount']) {
   if (!amount.value) return '-';
   const numeric = Number(amount.value);
@@ -82,6 +91,14 @@ export default function AdminGdcTransactionHistoryPage() {
   const [detailError, setDetailError] = useState<string | null>(null);
 
   const loadPage = useCallback(async (requestedPage: number) => {
+    if (!validHistoryDateWindow(fromDate, toDate)) {
+      setErrorMessage('Rentang tanggal harus valid, tanggal akhir tidak boleh sebelum tanggal awal, dan maksimal 7 hari per pencarian.');
+      setTransactions([]);
+      setPageTotal(1);
+      setPageLimitReached(false);
+      setLoaded(true);
+      return;
+    }
     setLoading(true);
     setErrorMessage(null);
     try {
