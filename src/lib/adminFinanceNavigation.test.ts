@@ -12,8 +12,8 @@ const payoutControls = read('src/components/admin/ServicePayoutControls.tsx');
 const routesManifest = JSON.parse(read('public/manus-routes.json')) as { routes: Array<{ path: string; title: string }> };
 
 describe('admin finance and operations navigation', () => {
-  it('prioritizes complete operational entry points and defers village/courier finance links', () => {
-    for (const group of ["label: 'Marketplace'", "label: 'Desa Wisata'", "label: 'Ojek'", "label: 'Keuangan'", "label: 'Pengaturan'", "label: 'Sistem'"]) {
+  it('groups complete operational entry points without hiding dedicated finance links', () => {
+    for (const group of ["label: 'Marketplace & Operasional'", "label: 'Desa Wisata'", "label: 'Ojek & Pengiriman'", "label: 'Layanan Jasa'", "label: 'Keuangan'", "label: 'Governance & Compliance'", "label: 'Sistem'"]) {
       expect(sidebar).toContain(group);
     }
     for (const path of ['/admin/finance/merchants', '/admin/finance/villages', '/admin/finance/couriers', '/admin/finance/services']) {
@@ -21,34 +21,31 @@ describe('admin finance and operations navigation', () => {
       expect(routesManifest.routes.some((route) => route.path === path)).toBe(true);
     }
     expect(sidebar).toContain("{ label: 'Dashboard Desa Wisata', href: '/admin/village-dashboard'");
-    expect(sidebar).toContain("{ label: 'Kelola Desa', href: '/admin/villages'");
-    expect(sidebar).toContain("{ label: 'Kelola Wisata', href: '/admin/tourism'");
+    expect(sidebar).toContain("{ label: 'Desa', href: '/admin/villages'");
+    expect(sidebar).toContain("{ label: 'Destinasi & Wisata', href: '/admin/tourism'");
     for (const path of ['/admin/village-dashboard', '/admin/tourism']) {
       expect(router).toContain(`path="${path}"`);
       expect(routesManifest.routes.some((route) => route.path === path)).toBe(true);
     }
     expect(sidebar).toContain("{ label: 'Dashboard Ojek', href: '/admin/ojek-dashboard'");
-    expect(sidebar).toContain("{ label: 'Pengendara Ojek', href: '/admin/couriers'");
+    expect(sidebar).toContain("{ label: 'Ojek', href: '/admin/couriers'");
     expect(router).toContain('path="/admin/ojek-dashboard"');
     expect(routesManifest.routes.some((route) => route.path === '/admin/ojek-dashboard')).toBe(true);
-    expect(sidebar).toContain('pemandu per desa');
     expect(sidebar).toContain("href: '/admin/finance/merchants'");
     expect(sidebar).toContain("href: '/admin/finance/services'");
-    expect(sidebar).not.toContain("href: '/admin/finance/villages'");
-    expect(sidebar).not.toContain("href: '/admin/finance/couriers'");
+    expect(sidebar).toContain("href: '/admin/finance/villages'");
+    expect(sidebar).toContain("href: '/admin/finance/couriers'");
     const groupsStart = sidebar.indexOf('const groups: SidebarGroup[]');
-    const marketplaceStart = sidebar.indexOf("label: 'Marketplace'", groupsStart);
+    const marketplaceStart = sidebar.indexOf("label: 'Marketplace & Operasional'", groupsStart);
     const villageStart = sidebar.indexOf("label: 'Desa Wisata'", marketplaceStart + 1);
-    const courierStart = sidebar.indexOf("label: 'Ojek'", groupsStart);
+    const courierStart = sidebar.indexOf("label: 'Ojek & Pengiriman'", groupsStart);
     const servicesStart = sidebar.indexOf("label: 'Layanan Jasa'", groupsStart);
     const systemStart = sidebar.indexOf("label: 'Sistem'", groupsStart);
-    const settingsStart = sidebar.indexOf("label: 'Pengaturan'", groupsStart);
     const marketplaceGroup = sidebar.slice(marketplaceStart, villageStart);
-    const systemGroup = sidebar.slice(systemStart, settingsStart);
     expect(marketplaceGroup).not.toContain("href: '/admin/villages'");
     expect(marketplaceGroup).not.toContain("href: '/admin/couriers'");
-    expect(systemGroup).not.toContain("href: '/admin/settings'");
     expect(servicesStart).toBeGreaterThan(courierStart);
+    expect(systemStart).toBeGreaterThan(servicesStart);
   });
 
   it('keeps the legacy finance route and protects each dedicated route for admins', () => {
@@ -91,5 +88,11 @@ describe('admin finance and operations navigation', () => {
     expect(payoutControls).toContain("'service_admin_release_payout'");
     expect(payoutControls).toContain("'service_admin_reconcile_payout'");
     expect(payoutControls).toContain('Admin berbeda harus melanjutkan proses');
+  });
+
+  it('does not duplicate any sidebar route and keeps one canonical withdrawal entry', () => {
+    const hrefs = [...sidebar.matchAll(/href: '([^']+)'/g)].map((match) => match[1]);
+    expect(new Set(hrefs).size).toBe(hrefs.length);
+    expect(hrefs.filter((href) => href === '/admin/withdrawals')).toHaveLength(1);
   });
 });
