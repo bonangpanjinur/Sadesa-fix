@@ -137,13 +137,14 @@ function parseBalanceAmount(value: unknown): number | null {
   return parseWholeRupiah(raw);
 }
 function balanceInfoAmount(info: GdcBalanceInfo): number | null {
-  const amount = parseBalanceAmount(info.amount);
-  if (amount !== null) return amount;
-  return parseBalanceAmount(info.availableBalance);
+  // Payout eligibility must use spendable balance, not the account's gross
+  // balance which may include held/float funds.
+  const available = parseBalanceAmount(info.availableBalance);
+  if (available !== null) return available;
+  return parseBalanceAmount(info.amount);
 }
 function balanceInfoCurrency(info: GdcBalanceInfo): string | null {
-  if (info.amount?.currency) return info.amount.currency;
-  for (const value of [info.availableBalance, info.holdAmount, info.floatAmount]) {
+  for (const value of [info.availableBalance, info.amount, info.holdAmount, info.floatAmount]) {
     if (value && typeof value === "object" && typeof value.currency === "string") return value.currency;
   }
   return null;
@@ -589,7 +590,7 @@ async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
   const input = await req.json().catch(() => null) as {
     action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string; account_number?: string; account_name?: string;
-    from_date?: string; to_date?: string; type?: string; page_number?: number;
+    from_date?: string; to_date?: string; type?: string; page_number?: number; requested_limit?: number;
     original_partner_reference_no?: string; original_reference_no?: string;
   } | null;
   const action = input?.action || "";
@@ -598,7 +599,7 @@ async function handle(req: Request): Promise<Response> {
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
@@ -641,6 +642,25 @@ async function handle(req: Request): Promise<Response> {
       console.warn("GDC balance inquiry failed", error instanceof Error ? error.message : "unknown");
       return json(req, { error: "Saldo account GDC belum dapat dikonfirmasi." }, 502);
     }
+  }
+  if (batchReconcile) {
+    const requestedLimit = Number(input.requested_limit ?? 20);
+    const reconciliationLimit = Math.min(Math.max(requestedLimit, 1), 20);
+    const { data: attempts, error: attemptsError } = await admin.from("gdc_payout_transfer_attempts")
+      .select("id,withdrawal_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
+      .in("status", ["SUBMITTED", "NEEDS_REVIEW"])
+      .order("created_at", { ascending: true })
+      .limit(reconciliationLimit);
+    if (attemptsError) return json(req, { error: "Antrean rekonsiliasi GDC belum dapat dimuat." }, 503);
+    const results: Array<{ withdrawal_id: string; status: string }> = [];
+    for (const row of attempts || []) {
+      try {
+        results.push({ withdrawal_id: row.withdrawal_id, status: await reconcileAttempt(admin, row) });
+      } catch {
+        results.push({ withdrawal_id: row.withdrawal_id, status: "NEEDS_REVIEW" });
+      }
+    }
+    return json(req, { status: "RECONCILIATION_BATCH_COMPLETED", processed: results.length, results });
   }
   if (historyAction) {
     try {
