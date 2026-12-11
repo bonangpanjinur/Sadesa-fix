@@ -679,10 +679,10 @@ export default function CheckoutPage() {
 
     if (!paymentReady) {
       toast({
-        title: 'QRIS Dinamis GDC belum tersedia',
+        title: 'QRIS belum tersedia',
         description: hasMultipleMerchants
-          ? 'QRIS Dinamis hanya tersedia untuk checkout satu toko. Pisahkan produk berdasarkan toko.'
-          : 'Toko belum mengaktifkan QRIS Dinamis GDC atau statusnya belum dapat diverifikasi. Coba lagi nanti.',
+          ? 'QRIS hanya tersedia untuk checkout satu toko. Pisahkan produk berdasarkan toko.'
+          : 'Toko belum mengaktifkan QRIS atau statusnya belum dapat diverifikasi. Coba lagi nanti.',
         variant: 'destructive',
       });
       return;
@@ -878,7 +878,7 @@ export default function CheckoutPage() {
         } catch (paymentError) {
           console.error('Payment error:', paymentError);
           toast({
-            title: 'QRIS GDC belum berhasil dibuat',
+            title: 'QRIS belum berhasil dibuat',
             description: paymentError instanceof Error ? paymentError.message : 'Pesanan tersimpan dan Anda dapat mencoba pembayaran lagi.',
             variant: 'destructive',
           });
@@ -923,7 +923,7 @@ export default function CheckoutPage() {
         if (rawMessage.includes('violates row-level security')) {
           errorMessage = user
             ? 'Anda tidak memiliki izin untuk membuat pesanan. Silakan coba lagi.'
-            : 'Masuk ke akun diperlukan untuk membuat pesanan dan membayar dengan QRIS Dinamis.';
+            : 'Masuk ke akun diperlukan untuk membuat pesanan dan membayar dengan QRIS.';
         } else if (rawMessage.includes('violates foreign key')) {
           errorMessage = 'Data merchant atau produk tidak valid.';
         } else if (rawMessage.includes('null value')) {
@@ -962,7 +962,7 @@ export default function CheckoutPage() {
       } catch (error) {
         console.error('Payment retry error:', error);
         toast({
-          title: 'QRIS GDC belum berhasil dibuat',
+          title: 'QRIS belum berhasil dibuat',
           description: error instanceof Error ? error.message : 'Silakan coba lagi beberapa saat lagi.',
           variant: 'destructive',
         });
@@ -985,7 +985,7 @@ export default function CheckoutPage() {
           </h1>
           <p className="text-muted-foreground mb-6">
             {paymentRecoveryError
-              ? `Order sudah tersimpan dan stok diamankan sementara. ${paymentRecoveryProvider === 'GDC' ? 'QRIS dinamis belum berhasil dibuat.' : 'Invoice online belum berhasil dibuat.'}`
+              ? `Order sudah tersimpan dan stok diamankan sementara. ${paymentRecoveryProvider === 'GDC' ? 'QRIS belum berhasil dibuat.' : 'Invoice online belum berhasil dibuat.'}`
               : 'Pesanan Anda telah masuk ke sistem dan sedang menunggu konfirmasi dari penjual.'}
           </p>
           <div className="space-y-3">
@@ -1355,7 +1355,7 @@ export default function CheckoutPage() {
               <RadioGroupItem value="ONLINE" id="online" disabled={!paymentSettingsReady || hasMultipleMerchants} />
               <QrCode className="h-5 w-5 text-muted-foreground" />
               <div className="flex-1">
-                <p className="font-bold text-sm">QRIS Dinamis GDC</p>
+                <p className="font-bold text-sm">QRIS</p>
                 <p className="text-xs text-muted-foreground">Scan QRIS setelah pesanan dibuat. Status pembayaran diperbarui otomatis.</p>
               </div>
             </label>
@@ -1363,7 +1363,7 @@ export default function CheckoutPage() {
 
           {paymentMethod === 'ONLINE' && (
             <div className="mt-3 rounded-lg border border-primary/20 bg-primary/5 p-3 text-xs text-foreground" role="status">
-              QRIS Dinamis GDC akan dibuat setelah pesanan tersimpan. Jangan melakukan transfer manual.
+              QRIS akan dibuat setelah pesanan tersimpan. Jangan melakukan transfer manual.
             </div>
           )}
 
@@ -1491,7 +1491,7 @@ export default function CheckoutPage() {
           <CreditCard className="h-3.5 w-3.5" />
           <span>
             {t('shipping.payVia')}: <span className="font-medium text-foreground">
-              QRIS Dinamis GDC
+              QRIS
             </span>
           </span>
         </div>
@@ -1536,7 +1536,7 @@ export default function CheckoutPage() {
               ? 'Pengaturan pembayaran gagal dimuat. Muat ulang halaman untuk mencoba lagi.'
               : !paymentSettingsReady
                 ? 'Menyiapkan metode pembayaran toko...'
-                : hasMultipleMerchants ? 'Checkout QRIS Dinamis hanya mendukung satu toko.' : 'QRIS Dinamis GDC belum aktif atau belum dapat diverifikasi untuk toko ini.'}
+                : hasMultipleMerchants ? 'Checkout QRIS hanya mendukung satu toko.' : 'QRIS belum aktif atau belum dapat diverifikasi untuk toko ini.'}
           </p>
         )}
         {hasMultipleMerchants && (
