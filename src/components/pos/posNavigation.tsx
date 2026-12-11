@@ -121,6 +121,8 @@ export const POS_MENU_CATEGORIES: POSSidebarCategory[] = [
       { label: 'Lap. Cashflow', href: '/merchant/pos/laporan/cashflow', icon: <Banknote className="h-4 w-4" />, moduleId: 'sales_reports' },
       { label: 'Lap. Outlet', href: '/merchant/pos/laporan/outlet', icon: <GitCompare className="h-4 w-4" />, moduleId: 'multi_outlet' },
       { label: 'Analitik Produk', href: '/merchant/pos/analitik-produk', icon: <TrendingUp className="h-4 w-4" />, moduleId: 'sales_reports' },
+      { label: 'Insight Bisnis', href: '/merchant/insight', icon: <TrendingUp className="h-4 w-4" />, scope: 'merchant' },
+      { label: 'Laporan Pajak', href: '/merchant/pajak', icon: <Banknote className="h-4 w-4" />, scope: 'merchant' },
     ],
   },
   {
