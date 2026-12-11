@@ -135,7 +135,7 @@ export async function gdcPost(
   body: Record<string, unknown>,
   externalId?: string,
   timeoutMs = 12_000,
-  options: { includeChannelDeviceHeaders?: boolean } = {},
+  options: { includeChannelDeviceHeaders?: boolean; customerAccessToken?: string } = {},
 ): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
@@ -143,9 +143,10 @@ export async function gdcPost(
   const signingKey = await crypto.subtle.importKey("raw", encoder.encode(credentials.clientSecret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
   const signature = await crypto.subtle.sign("HMAC", signingKey, encoder.encode(`POST:${path}:${token}:${payloadHash}:${now}`));
   const { response: result, data } = await timedJson(`${GDC_API_BASE}${path}`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.customerAccessToken ? { "Authorization-Customer": `Bearer ${options.customerAccessToken}` } : {}),
       "Content-Type": "application/json",
       "X-TIMESTAMP": now,
       "X-PARTNER-ID": credentials.partnerId,
