@@ -519,13 +519,13 @@ export function OrderDetailsDialog({
 
           {order.status === 'PENDING_PAYMENT' && order.payment_status === 'FAILED' && (
             <div role="status" className="rounded-lg border border-destructive/20 bg-destructive/5 p-3 text-sm text-muted-foreground">
-              Pembayaran QRIS belum dikonfirmasi berhasil oleh GDC. Bukti transfer manual tidak dapat digunakan.
+              Pembayaran QRIS belum dikonfirmasi berhasil. Bukti transfer manual tidak dapat digunakan.
             </div>
           )}
 
           {order.status === 'PENDING_PAYMENT' && order.payment_status !== 'FAILED' && (
             <p role="note" className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground">
-              Status pembayaran dikonfirmasi otomatis oleh GDC. Bukti transfer historis, jika ada, hanya ditampilkan untuk arsip dan tidak dapat diverifikasi manual.
+              Status pembayaran dikonfirmasi otomatis. Bukti transfer historis, jika ada, hanya ditampilkan untuk arsip dan tidak dapat diverifikasi manual.
             </p>
           )}
 

@@ -67,7 +67,7 @@ describe('Merchant dynamic QRIS document upload', () => {
 
     fireEvent.change(input, { target: { files: [photo] } });
 
-    expect(screen.getByRole('heading', { name: 'Pengajuan QRIS Dinamis GDC' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pengajuan QRIS' })).toBeInTheDocument();
     expect(screen.getByText('ktp-pemilik.jpg')).toBeInTheDocument();
     expect(await screen.findByRole('img', { name: 'Pratinjau Foto KTP Pemilik' })).toHaveAttribute('src', 'blob:ktp-pemilik.jpg');
     expect(mocks.upload).not.toHaveBeenCalled();
@@ -85,7 +85,7 @@ describe('Merchant dynamic QRIS document upload', () => {
     fireEvent.change(input, { target: { files: [oversizedPhoto] } });
     expect(mocks.toastError).toHaveBeenCalledWith('Ukuran setiap dokumen maksimal 2 MB. Pilih foto yang lebih kecil.');
     expect(input.value).toBe('');
-    expect(screen.getByRole('heading', { name: 'Pengajuan QRIS Dinamis GDC' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pengajuan QRIS' })).toBeInTheDocument();
     expect(mocks.upload).not.toHaveBeenCalled();
   });
 
@@ -110,7 +110,7 @@ describe('Merchant dynamic QRIS document upload', () => {
     expect(payload).not.toHaveProperty('default_bank_name');
     expect(payload).not.toHaveProperty('default_account_number');
     expect(payload).not.toHaveProperty('default_account_name');
-    expect(mocks.toastSuccess).toHaveBeenCalledWith('Pengajuan QRIS Dinamis GDC berhasil dikirim. Admin akan memverifikasi data Anda.');
+    expect(mocks.toastSuccess).toHaveBeenCalledWith('Pengajuan QRIS berhasil dikirim. Admin akan memverifikasi data Anda.');
   });
 
   it('still requires the QRIS application details and all required documents', async () => {
@@ -169,6 +169,6 @@ describe('Merchant dynamic QRIS document upload', () => {
     expect(removedPaths).not.toContain('merchant-user-1/application-1/owner_id-existing.jpg');
     expect(mocks.toastError).toHaveBeenCalledWith('Storage unavailable');
     expect(screen.getByRole('button', { name: 'Kirim Perbaikan' })).toBeEnabled();
-    expect(screen.getByRole('heading', { name: 'Pengajuan QRIS Dinamis GDC' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Pengajuan QRIS' })).toBeInTheDocument();
   });
 });

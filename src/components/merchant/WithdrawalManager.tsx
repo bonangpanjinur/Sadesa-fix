@@ -162,7 +162,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       if (!active) return;
       if (error || data?.status !== 'BANK_LIST_CONFIRMED') {
         setBanks([]);
-        setBanksError(data?.error || 'Daftar bank GDC belum dapat dimuat.');
+        setBanksError(data?.error || 'Daftar bank belum dapat dimuat.');
       } else {
         setBanks(normalizeGdcBankOptions(data.banks));
       }
@@ -298,7 +298,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     const requestedName = accountHolder.trim();
     if (ownerType !== 'MERCHANT' || destinationType !== 'BANK') return;
     if (!selectedBank || !/^\d{1,50}$/.test(requestedAccount) || !requestedName || requestedName.length > 120) {
-      setDestinationInquiryError('Pilih bank resmi GDC dan lengkapi nomor serta nama pemilik rekening.');
+      setDestinationInquiryError('Pilih bank resmi dan lengkapi nomor serta nama pemilik rekening.');
       return;
     }
 
@@ -325,12 +325,12 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       if (error) {
         const context = (error as unknown as { context?: { clone?: () => Response } }).context;
         const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
-        throw new Error(details?.error || error.message || 'GDC belum dapat memeriksa rekening.');
+        throw new Error(details?.error || error.message || 'Rekening belum dapat diperiksa.');
       }
       if (data?.status !== 'MERCHANT_PAYOUT_DESTINATION_CONFIRMED'
           || !data.beneficiary_name
           || !data.account_number_masked) {
-        throw new Error(data?.error || 'GDC belum mengonfirmasi rekening tujuan.');
+        throw new Error(data?.error || 'Rekening tujuan belum dapat dikonfirmasi.');
       }
       setDestinationInquiry({
         key: requestedKey,
@@ -338,9 +338,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         bankName: data.bank_name || selectedBank.name,
         maskedAccount: data.account_number_masked,
       });
-      toast.success('Rekening tujuan terkonfirmasi oleh GDC.');
+      toast.success('Rekening tujuan terkonfirmasi.');
     } catch (error) {
-      const message = formatError(error, 'Inquiry rekening GDC gagal.');
+      const message = formatError(error, 'Pemeriksaan rekening gagal.');
       setDestinationInquiryError(message);
       toast.error(message);
     } finally {
@@ -366,7 +366,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         </CardHeader>
         <CardContent className="space-y-6">
           {errorMessage && <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{errorMessage}</span></div>}
-          {ownerType === 'MERCHANT' && !merchantDestinationLoading && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Payout merchant hanya tersedia ke rekening bank milik merchant yang telah diverifikasi GDC. Lengkapi dan verifikasi rekening pada pengaturan rekening merchant terlebih dahulu.</div>}
+          {ownerType === 'MERCHANT' && !merchantDestinationLoading && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Payout merchant hanya tersedia ke rekening bank milik merchant yang telah diverifikasi. Lengkapi dan verifikasi rekening pada pengaturan rekening merchant terlebih dahulu.</div>}
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="rounded-lg border border-primary/30 bg-primary/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Tersedia untuk payout</p><p className="text-xl font-bold text-primary">{formatPrice(summary.available_rupiah)}</p></div>
             <div className="rounded-lg border border-warning/30 bg-warning/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Menunggu 24 jam</p><p className="text-xl font-bold text-warning">{formatPrice(summary.pending_rupiah)}</p></div>
@@ -406,14 +406,14 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
             <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
             <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={minimumWithdrawal} max={policy?.maximum_amount ?? undefined} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Batas minimum {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · maksimum ${formatPrice(policy.maximum_amount)}` : ''}. Transfer kepada penerima {formatPrice(amount || 0)}; fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Hold dan fee final dihitung server.</p></div>
 
-            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank GDC</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil langsung dari GDC. Untuk payout bank Merchant, rekening harus dikonfirmasi sebelum permintaan dibuat. E-wallet tidak didukung untuk payout merchant GDC.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
+            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil dari katalog resmi. Untuk payout bank Merchant, rekening harus dikonfirmasi sebelum permintaan dibuat. E-wallet tidak didukung untuk payout merchant.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
             <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} disabled={destinationInquiryLoading} onChange={(event) => { setAccountNumber(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
             <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
             {requiresMerchantBankInquiry && <div className="space-y-2 rounded-lg border p-3">
               <Button type="button" variant="outline" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
-                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Rekening terkonfirmasi' : 'Periksa rekening dengan GDC'}
+                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Rekening terkonfirmasi' : 'Periksa rekening'}
               </Button>
-              <p className="text-xs text-muted-foreground">GDC memeriksa nama pemilik dan nomor rekening. Pemeriksaan ini tidak mengirim transfer.</p>
+              <p className="text-xs text-muted-foreground">Pemeriksaan mencocokkan nama pemilik dan nomor rekening. Pemeriksaan ini tidak mengirim transfer.</p>
               {destinationInquiryIsCurrent && destinationInquiry && <p className="text-sm text-success">Terkonfirmasi: {destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
               {destinationInquiryError && <p className="text-sm text-destructive">{destinationInquiryError}</p>}
             </div>}

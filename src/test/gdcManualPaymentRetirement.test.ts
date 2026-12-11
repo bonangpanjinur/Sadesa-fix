@@ -42,8 +42,8 @@ describe('marketplace manual payment retirement', () => {
       expect(screen).not.toContain('Verifikasi Pembayaran');
       expect(screen).not.toContain('merchant_verify_order_payment');
     }
-    expect(merchantOrders).toContain('Menunggu konfirmasi otomatis GDC');
-    expect(adminDialog).toContain('Status pembayaran dikonfirmasi otomatis oleh GDC');
+    expect(merchantOrders).toContain('Menunggu konfirmasi pembayaran otomatis');
+    expect(adminDialog).toContain('Status pembayaran dikonfirmasi otomatis');
     expect(adminDialog).toContain('hanya ditampilkan untuk arsip');
   });
 });

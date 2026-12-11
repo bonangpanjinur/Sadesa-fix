@@ -29,7 +29,7 @@ type FinanceData = { orders: OrderRow[]; summary: { available_rupiah: number; he
 
 const amount = (value: number | null | undefined) => Number(value ?? 0);
 const statusLabel = (status: string) => ({ DONE: 'Selesai', DELIVERED: 'Terkirim', COMPLETED: 'Selesai', REFUNDED: 'Refund', CANCELLED: 'Dibatalkan', CANCELED: 'Dibatalkan', REJECTED: 'Ditolak' }[status] ?? status);
-const paymentLabel = (value: string | null) => ({ COD: 'COD (histori)', TRANSFER: 'Transfer (histori)', QRIS: 'QRIS Dinamis', QRIS_MPM_GDC: 'QRIS Dinamis GDC', CASH: 'Tunai (histori)', UNPAID: 'Belum dibayar', PAID: 'Lunas' }[value ?? ''] ?? value ?? '-');
+const paymentLabel = (value: string | null) => ({ COD: 'COD (histori)', TRANSFER: 'Transfer (histori)', QRIS: 'QRIS', QRIS_MPM_GDC: 'QRIS', CASH: 'Tunai (histori)', UNPAID: 'Belum dibayar', PAID: 'Lunas' }[value ?? ''] ?? value ?? '-');
 
 function KpiCard({ label, value, detail, icon: Icon, tone, positive }: { label: string; value: string; detail: string; icon: typeof Wallet; tone: string; positive?: boolean }) {
   return <Card className="overflow-hidden border-border/70 shadow-sm transition-shadow hover:shadow-md"><CardContent className="p-5"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p><p className="mt-2 text-2xl font-bold tracking-tight">{value}</p></div><div className={`rounded-2xl p-3 ${tone}`}><Icon className="h-5 w-5" /></div></div><div className="mt-3 flex items-center gap-1.5 text-xs text-muted-foreground">{positive !== undefined && (positive ? <ArrowUpRight className="h-3.5 w-3.5 text-emerald-600" /> : <ArrowDownRight className="h-3.5 w-3.5 text-red-500" />)}<span>{detail}</span></div></CardContent></Card>;

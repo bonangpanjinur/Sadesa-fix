@@ -547,7 +547,7 @@ export default function MerchantDashboardPage() {
             ) : (
               <Alert className="border-success/30 bg-success/[0.04] [&>svg]:text-success">
                 <CheckCircle className="h-4 w-4" />
-                <AlertTitle>Pembayaran pembeli memakai QRIS Dinamis GDC</AlertTitle>
+                <AlertTitle>Pembayaran pembeli memakai QRIS</AlertTitle>
                 <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
                   <span>Merchant tidak perlu melakukan top-up wallet. Dana yang sudah settle masuk ke payout ledger dan dapat ditarik sesuai statusnya.</span>
                   <Button size="sm" variant="outline" onClick={() => navigate('/merchant/financial-statement')}>Lihat statement</Button>

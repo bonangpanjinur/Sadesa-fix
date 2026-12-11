@@ -88,7 +88,7 @@ export function ServiceQrisPaymentDialog({ requestId, open, onOpenChange, onPaid
         {payment.status === 'PAID' && <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-900"><CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0" />{statusCopy}</div>}
         {payment.status === 'PAID_REVIEW' && <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />{statusCopy}</div>}
         {['FAILED', 'EXPIRED'].includes(payment.status) && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">{statusCopy}</div>}
-        {payment.reference_no && <p className="break-all text-center text-xs text-muted-foreground">Referensi GDC: {payment.reference_no}</p>}
+        {payment.reference_no && <p className="break-all text-center text-xs text-muted-foreground">Referensi pembayaran: {payment.reference_no}</p>}
         {payment.status === 'PENDING' && <p className="text-center text-xs text-muted-foreground">Status diperiksa otomatis setiap beberapa detik. Jangan membayar dua kali.</p>}
       </div>}
       {!payment && error && <Button variant="outline" onClick={() => { setError(null); setLoading(true); setRetryNonce((value) => value + 1); }} className="gap-2"><RefreshCw className="h-4 w-4" />Coba lagi</Button>}

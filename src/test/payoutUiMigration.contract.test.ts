@@ -27,7 +27,7 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).toContain('banksError');
     expect(merchantWithdrawal).toContain('value={bank.code}');
     expect(merchantWithdrawal).toContain('bank.name');
-    expect(merchantWithdrawal).toContain('Pilihan bank diambil langsung dari GDC');
+    expect(merchantWithdrawal).toContain('Pilihan bank diambil dari katalog resmi');
     expect(merchantWithdrawal).not.toContain('GDC_BANKS');
     expect(merchantWithdrawal).not.toContain("const BANKS = ['BCA'");
   });
@@ -44,7 +44,7 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
     expect(merchantWithdrawal).toContain('setDestinationInquiry(null)');
-    expect(merchantWithdrawal).toContain('Periksa rekening dengan GDC');
+    expect(merchantWithdrawal).toContain('Periksa rekening');
     expect(merchantWithdrawal).toContain('Pemeriksaan ini tidak mengirim transfer.');
   });
 

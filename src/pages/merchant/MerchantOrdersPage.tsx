@@ -448,7 +448,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
             {item.status === 'PENDING_PAYMENT' && (
               <DropdownMenuItem disabled className="text-muted-foreground">
                 <Clock className="h-4 w-4 mr-2" />
-                Menunggu konfirmasi otomatis GDC
+                Menunggu konfirmasi pembayaran otomatis
               </DropdownMenuItem>
             )}
             {(item.status === 'NEW' || item.status === 'PENDING_CONFIRMATION') && (
@@ -829,7 +829,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               {selectedOrder.status === 'PENDING_PAYMENT' && (
                 <div className="space-y-3">
                   <div role="status" className="w-full rounded-lg border border-border bg-muted/40 p-3 text-center">
-                    <p className="text-xs text-muted-foreground">Menunggu konfirmasi pembayaran otomatis dari GDC. Bukti transfer historis hanya untuk arsip.</p>
+                    <p className="text-xs text-muted-foreground">Menunggu konfirmasi pembayaran otomatis. Bukti transfer historis hanya untuk arsip.</p>
                   </div>
                   <Button 
                     variant="destructive"
