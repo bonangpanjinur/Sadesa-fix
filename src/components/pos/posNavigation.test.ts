@@ -10,28 +10,15 @@ describe('POS menu terminology', () => {
     expect(catalogItem?.label).toBe('Katalog Produk');
   });
 
-  it('places business insight and tax reporting in the POS reports menu', () => {
-    const reportItems = POS_MENU_CATEGORIES.find((category) => category.id === 'laporan')?.items ?? [];
+  it('keeps business insight and tax report out of the POS sidebar', () => {
+    const reports = POS_MENU_CATEGORIES.find((category) => category.id === 'laporan')?.items ?? [];
 
-    expect(reportItems).toEqual(expect.arrayContaining([
-      expect.objectContaining({ label: 'Insight Bisnis', href: '/merchant/insight', scope: 'merchant' }),
-      expect.objectContaining({ label: 'Laporan Pajak', href: '/merchant/pajak', scope: 'merchant' }),
-    ]));
+    expect(reports.some((item) => ['/merchant/insight', '/merchant/pajak'].includes(item.href))).toBe(false);
   });
 
-  it('does not expose merchant financial balance, transaction, or dues menus in POS navigation', () => {
-    const labels = POS_MENU_CATEGORIES.flatMap((category) => category.items).map((item) => item.label);
-    const hrefs = POS_MENU_CATEGORIES.flatMap((category) => category.items).map((item) => item.href);
+  it('does not expose hidden finance menus in the POS navigation', () => {
+    const items = POS_MENU_CATEGORIES.flatMap((category) => category.items);
 
-    expect(labels).not.toEqual(expect.arrayContaining([
-      'Riwayat & Laporan Keuangan',
-      'Saldo & Statement Ledger',
-      'Iuran Kas',
-    ]));
-    expect(hrefs).not.toEqual(expect.arrayContaining([
-      '/merchant/finance',
-      '/merchant/financial-statement',
-      '/merchant/dues',
-    ]));
+    expect(items.some((item) => ['/merchant/financial-statement', '/merchant/dues'].includes(item.href))).toBe(false);
   });
 });

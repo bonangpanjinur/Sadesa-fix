@@ -25,10 +25,9 @@ describe('GDC transaction history admin page contract', () => {
     expect(edge).toContain('pageSize: 25');
   });
 
-  it('requires the documented Channel-Id header and omits an empty optional status field', () => {
+  it('requires the documented Channel-Id header and sends the required empty status field', () => {
     expect(edge).toContain('GDC_HISTORY_CHANNEL_ID_MISSING');
-    expect(edge).toContain('additionalInfo: { accountNumber: account.customerNumber, accountType, type },');
-    expect(edge).not.toContain('accountType, type, status: ""');
+    expect(edge).toContain('additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },');
     expect(edge).toContain('provider_business_response_invalid');
     expect(edge).toContain('provider_http_rejection');
   });

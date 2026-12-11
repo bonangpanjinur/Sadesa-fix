@@ -334,7 +334,7 @@ describe('CheckoutPage scenario regressions', () => {
     }];
     await preparePickupCheckout();
 
-    await waitFor(() => expect(screen.getAllByText('QRIS Dinamis GDC').length).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.getAllByText('QRIS').length).toBeGreaterThan(0));
     expect(screen.queryByText('Transfer ke Bank SaDesa')).not.toBeInTheDocument();
     expect(screen.queryByText('QRIS Dinamis Universal')).not.toBeInTheDocument();
     expect(screen.queryByAltText('QRIS')).not.toBeInTheDocument();
@@ -483,7 +483,7 @@ describe('CheckoutPage scenario regressions', () => {
     mockCheckout.user = null;
     await preparePickupCheckout();
 
-    expect(screen.getAllByText('QRIS Dinamis GDC').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('QRIS').length).toBeGreaterThan(0);
     expect(screen.queryByText('Transfer ke Bank SaDesa')).not.toBeInTheDocument();
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
     expect(submitButton?.disabled).toBe(false);
@@ -527,7 +527,7 @@ describe('CheckoutPage scenario regressions', () => {
 
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByText('Transfer ke Bank SaDesa')).not.toBeInTheDocument();
-    expect(screen.getAllByText('QRIS Dinamis GDC').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('QRIS').length).toBeGreaterThan(0);
     expect(screen.getByText(/Scan QRIS setelah pesanan dibuat/)).toBeInTheDocument();
     const submitButton = document.querySelector('button[type="submit"]') as HTMLButtonElement | null;
     expect(submitButton?.disabled).toBe(false);

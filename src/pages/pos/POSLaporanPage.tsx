@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { POSLayout } from '@/components/pos/POSLayout';
 import { usePOS } from '@/contexts/POSContext';
 import { fetchPOSCanonicalReport } from '@/lib/posCanonicalReports';
@@ -7,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Badge } from '@/components/ui/badge';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, PieChart, Pie, Cell } from 'recharts';
-import { TrendingUp, ShoppingCart, Package, CreditCard, FileText, FileSpreadsheet } from 'lucide-react';
+import { TrendingUp, ShoppingCart, Package, CreditCard, FileText, FileSpreadsheet, Lightbulb } from 'lucide-react';
 import { exportPOSSales, exportToPDF } from '@/lib/exportReport';
 import { format, startOfDay, endOfDay, startOfWeek, endOfWeek, startOfMonth, endOfMonth, startOfYear, endOfYear } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
@@ -203,6 +204,29 @@ export default function POSLaporanPage() {
               </CardContent>
             </Card>
           </div>
+
+          <Card className="border-primary/20 bg-primary/5 shadow-sm">
+            <CardHeader className="pb-3">
+              <CardTitle className="text-sm font-semibold">Laporan Bisnis & Pajak</CardTitle>
+              <p className="text-sm text-muted-foreground">Fitur laporan lanjutan tersedia di dalam paket POS berbayar.</p>
+            </CardHeader>
+            <CardContent className="grid gap-3 sm:grid-cols-2">
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-background p-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <Lightbulb className="h-5 w-5 shrink-0 text-amber-500" />
+                  <div className="min-w-0"><p className="font-medium">Insight Bisnis</p><p className="text-xs text-muted-foreground">Analisis performa dan peluang toko.</p></div>
+                </div>
+                <Button asChild variant="outline" size="sm" className="shrink-0"><Link to="/merchant/insight">Buka</Link></Button>
+              </div>
+              <div className="flex items-center justify-between gap-3 rounded-lg border bg-background p-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <FileText className="h-5 w-5 shrink-0 text-blue-500" />
+                  <div className="min-w-0"><p className="font-medium">Laporan Pajak</p><p className="text-xs text-muted-foreground">Rekap pajak berdasarkan transaksi toko.</p></div>
+                </div>
+                <Button asChild variant="outline" size="sm" className="shrink-0"><Link to="/merchant/pajak">Buka</Link></Button>
+              </div>
+            </CardContent>
+          </Card>
 
           <Card className="border-0 shadow-sm">
             <CardHeader className="pb-2">

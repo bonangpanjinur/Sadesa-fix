@@ -544,7 +544,7 @@ async function transactionHistoryList(input: { from_date?: unknown; to_date?: un
     ...window,
     pageSize: 25,
     pageNumber,
-    additionalInfo: { accountNumber: account.customerNumber, accountType, type },
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },
   }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
   const detailData = normalizeHistoryDetailData(response.detailData);
   if (!(response.responseCode === "2001200" || response.responseCode === "2001300") || detailData === null) {

@@ -16,8 +16,15 @@ describe('merchant GDC payout safety contract', () => {
     expect(migration).toContain('NEW.destination_account');
     expect(migration).toContain("IF OLD.owner_type = 'MERCHANT' AND (");
     expect(merchantUi).toContain('merchantDestinationVerified');
-    expect(merchantUi).toContain('E-wallet tidak didukung untuk payout merchant GDC');
+    expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
+    expect(merchantUi).toContain('provider !== merchantDestination?.bank_account_verified_bank_code');
     expect(merchantUi).toContain('p_idempotency_key: idempotencyKeyRef.current');
+  });
+
+  it('keeps full destination account numbers out of the admin browser query', () => {
+    expect(adminUi).not.toContain('destination_account');
+    expect(adminUi).toContain("action, withdrawal_id: withdrawal.id");
+    expect(adminUi).toContain("'Nomor rekening disembunyikan'");
   });
 
   it('enforces separate maker and checker actors server-side', () => {
