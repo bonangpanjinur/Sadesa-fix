@@ -184,6 +184,7 @@ export async function gdcGet(
   path: string,
   externalId?: string,
   timeoutMs = 12_000,
+  options: { extraHeaders?: Record<string, string> } = {},
 ): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
@@ -200,6 +201,7 @@ export async function gdcGet(
       "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
       ...(credentials.deviceId ? { "X-DEVICE-ID": credentials.deviceId } : {}),
       ...(credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}),
+      ...(options.extraHeaders || {}),
       "X-Signature": base64(new Uint8Array(signature)),
     },
   }, timeoutMs);
