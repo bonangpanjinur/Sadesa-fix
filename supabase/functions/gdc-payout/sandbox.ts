@@ -30,6 +30,17 @@ export function resolveGdcAccountType(inquiryValue: unknown, configuredValue: un
   return returned || configured;
 }
 
+/**
+ * Normalize an empty provider history response without hiding malformed data.
+ * GDC may omit detailData when a successful query has no matching rows. A
+ * present non-array value is still invalid and must be rejected by the caller.
+ */
+export function normalizeHistoryDetailData(value: unknown): Array<Record<string, unknown>> | null {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return null;
+  return value.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)));
+}
+
 /** Only safe, read-only lookups may use this retry helper. Never wrap transfer submission. */
 export async function boundedReadRetry<T>(operation: () => Promise<T>, maxAttempts = 3, delay: (ms: number) => Promise<void> = sleep): Promise<T> {
   const attempts = Math.max(1, Math.min(3, Math.floor(maxAttempts) || 1));

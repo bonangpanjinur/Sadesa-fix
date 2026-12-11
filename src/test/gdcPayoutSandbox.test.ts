@@ -1,8 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
-import { boundedReadRetry, mapGdcTransferStatus, redactGdcEvidence, submitGdcTransferOnce } from '../../supabase/functions/gdc-payout/sandbox';
+import { boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, submitGdcTransferOnce } from '../../supabase/functions/gdc-payout/sandbox';
 import { gdcPayoutSandboxFixtures as fixtures } from './fixtures/gdcPayoutSandboxFixtures';
 
 describe('GDC payout sandbox helpers (mocked only)', () => {
+  it.each([undefined, null])('normalizes a successful empty history response (%s) to no rows', (value) => {
+    expect(normalizeHistoryDetailData(value)).toEqual([]);
+  });
+
+  it('preserves valid history rows while dropping malformed row entries', () => {
+    expect(normalizeHistoryDetailData([{ type: 'WITHDRAWAL' }, null, 'malformed', { type: 'RECEIVE_MONEY' }])).toEqual([
+      { type: 'WITHDRAWAL' },
+      { type: 'RECEIVE_MONEY' },
+    ]);
+  });
+
+  it.each([{}, 'malformed', 42])('rejects a present non-array history payload: %s', (value) => {
+    expect(normalizeHistoryDetailData(value)).toBeNull();
+  });
+
   it('redacts credential and full account fields recursively', () => {
     expect(redactGdcEvidence({
       responseCode: '2001300',

@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -549,16 +549,18 @@ async function transactionHistoryList(input: { from_date?: unknown; to_date?: un
     pageNumber,
     additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },
   }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
-  if (!(response.responseCode === "2001200" || response.responseCode === "2001300") || !Array.isArray(response.detailData)) {
+  const detailData = normalizeHistoryDetailData(response.detailData);
+  if (!(response.responseCode === "2001200" || response.responseCode === "2001300") || detailData === null) {
     console.warn("GDC history list returned unexpected response", {
       responseCode: typeof response.responseCode === "string" && /^[A-Z0-9-]{1,32}$/i.test(response.responseCode)
         ? response.responseCode
         : null,
       detailDataIsArray: Array.isArray(response.detailData),
+      detailDataPresent: response.detailData !== undefined && response.detailData !== null,
     });
     throw new Error("GDC history list response is invalid");
   }
-  const rows = response.detailData.filter((row) => row && typeof row === "object" && row.type === type).map(historyItem);
+  const rows = detailData.filter((row) => row.type === type).map(historyItem);
   const totalPages = Number(response.additionalInfo?.pageTotal || 1);
   return { status: "HISTORY_LIST_CONFIRMED", transactions: rows, page_number: pageNumber, page_size: 25,
     page_total: Number.isSafeInteger(totalPages) && totalPages > 0 ? Math.min(totalPages, 20) : 1,
