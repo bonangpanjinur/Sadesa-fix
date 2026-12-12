@@ -44,6 +44,14 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(checkout).toContain('p_paid_amount: paidAmount / 100');
   });
 
+  it('returns in-flight QR creation as pollable pending and preserves the request origin on idempotent responses', () => {
+    expect(checkout).toMatch(/if \(payment\?\.status === 'CREATING'\) \{[\s\S]*?return json\(responsePayment\(payment as PaymentRow\), 200, req\);/);
+    expect(checkout).not.toContain('QR pembayaran sedang dibuat. Coba lagi sebentar.');
+    expect(checkout).toContain('return json(responsePayment(payment as PaymentRow), 200, req);');
+    expect(checkout).toContain('return json(responsePayment(existing as PaymentRow), 200, req);');
+    expect(checkout).toContain('if (raced) return json(responsePayment(raced as PaymentRow), 200, req);');
+  });
+
   it('posts settled marketplace events to the idempotent merchant credit bridge', () => {
     expect(checkout).toContain("from('financial_transaction_events')");
     expect(checkout).toContain(".eq('event_status', 'SETTLED')");

@@ -136,6 +136,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
 
   it('stops automatic QRIS retries after a failure and permits a manual retry', async () => {
     mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
+    mocks.queryGdcPayment.mockRejectedValueOnce(new Error('QRIS pembayaran belum dibuat.'));
     mocks.createGdcPayment
       .mockRejectedValueOnce(new Error('Sesi login tidak ditemukan. Silakan masuk kembali lalu coba lagi.'))
       .mockResolvedValueOnce({
@@ -164,6 +165,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     mocks.user = null;
     const guestToken = 'a'.repeat(64);
     mocks.searchParams = new URLSearchParams(`provider=gdc-mpm&guest_token=${guestToken}`);
+    mocks.queryGdcPayment.mockRejectedValueOnce(new Error('QRIS pembayaran belum dibuat.'));
     mocks.rpc.mockResolvedValue({
       data: { id: 'order-1', total: 125000, payment_method: 'TRANSFER', payment_status: 'PENDING_TRANSFER', merchant_id: 'merchant-1', created_at: '2026-10-13T00:00:00.000Z' },
       error: null,
@@ -180,6 +182,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
 
   it('keeps a successful QR response when the auth object changes during initialization', async () => {
     mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
+    mocks.queryGdcPayment.mockRejectedValueOnce(new Error('QRIS pembayaran belum dibuat.'));
     let resolvePayment!: (payment: {
       order_id: string;
       status: 'PENDING';
@@ -234,6 +237,27 @@ describe('PaymentConfirmationPage authoritative order total', () => {
     expect(screen.getByText(/Pindai QR ini/)).toBeInTheDocument();
   });
 
+  it('restores a QR after checkout from the provider payment URL without creating it again', async () => {
+    mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
+    mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
+    mocks.queryGdcPayment.mockResolvedValue({
+      order_id: 'order-1',
+      status: 'PENDING',
+      amount: 125000,
+      currency: 'IDR',
+      qr_content: 'checkout-persisted-qris',
+      reference_no: 'gdc-1',
+      paid_at: null,
+    });
+
+    render(<PaymentConfirmationPage />);
+
+    expect(await screen.findByLabelText('QRIS dinamis pembayaran')).toBeInTheDocument();
+    expect(mocks.queryGdcPayment).toHaveBeenCalledWith('order-1', undefined);
+    expect(mocks.createGdcPayment).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('keeps the stored QR visible with a warning when status lookup temporarily fails', async () => {
     mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
     mocks.queryGdcPayment.mockResolvedValue({
@@ -281,11 +305,12 @@ describe('PaymentConfirmationPage authoritative order total', () => {
   it('clears a transient polling error after a later automatic status check succeeds', async () => {
     vi.useFakeTimers();
     mocks.searchParams = new URLSearchParams('provider=gdc-mpm');
-    mocks.createGdcPayment.mockResolvedValue({
+    const payment = {
       order_id: 'order-1', status: 'PENDING', amount: 125000, currency: 'IDR',
       qr_content: 'persisted-qris-payload', reference_no: 'gdc-1', paid_at: null,
-    });
+    };
     mocks.queryGdcPayment
+      .mockResolvedValueOnce(payment)
       .mockRejectedValueOnce(new Error('Layanan GDC timeout'))
       .mockResolvedValue({
         order_id: 'order-1', status: 'PENDING', amount: 125000, currency: 'IDR',
@@ -305,7 +330,7 @@ describe('PaymentConfirmationPage authoritative order total', () => {
   it('shows the expiry message and hides the QR when the dynamic QR deadline has passed', async () => {
     mocks.orderPaymentChannel = 'QRIS_MPM_GDC';
     mocks.orderConfirmationDeadline = '2026-01-01T00:00:00.000Z';
-    mocks.createGdcPayment.mockResolvedValue({
+    mocks.queryGdcPayment.mockResolvedValue({
       order_id: 'order-1',
       status: 'EXPIRED',
       amount: 125000,
