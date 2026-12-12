@@ -582,7 +582,7 @@ async function processRequest(req: Request): Promise<Response> {
     const { data: existing } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
     if (existing) {
       if (existing.status === 'PAID' && order.payment_status === 'PAID') await postMerchantCredit(admin, existing.id);
-      return json(responsePayment(existing as PaymentRow));
+      return json(responsePayment(existing as PaymentRow), 200, req);
     }
     return json({ error: 'Pesanan tidak lagi menunggu pembayaran.' }, 409, req);
   }
@@ -620,18 +620,23 @@ async function processRequest(req: Request): Promise<Response> {
   }
   if (payment?.status === 'PAID' || (payment?.status === 'PENDING' && input.action === 'create')) {
     if (payment.status === 'PAID') await postMerchantCredit(admin, payment.id);
-    return json(responsePayment(payment as PaymentRow));
+    return json(responsePayment(payment as PaymentRow), 200, req);
   }
   if (payment?.status === 'UNKNOWN') {
     // The provider may have accepted the request; never generate another QR
     // until this exact reference has been reconciled by an authoritative path.
     return json(responsePayment(payment as PaymentRow), 200, req);
   }
+  if (payment?.status === 'CREATING') {
+    // The first create request may still be writing the provider response.
+    // Return a pollable pending state instead of turning a safe status check
+    // into an Edge Function error or starting a duplicate provider attempt.
+    return json(responsePayment(payment as PaymentRow), 200, req);
+  }
   if (payment?.status === 'FAILED' && input.action === 'create' && payment.error_code !== 'QR_CREATE_FAILED') {
     return json({ error: 'Pembayaran ini sudah dinyatakan gagal oleh provider. Hubungi merchant untuk instruksi berikutnya.' }, 409, req);
   }
   if (input.action === 'status' && !payment) return json({ error: 'QRIS pembayaran belum dibuat.' }, 404, req);
-  if (payment?.status === 'CREATING') return json({ error: 'QR pembayaran sedang dibuat. Coba lagi sebentar.' }, 409, req);
   const credentials = getGdcCredentials();
   if (!payment) {
     const externalId = crypto.randomUUID();
@@ -647,7 +652,7 @@ async function processRequest(req: Request): Promise<Response> {
     }).select('*').single();
     if (insertError) {
       const { data: raced } = await admin.from('gdc_qris_mpm_payments').select('*').eq('order_id', order.id).maybeSingle();
-      if (raced) return json(responsePayment(raced as PaymentRow));
+      if (raced) return json(responsePayment(raced as PaymentRow), 200, req);
       return json({ error: 'QR pembayaran belum dapat disiapkan.' }, 503, req);
     }
     payment = inserted;
@@ -710,12 +715,6 @@ async function processRequest(req: Request): Promise<Response> {
   }
   const credentials = getGdcCredentials();
   const existingPayment = payment as PaymentRow;
-  // A concurrent create request may still be writing the provider QR. Treat
-  // this as a non-terminal pending state so the payment page can keep polling
-  // instead of replacing the QR area with an error and appearing stuck.
-  if (input.action === 'status' && existingPayment.status === 'CREATING') {
-    return json(responsePayment(existingPayment), 200, req);
-  }
   if (!existingPayment.reference_no || !existingPayment.qr_content) return json({ error: 'QR pembayaran belum tersedia.' }, 409, req);
   try {
     const queryBody = {
