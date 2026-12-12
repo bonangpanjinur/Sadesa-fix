@@ -596,7 +596,6 @@ async function processRequest(req: Request): Promise<Response> {
     return json({ error: 'Pembayaran ini sudah dinyatakan gagal oleh provider. Hubungi merchant untuk instruksi berikutnya.' }, 409, req);
   }
   if (input.action === 'status' && !payment) return json({ error: 'QRIS pembayaran belum dibuat.' }, 404, req);
-  const credentials = getGdcCredentials();
   if (!payment) {
     const externalId = crypto.randomUUID();
     const { data: inserted, error: insertError } = await admin.from('gdc_qris_mpm_payments').insert({
