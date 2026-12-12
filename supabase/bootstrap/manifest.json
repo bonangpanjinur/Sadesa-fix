@@ -1545,6 +1545,30 @@
       ],
       "sha256": "67159eef18d6e8ce324388fe5db75238b7f78d729eb77bd4a4327c89b1aaabf9",
       "bytes": 20157
+    },
+    {
+      "file": "231_20261211124000_fix_marketplace_checkout_commission_trigger.sql",
+      "source_files": [
+        "231_20261211124000_fix_marketplace_checkout_commission_trigger.sql"
+      ],
+      "sha256": "e24147d8d6950556e4cbc60db6b026a2e472af4dd33240b32e2f8a14f37991be",
+      "bytes": 2829
+    },
+    {
+      "file": "232_20261212130000_courier_operational_balance_threshold.sql",
+      "source_files": [
+        "232_20261212130000_courier_operational_balance_threshold.sql"
+      ],
+      "sha256": "214315b522e6cae6ce74b65aaeee31b1aff89712dc4b9f3a3a2165460fe7ae75",
+      "bytes": 8511
+    },
+    {
+      "file": "233_20261212143000_ride_financial_snapshot_and_commission_link.sql",
+      "source_files": [
+        "233_20261212143000_ride_financial_snapshot_and_commission_link.sql"
+      ],
+      "sha256": "ed3d39b1ce7389ac7312e68a87e5031d2134144ad7b5be439e4ea2ceecd9d6f2",
+      "bytes": 8782
     }
   ]
 }

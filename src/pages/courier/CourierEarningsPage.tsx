@@ -30,6 +30,7 @@ interface EarningRecord {
   gross: number | null;
   platformFee: number | null;
   net: number;
+  financialSnapshotAvailable?: boolean;
 }
 
 interface CodReconciliation { id: string; order_id: string; expected_cash: number; collected_cash: number; variance: number; status: string; notes: string | null; submitted_at: string; }
@@ -83,12 +84,37 @@ export default function CourierEarningsPage() {
         .order('created_at', { ascending: false });
 
       const rawEarnings = (earningsData || []) as Array<EarningRecord & { gross?: number | null; platformFee?: number | null; net?: number }>;
+      const rideIds = [...new Set(rawEarnings.filter((earning) => earning.type === 'RIDE' && earning.ride_request_id).map((earning) => earning.ride_request_id as string))];
+      const snapshotResult = rideIds.length > 0
+        ? await supabase.from('ride_financial_snapshots' as never)
+          .select('ride_id, gross_fare_rupiah, application_fee_amount_rupiah, net_after_application_fee_rupiah' as never)
+          .eq('courier_id', courier.id).in('ride_id', rideIds)
+        : { data: [] as unknown[] };
+      const snapshots = (snapshotResult.data ?? []) as unknown as Array<{
+        ride_id: string;
+        gross_fare_rupiah: number;
+        application_fee_amount_rupiah: number;
+        net_after_application_fee_rupiah: number;
+      }>;
+      const snapshotByRideId = new Map(snapshots.map((snapshot) => [snapshot.ride_id, snapshot]));
       const orderIds = rawEarnings.filter((earning) => earning.type === 'DELIVERY' && earning.order_id).map((earning) => earning.order_id as string);
       const { data: deliveryOrders } = orderIds.length > 0
         ? await supabase.from('orders').select('id, shipping_cost, courier_earning_estimate, courier_platform_fee' as never).in('id', orderIds)
         : { data: [] };
       const orderById = new Map(((deliveryOrders || []) as unknown as Array<{ id: string; shipping_cost: number | null; courier_earning_estimate: number | null; courier_platform_fee: number | null }>).map((order) => [order.id, order]));
       const all: EarningRecord[] = rawEarnings.map((earning) => {
+        if (earning.type === 'RIDE') {
+          const snapshot = earning.ride_request_id ? snapshotByRideId.get(earning.ride_request_id) : undefined;
+          if (!snapshot) return { ...earning, gross: null, platformFee: null, net: earning.amount, financialSnapshotAvailable: false };
+          return {
+            ...earning,
+            amount: snapshot.net_after_application_fee_rupiah,
+            gross: snapshot.gross_fare_rupiah,
+            platformFee: snapshot.application_fee_amount_rupiah,
+            net: snapshot.net_after_application_fee_rupiah,
+            financialSnapshotAvailable: true,
+          };
+        }
         if (earning.type !== 'DELIVERY') return { ...earning, gross: null, platformFee: null, net: earning.amount };
         const order = earning.order_id ? orderById.get(earning.order_id) : undefined;
         const breakdown = getCourierDeliveryEarningBreakdown({
@@ -301,10 +327,10 @@ function EarningCard({ earning }: { earning: EarningRecord }) {
           </Badge>
         </div>
       </div>
-      {earning.type === 'DELIVERY' && earning.gross != null ? (
+      {(earning.type === 'DELIVERY' || earning.type === 'RIDE') && earning.gross != null ? (
         <div className="space-y-1 border-t border-border pt-2 text-sm">
-          <div className="flex justify-between gap-3"><span className="text-muted-foreground">Ongkir kurir (gross)</span><span>{formatPrice(earning.gross)}</span></div>
-          <div className="flex justify-between gap-3"><span className="text-muted-foreground">Fee platform</span><span>{earning.platformFee == null ? '—' : `−${formatPrice(earning.platformFee)}`}</span></div>
+          <div className="flex justify-between gap-3"><span className="text-muted-foreground">{earning.type === 'RIDE' ? 'Tarif perjalanan (gross)' : 'Ongkir kurir (gross)'}</span><span>{formatPrice(earning.gross)}</span></div>
+          <div className="flex justify-between gap-3"><span className="text-muted-foreground">{earning.type === 'RIDE' ? 'Komisi platform (snapshot)' : 'Fee platform'}</span><span>{earning.platformFee == null ? '—' : `−${formatPrice(earning.platformFee)}`}</span></div>
           <div className="flex justify-between gap-3 border-t pt-1 font-bold"><span>Pendapatan bersih</span><span className="text-primary">+{formatPrice(earning.net)}</span></div>
         </div>
       ) : (
@@ -312,6 +338,9 @@ function EarningCard({ earning }: { earning: EarningRecord }) {
           <span className="text-sm text-muted-foreground">Pendapatan</span>
           <span className="font-bold text-primary">+{formatPrice(earning.net)}</span>
         </div>
+      )}
+      {earning.type === 'RIDE' && !earning.financialSnapshotAvailable && (
+        <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">Riwayat ride ini belum memiliki snapshot keuangan; rincian tarif dan komisi historis tidak direkonstruksi.</p>
       )}
     </div>
   );

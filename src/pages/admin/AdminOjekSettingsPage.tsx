@@ -1,12 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Bike, RefreshCw, Settings } from 'lucide-react';
+import { ArrowRight, Bike, RefreshCw, Settings, Save } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { updateAppSetting } from '@/lib/adminApi';
 import { supabase } from '@/integrations/supabase/client';
 import type { RegistrationSettings } from '@/types/admin';
@@ -17,6 +19,8 @@ const SETTINGS_QUERY_KEY = ['admin-ojek-operational-settings'];
 export default function AdminOjekSettingsPage() {
   const queryClient = useQueryClient();
   const [saving, setSaving] = useState(false);
+  const [minimumBalance, setMinimumBalance] = useState('2000');
+  const [policyReason, setPolicyReason] = useState('');
   const { data: setting, isLoading, isError, refetch } = useQuery({
     queryKey: SETTINGS_QUERY_KEY,
     queryFn: async () => {
@@ -26,6 +30,20 @@ export default function AdminOjekSettingsPage() {
       return { enabled: value?.enabled ?? true };
     },
   });
+  const { data: balancePolicy, isLoading: isPolicyLoading, isError: isPolicyError, refetch: refetchPolicy } = useQuery({
+    queryKey: ['admin-courier-operational-balance-policy'],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('courier_financial_policy')
+        .select('minimum_operational_balance_rupiah, policy_version, updated_at').eq('id', true).maybeSingle();
+      if (error) throw error;
+      return data as { minimum_operational_balance_rupiah: number; policy_version: number; updated_at: string } | null;
+    },
+  });
+  useEffect(() => {
+    if (balancePolicy?.minimum_operational_balance_rupiah != null) {
+      setMinimumBalance(String(balancePolicy.minimum_operational_balance_rupiah));
+    }
+  }, [balancePolicy?.minimum_operational_balance_rupiah]);
   const enabled = setting?.enabled ?? true;
 
   const toggleRegistration = async () => {
@@ -36,6 +54,27 @@ export default function AdminOjekSettingsPage() {
       await queryClient.invalidateQueries({ queryKey: SETTINGS_QUERY_KEY });
     } else {
       toast.error('Gagal menyimpan pengaturan pendaftaran pengendara');
+    }
+    setSaving(false);
+  };
+
+  const saveOperationalBalancePolicy = async () => {
+    const threshold = Number(minimumBalance);
+    if (!Number.isSafeInteger(threshold) || threshold < 0 || policyReason.trim().length < 8) {
+      toast.error('Masukkan ambang rupiah bulat dan alasan minimal 8 karakter.');
+      return;
+    }
+    setSaving(true);
+    const { error } = await supabase.rpc('admin_configure_courier_operational_balance' as never, {
+      p_minimum_operational_balance_rupiah: threshold,
+      p_reason: policyReason.trim(),
+    } as never);
+    if (error) {
+      toast.error(`Gagal menyimpan kebijakan saldo: ${error.message}`);
+    } else {
+      toast.success('Ambang saldo operasional tersimpan dan tercatat di audit admin.');
+      setPolicyReason('');
+      await queryClient.invalidateQueries({ queryKey: ['admin-courier-operational-balance-policy'] });
     }
     setSaving(false);
   };
@@ -66,11 +105,28 @@ export default function AdminOjekSettingsPage() {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>Ruang lingkup</CardTitle><CardDescription>Halaman ini hanya menampilkan kontrol operasional yang sudah tersedia.</CardDescription></CardHeader>
-          <CardContent className="space-y-2 text-sm text-muted-foreground">
-            <p>Pengaturan tarif, komisi, saldo, dan pencairan tidak dimasukkan ke menu ini; pembahasan keuangan Ojek tetap ditunda.</p>
-            <p>Kontrol wilayah layanan dan pemisahan khusus pengendara Ojek dari kurir pesanan belum tersedia pada model data saat ini.</p>
-            <Button variant="link" className="h-auto p-0" onClick={() => void refetch()} disabled={saving}><RefreshCw className="mr-2 h-3.5 w-3.5" />Muat ulang pengaturan</Button>
+          <CardHeader><CardTitle className="flex items-center gap-2"><Settings className="h-5 w-5 text-primary" />Ambang saldo operasional</CardTitle><CardDescription>Assignment baru diblokir saat saldo ledger berada di bawah ambang. Pekerjaan aktif tetap dapat diselesaikan.</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            {isPolicyLoading && <AdminStatePanel type="loading" title="Memuat kebijakan saldo" description="Membaca ambang operasional dan versi kebijakan." />}
+            {isPolicyError && <AdminStatePanel type="error" title="Kebijakan saldo gagal dimuat" description="Pastikan migration kebijakan saldo telah diterapkan di environment ini." actionLabel="Coba lagi" onAction={() => void refetchPolicy()} />}
+            {!isPolicyLoading && !isPolicyError && <>
+              <div className="rounded-lg border bg-muted/30 p-4 text-sm">
+                <p>Ambang aktif: <strong>{Number(balancePolicy?.minimum_operational_balance_rupiah ?? 2000).toLocaleString('id-ID')} Rp</strong> · policy v{balancePolicy?.policy_version ?? 1}</p>
+                <p className="mt-1 text-muted-foreground">Saldo yang sama dengan ambang aktif memenuhi aturan. Top-up QRIS tetap menggunakan nominal minimum Rp10.000.</p>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="space-y-2"><Label htmlFor="courier-minimum-balance">Ambang minimum operasional (Rp)</Label><Input id="courier-minimum-balance" type="number" min="0" step="1" value={minimumBalance} onChange={(event) => setMinimumBalance(event.target.value)} disabled={saving} /></div>
+                <div className="space-y-2"><Label htmlFor="courier-balance-policy-reason">Alasan perubahan (wajib)</Label><Input id="courier-balance-policy-reason" value={policyReason} onChange={(event) => setPolicyReason(event.target.value)} placeholder="Contoh: kebijakan saldo minimum baru" disabled={saving} /></div>
+              </div>
+              <Button onClick={() => void saveOperationalBalancePolicy()} disabled={saving || isPolicyLoading || policyReason.trim().length < 8}>
+                <Save className="mr-2 h-4 w-4" />{saving ? 'Menyimpan...' : 'Simpan ambang saldo'}
+              </Button>
+            </>}
+            <div className="space-y-2 text-sm text-muted-foreground">
+              <p>Perubahan threshold disimpan oleh RPC admin dan dicatat ke audit log; client tidak menulis langsung ke tabel policy.</p>
+              <p>Kontrol wilayah layanan dan pemisahan khusus pengendara Ojek dari kurir pesanan belum tersedia pada model data saat ini.</p>
+              <Button variant="link" className="h-auto p-0" onClick={() => void refetch()} disabled={saving}><RefreshCw className="mr-2 h-3.5 w-3.5" />Muat ulang pengaturan pendaftaran</Button>
+            </div>
           </CardContent>
         </Card>
       </>}

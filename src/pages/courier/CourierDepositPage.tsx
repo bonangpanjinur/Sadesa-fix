@@ -35,7 +35,9 @@ interface AdminBankInfo {
 
 interface LedgerStatus {
   balance_rupiah: number;
-  max_negative_balance_rupiah: number;
+  minimum_operational_balance_rupiah: number;
+  recommended_top_up_amount_rupiah?: number;
+  max_negative_balance_rupiah?: number;
   blocked: boolean;
 }
 
@@ -107,7 +109,13 @@ export default function CourierDepositPage() {
         supabase.rpc('courier_balance_rupiah', { p_courier_id: courier.id }),
         supabase.rpc('courier_order_block_status', { p_courier_id: courier.id }),
       ]);
-      const ledgerStatus = (blockStatus || { balance_rupiah: Number(balance || 0), max_negative_balance_rupiah: -25000, blocked: false }) as LedgerStatus;
+      const ledgerBalance = Number(balance || 0);
+      const ledgerStatus = (blockStatus || {
+        balance_rupiah: ledgerBalance,
+        minimum_operational_balance_rupiah: 2000,
+        recommended_top_up_amount_rupiah: Math.max(10000, 2000 - ledgerBalance),
+        blocked: ledgerBalance < 2000,
+      }) as LedgerStatus;
       return { courierId: courier.id, availableBalance: Number(balance ?? courier.available_balance ?? 0), ledgerStatus, deposits: deps || [], adminBankInfo: bankSetting?.value ? bankSetting.value as AdminBankInfo : null };
     },
     enabled: !!user && !authLoading,
@@ -176,7 +184,7 @@ export default function CourierDepositPage() {
       <div className="space-y-6">
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}><Card className="bg-gradient-to-br from-primary to-primary/80 text-primary-foreground"><CardHeader className="pb-2"><CardTitle className="text-sm flex items-center gap-2"><PiggyBank className="h-4 w-4" />Saldo Ledger</CardTitle></CardHeader><CardContent><p className="text-3xl font-bold">{formatPrice(data?.ledgerStatus.balance_rupiah ?? 0)}</p><p className="text-xs mt-1 opacity-80">Saldo aplikasi: {formatPrice(data?.availableBalance ?? 0)}</p></CardContent></Card></motion.div>
 
-        {data?.ledgerStatus.blocked && <Alert variant="destructive"><ShieldAlert className="h-4 w-4" /><AlertDescription>Order baru diblokir karena saldo melewati batas {formatPrice(Math.abs(data.ledgerStatus.max_negative_balance_rupiah))}. Silakan top-up.</AlertDescription></Alert>}
+        {data?.ledgerStatus.blocked && <Alert variant="destructive"><ShieldAlert className="h-4 w-4" /><AlertDescription><span className="font-semibold">Top-up wajib sebelum menerima pekerjaan baru.</span> Saldo ledger {formatPrice(data.ledgerStatus.balance_rupiah)} berada di bawah ambang operasional {formatPrice(data.ledgerStatus.minimum_operational_balance_rupiah)}. Pekerjaan yang sedang berjalan tetap dapat diselesaikan. Nominal top-up yang disarankan: {formatPrice(data.ledgerStatus.recommended_top_up_amount_rupiah ?? Math.max(10000, data.ledgerStatus.minimum_operational_balance_rupiah - data.ledgerStatus.balance_rupiah))}.</AlertDescription></Alert>}
         {adminBankInfo && <Alert><Info className="h-4 w-4" /><AlertDescription><p className="font-medium mb-1">Transfer manual ke rekening admin:</p><p className="text-sm">{adminBankInfo.bank_name} - {adminBankInfo.bank_account_number}</p><p className="text-sm">a.n. {adminBankInfo.bank_account_name}</p></AlertDescription></Alert>}
 
         <Card><CardHeader><CardTitle className="text-lg flex items-center gap-2"><QrCode className="h-5 w-5" />Top-up melalui QRIS dinamis</CardTitle></CardHeader><CardContent className="space-y-4"><Alert><Info className="h-4 w-4" /><AlertDescription>Nominal minimum Rp10.000. Jika hasil pembuatan QR belum pasti, jangan mengulang top-up; hubungi admin untuk rekonsiliasi.</AlertDescription></Alert><form onSubmit={e => { e.preventDefault(); qrisMutation.mutate(); }} className="flex gap-2"><Input className="flex-1" type="number" value={qrisAmount} onChange={e => setQrisAmount(e.target.value)} placeholder="Nominal minimal Rp10.000" min={10000} /><Button type="submit" disabled={qrisMutation.isPending || (!!qrisTopup && ['CREATING', 'PENDING', 'UNKNOWN', 'PAID_REVIEW'].includes(qrisTopup.status))}>{qrisMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Buat QR'}</Button></form>{qrisTopup && <div className="rounded-lg border p-4 text-center space-y-3"><Badge variant={qrisTopup.status === 'PAID' ? 'default' : qrisTopup.status === 'FAILED' || qrisTopup.status === 'EXPIRED' ? 'destructive' : 'secondary'}>{qrisTopup.status === 'PENDING' ? 'MENUNGGU PEMBAYARAN' : qrisTopup.status}</Badge><p className="font-semibold">{formatPrice(qrisTopup.amount)}</p>{qrisTopup.status === 'PENDING' && qrisTopup.qr_content && <div className="mx-auto w-fit rounded-xl border bg-white p-3"><QRCodeSVG value={qrisTopup.qr_content} size={232} level="M" includeMargin aria-label="QRIS dinamis top-up courier" /></div>}{qrisTopup.status === 'UNKNOWN' && <p className="text-sm text-destructive">Status provider belum pasti. Jangan membayar ulang atau membuat QR lain; hubungi admin.</p>}<p className="text-xs text-muted-foreground">Referensi: {qrisTopup.reference_no || qrisTopup.topup_id}</p>{['PENDING', 'UNKNOWN'].includes(qrisTopup.status) && <Button type="button" variant="outline" onClick={() => void refreshTopup(qrisTopup.topup_id)}>Cek status pembayaran</Button>}</div>}</CardContent></Card>

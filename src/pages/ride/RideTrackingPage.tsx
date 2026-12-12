@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Bike, Phone, X, CheckCircle, MapPin, Clock, Loader2, User, Navigation, Star, MessageCircle } from 'lucide-react';
+import { Bike, Phone, X, CheckCircle, MapPin, Clock, Loader2, User, Navigation, Star, MessageCircle, CreditCard } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { Button } from '@/components/ui/button';
@@ -67,6 +67,14 @@ interface DriverInfo {
   rating_count: number | null;
 }
 
+interface RidePaymentDetails {
+  payment_method: string;
+  payment_status: string;
+  fare_rupiah: number | null;
+  snapshot_available: boolean;
+  settled_at: string | null;
+}
+
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   SEARCHING: { label: 'Mencari Driver', color: 'bg-amber-500' },
   ACCEPTED: { label: 'Driver Ditemukan', color: 'bg-blue-500' },
@@ -85,6 +93,8 @@ export default function RideTrackingPage() {
   const { user } = useAuth();
   const [ride, setRide] = useState<RideData | null>(null);
   const [driver, setDriver] = useState<DriverInfo | null>(null);
+  const [paymentDetails, setPaymentDetails] = useState<RidePaymentDetails | null>(null);
+  const [paymentDetailsLoading, setPaymentDetailsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [rideLoadError, setRideLoadError] = useState(false);
   const [cancelling, setCancelling] = useState(false);
@@ -175,6 +185,30 @@ export default function RideTrackingPage() {
 
     return () => { supabase.removeChannel(channel); };
   }, [user, id, fetchRide, fetchDriver]);
+
+  const completedRideId = ride?.status === 'COMPLETED' ? ride.id : null;
+  useEffect(() => {
+    if (!completedRideId) {
+      setPaymentDetails(null);
+      setPaymentDetailsLoading(false);
+      return;
+    }
+    let active = true;
+    setPaymentDetailsLoading(true);
+    const loadPaymentDetails = async () => {
+      try {
+        const { data, error } = await supabase.rpc('get_ride_payment_details' as never, { p_ride_id: completedRideId } as never);
+        if (error) throw error;
+        if (active) setPaymentDetails((data ?? null) as unknown as RidePaymentDetails | null);
+      } catch {
+        if (active) setPaymentDetails(null);
+      } finally {
+        if (active) setPaymentDetailsLoading(false);
+      }
+    };
+    void loadPaymentDetails();
+    return () => { active = false; };
+  }, [completedRideId]);
 
 
   useEffect(() => {
@@ -434,6 +468,27 @@ export default function RideTrackingPage() {
             </div>
           </Card>
         </motion.div>
+
+        {ride.status === 'COMPLETED' && (
+          <Card className="p-4 space-y-2" aria-live="polite">
+            <h3 className="font-semibold text-sm flex items-center gap-2"><CreditCard className="h-4 w-4" />Pembayaran perjalanan</h3>
+            {paymentDetailsLoading ? (
+              <p className="text-sm text-muted-foreground">Memuat status pembayaran…</p>
+            ) : paymentDetails ? (
+              <>
+                <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Metode</span><span>{paymentDetails.payment_method === 'CASH' ? 'Tunai' : paymentDetails.payment_method}</span></div>
+                <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Status pembayaran</span><span>{paymentDetails.payment_status}</span></div>
+                {paymentDetails.fare_rupiah != null && <div className="flex justify-between gap-3 text-sm"><span className="text-muted-foreground">Tarif perjalanan</span><span>{formatPrice(paymentDetails.fare_rupiah)}</span></div>}
+                {paymentDetails.payment_method === 'CASH' && paymentDetails.payment_status === 'CASH_DUE' && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">Perjalanan selesai tidak otomatis menjadi bukti bahwa pembayaran tunai telah diterima.</p>
+                )}
+                {!paymentDetails.snapshot_available && <p className="text-xs text-muted-foreground">Rincian snapshot keuangan belum tersedia untuk perjalanan ini.</p>}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">Rincian pembayaran belum dapat dimuat. Muat ulang halaman untuk mencoba kembali.</p>
+            )}
+          </Card>
+        )}
 
         {/* Status Timeline */}
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
