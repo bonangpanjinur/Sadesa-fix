@@ -473,8 +473,14 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                 <DropdownMenuItem onClick={() => viewOrderDetail(item)}>
                    <Truck className="h-4 w-4 mr-2" />
                    Kirim Pesanan
-                 </DropdownMenuItem>
+                </DropdownMenuItem>
               )
+            )}
+            {item.status === 'READY' && item.delivery_type === 'PICKUP' && (
+              <DropdownMenuItem onClick={() => handleUpdateStatus(item.id, 'DONE', 'Pesanan pickup sudah diserahkan kepada pembeli')}>
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+                Tandai Sudah Diambil / Selesai
+              </DropdownMenuItem>
             )}
             {item.status === 'DELIVERING' && (
               <DropdownMenuItem onClick={() => handleSelfDeliveryStatusUpdate(item.id, 'DELIVERED')}>
@@ -917,6 +923,21 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                     </Button>
                   </div>
                 )
+              )}
+              {selectedOrder.status === 'READY' && selectedOrder.delivery_type === 'PICKUP' && (
+                <div className="w-full space-y-3 rounded-lg border border-sky-200 bg-sky-50 p-3">
+                  <div>
+                    <p className="text-sm font-semibold text-sky-950">Pesanan siap diambil</p>
+                    <p className="mt-1 text-xs text-sky-900/80">Klik setelah barang benar-benar diserahkan kepada pembeli di toko.</p>
+                  </div>
+                  <Button
+                    className="w-full bg-emerald-700 hover:bg-emerald-800"
+                    onClick={() => handleUpdateStatus(selectedOrder.id, 'DONE', 'Pesanan pickup sudah diserahkan kepada pembeli')}
+                  >
+                    <CheckCircle2 className="h-4 w-4 mr-2" />
+                    Tandai Sudah Diambil / Selesaikan Pesanan
+                  </Button>
+                </div>
               )}
               {/* DELIVERING (self-delivery): location tracker + mark as delivered */}
               {selectedOrder.status === 'DELIVERING' && merchantId && (
