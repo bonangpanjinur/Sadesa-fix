@@ -5,8 +5,10 @@ import { resolve } from 'node:path';
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
 const migration = read('supabase/bootstrap/225_20261208090000_merchant_gdc_payout_safety_contract.sql');
 const reasonMigration = read('supabase/bootstrap/227_20261208110000_merchant_payout_admin_reason.sql');
+const simulationMigration = read('supabase/bootstrap/235_20261213224000_staging_payout_simulation_queue.sql');
 const merchantUi = read('src/components/merchant/WithdrawalManager.tsx');
 const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
+const stagingDeployment = read('scripts/deploy-supabase-staging.sh');
 const extractButton = (start: string) => {
   const startIndex = merchantUi.indexOf(start);
   const endIndex = merchantUi.indexOf('</Button>', startIndex);
@@ -49,18 +51,38 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain('id="payout-amount"');
     expect(merchantUi).toContain('Total saldo');
     expect(merchantUi).toContain('Periksa rekening tujuan terlebih dahulu');
-    expect(merchantUi).toContain("payoutSubmitBlockedReason || (isPayoutSimulationMode ? 'Simulasikan payout' : 'Ajukan Payout')");
+    expect(merchantUi).toContain("payoutSubmitBlockedReason || (isPayoutSimulationMode ? 'Ajukan simulasi ke admin' : 'Ajukan Payout')");
   });
 
-  it('simulates payout only on the staging host without calling the real inquiry or withdrawal RPC', () => {
+  it('submits a staging simulation request to the admin queue without calling the live withdrawal RPC or GDC inquiry', () => {
     expect(merchantUi).toContain("window.location.hostname === 'staging.sadesa.id'");
     expect(merchantUi).toContain("!policy || (!policy.is_enabled && !isPayoutSimulationMode)");
     expect(submitWithdrawalHandler).toContain("if (!isPayoutSimulationMode && ownerType === 'MERCHANT'");
-    expect(submitWithdrawalHandler).toContain("status: 'SIMULATED'");
+    expect(submitWithdrawalHandler).toContain("supabase.rpc('submit_staging_payout_simulation_request'");
     expect(submitWithdrawalHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(submitWithdrawalHandler.indexOf("supabase.rpc('create_payout_withdrawal'"));
     expect(inquiryHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(inquiryHandler.indexOf("supabase.functions.invoke"));
     expect(inquiryHandler).toContain('Inquiry GDC tidak dikirim');
-    expect(merchantUi).toContain('Tidak ada transfer uang sungguhan dan data server tidak berubah');
+    expect(merchantUi).toContain('masuk ke antrean admin untuk ditinjau');
+    expect(merchantUi).toContain('Tidak ada hold saldo, payout live, inquiry GDC, atau transfer');
+  });
+
+  it('keeps staging simulation writes out of the live withdrawal, ledger, and GDC workflows', () => {
+    expect(simulationMigration).toContain('staging_simulation_requests_enabled boolean NOT NULL DEFAULT false');
+    expect(simulationMigration).toContain('staging_simulation_requests_enabled = true');
+    expect(simulationMigration).toContain('public.staging_payout_simulation_requests');
+    expect(simulationMigration).not.toMatch(/INSERT\s+INTO\s+public\.payout_withdrawals/i);
+    expect(simulationMigration).not.toMatch(/INSERT\s+INTO\s+public\.payout_ledger/i);
+    expect(simulationMigration).not.toContain('gdc-payout');
+    expect(stagingDeployment).toContain('if [[ "$TARGET_LABEL" == "staging" ]]');
+    expect(stagingDeployment).toContain('staging_simulation_requests_enabled = true');
+  });
+
+  it('shows simulation requests in the staging admin UI and reviews them only through the simulation RPC', () => {
+    expect(adminUi).toContain("window.location.hostname === 'staging.sadesa.id'");
+    expect(adminUi).toContain("from('staging_payout_simulation_requests')");
+    expect(adminUi).toContain("rpc('review_staging_payout_simulation_request'");
+    expect(adminUi).toContain('Tidak menahan saldo, membuat payout live, atau mengaktifkan aksi GDC');
+    expect(adminUi).toContain("'Setujui permintaan simulasi'");
   });
 
   it('keeps full destination account numbers out of the admin browser query', () => {
