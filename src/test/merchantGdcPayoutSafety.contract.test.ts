@@ -29,8 +29,9 @@ describe('merchant GDC payout safety contract', () => {
   });
 
   it('lets eligible merchants open the payout form but keeps final submission behind verification and inquiry', () => {
-    expect(topPayoutButton).toContain('!policy?.is_enabled');
-    expect(topPayoutButton).toContain('summary.available_rupiah < minimumWithdrawal + minimumFee');
+    expect(merchantUi).toContain("ownerType === 'MERCHANT'\n    ? Boolean(policy && summary.available_rupiah >= minimumWithdrawal)");
+    expect(topPayoutButton).toContain('disabled={!canOpenPayoutDialog}');
+    expect(merchantUi).toContain('Boolean(policy?.is_enabled && summary.available_rupiah >= minimumWithdrawal + minimumFee)');
     expect(topPayoutButton).not.toContain('merchantDestinationVerified');
     expect(finalPayoutButton).toContain('!merchantDestinationVerified');
     expect(finalPayoutButton).toContain('!destinationInquiryIsCurrent');
