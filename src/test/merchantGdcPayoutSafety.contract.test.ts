@@ -7,6 +7,13 @@ const migration = read('supabase/bootstrap/225_20261208090000_merchant_gdc_payou
 const reasonMigration = read('supabase/bootstrap/227_20261208110000_merchant_payout_admin_reason.sql');
 const merchantUi = read('src/components/merchant/WithdrawalManager.tsx');
 const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
+const extractButton = (start: string) => {
+  const startIndex = merchantUi.indexOf(start);
+  const endIndex = merchantUi.indexOf('</Button>', startIndex);
+  return startIndex >= 0 && endIndex >= 0 ? merchantUi.slice(startIndex, endIndex) : '';
+};
+const topPayoutButton = extractButton('<Button className="w-full"');
+const finalPayoutButton = extractButton('<Button onClick={() => void submitWithdrawal()}');
 
 describe('merchant GDC payout safety contract', () => {
   it('requires merchant withdrawals to use the verified bank destination and immutable snapshot', () => {
@@ -19,6 +26,16 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
     expect(merchantUi).toContain('provider !== merchantDestination?.bank_account_verified_bank_code');
     expect(merchantUi).toContain('p_idempotency_key: idempotencyKeyRef.current');
+  });
+
+  it('lets eligible merchants open the payout form but keeps final submission behind verification and inquiry', () => {
+    expect(topPayoutButton).toContain('!policy?.is_enabled');
+    expect(topPayoutButton).toContain('summary.available_rupiah < minimumWithdrawal + minimumFee');
+    expect(topPayoutButton).not.toContain('merchantDestinationVerified');
+    expect(finalPayoutButton).toContain('!merchantDestinationVerified');
+    expect(finalPayoutButton).toContain('!destinationInquiryIsCurrent');
+    expect(merchantUi).toContain('Pengajuan payout tetap terkunci sampai rekening merchant terverifikasi');
+    expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
   });
 
   it('keeps full destination account numbers out of the admin browser query', () => {

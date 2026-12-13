@@ -366,7 +366,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         </CardHeader>
         <CardContent className="space-y-6">
           {errorMessage && <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{errorMessage}</span></div>}
-          {ownerType === 'MERCHANT' && !merchantDestinationLoading && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Payout merchant hanya tersedia ke rekening bank milik merchant yang telah diverifikasi. Lengkapi dan verifikasi rekening pada pengaturan rekening merchant terlebih dahulu.</div>}
+          {ownerType === 'MERCHANT' && !merchantDestinationLoading && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Anda dapat membuka form payout dan memeriksa rekening, tetapi permintaan tidak dapat dikirim sebelum rekening bank merchant berhasil diverifikasi. Membuka form atau memeriksa rekening tidak mengirim transfer.</div>}
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="rounded-lg border border-primary/30 bg-primary/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Tersedia untuk payout</p><p className="text-xl font-bold text-primary">{formatPrice(summary.available_rupiah)}</p></div>
             <div className="rounded-lg border border-warning/30 bg-warning/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Menunggu 24 jam</p><p className="text-xl font-bold text-warning">{formatPrice(summary.pending_rupiah)}</p></div>
@@ -374,7 +374,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
             <div className="rounded-lg border border-info/30 bg-info/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Sudah dibayar</p><p className="text-xl font-bold text-info">{formatPrice(summary.paid_rupiah)}</p></div>
           </div>
 
-          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!policy || summary.available_rupiah < minimumWithdrawal + minimumFee || (ownerType === 'MERCHANT' && (merchantDestinationLoading || !merchantDestinationVerified))}>
+          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!policy?.is_enabled || summary.available_rupiah < minimumWithdrawal + minimumFee}>
             <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout
           </Button>
 
@@ -404,6 +404,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
           <DialogHeader><DialogTitle>Ajukan Payout Earnings</DialogTitle></DialogHeader>
           <div className="space-y-4">
             <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
+            {ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Form ini hanya untuk pemeriksaan rekening. Pengajuan payout tetap terkunci sampai rekening merchant terverifikasi dan inquiry tujuan berhasil.</div>}
             <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={minimumWithdrawal} max={policy?.maximum_amount ?? undefined} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Batas minimum {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · maksimum ${formatPrice(policy.maximum_amount)}` : ''}. Transfer kepada penerima {formatPrice(amount || 0)}; fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Hold dan fee final dihitung server.</p></div>
 
             <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil dari katalog resmi. Untuk payout bank Merchant, rekening harus dikonfirmasi sebelum permintaan dibuat. E-wallet tidak didukung untuk payout merchant.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
@@ -418,7 +419,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
               {destinationInquiryError && <p className="text-sm text-destructive">{destinationInquiryError}</p>}
             </div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) || !policy || amount < minimumWithdrawal || (policy.maximum_amount !== null && amount > policy.maximum_amount) || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || !merchantDestinationVerified || (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) || !policy || !policy.is_enabled || amount < minimumWithdrawal || (policy.maximum_amount !== null && amount > policy.maximum_amount) || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
 
         </DialogContent>
       </Dialog>
