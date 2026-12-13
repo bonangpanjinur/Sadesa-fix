@@ -19,6 +19,17 @@ export interface GdcQrisMpmPreview {
   reference_no: string;
 }
 
+export interface TransportQrisMpmPayment {
+  ride_id: string | null;
+  order_id: string | null;
+  status: 'PENDING' | 'UNKNOWN' | 'PAID' | 'FAILED' | 'EXPIRED';
+  amount: number;
+  currency: 'IDR';
+  qr_content: string | null;
+  reference_no: string | null;
+  paid_at: string | null;
+}
+
 const SESSION_LOOKUP_TIMEOUT_MS = 10_000;
 const FUNCTION_REQUEST_TIMEOUT_MS = 30_000;
 
@@ -97,6 +108,30 @@ function parsePayment(value: unknown): GdcQrisMpmPayment {
     throw new Error('Respons pembayaran QRIS tidak valid.');
   }
   return payment as unknown as GdcQrisMpmPayment;
+}
+
+function parseTransportPayment(value: unknown): TransportQrisMpmPayment {
+  if (!value || typeof value !== 'object') throw new Error('Respons pembayaran transport tidak valid.');
+  const payment = value as Record<string, unknown>;
+  if (typeof payment.error === 'string') throw new Error(payment.error);
+  if ((payment.ride_id !== null && typeof payment.ride_id !== 'string')
+    || (payment.order_id !== null && typeof payment.order_id !== 'string')
+    || !['PENDING', 'UNKNOWN', 'PAID', 'FAILED', 'EXPIRED'].includes(String(payment.status))
+    || typeof payment.amount !== 'number' || !Number.isFinite(payment.amount)
+    || payment.currency !== 'IDR' || (payment.qr_content !== null && typeof payment.qr_content !== 'string')) {
+    throw new Error('Respons pembayaran transport tidak valid.');
+  }
+  return payment as unknown as TransportQrisMpmPayment;
+}
+
+export async function requestTransportQrisMpm(
+  action: 'transport_create' | 'transport_status',
+  transportType: 'ride' | 'order',
+  transportId: string,
+): Promise<TransportQrisMpmPayment> {
+  const { data, error } = await invokeGdc({ action, transport_type: transportType, transport_id: transportId });
+  if (error) throw new Error(await functionErrorMessage(error, 'Layanan QRIS transport tidak tersedia.'));
+  return parseTransportPayment(data);
 }
 
 async function requestPayment(action: 'create' | 'status', orderId: string, guestAccessToken?: string): Promise<GdcQrisMpmPayment> {
