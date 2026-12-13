@@ -33,10 +33,21 @@ describe('merchant GDC payout safety contract', () => {
     expect(topPayoutButton).toContain('disabled={!canOpenPayoutDialog}');
     expect(merchantUi).toContain('Boolean(policy?.is_enabled && summary.available_rupiah >= minimumWithdrawal + minimumFee)');
     expect(topPayoutButton).not.toContain('merchantDestinationVerified');
-    expect(finalPayoutButton).toContain('!merchantDestinationVerified');
-    expect(finalPayoutButton).toContain('!destinationInquiryIsCurrent');
-    expect(merchantUi).toContain('Pengajuan payout tetap terkunci sampai rekening merchant terverifikasi');
+    expect(finalPayoutButton).toContain('Boolean(payoutSubmitBlockedReason)');
+    expect(merchantUi).toContain('const payoutSubmitBlockedReason = !merchantDestinationVerified');
+    expect(merchantUi).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
+    expect(merchantUi).toContain('Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi');
     expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
+  });
+
+  it('keeps the payout modal usable on short screens and makes amount and submit status clear', () => {
+    expect(merchantUi).toContain('max-h-[90dvh]');
+    expect(merchantUi).toContain('min-h-0 flex-1 space-y-4 overflow-y-auto');
+    expect(merchantUi).toContain('shrink-0 gap-2 border-t bg-background');
+    expect(merchantUi).toContain('id="payout-amount"');
+    expect(merchantUi).toContain('Total saldo');
+    expect(merchantUi).toContain('Periksa rekening tujuan terlebih dahulu');
+    expect(merchantUi).toContain("payoutSubmitBlockedReason || 'Ajukan Payout'");
   });
 
   it('keeps full destination account numbers out of the admin browser query', () => {

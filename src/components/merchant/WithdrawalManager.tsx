@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -227,6 +227,19 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const canOpenPayoutDialog = ownerType === 'MERCHANT'
     ? Boolean(policy && summary.available_rupiah >= minimumWithdrawal)
     : Boolean(policy?.is_enabled && summary.available_rupiah >= minimumWithdrawal + minimumFee);
+  const payoutSubmitBlockedReason = !merchantDestinationVerified
+    ? 'Rekening merchant belum diverifikasi'
+    : requiresMerchantBankInquiry && !destinationInquiryIsCurrent
+      ? 'Periksa rekening tujuan terlebih dahulu'
+      : !policy || !policy.is_enabled
+        ? 'Payout belum diaktifkan'
+        : amount < minimumWithdrawal
+          ? 'Masukkan jumlah minimal payout'
+          : (policy.maximum_amount !== null && amount > policy.maximum_amount)
+            ? 'Jumlah melebihi batas maksimum'
+            : totalDebit > summary.available_rupiah
+              ? 'Saldo tidak mencukupi untuk nominal dan biaya'
+              : null;
 
   const submitWithdrawal = async () => {
     if (!policy || !Number.isSafeInteger(amount) || amount < minimumWithdrawal
@@ -403,26 +416,57 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       </Card>
 
       <Dialog open={showDialog} onOpenChange={(open) => { setShowDialog(open); if (!open) { setDestinationInquiry(null); setDestinationInquiryError(null); } }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Ajukan Payout Earnings</DialogTitle></DialogHeader>
-          <div className="space-y-4">
-            <div className="rounded-lg bg-muted p-3"><p className="text-sm text-muted-foreground">Saldo tersedia</p><p className="text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
-            {ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Form ini hanya untuk pemeriksaan rekening. Pengajuan payout tetap terkunci sampai rekening merchant terverifikasi dan inquiry tujuan berhasil.</div>}
-            <div className="space-y-2"><Label>Jumlah payout</Label><Input type="number" min={minimumWithdrawal} max={policy?.maximum_amount ?? undefined} step="1000" placeholder="0" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} /><p className="text-xs text-muted-foreground">Batas minimum {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · maksimum ${formatPrice(policy.maximum_amount)}` : ''}. Transfer kepada penerima {formatPrice(amount || 0)}; fee pemilik {formatPrice(feeAmount)}; total debit {formatPrice(totalDebit)}. Hold dan fee final dihitung server.</p></div>
+        <DialogContent className="flex max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-2rem)]">
+          <DialogHeader className="shrink-0 border-b px-5 py-4 pr-14 sm:px-6">
+            <DialogTitle>Ajukan Payout</DialogTitle>
+            <DialogDescription>Isi nominal dan pastikan rekening tujuan sudah benar.</DialogDescription>
+          </DialogHeader>
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
+            <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-4 py-3">
+              <div><p className="text-xs font-medium text-muted-foreground">Saldo tersedia</p><p className="mt-0.5 text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
+              <Wallet className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+            </div>
+            {ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm leading-5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><p>Form ini untuk memeriksa rekening. Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi.</p></div>}
 
-            <div className="space-y-2"><Label>Bank / E-Wallet</Label><Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}><SelectTrigger><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih tujuan...'} /></SelectTrigger><SelectContent><SelectGroup><SelectLabel>Bank</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent></Select><p className="text-xs text-muted-foreground">Pilihan bank diambil dari katalog resmi. Untuk payout bank Merchant, rekening harus dikonfirmasi sebelum permintaan dibuat. E-wallet tidak didukung untuk payout merchant.</p>{banksError && <p className="text-xs text-destructive">{banksError}</p>}</div>
-            <div className="space-y-2"><Label>Nomor rekening / HP</Label><Input placeholder="Contoh: 1234567890" value={accountNumber} disabled={destinationInquiryLoading} onChange={(event) => { setAccountNumber(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
-            <div className="space-y-2"><Label>Nama pemilik rekening</Label><Input placeholder="Nama sesuai rekening" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
-            {requiresMerchantBankInquiry && <div className="space-y-2 rounded-lg border p-3">
-              <Button type="button" variant="outline" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
-                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Rekening terkonfirmasi' : 'Periksa rekening'}
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-2"><Label htmlFor="payout-amount">Jumlah payout</Label><span className="text-xs text-muted-foreground">Min. {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · Maks. ${formatPrice(policy.maximum_amount)}` : ''}</span></div>
+              <Input id="payout-amount" type="number" min={minimumWithdrawal} max={policy?.maximum_amount ?? undefined} step="1000" inputMode="numeric" placeholder="Masukkan nominal" value={amount || ''} onChange={(event) => setAmount(Number(event.target.value) || 0)} className="h-12 text-base" />
+              <div className="grid grid-cols-3 gap-2 pt-1 text-xs">
+                <div className="rounded-lg bg-muted/50 p-2.5"><p className="text-muted-foreground">Diterima</p><p className="mt-1 break-words font-semibold text-foreground">{formatPrice(amount || 0)}</p></div>
+                <div className="rounded-lg bg-muted/50 p-2.5"><p className="text-muted-foreground">Biaya</p><p className="mt-1 break-words font-semibold text-foreground">{formatPrice(feeAmount)}</p></div>
+                <div className="rounded-lg bg-primary/5 p-2.5"><p className="text-muted-foreground">Total saldo</p><p className="mt-1 break-words font-semibold text-foreground">{formatPrice(totalDebit)}</p></div>
+              </div>
+              <p className="text-xs leading-5 text-muted-foreground">Hold dan biaya final dihitung ulang oleh server sebelum permintaan dicatat.</p>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="payout-provider">Bank tujuan</Label>
+              <Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}>
+                <SelectTrigger id="payout-provider" className="h-11"><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih bank tujuan'} /></SelectTrigger>
+                <SelectContent><SelectGroup><SelectLabel>Bank</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent>
+              </Select>
+              <p className="text-xs leading-5 text-muted-foreground">Payout merchant hanya ke rekening bank terverifikasi. E-wallet tidak tersedia.</p>
+              {banksError && <p role="alert" className="text-sm text-destructive">{banksError}</p>}
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-2"><Label htmlFor="payout-account">Nomor rekening</Label><Input id="payout-account" placeholder="Masukkan nomor rekening" inputMode="numeric" value={accountNumber} disabled={destinationInquiryLoading} onChange={(event) => { setAccountNumber(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
+              <div className="space-y-2"><Label htmlFor="payout-account-name">Nama pemilik rekening</Label><Input id="payout-account-name" placeholder="Sesuai nama di bank" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
+            </div>
+
+            {requiresMerchantBankInquiry && <div className={`space-y-2 rounded-xl border p-3 ${destinationInquiryIsCurrent ? 'border-success/40 bg-success/5' : 'bg-muted/30'}`}>
+              <Button type="button" variant={destinationInquiryIsCurrent ? 'outline' : 'secondary'} className="w-full sm:w-auto" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
+                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Periksa ulang rekening' : 'Periksa rekening'}
               </Button>
-              <p className="text-xs text-muted-foreground">Pemeriksaan mencocokkan nama pemilik dan nomor rekening. Pemeriksaan ini tidak mengirim transfer.</p>
-              {destinationInquiryIsCurrent && destinationInquiry && <p className="text-sm text-success">Terkonfirmasi: {destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
-              {destinationInquiryError && <p className="text-sm text-destructive">{destinationInquiryError}</p>}
+              <p className="text-xs leading-5 text-muted-foreground">Pastikan nama dan nomor rekening sudah benar. Pemeriksaan ini tidak mengirim uang.</p>
+              {destinationInquiryIsCurrent && destinationInquiry && <p role="status" className="text-sm font-medium text-success">Terkonfirmasi: {destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
+              {destinationInquiryError && <p role="alert" className="text-sm text-destructive">{destinationInquiryError}</p>}
             </div>}
           </div>
-          <DialogFooter><Button variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Batal</Button><Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || !merchantDestinationVerified || (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) || !policy || !policy.is_enabled || amount < minimumWithdrawal || (policy.maximum_amount !== null && amount > policy.maximum_amount) || totalDebit > summary.available_rupiah}>{saving ? 'Mengirim…' : 'Ajukan Payout'}</Button></DialogFooter>
+          <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:px-6">
+            <Button type="button" variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Tutup</Button>
+            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || Boolean(payoutSubmitBlockedReason)}>{saving ? 'Mengirim…' : payoutSubmitBlockedReason || 'Ajukan Payout'}</Button>
+          </DialogFooter>
 
         </DialogContent>
       </Dialog>
