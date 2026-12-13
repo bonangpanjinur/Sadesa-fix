@@ -71,6 +71,7 @@ const STATUS_CONFIG: Record<string, { label: string; color: string; icon: Lucide
   REJECTED: { label: 'Ditolak', color: 'bg-destructive', icon: XCircle },
   CANCELLED: { label: 'Dibatalkan', color: 'bg-muted-foreground', icon: XCircle },
   FAILED: { label: 'Gagal / perlu ditinjau', color: 'bg-destructive', icon: AlertCircle },
+  SIMULATED: { label: 'Simulasi lokal', color: 'bg-info', icon: AlertCircle },
 };
 
 function maskDestination(account: string) {
@@ -84,6 +85,8 @@ function formatError(error: unknown, fallback: string) {
 }
 
 export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: WithdrawalManagerProps) {
+  // Exact staging host only: this path exits before inquiry and withdrawal write calls.
+  const isPayoutSimulationMode = typeof window !== 'undefined' && window.location.hostname === 'staging.sadesa.id';
   const [summary, setSummary] = useState<PayoutSummary>({ available_rupiah: 0, pending_rupiah: 0, held_rupiah: 0, paid_rupiah: 0 });
   const [policy, setPolicy] = useState<PayoutPolicy | null>(null);
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
@@ -101,7 +104,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const [merchantDestination, setMerchantDestination] = useState<MerchantPayoutDestination | null>(null);
   const [merchantDestinationLoading, setMerchantDestinationLoading] = useState(ownerType === 'MERCHANT');
   const idempotencyKeyRef = useRef(crypto.randomUUID());
-  const [destinationInquiry, setDestinationInquiry] = useState<{ key: string; beneficiaryName: string; bankName: string; maskedAccount: string } | null>(null);
+  const [destinationInquiry, setDestinationInquiry] = useState<{ key: string; beneficiaryName: string; bankName: string; maskedAccount: string; simulated?: boolean } | null>(null);
   const [destinationInquiryLoading, setDestinationInquiryLoading] = useState(false);
   const [destinationInquiryError, setDestinationInquiryError] = useState<string | null>(null);
 
@@ -227,9 +230,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const canOpenPayoutDialog = ownerType === 'MERCHANT'
     ? Boolean(policy && summary.available_rupiah >= minimumWithdrawal)
     : Boolean(policy?.is_enabled && summary.available_rupiah >= minimumWithdrawal + minimumFee);
-  const payoutSubmitBlockedReason = !merchantDestinationVerified
+  const payoutSubmitBlockedReason = !isPayoutSimulationMode && !merchantDestinationVerified
     ? 'Rekening merchant belum diverifikasi'
-    : requiresMerchantBankInquiry && !destinationInquiryIsCurrent
+    : !isPayoutSimulationMode && requiresMerchantBankInquiry && !destinationInquiryIsCurrent
       ? 'Periksa rekening tujuan terlebih dahulu'
       : !policy || !policy.is_enabled
         ? 'Payout belum diaktifkan'
@@ -255,20 +258,44 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       toast.error('Lengkapi semua data tujuan payout');
       return;
     }
-    if (ownerType === 'MERCHANT' && (!merchantDestinationVerified
+    if (!isPayoutSimulationMode && ownerType === 'MERCHANT' && (!merchantDestinationVerified
       || provider !== merchantDestination?.bank_account_verified_bank_code
       || accountNumber.trim() !== merchantDestination?.bank_account_number?.trim()
       || accountHolder.trim() !== merchantDestination?.bank_account_name?.trim())) {
       toast.error('Verifikasi rekening bank merchant terlebih dahulu sebelum mengajukan payout');
       return;
     }
-    if (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) {
+    if (!isPayoutSimulationMode && requiresMerchantBankInquiry && !destinationInquiryIsCurrent) {
       toast.error('Periksa dan konfirmasi rekening bank sebelum mengajukan payout.');
       return;
     }
 
     setSaving(true);
     try {
+      if (isPayoutSimulationMode) {
+        const simulatedWithdrawal: PayoutWithdrawal = {
+          id: `SIM-${crypto.randomUUID()}`,
+          principal_amount_rupiah: amount,
+          fee_amount_rupiah: feeAmount,
+          transfer_amount_rupiah: amount,
+          total_debit_amount_rupiah: totalDebit,
+          status: 'SIMULATED',
+          destination_type: destinationType,
+          destination_provider: provider,
+          destination_account: accountNumber.trim(),
+          destination_name: accountHolder.trim(),
+          admin_note: 'Simulasi lokal di browser; tidak ada withdrawal server atau transfer uang.',
+          transfer_reference: null,
+          created_at: new Date().toISOString(),
+          paid_at: null,
+        };
+        setWithdrawals((current) => [simulatedWithdrawal, ...current]);
+        toast.success('Simulasi payout selesai. Tidak ada transfer uang sungguhan dan data server tidak berubah.');
+        setShowDialog(false);
+        resetForm();
+        return;
+      }
+
       const { data: withdrawalId, error } = await supabase.rpc('create_payout_withdrawal', {
         p_principal_amount: amount,
         p_destination_type: destinationType,
@@ -323,6 +350,18 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     setDestinationInquiryError(null);
     setDestinationInquiryLoading(true);
     try {
+      if (isPayoutSimulationMode) {
+        setDestinationInquiry({
+          key: requestedKey,
+          beneficiaryName: requestedName,
+          bankName: selectedBank.name,
+          maskedAccount: maskDestination(requestedAccount),
+          simulated: true,
+        });
+        toast.success('Simulasi pemeriksaan rekening berhasil. Inquiry GDC tidak dikirim.');
+        return;
+      }
+
       const { data, error } = await supabase.functions.invoke<{
         status?: string;
         beneficiary_name?: string;
@@ -382,7 +421,8 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         </CardHeader>
         <CardContent className="space-y-6">
           {errorMessage && <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span>{errorMessage}</span></div>}
-          {ownerType === 'MERCHANT' && !merchantDestinationLoading && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Anda dapat membuka form payout dan memeriksa rekening, tetapi permintaan tidak dapat dikirim sebelum rekening bank merchant berhasil diverifikasi. Membuka form atau memeriksa rekening tidak mengirim transfer.</div>}
+          {isPayoutSimulationMode && ownerType === 'MERCHANT' && <div role="status" className="rounded-md border border-info/40 bg-info/10 p-3 text-sm"><strong>SIMULASI STAGING:</strong> pemeriksaan dan pengajuan hanya simulasi lokal. Tidak ada transfer sungguhan atau perubahan payout di server.</div>}
+          {!isPayoutSimulationMode && ownerType === 'MERCHANT' && !merchantDestinationLoading && !merchantDestinationVerified && <div role="status" className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm">Anda dapat membuka form payout dan memeriksa rekening, tetapi permintaan tidak dapat dikirim sebelum rekening bank merchant berhasil diverifikasi. Membuka form atau memeriksa rekening tidak mengirim transfer.</div>}
           <div className="grid gap-4 sm:grid-cols-4">
             <div className="rounded-lg border border-primary/30 bg-primary/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Tersedia untuk payout</p><p className="text-xl font-bold text-primary">{formatPrice(summary.available_rupiah)}</p></div>
             <div className="rounded-lg border border-warning/30 bg-warning/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Menunggu 24 jam</p><p className="text-xl font-bold text-warning">{formatPrice(summary.pending_rupiah)}</p></div>
@@ -391,7 +431,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
           </div>
 
           <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!canOpenPayoutDialog}>
-            <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout
+            <ArrowUpRight className="mr-2 h-4 w-4" />{isPayoutSimulationMode ? 'Simulasikan Payout' : 'Ajukan Payout'}
           </Button>
 
           <div>
@@ -418,15 +458,16 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       <Dialog open={showDialog} onOpenChange={(open) => { setShowDialog(open); if (!open) { setDestinationInquiry(null); setDestinationInquiryError(null); } }}>
         <DialogContent className="flex max-h-[90dvh] w-[calc(100%-1rem)] max-w-xl flex-col gap-0 overflow-hidden p-0 sm:w-[calc(100%-2rem)]">
           <DialogHeader className="shrink-0 border-b px-5 py-4 pr-14 sm:px-6">
-            <DialogTitle>Ajukan Payout</DialogTitle>
-            <DialogDescription>Isi nominal dan pastikan rekening tujuan sudah benar.</DialogDescription>
+            <DialogTitle>{isPayoutSimulationMode ? 'Simulasi Payout' : 'Ajukan Payout'}</DialogTitle>
+            <DialogDescription>{isPayoutSimulationMode ? 'Uji alur payout tanpa mengirim uang atau menyimpan permintaan ke server.' : 'Isi nominal dan pastikan rekening tujuan sudah benar.'}</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
             <div className="flex items-center justify-between gap-3 rounded-xl border bg-muted/40 px-4 py-3">
               <div><p className="text-xs font-medium text-muted-foreground">Saldo tersedia</p><p className="mt-0.5 text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
               <Wallet className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </div>
-            {ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm leading-5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><p>Form ini untuk memeriksa rekening. Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi.</p></div>}
+            {isPayoutSimulationMode && ownerType === 'MERCHANT' && <div role="status" className="flex gap-2 rounded-lg border border-info/40 bg-info/10 p-3 text-sm leading-5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-info" /><p><strong>Simulasi lokal aktif.</strong> Verifikasi bank live dilewati. Pemeriksaan dan submit di bawah tidak memanggil API transfer dan tidak mengubah data server.</p></div>}
+            {!isPayoutSimulationMode && ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm leading-5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><p>Form ini untuk memeriksa rekening. Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi.</p></div>}
 
             <div className="space-y-2">
               <div className="flex items-baseline justify-between gap-2"><Label htmlFor="payout-amount">Jumlah payout</Label><span className="text-xs text-muted-foreground">Min. {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · Maks. ${formatPrice(policy.maximum_amount)}` : ''}</span></div>
@@ -456,16 +497,16 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
 
             {requiresMerchantBankInquiry && <div className={`space-y-2 rounded-xl border p-3 ${destinationInquiryIsCurrent ? 'border-success/40 bg-success/5' : 'bg-muted/30'}`}>
               <Button type="button" variant={destinationInquiryIsCurrent ? 'outline' : 'secondary'} className="w-full sm:w-auto" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
-                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Periksa ulang rekening' : 'Periksa rekening'}
+                {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? (isPayoutSimulationMode ? 'Simulasi pemeriksaan ulang' : 'Periksa ulang rekening') : (isPayoutSimulationMode ? 'Simulasikan pemeriksaan' : 'Periksa rekening')}
               </Button>
-              <p className="text-xs leading-5 text-muted-foreground">Pastikan nama dan nomor rekening sudah benar. Pemeriksaan ini tidak mengirim uang.</p>
-              {destinationInquiryIsCurrent && destinationInquiry && <p role="status" className="text-sm font-medium text-success">Terkonfirmasi: {destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
+              <p className="text-xs leading-5 text-muted-foreground">Pastikan nama dan nomor rekening sudah benar. {isPayoutSimulationMode ? 'Simulasi ini tidak menghubungi GDC.' : 'Pemeriksaan ini tidak mengirim uang.'}</p>
+              {destinationInquiryIsCurrent && destinationInquiry && <p role="status" className="text-sm font-medium text-success">{destinationInquiry.simulated ? 'SIMULASI — ' : 'Terkonfirmasi: '}{destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
               {destinationInquiryError && <p role="alert" className="text-sm text-destructive">{destinationInquiryError}</p>}
             </div>}
           </div>
           <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:px-6">
             <Button type="button" variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Tutup</Button>
-            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || Boolean(payoutSubmitBlockedReason)}>{saving ? 'Mengirim…' : payoutSubmitBlockedReason || 'Ajukan Payout'}</Button>
+            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || Boolean(payoutSubmitBlockedReason)}>{saving ? 'Menjalankan simulasi…' : payoutSubmitBlockedReason || (isPayoutSimulationMode ? 'Simulasikan payout' : 'Ajukan Payout')}</Button>
           </DialogFooter>
 
         </DialogContent>

@@ -14,6 +14,8 @@ const extractButton = (start: string) => {
 };
 const topPayoutButton = extractButton('<Button className="w-full"');
 const finalPayoutButton = extractButton('<Button onClick={() => void submitWithdrawal()}');
+const submitWithdrawalHandler = merchantUi.slice(merchantUi.indexOf('const submitWithdrawal = async () => {'), merchantUi.indexOf('const resetForm = () => {'));
+const inquiryHandler = merchantUi.slice(merchantUi.indexOf('const inquireMerchantPayoutDestination = async () => {'), merchantUi.indexOf('if (loading) {'));
 
 describe('merchant GDC payout safety contract', () => {
   it('requires merchant withdrawals to use the verified bank destination and immutable snapshot', () => {
@@ -34,7 +36,7 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain('Boolean(policy?.is_enabled && summary.available_rupiah >= minimumWithdrawal + minimumFee)');
     expect(topPayoutButton).not.toContain('merchantDestinationVerified');
     expect(finalPayoutButton).toContain('Boolean(payoutSubmitBlockedReason)');
-    expect(merchantUi).toContain('const payoutSubmitBlockedReason = !merchantDestinationVerified');
+    expect(merchantUi).toContain('const payoutSubmitBlockedReason = !isPayoutSimulationMode && !merchantDestinationVerified');
     expect(merchantUi).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
     expect(merchantUi).toContain('Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi');
     expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
@@ -47,7 +49,17 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain('id="payout-amount"');
     expect(merchantUi).toContain('Total saldo');
     expect(merchantUi).toContain('Periksa rekening tujuan terlebih dahulu');
-    expect(merchantUi).toContain("payoutSubmitBlockedReason || 'Ajukan Payout'");
+    expect(merchantUi).toContain("payoutSubmitBlockedReason || (isPayoutSimulationMode ? 'Simulasikan payout' : 'Ajukan Payout')");
+  });
+
+  it('simulates payout only on the staging host without calling the real inquiry or withdrawal RPC', () => {
+    expect(merchantUi).toContain("window.location.hostname === 'staging.sadesa.id'");
+    expect(submitWithdrawalHandler).toContain("if (!isPayoutSimulationMode && ownerType === 'MERCHANT'");
+    expect(submitWithdrawalHandler).toContain("status: 'SIMULATED'");
+    expect(submitWithdrawalHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(submitWithdrawalHandler.indexOf("supabase.rpc('create_payout_withdrawal'"));
+    expect(inquiryHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(inquiryHandler.indexOf("supabase.functions.invoke"));
+    expect(inquiryHandler).toContain('Inquiry GDC tidak dikirim');
+    expect(merchantUi).toContain('Tidak ada transfer uang sungguhan dan data server tidak berubah');
   });
 
   it('keeps full destination account numbers out of the admin browser query', () => {
