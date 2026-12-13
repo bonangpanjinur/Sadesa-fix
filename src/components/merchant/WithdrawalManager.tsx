@@ -234,8 +234,8 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     ? 'Rekening merchant belum diverifikasi'
     : !isPayoutSimulationMode && requiresMerchantBankInquiry && !destinationInquiryIsCurrent
       ? 'Periksa rekening tujuan terlebih dahulu'
-      : !policy || !policy.is_enabled
-        ? 'Payout belum diaktifkan'
+        : !policy || (!policy.is_enabled && !isPayoutSimulationMode)
+          ? 'Payout belum diaktifkan'
         : amount < minimumWithdrawal
           ? 'Masukkan jumlah minimal payout'
           : (policy.maximum_amount !== null && amount > policy.maximum_amount)

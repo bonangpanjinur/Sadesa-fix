@@ -54,6 +54,7 @@ describe('merchant GDC payout safety contract', () => {
 
   it('simulates payout only on the staging host without calling the real inquiry or withdrawal RPC', () => {
     expect(merchantUi).toContain("window.location.hostname === 'staging.sadesa.id'");
+    expect(merchantUi).toContain("!policy || (!policy.is_enabled && !isPayoutSimulationMode)");
     expect(submitWithdrawalHandler).toContain("if (!isPayoutSimulationMode && ownerType === 'MERCHANT'");
     expect(submitWithdrawalHandler).toContain("status: 'SIMULATED'");
     expect(submitWithdrawalHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(submitWithdrawalHandler.indexOf("supabase.rpc('create_payout_withdrawal'"));
