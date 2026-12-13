@@ -341,7 +341,9 @@ export default function RideBookingPage() {
         title: Number.isFinite(savedFare) && savedRide ? `Tarif final: ${formatPrice(savedFare)}` : 'Mencari ojek terdekat...',
         description: 'Pesanan ditawarkan ke ojek aktif terdekat. Jika belum diterima dalam 30 detik, sistem akan menawarkan ke ojek berikutnya.',
       });
-      navigate(`/ride/${rideId}`);
+      navigate(paymentMethod === 'QRIS_DYNAMIC'
+        ? `/transport/payment/ride/${rideId}`
+        : `/ride/${rideId}`);
     } catch (err) {
       console.error(err);
       const errorMessage = err && typeof err === 'object' && 'message' in err

@@ -357,7 +357,9 @@ export default function CourierBookingPage() {
           ? `Ongkos final server: Rp${authoritativeShippingCost.toLocaleString('id-ID')}. ${result.dispatch_status === 'OFFERED' ? 'Mencari kurir terdekat.' : 'Pesanan menunggu kurir yang tersedia.'}`
           : (result.dispatch_status === 'OFFERED' ? 'Mencari kurir terdekat.' : 'Pesanan menunggu kurir yang tersedia.'),
       });
-      navigate(`/orders/${result.order_id}/tracking`);
+      navigate(paymentMethod === 'QRIS_DYNAMIC'
+        ? `/transport/payment/order/${result.order_id}`
+        : `/orders/${result.order_id}/tracking`);
     } catch (error) {
       const errorMessage = error instanceof Error
         ? error.message

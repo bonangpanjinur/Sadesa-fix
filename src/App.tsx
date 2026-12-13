@@ -47,6 +47,7 @@ const CartPage = lazy(() => import("./pages/CartPage"));
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
 const PaymentConfirmationPage = lazy(() => import("./pages/PaymentConfirmationPage"));
 const GdcQrisPaymentPage = lazy(() => import("./pages/GdcQrisPaymentPage"));
+const TransportQrisPaymentPage = lazy(() => import("./pages/TransportQrisPaymentPage"));
 const GuestOrderStatusPage = lazy(() => import("./pages/GuestOrderStatusPage"));
 const SearchResultsPage = lazy(() => import("./pages/SearchResultsPage"));
 const OrdersPage = lazy(() => import("./pages/OrdersPage"));
@@ -784,6 +785,11 @@ const App = () => (
               <Route path="/ride/:id" element={
                 <ProtectedRoute>
                   <RideTrackingPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/transport/payment/:transportType/:transportId" element={
+                <ProtectedRoute>
+                  <TransportQrisPaymentPage />
                 </ProtectedRoute>
               } />
               <Route path="/orders/:orderId/review" element={
