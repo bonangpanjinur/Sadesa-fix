@@ -55,6 +55,7 @@ interface OrderDetails {
   assigned_at: string | null;
   picked_up_at: string | null;
   delivered_at: string | null;
+  auto_complete_at: string | null;
   notes: string | null;
   courier_id: string | null;
   merchant_id: string | null;
@@ -670,14 +671,37 @@ export default function OrderTrackingPage() {
           </div>
         </motion.div>
 
-        {/* Buyer Actions for DELIVERED orders */}
-        {order.status === 'DELIVERED' && (
+        {/* Delivery confirmation and proof for the buyer */}
+        {['DELIVERED', 'DONE'].includes(order.status) && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.4 }}
             className="space-y-3"
           >
+            <div className="bg-card rounded-2xl p-4 border border-border">
+              <div className="flex items-start gap-3">
+                <div className="rounded-full bg-emerald-100 p-2 text-emerald-700">
+                  <CheckCircle className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="font-semibold text-emerald-900">
+                    {order.status === 'DONE' ? 'Pesanan selesai' : 'Pesanan sudah sampai'}
+                  </h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    {order.status === 'DONE'
+                      ? 'Penerimaan pesanan sudah dikonfirmasi atau pesanan selesai otomatis.'
+                      : 'Pesanan telah ditandai sampai oleh kurir/penjual. Periksa keterangan pengantaran di bawah.'}
+                  </p>
+                  {order.status === 'DELIVERED' && order.auto_complete_at && (
+                    <p className="mt-2 text-xs text-muted-foreground">
+                      Otomatis selesai pada {new Date(order.auto_complete_at).toLocaleString('id-ID')} jika tidak ada tindakan.
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {/* Proof of Delivery Photo */}
             {order.delivery_proof_url && (
               <div className="bg-card rounded-2xl p-4 border border-border">
@@ -693,7 +717,7 @@ export default function OrderTrackingPage() {
               </div>
             )}
 
-            <div className="bg-card rounded-2xl p-4 border border-border space-y-3">
+            {order.status === 'DELIVERED' && <div className="bg-card rounded-2xl p-4 border border-border space-y-3">
               <div className="text-center mb-2">
                 <div className="inline-flex items-center gap-2 px-4 py-2 bg-primary/10 rounded-full mb-2 animate-pulse">
                   <CheckCircle className="h-5 w-5 text-primary" />
@@ -723,7 +747,7 @@ export default function OrderTrackingPage() {
                 <RotateCcw className="h-4 w-4 mr-2" />
                 Ada Masalah? Ajukan Refund
               </Button>}
-            </div>
+            </div>}
           </motion.div>
         )}
 

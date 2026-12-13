@@ -69,6 +69,7 @@ interface BuyerOrder {
   payment_method?: string | null;
   payment_status?: string | null;
   payment_paid_at?: string | null;
+  auto_complete_at?: string | null;
   courier_id?: string | null;
   courier_name?: string | null;
   courier_rated?: boolean;
@@ -188,7 +189,7 @@ async function loadBuyerOrders(userId: string, offset = 0): Promise<BuyerOrder[]
   // Level 1: Full query with all relations including nested products
   const r1 = await supabase
     .from("orders")
-    .select("id, status, total, created_at, merchant_id, service_type, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, is_self_delivery, has_review, payment_method, payment_status, payment_paid_at, merchants(name, phone, user_id), order_items(id, quantity, product_name, product_price, product_id, products(name, image_url))")
+    .select("id, status, total, created_at, merchant_id, service_type, pickup_address, pickup_lat, pickup_lng, package_type, package_weight_kg, courier_notes, delivery_type, delivery_address, delivery_name, delivery_phone, delivery_lat, delivery_lng, courier_id, is_self_delivery, has_review, payment_method, payment_status, payment_paid_at, auto_complete_at, merchants(name, phone, user_id), order_items(id, quantity, product_name, product_price, product_id, products(name, image_url))")
     .eq("buyer_id", userId)
     .order("created_at", { ascending: false })
     .range(offset, offset + BUYER_ORDER_PAGE_SIZE - 1);
@@ -827,6 +828,13 @@ const OrdersPage = () => {
                         </div>
                       )}
 
+                      {order.status === 'DELIVERED' && !isCourierDelivery && (
+                        <div className="mx-4 mt-3 rounded-xl border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-900">
+                          <p className="font-semibold">Pesanan sudah sampai</p>
+                          <p className="mt-0.5">Konfirmasi penerimaan di detail pesanan. Jika tidak ada tindakan, pesanan otomatis selesai dalam 24 jam.</p>
+                        </div>
+                      )}
+
                       {/* Product or courier service info */}
                       <div className="p-4 flex gap-3.5">
                         <div className="w-[76px] h-[76px] sm:w-20 sm:h-20 bg-muted rounded-xl flex-shrink-0 overflow-hidden flex items-center justify-center ring-1 ring-border/40">
@@ -963,6 +971,15 @@ const OrdersPage = () => {
                               onClick={(e) => { e.stopPropagation(); navigate(`/orders/${order.id}/tracking`); }}
                             >
                               <MapPin className="w-3 h-3 mr-1" /> Lacak
+                            </Button>
+                          )}
+                          {!isCourierDelivery && order.status === 'DELIVERED' && (
+                            <Button
+                              size="sm"
+                              className="text-xs h-8 rounded-full px-4 bg-emerald-700 hover:bg-emerald-800"
+                              onClick={(e) => { e.stopPropagation(); navigate(`/orders/${order.id}/tracking`); }}
+                            >
+                              <CheckCircle className="w-3 h-3 mr-1" /> Konfirmasi Pesanan Diterima
                             </Button>
                           )}
                           {!isCourierDelivery && order.status === "DONE" && (
