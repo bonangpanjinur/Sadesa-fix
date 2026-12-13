@@ -222,6 +222,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const minimumFee = policy && policy.is_enabled && policy.charged_to === 'OWNER'
     ? Math.round(policy.fee_type === 'PERCENT' ? minimumWithdrawal * policy.fee_value / 100 : policy.fee_value)
     : 0;
+  const canOpenPayoutDialog = ownerType === 'MERCHANT'
+    ? Boolean(policy && summary.available_rupiah >= minimumWithdrawal)
+    : Boolean(policy && summary.available_rupiah >= minimumWithdrawal + minimumFee);
 
   const submitWithdrawal = async () => {
     if (!policy || !Number.isSafeInteger(amount) || amount < minimumWithdrawal
@@ -371,7 +374,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
             <div className="rounded-lg border border-info/30 bg-info/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Sudah dibayar</p><p className="text-xl font-bold text-info">{formatPrice(summary.paid_rupiah)}</p></div>
           </div>
 
-          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!policy || summary.available_rupiah < minimumWithdrawal + minimumFee || (ownerType === 'MERCHANT' && (merchantDestinationLoading || !merchantDestinationVerified))}>
+          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!canOpenPayoutDialog}>
             <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout
           </Button>
 

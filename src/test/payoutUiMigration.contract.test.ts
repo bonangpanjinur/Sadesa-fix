@@ -48,6 +48,14 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).toContain('Pemeriksaan ini tidak mengirim transfer.');
   });
 
+  it('lets merchants open the payout form at the minimum balance while keeping submit protections', () => {
+    expect(merchantWithdrawal).toContain("ownerType === 'MERCHANT'\n    ? Boolean(policy && summary.available_rupiah >= minimumWithdrawal)");
+    expect(merchantWithdrawal).toContain('disabled={!canOpenPayoutDialog}');
+    expect(merchantWithdrawal).toContain('!merchantDestinationVerified');
+    expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
+    expect(merchantWithdrawal).toContain('totalDebit > summary.available_rupiah');
+  });
+
   it('routes processing through GDC submit/reconcile and never manually marks PAID', () => {
     expect(adminWithdrawal).toContain("invokeGdcPayout('submit'");
     expect(adminWithdrawal).toContain("invokeGdcPayout('reconcile'");
