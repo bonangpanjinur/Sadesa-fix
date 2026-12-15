@@ -5,6 +5,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const webhookHandler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-webhook/index.ts'), 'utf8');
+const withdrawHandler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-withdraw-webhook/index.ts'), 'utf8');
+const callbackAuth = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcCallbackAuth.ts'), 'utf8');
+const accessTokenHandler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-callback-access-token/index.ts'), 'utf8');
 const supabaseConfig = readFileSync(resolve(process.cwd(), 'supabase/config.toml'), 'utf8');
 
 const payload = {
@@ -30,11 +33,30 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(isValidGdcTimestamp('2026-13-44T10:00:00Z')).toBe(false);
   });
 
-  it('keeps callbacks disabled until the provider security contract is confirmed and routes without Supabase JWT verification', () => {
-    expect(webhookHandler).toContain('Deno.env.get("GDC_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED") !== "true"');
+  it('uses the GDC public key and callback token contract without Supabase JWT verification', () => {
+    expect(webhookHandler).toContain('callbackPublicKey()');
+    expect(webhookHandler).toContain('verifySnapCallbackRequest');
     expect(webhookHandler).toContain('isValidGdcTimestamp(timestampHeader)');
     expect(webhookHandler).toContain('const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || ""');
     expect(supabaseConfig).toMatch(/\[functions\.gdc-webhook\][\s\S]*?verify_jwt = false/);
+    expect(supabaseConfig).toMatch(/\[functions\.gdc-callback-access-token\][\s\S]*?verify_jwt = false/);
+  });
+
+  it('applies the same SNAP token and RSA signature contract to withdraw callbacks', () => {
+    expect(withdrawHandler).toContain('callbackPublicKey()');
+    expect(withdrawHandler).toContain('callbackTokenSecret()');
+    expect(withdrawHandler).toContain('verifySnapCallbackRequest');
+  });
+
+  it('defines short-lived JWT issuance and strict RSA verification for GDC callbacks', () => {
+    expect(callbackAuth).toContain('issueCallbackAccessToken');
+    expect(callbackAuth).toContain('verifyCallbackAccessToken');
+    expect(callbackAuth).toContain('verifyCallbackTokenRequest');
+    expect(callbackAuth).toContain('verifySnapCallbackRequest');
+    expect(callbackAuth).toContain('payload.exp > Math.floor(Date.now() / 1000)');
+    expect(callbackAuth).toContain('${req.method}:${pathname}:${payloadHash}:${timestamp}');
+    expect(accessTokenHandler).toContain('grantType !== "client_credentials"');
+    expect(accessTokenHandler).toContain('responseCode: "2007300"');
   });
 
   it('accepts Base64 HMAC-SHA256 over the exact raw body', async () => {
