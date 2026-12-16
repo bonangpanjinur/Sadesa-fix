@@ -272,15 +272,9 @@ export default function AccountPage() {
     if (isServiceProvider) {
       buttons.push({
         label: 'Dashboard Penyedia Jasa',
-        path: '/services/provider-history',
+        path: '/services/provider',
         icon: <Wrench className="h-5 w-5" />,
         color: 'bg-emerald-50 text-emerald-800 border-emerald-200',
-      });
-      buttons.push({
-        label: 'Kelola Listing Jasa',
-        path: '/services/provider-listings',
-        icon: <Wrench className="h-5 w-5" />,
-        color: 'bg-amber-50 text-amber-800 border-amber-200',
       });
     }
 

@@ -6,6 +6,10 @@ import { buildServiceTimeline, getServiceNextAction, getServiceQueueFilter } fro
 const servicesPage = readFileSync(resolve(process.cwd(), 'src/pages/ServicesPage.tsx'), 'utf8');
 const requesterPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceRequestsPage.tsx'), 'utf8');
 const providerPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderHistoryPage.tsx'), 'utf8');
+const providerDashboardPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderDashboardPage.tsx'), 'utf8');
+const providerDetailPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderRequestDetailPage.tsx'), 'utf8');
+const appPage = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+const accountPage = readFileSync(resolve(process.cwd(), 'src/pages/AccountPage.tsx'), 'utf8');
 const offeringDetailsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceOfferingDetailsPage.tsx'), 'utf8');
 const providerListingsPage = readFileSync(resolve(process.cwd(), 'src/pages/ServiceProviderListingsPage.tsx'), 'utf8');
 const adminOfferingsPage = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminServiceOfferingsPage.tsx'), 'utf8');
@@ -43,6 +47,43 @@ describe('service marketplace phase 2 UI contracts', () => {
 });
 
 describe('service marketplace phase 2 integration contracts', () => {
+  it('unifies the provider workspace while preserving legacy deep links', () => {
+    expect(appPage).toContain('path="/services/provider"');
+    expect(appPage).toContain('path="/services/provider-history"');
+    expect(appPage).toContain('path="/services/provider-listings"');
+    expect(appPage).toContain('path="/services/provider/payout"');
+    expect(accountPage).toContain("path: '/services/provider'");
+    expect(accountPage).not.toContain("label: 'Kelola Listing Jasa'");
+  });
+  it('renders provider dashboard KPI and one next-action queue', () => {
+    expect(providerDashboardPage).toContain('Request aktif');
+    expect(providerDashboardPage).toContain('Sedang dikerjakan');
+    expect(providerDashboardPage).toContain('Payout selesai');
+    expect(providerDashboardPage).toContain('getServiceQueueFilter(request, \'provider\')');
+    expect(providerDashboardPage).toContain('getServiceNextAction(request, \'provider\')');
+    expect(providerDashboardPage).toContain('Perlu tindakan');
+  });
+  it('surfaces phase 2 readiness, listing status, and payout status in the unified workspace', () => {
+    expect(providerDashboardPage).toContain('Metode payout diajukan');
+    expect(providerDashboardPage).toContain('service_provider_list_payout_methods');
+    expect(providerDashboardPage).toContain('Jasa saya');
+    expect(providerDashboardPage).toContain('Tambah jasa pertama');
+    expect(providerDashboardPage).toContain('Ajukan metode payout');
+    expect(providerDashboardPage).toContain('Terverifikasi');
+    expect(providerDashboardPage).toContain('/services/provider/register');
+  });
+  it('routes provider operations to a focused request detail workspace', () => {
+    expect(appPage).toContain('path="/services/provider/requests/:requestId"');
+    expect(providerDashboardPage).toContain('/services/provider/requests/${request.id}');
+    expect(providerDetailPage).toContain('service_provider_propose_quote');
+    expect(providerDetailPage).toContain('service_mark_started');
+    expect(providerDetailPage).toContain('service_mark_completed');
+    expect(providerDetailPage).toContain('service_provider_reject_request');
+    expect(providerDetailPage).toContain('service_messages');
+    expect(providerDetailPage).toContain('service_payment_proofs');
+    expect(providerDetailPage).toContain('ServiceRequestTimeline');
+    expect(providerDetailPage).toContain('fixed inset-x-0 bottom-16');
+  });
   it('uses the privacy-safe directory and avoids direct profile reads in the public catalog', () => {
     expect(servicesPage).toContain("from('service_provider_directory')");
     expect(servicesPage).toContain("from('service_offerings')");
