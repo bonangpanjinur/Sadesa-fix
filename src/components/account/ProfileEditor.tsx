@@ -86,7 +86,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
   });
 
   const handlePhoneValidation = (isValid: boolean) => {
-    setPhoneValid(isValid || !phone);
+    setPhoneValid(isValid && Boolean(phone.trim()));
   };
 
   const handleGetCurrentLocation = () => {
@@ -199,28 +199,19 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       return;
     }
 
-    if (phone && !isValidIndonesianPhone(phone)) {
+    if (!phone.trim()) {
+      toast({
+        title: 'Nomor WhatsApp wajib diisi',
+        description: 'Gunakan nomor WhatsApp yang aktif agar pelanggan dan sistem dapat menghubungi Anda.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!isValidIndonesianPhone(phone)) {
       toast({
         title: 'Format nomor telepon tidak valid',
         description: 'Gunakan format 08xx-xxxx-xxxx',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    if ((requirePhone || requireCourierProfile || requireMerchantProfile) && !phone.trim()) {
-      toast({
-        title: 'Nomor WhatsApp wajib diisi',
-        description: 'Gunakan nomor WhatsApp yang aktif agar pelanggan dan sistem dapat menghubungi Anda.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    if (requireMerchantProfile && !phone.trim()) {
-      toast({
-        title: 'Nomor WhatsApp wajib diisi',
-        description: 'Gunakan nomor WhatsApp yang aktif agar pelanggan dan sistem dapat menghubungi Anda.',
         variant: 'destructive',
       });
       return;
@@ -277,7 +268,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
 
       const profilePayload = {
           full_name: fullName.trim(),
-          phone: phone.trim() || null,
+          phone: phone.trim(),
           ktp_number: ktpNumber.trim() || null,
           address: addressWithMapsUrl || null,
           province_id: hasCompleteAddress ? addressData.province : null,
@@ -314,7 +305,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
 
       onSave({
         full_name: fullName.trim(),
-        phone: phone.trim() || null,
+        phone: phone.trim(),
         address: addressWithMapsUrl,
         avatar_url: avatarUrl || null,
         ktp_number: ktpNumber.trim() || null,
@@ -348,7 +339,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
             ? 'Nomor WhatsApp aktif membantu pelanggan menghubungi Anda. Foto selfie dianjurkan, tetapi tidak wajib.'
             : requireMerchantProfile
               ? 'Nomor KTP dan WhatsApp membantu proses merchant. Foto selfie dianjurkan, tetapi tidak wajib.'
-              : 'Lengkapi profil secara bertahap. Foto selfie dianjurkan untuk membangun kepercayaan, tetapi tetap opsional.'}
+              : 'Nomor WhatsApp wajib diisi agar akun dapat dihubungi. Foto selfie dianjurkan untuk membangun kepercayaan, tetapi tetap opsional.'}
         </div>
       )}
       {/* Optional profile photo */}
@@ -403,14 +394,14 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="profile-phone">No. WhatsApp {(requireCourierProfile || requireMerchantProfile) && <span className="text-destructive">*</span>}{!(requireCourierProfile || requireMerchantProfile) && <span className="font-normal text-muted-foreground">(opsional)</span>}</Label>
+        <Label htmlFor="profile-phone">No. WhatsApp <span className="text-destructive">*</span></Label>
         <PhoneInput
           id="profile-phone"
           value={phone}
           onChange={setPhone}
           onValidationChange={handlePhoneValidation}
           disabled={saving}
-          required={requireCourierProfile || requireMerchantProfile}
+          required
           autoComplete="tel"
         />
       </div>
@@ -487,7 +478,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
         <Button
           onClick={handleSave}
           className="flex-1"
-          disabled={saving || uploadingAvatar || (!phoneValid && !!phone)}
+          disabled={saving || uploadingAvatar || !phoneValid || !phone.trim()}
         >
           {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Simpan'}
         </Button>

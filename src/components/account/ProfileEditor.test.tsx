@@ -34,7 +34,23 @@ describe('ProfileEditor accessibility', () => {
     );
 
     expect(screen.getByLabelText('Nama Lengkap')).toHaveValue('Ayu');
-    expect(screen.getByLabelText(/No\. WhatsApp/)).toHaveValue('0812-3456-7890');
+    const phoneInput = screen.getByLabelText(/No\. WhatsApp/);
+    expect(phoneInput).toHaveValue('0812-3456-7890');
+    expect(phoneInput).toBeRequired();
+    expect(screen.getByText('*')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Unggah foto profil' })).toBeInTheDocument();
+  });
+
+  it('menonaktifkan penyimpanan jika nomor WhatsApp kosong', () => {
+    render(
+      <ProfileEditor
+        userId="user-1"
+        initialData={{ full_name: 'Ayu', phone: null, address: null }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
   });
 });
