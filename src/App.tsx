@@ -167,6 +167,8 @@ const BuyerSupportPage = lazy(() => import("./pages/buyer/BuyerSupportPage"));
 const ServicesPage = lazy(() => import("./pages/ServicesPage"));
 const ServiceOfferingDetailsPage = lazy(() => import("./pages/ServiceOfferingDetailsPage"));
 const ServiceRequestsPage = lazy(() => import("./pages/ServiceRequestsPage"));
+const ServiceProviderDashboardPage = lazy(() => import("./pages/ServiceProviderDashboardPage"));
+const ServiceProviderRequestDetailPage = lazy(() => import("./pages/ServiceProviderRequestDetailPage"));
 const ServiceProviderHistoryPage = lazy(() => import("./pages/ServiceProviderHistoryPage"));
 const ServiceProviderPayoutPage = lazy(() => import("./pages/ServiceProviderPayoutPage"));
 const ServiceProviderListingsPage = lazy(() => import("./pages/ServiceProviderListingsPage"));
@@ -623,6 +625,8 @@ const App = () => (
               <Route path="/services/provider/register" element={<ServiceProviderRegistrationPage />} />
               <Route path="/services/:listingId" element={<ServiceOfferingDetailsPage />} />
               <Route path="/services/requests" element={<ServiceRequestsPage />} />
+              <Route path="/services/provider" element={<ServiceProviderDashboardPage />} />
+              <Route path="/services/provider/requests/:requestId" element={<ServiceProviderRequestDetailPage />} />
               <Route path="/services/provider/payout" element={
                 <ProtectedRoute allowedRoles={['service_provider']}>
                   <ServiceProviderPayoutPage />
