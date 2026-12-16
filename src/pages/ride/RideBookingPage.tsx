@@ -595,7 +595,7 @@ export default function RideBookingPage() {
                   <div className="flex items-start gap-3">
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-success/10"><Check className="h-4 w-4 text-success" /></span>
                     <div className="min-w-0 flex-1"><p className="text-overline font-semibold uppercase tracking-wide text-success">Lokasi kamu saat ini</p><p className="mt-1 truncate text-sm font-semibold">{locationStatus === 'loading' ? 'Mengambil lokasi GPS...' : pickupAddress || 'Lokasi GPS aktif'}</p><p className="mt-1 text-xs text-muted-foreground">Asal otomatis dari GPS dan wajib aktif untuk memesan.</p></div>
-                    <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={handleGps} disabled={gettingGps} aria-label="Perbarui lokasi GPS">{gettingGps ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}</Button>
+                    <div className="flex shrink-0 items-center gap-1"><Button variant="ghost" size="icon" className="h-9 w-9" onClick={handleGps} disabled={gettingGps} aria-label="Perbarui lokasi GPS" title="Perbarui lokasi GPS">{gettingGps ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}</Button><Button variant="outline" size="sm" className="h-9 rounded-lg px-2.5 text-xs" onClick={() => { setMode('pickup'); setBookingStep('pickup'); }} aria-label="Edit titik jemput">Edit jemput</Button></div>
                   </div>
                   {locationStatus === 'error' && <Button variant="outline" size="sm" className="mt-3 w-full" onClick={handleGps}>Aktifkan GPS untuk melanjutkan</Button>}
                 </div>
