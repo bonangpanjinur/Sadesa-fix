@@ -48,8 +48,9 @@ describe('GDC dynamic bank list contract', () => {
     const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(merchantInquiry).toContain('API.accountInquiry');
     expect(merchantInquiry).toContain('amount: { value: "10000.00", currency: "IDR" }');
-    expect(merchantInquiry).toContain('deviceId: credentials.deviceId');
     expect(merchantInquiry).toContain('beneficiaryBankCode: bankCode');
+    expect(merchantInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(merchantInquiry.indexOf('additionalInfo:'));
+    expect(merchantInquiry).toContain('customerNumber: sourceAccount.customerNumber');
     expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
     expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
@@ -61,12 +62,14 @@ describe('GDC dynamic bank list contract', () => {
     const payoutInquiry = adapter.split('async function merchantPayoutDestinationInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(adapter).toContain('action === "merchant_payout_destination_inquiry"');
     expect(adapter).toContain('!["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"]');
-    expect(payoutInquiry).toContain('merchant.user_id !== userId');
+    expect(payoutInquiry).toContain('data.user_id !== userId');
     expect(payoutInquiry).toContain('data.status !== "ACTIVE" || data.registration_status !== "APPROVED"');
     expect(payoutInquiry).toContain('API.accountInquiry');
     expect(payoutInquiry).toContain('result.partnerReferenceNo !== partnerReferenceNo');
     expect(payoutInquiry).toContain('result.beneficiaryAccountNumber !== accountNumber');
     expect(payoutInquiry).toContain('result.beneficiaryBankCode !== bankCode');
+    expect(payoutInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(payoutInquiry.indexOf('additionalInfo:'));
+    expect(payoutInquiry).toContain('customerNumber: sourceAccount.customerNumber');
     expect(payoutInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(payoutInquiry).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(payoutInquiry).not.toContain('API.transferBank');

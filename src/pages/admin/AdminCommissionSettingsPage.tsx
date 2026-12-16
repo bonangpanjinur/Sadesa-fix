@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertCircle, Calculator, CheckCircle2, History, LockKeyhole, Percent, Save } from 'lucide-react';
+import { AlertCircle, Calculator, CheckCircle2, History, LockKeyhole, Percent, Save, WalletCards } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -18,6 +18,7 @@ type PolicyKey = 'MERCHANT' | 'COURIER_RIDE' | 'COURIER_DELIVERY' | 'TOURISM_BOO
 type Basis = 'SUBTOTAL' | 'RIDE_FARE' | 'DELIVERY_FARE' | 'BOOKING_TOTAL' | 'SERVICE_PRICE';
 type Policy = { id: string; owner_type: PolicyKey; policy_version: string | null; rate_percent: number; is_enabled: boolean; effective_from: string; calculation_basis: Basis; includes_mdr: boolean; provider_fee_percent: number };
 type Audit = { id: string; owner_type: PolicyKey; action: string; snapshot: Record<string, unknown>; created_at: string };
+type WithdrawalPolicy = { minimum_amount: number; maximum_amount: number | null; fee_type: string; fee_value: number; charged_to: string; is_enabled: boolean; updated_at: string };
 
 type PolicyMeta = { key: PolicyKey; title: string; description: string; basis: Basis; basisLabel: string; locked?: boolean };
 const POLICY_META: PolicyMeta[] = [
@@ -38,33 +39,41 @@ export default function AdminCommissionSettingsPage() {
   const [effectiveFrom, setEffectiveFrom] = useState(() => localDateTimeInput(new Date()));
   const [simulationAmount, setSimulationAmount] = useState('100000');
   const [saving, setSaving] = useState<PolicyKey | null>(null);
+  const [savingWithdrawalMinimum, setSavingWithdrawalMinimum] = useState(false);
   const [savedAt, setSavedAt] = useState<Date | null>(null);
+  const [withdrawalMinimumDraft, setWithdrawalMinimumDraft] = useState('');
+  const [withdrawalReason, setWithdrawalReason] = useState('');
   const [drafts, setDrafts] = useState<Record<PolicyKey, { rate: string; enabled: boolean }>>({
     MERCHANT: { rate: '0', enabled: false }, COURIER_RIDE: { rate: '0', enabled: false }, COURIER_DELIVERY: { rate: '0', enabled: false }, TOURISM_BOOKING: { rate: '0', enabled: false }, SERVICE_PROVIDER: { rate: '0', enabled: false },
   });
   const [simulationKey, setSimulationKey] = useState<PolicyKey>('MERCHANT');
 
-  const { data, isLoading, refetch } = useQuery<{ policies: Policy[]; audit: Audit[] }>({
+  const { data, isLoading, refetch } = useQuery<{ policies: Policy[]; audit: Audit[]; withdrawalPolicy: WithdrawalPolicy | null }>({
     queryKey: ['admin-transaction-commission-policies'],
     queryFn: async () => {
-      const [policyRes, auditRes] = await Promise.all([
+      const [policyRes, auditRes, withdrawalRes] = await Promise.all([
         supabase.from('payout_commission_settings' as never).select('id,owner_type,policy_version,rate_percent,is_enabled,effective_from,calculation_basis,includes_mdr,provider_fee_percent').in('owner_type' as never, POLICY_META.map((item) => item.key) as never).order('effective_from' as never, { ascending: false } as never).limit(50),
         supabase.from('payout_policy_audit' as never).select('id,owner_type,action,snapshot,created_at').order('created_at' as never, { ascending: false } as never).limit(12),
+        supabase.from('payout_withdrawal_fee_settings' as never).select('minimum_amount,maximum_amount,fee_type,fee_value,charged_to,is_enabled,updated_at').eq('id' as never, true as never).maybeSingle(),
       ]);
       if (policyRes.error) throw policyRes.error;
       if (auditRes.error) throw auditRes.error;
+      if (withdrawalRes.error) throw withdrawalRes.error;
       const policies = (policyRes.data ?? []) as unknown as Policy[];
+      const withdrawalPolicy = (withdrawalRes.data ?? null) as unknown as WithdrawalPolicy | null;
+      if (withdrawalPolicy) setWithdrawalMinimumDraft(String(withdrawalPolicy.minimum_amount));
       const latest = (key: PolicyKey) => policies.find((item) => item.owner_type === key) ?? null;
       setDrafts((current) => Object.fromEntries(POLICY_META.map((meta) => {
         const policy = latest(meta.key);
         return [meta.key, policy ? { rate: String(policy.rate_percent), enabled: policy.is_enabled } : current[meta.key]];
       })) as Record<PolicyKey, { rate: string; enabled: boolean }>);
-      return { policies, audit: (auditRes.data ?? []) as unknown as Audit[] };
+      return { policies, audit: (auditRes.data ?? []) as unknown as Audit[], withdrawalPolicy };
     },
   });
 
   const activePolicy = (key: PolicyKey) => data?.policies.find((item) => item.owner_type === key) ?? null;
   const selectedPolicy = activePolicy(simulationKey);
+  const withdrawalPolicy = data?.withdrawalPolicy ?? null;
   const amount = Math.max(0, Number(simulationAmount) || 0);
   const rate = selectedPolicy?.is_enabled ? Number(selectedPolicy.rate_percent) : 0;
   const providerFee = selectedPolicy?.is_enabled ? Math.floor(amount * Number(selectedPolicy.provider_fee_percent || 0) / 100) : 0;
@@ -92,12 +101,45 @@ export default function AdminCommissionSettingsPage() {
     toast.success(`Snapshot policy ${meta.title} berhasil disimpan`);
   };
 
+  const saveWithdrawalMinimum = async () => {
+    const minimum = Number(withdrawalMinimumDraft);
+    if (!Number.isSafeInteger(minimum) || minimum < 0) {
+      return void toast.error('Minimum withdrawal harus berupa angka rupiah bulat dan tidak boleh negatif');
+    }
+    if (withdrawalPolicy?.maximum_amount !== null && withdrawalPolicy?.maximum_amount !== undefined && minimum > withdrawalPolicy.maximum_amount) {
+      return void toast.error('Minimum withdrawal tidak boleh lebih besar dari maksimum policy');
+    }
+    if (withdrawalReason.trim().length < 3) return void toast.error('Alasan perubahan wajib diisi');
+    setSavingWithdrawalMinimum(true);
+    const { error } = await supabase.rpc('admin_update_payout_withdrawal_threshold' as never, {
+      p_minimum_amount: minimum,
+      p_reason: withdrawalReason.trim(),
+    } as never);
+    setSavingWithdrawalMinimum(false);
+    if (error) return void toast.error(`Ambang withdrawal gagal disimpan: ${error.message}`);
+    setWithdrawalReason('');
+    await refetch();
+    toast.success('Ambang minimum withdrawal berhasil diperbarui');
+  };
+
   const policiesByKey = useMemo(() => new Map((data?.policies ?? []).map((policy) => [policy.owner_type, policy])), [data?.policies]);
 
   return (
     <AdminLayout title="Policy Komisi & Payout Transaksi" subtitle="Satu pusat policy, snapshot konsisten, dan audit perubahan per domain">
       <div className="space-y-6">
         <Alert className="border-primary/20 bg-primary/5"><Percent className="h-4 w-4" /><AlertTitle>Policy berlaku ke transaksi baru saja</AlertTitle><AlertDescription>Perubahan membuat versi snapshot baru melalui RPC admin. Transaksi lama, ledger historis, dan payout yang sudah direkonsiliasi tidak dihitung ulang.</AlertDescription></Alert>
+        <Card className="border-emerald-500/30">
+          <CardHeader><CardTitle className="flex items-center gap-2"><WalletCards className="h-5 w-5 text-emerald-600" />Ambang minimum payout / withdrawal</CardTitle><CardDescription>Policy canonical untuk merchant dan courier. Nilai ini dibaca server saat request withdrawal dibuat, sehingga staging dapat memakai ambang kecil untuk pengujian tanpa mengubah kode.</CardDescription></CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div><Label htmlFor="payout-withdrawal-minimum">Minimum withdrawal (Rp)</Label><Input id="payout-withdrawal-minimum" type="number" min="0" step="1" value={withdrawalMinimumDraft} onChange={(event) => setWithdrawalMinimumDraft(event.target.value)} disabled={isLoading || savingWithdrawalMinimum} /></div>
+              <div><Label>Maksimum withdrawal</Label><div className="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">{withdrawalPolicy?.maximum_amount == null ? 'Tidak dibatasi' : formatPrice(withdrawalPolicy.maximum_amount)}</div></div>
+              <div><Label>Status policy</Label><div className="mt-2 rounded-md border bg-muted/30 px-3 py-2 text-sm">{withdrawalPolicy?.is_enabled ? 'Biaya aktif' : 'Biaya nonaktif · ambang tetap berlaku'}</div></div>
+            </div>
+            <div><Label htmlFor="payout-withdrawal-reason">Alasan perubahan</Label><Input id="payout-withdrawal-reason" placeholder="Contoh: testing staging withdrawal Rp1.000" value={withdrawalReason} onChange={(event) => setWithdrawalReason(event.target.value)} disabled={savingWithdrawalMinimum} maxLength={500} /></div>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><p className="text-xs text-muted-foreground">Policy terakhir diperbarui {withdrawalPolicy?.updated_at ? new Date(withdrawalPolicy.updated_at).toLocaleString('id-ID') : 'belum tersedia'}. Perubahan dicatat ke audit payout.</p><Button onClick={() => void saveWithdrawalMinimum()} disabled={isLoading || savingWithdrawalMinimum || !withdrawalPolicy}><Save className="mr-2 h-4 w-4" />{savingWithdrawalMinimum ? 'Menyimpan...' : 'Simpan ambang'}</Button></div>
+          </CardContent>
+        </Card>
         <div className="grid gap-4 md:grid-cols-3"><div className="rounded-xl border p-4 text-sm"><p className="font-semibold">Komisi platform</p><p className="mt-1 text-muted-foreground">Potongan sesuai snapshot policy, bukan saldo umum.</p></div><div className="rounded-xl border p-4 text-sm"><p className="font-semibold">Provider fee / MDR</p><p className="mt-1 text-muted-foreground">Biaya provider ditampilkan terpisah dari komisi platform.</p></div><div className="rounded-xl border p-4 text-sm"><p className="font-semibold">Snapshot server-side</p><p className="mt-1 text-muted-foreground">Basis, tarif, fee, dan hak bersih dikunci saat transaksi ditetapkan.</p></div></div>
         <div className="grid gap-6 xl:grid-cols-2">
           {POLICY_META.map((meta) => {

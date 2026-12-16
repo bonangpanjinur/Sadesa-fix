@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 469,
-  "bundle_count": 263,
+  "migration_count": 479,
+  "bundle_count": 273,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2275,6 +2275,14 @@
       "bytes": 9772
     },
     {
+      "file": "226_20261211180000_merchant_system_processed_payout.sql",
+      "source_files": [
+        "226_20261211180000_merchant_system_processed_payout.sql"
+      ],
+      "sha256": "f1d697d81f79137288beae9ffc4bb485e7882c39adc2bff259a0037d68056382",
+      "bytes": 10142
+    },
+    {
       "file": "227_20261208110000_merchant_payout_admin_reason.sql",
       "source_files": [
         "227_20261208110000_merchant_payout_admin_reason.sql"
@@ -2299,6 +2307,22 @@
       "bytes": 9452
     },
     {
+      "file": "229_20261211210000_gdc_payout_authorization_state.sql",
+      "source_files": [
+        "229_20261211210000_gdc_payout_authorization_state.sql"
+      ],
+      "sha256": "ff8e602a6f3679d204f4b1c6d704e6d2a6ae51c58cc3b37a9eafeb05190410df",
+      "bytes": 5837
+    },
+    {
+      "file": "230_20261210114000_courier_qris_topup_security_and_cash_only_ride.sql",
+      "source_files": [
+        "230_20261210114000_courier_qris_topup_security_and_cash_only_ride.sql"
+      ],
+      "sha256": "67159eef18d6e8ce324388fe5db75238b7f78d729eb77bd4a4327c89b1aaabf9",
+      "bytes": 20157
+    },
+    {
       "file": "230_20261213170000_transport_qris_admin_source.sql",
       "source_files": [
         "230_20261213170000_transport_qris_admin_source.sql"
@@ -2307,12 +2331,68 @@
       "bytes": 6350
     },
     {
+      "file": "231_20261211124000_fix_marketplace_checkout_commission_trigger.sql",
+      "source_files": [
+        "231_20261211124000_fix_marketplace_checkout_commission_trigger.sql"
+      ],
+      "sha256": "e24147d8d6950556e4cbc60db6b026a2e472af4dd33240b32e2f8a14f37991be",
+      "bytes": 2829
+    },
+    {
+      "file": "231_20261212052000_gdc_b2b2c_binding_vault.sql",
+      "source_files": [
+        "231_20261212052000_gdc_b2b2c_binding_vault.sql"
+      ],
+      "sha256": "d4bd4ff2f076c78290f6f9ad1d643d0bf632275e34dd93bc32abb4d20df55bee",
+      "bytes": 1654
+    },
+    {
       "file": "231_20261213180000_buyer_delivery_completion_hardening.sql",
       "source_files": [
         "231_20261213180000_buyer_delivery_completion_hardening.sql"
       ],
       "sha256": "d5423da7974d0761dba2826a6e00c90ed2f5fe814827f3fb086352eb485d9e8f",
       "bytes": 2995
+    },
+    {
+      "file": "232_20261212052500_gdc_b2b2c_auth_code_ciphertext.sql",
+      "source_files": [
+        "232_20261212052500_gdc_b2b2c_auth_code_ciphertext.sql"
+      ],
+      "sha256": "5537301b8d9416b444126a83048087e18869c6e77d889891fc85dc0c74df1b45",
+      "bytes": 575
+    },
+    {
+      "file": "232_20261212130000_courier_operational_balance_threshold.sql",
+      "source_files": [
+        "232_20261212130000_courier_operational_balance_threshold.sql"
+      ],
+      "sha256": "214315b522e6cae6ce74b65aaeee31b1aff89712dc4b9f3a3a2165460fe7ae75",
+      "bytes": 8511
+    },
+    {
+      "file": "233_20261212143000_ride_financial_snapshot_and_commission_link.sql",
+      "source_files": [
+        "233_20261212143000_ride_financial_snapshot_and_commission_link.sql"
+      ],
+      "sha256": "ed3d39b1ce7389ac7312e68a87e5031d2134144ad7b5be439e4ea2ceecd9d6f2",
+      "bytes": 8782
+    },
+    {
+      "file": "234_20261213190000_admin_payout_withdrawal_threshold.sql",
+      "source_files": [
+        "234_20261213190000_admin_payout_withdrawal_threshold.sql"
+      ],
+      "sha256": "79b6e38c71a13fde891ec1a0e93c0af2999b4199831128fb4eafcb91706dc3f9",
+      "bytes": 2628
+    },
+    {
+      "file": "235_20261213224000_staging_payout_simulation_queue.sql",
+      "source_files": [
+        "235_20261213224000_staging_payout_simulation_queue.sql"
+      ],
+      "sha256": "5d355c5dc4bea34ed87364a0d29266aabb7a768e1a008d8d44ea5992d3a06fe4",
+      "bytes": 8581
     }
   ]
 }

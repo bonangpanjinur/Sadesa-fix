@@ -95,7 +95,7 @@ describe('OrderStatusManager payment and status transitions', () => {
     const detailButton = await screen.findByRole('button', { name: /lihat detail pesanan/i });
     await act(async () => detailButton.click());
 
-    expect(await screen.findByText(/Menunggu konfirmasi pembayaran otomatis dari GDC/)).toBeInTheDocument();
+    expect(await screen.findByText(/Menunggu konfirmasi pembayaran otomatis/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /verifikasi pembayaran/i })).not.toBeInTheDocument();
     expect(mocks.rpc).not.toHaveBeenCalledWith('merchant_verify_order_payment', {
       p_order_id: 'order-1234',

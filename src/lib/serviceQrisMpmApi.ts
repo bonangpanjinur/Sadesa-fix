@@ -11,6 +11,7 @@ export interface ServiceQrisMpmPayment {
   qr_content: string | null;
   reference_no: string | null;
   paid_at: string | null;
+  expires_at?: string | null;
 }
 
 async function errorMessage(error: unknown, fallback: string): Promise<string> {
@@ -42,7 +43,8 @@ function parsePayment(value: unknown): ServiceQrisMpmPayment {
     || payment.currency !== 'IDR'
     || (payment.qr_content !== null && typeof payment.qr_content !== 'string')
     || (payment.reference_no !== null && typeof payment.reference_no !== 'string')
-    || (payment.paid_at !== null && typeof payment.paid_at !== 'string')) {
+    || (payment.paid_at !== null && typeof payment.paid_at !== 'string')
+    || (payment.expires_at !== undefined && payment.expires_at !== null && typeof payment.expires_at !== 'string')) {
     throw new Error('Respons pembayaran QRIS jasa tidak valid.');
   }
   return payment as unknown as ServiceQrisMpmPayment;

@@ -239,7 +239,6 @@ export function MerchantSidebar({ onClose, onNavigate }: MerchantSidebarProps) {
       id: 'insights', label: 'Laporan & Keuangan', icon: <BarChart3 className="h-4 w-4" />, items: [
         { label: 'Ringkasan Penjualan', href: '/merchant/analytics', icon: <BarChart3 className="h-4 w-4" /> },
         { label: 'Statistik Pengunjung', href: '/merchant/visitor-stats', icon: <Eye className="h-4 w-4" /> },
-        { label: 'Riwayat & Laporan Keuangan', href: '/merchant/finance', icon: <TrendingUp className="h-4 w-4" /> },
         { label: 'Import / Export', href: '/merchant/import-export', icon: <FileSpreadsheet className="h-4 w-4" /> },
         { label: 'Penarikan', href: '/merchant/withdrawal', icon: <Wallet className="h-4 w-4" /> },
       ],

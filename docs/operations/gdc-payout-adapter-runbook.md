@@ -49,3 +49,11 @@ Pada `gdc-payout` versi 5 (`verify_jwt=true`), request katalog bank mengembalika
 Perubahan ini belum melakukan deployment dan tidak mengaktifkan gate payout, earning, withdrawal, atau callback. Sebelum sandbox test, lakukan pengujian pada proyek staging terisolasi yang terpisah melalui proses database yang disetujui, verifikasi struktur tabel/RPC, lalu uji inquiry, duplicate request, timeout simulasi, callback `PENDING/SUCCESS/FAILED`, ketidakcocokan nominal/referensi, replay timestamp, dan pemulihan exception. Konfirmasi lagi kepada GDC kontrak idempotensi, perilaku timeout, format callback payout keluar, dan hak akun partner untuk layanan transfer bank.
 
 Production tetap membutuhkan approval Engineering, Finance, Operations, Security, dan owner, serta otorisasi aktivasi terpisah. Kode ini tidak melakukan rollout atau mengaktifkan earning/withdrawal safety switch.
+
+## Flow authorization GDC tahap pertama
+
+Untuk flow B2B2C yang telah dikonfirmasi provider, Admin Finance melakukan `ACC` terlebih dahulu. Setelah itu action `Mulai otorisasi GDC` memanggil tahap pertama `Transfer Bank` dengan header `Authorization-Customer`. GDC harus mengembalikan `additionalInfo.url`; URL dibuka langsung pada halaman resmi GDC dan operator memasukkan PIN di sana. Sadesa tidak menyediakan input PIN, tidak menerima PIN dari browser, dan tidak mencatat PIN pada log/database.
+
+State provider dicatat terpisah pada `gdc_payout_authorizations`. URL disimpan sebagai ciphertext AES-GCM menggunakan secret Edge Function `GDC_PAYOUT_AUTH_ENCRYPTION_KEY` (base64 32-byte key), sedangkan browser hanya menerima URL sesaat untuk membuka halaman GDC. Secret B2B2C disimpan sebagai `GDC_PAYOUT_B2B2C_ACCESS_TOKEN`. Flow tetap fail-closed sampai `GDC_PAYOUT_AUTHORIZATION_ENABLED=true` dan Engineering/Finance mengonfirmasi kontrak binding, expiry, callback, serta mekanisme continuation tahap kedua.
+
+Status `CUSTOMER_ACTION_REQUIRED` berarti URL authorization telah dibuat dan menunggu tindakan operator di GDC; status ini bukan bukti transfer berhasil. `PAID` tetap hanya boleh ditetapkan oleh rekonsiliasi provider dengan reference, nominal, tujuan, currency, dan status yang cocok. Jangan mengaktifkan `GDC_PAYOUT_AUTHORIZATION_ENABLED`, `GDC_PAYOUT_SUBMIT_ENABLED`, atau gate database payout pada production tanpa approval rollout terpisah.

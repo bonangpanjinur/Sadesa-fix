@@ -31,6 +31,12 @@ for bundle in "${bundles[@]}"; do
   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "supabase/bootstrap/$bundle"
 done
 
+if [[ "$TARGET_LABEL" == "staging" ]]; then
+  echo "Enabling non-transfer payout simulation requests on staging"
+  psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -c \
+    "UPDATE public.payout_operations_settings SET staging_simulation_requests_enabled = true WHERE id = true"
+fi
+
 if [[ "${DEPLOY_NOTIFICATION_WORKER:-true}" == "true" ]]; then
   echo "Deploying notification worker"
   supabase functions deploy process-notification-queue

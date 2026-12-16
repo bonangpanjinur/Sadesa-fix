@@ -343,6 +343,19 @@ export default function OrderTrackingPage() {
           />
         </motion.div>
 
+        {order.status === 'READY' && order.delivery_type === 'PICKUP' && (
+          <motion.div
+            initial={{ opacity: 0, y: 20 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950"
+          >
+            <p className="font-semibold">Pesanan siap diambil di toko</p>
+            <p className="mt-1 text-sm text-sky-900/80">
+              Setelah barang diserahkan kepada Anda, penjual akan menandai pesanan sebagai selesai.
+            </p>
+          </motion.div>
+        )}
+
         {['CANCELED', 'CANCELLED'].includes(order.status) && (
           <motion.div
             initial={{ opacity: 0, y: 20 }}

@@ -43,7 +43,7 @@ describe('guest checkout security contract', () => {
     expect(cart).toContain("navigate('/auth')");
     expect(checkout).toContain('guestCheckoutEnabled');
     expect(checkout).toContain('(!user && (guestCheckoutFlagLoading || !guestCheckoutEnabled))');
-    expect(checkout).toContain('QRIS Dinamis GDC belum aktif atau belum dapat diverifikasi untuk toko ini.');
+    expect(checkout).toContain('QRIS belum aktif atau belum dapat diverifikasi untuk toko ini.');
     expect(checkout).toContain("'create_guest_marketplace_checkout'");
   });
 

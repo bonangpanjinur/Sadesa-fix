@@ -834,6 +834,12 @@ const OrdersPage = () => {
                           <p className="mt-0.5">Konfirmasi penerimaan di detail pesanan. Jika tidak ada tindakan, pesanan otomatis selesai dalam 24 jam.</p>
                         </div>
                       )}
+                      {order.status === 'READY' && order.delivery_type === 'PICKUP' && (
+                        <div className="mx-4 mt-3 rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs text-sky-900">
+                          <p className="font-semibold">Pesanan siap diambil di toko</p>
+                          <p className="mt-0.5">Setelah barang diterima, penjual akan menandai pesanan selesai.</p>
+                        </div>
+                      )}
 
                       {/* Product or courier service info */}
                       <div className="p-4 flex gap-3.5">

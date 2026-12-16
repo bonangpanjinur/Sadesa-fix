@@ -111,10 +111,10 @@ export default function MerchantSettingsPage() {
         body: { action: 'bank_list' },
       });
       if (error || data?.status !== 'BANK_LIST_CONFIRMED') {
-        throw new Error(data?.error || error?.message || 'Daftar bank GDC belum dapat dimuat.');
+        throw new Error(data?.error || error?.message || 'Daftar bank belum dapat dimuat.');
       }
       const banks = normalizeGdcBankOptions(data.banks);
-      if (banks.length === 0) throw new Error('Daftar bank GDC kosong.');
+      if (banks.length === 0) throw new Error('Daftar bank kosong.');
       return banks;
     },
     staleTime: 30 * 60_000,
@@ -306,7 +306,7 @@ export default function MerchantSettingsPage() {
     mutationFn: async () => {
       if (!merchant) throw new Error('Toko belum dimuat.');
       if (!payoutDetailsSaved) throw new Error('Simpan data rekening terlebih dahulu sebelum verifikasi.');
-      if (!payoutAccountFieldsComplete || !selectedPayoutBank) throw new Error('Pilih bank dari katalog GDC dan lengkapi nomor serta nama pemilik rekening.');
+      if (!payoutAccountFieldsComplete || !selectedPayoutBank) throw new Error('Pilih bank dari katalog resmi dan lengkapi nomor serta nama pemilik rekening.');
       const { data, error } = await supabase.functions.invoke<{
         status?: string;
         error?: string;
@@ -320,18 +320,18 @@ export default function MerchantSettingsPage() {
       if (error) {
         const context = (error as unknown as { context?: { clone?: () => Response } }).context;
         const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
-        throw new Error(details?.error || error.message || 'GDC belum dapat memeriksa rekening.');
+        throw new Error(details?.error || error.message || 'Rekening belum dapat diperiksa.');
       }
       if (data?.status !== 'MERCHANT_ACCOUNT_INQUIRY_CONFIRMED') {
-        throw new Error(data?.error || 'GDC belum dapat mengonfirmasi rekening.');
+        throw new Error(data?.error || 'Rekening belum dapat dikonfirmasi.');
       }
       return data;
     },
     onSuccess: async () => {
-      toast.success('Nama bank, nomor rekening, dan pemiliknya terkonfirmasi oleh GDC.');
+      toast.success('Nama bank, nomor rekening, dan pemiliknya telah dikonfirmasi.');
       await queryClient.invalidateQueries({ queryKey: ['merchant-settings', guardMerchantId] });
     },
-    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : 'Verifikasi rekening GDC gagal.'),
+    onError: (error: unknown) => toast.error(error instanceof Error ? error.message : 'Verifikasi rekening gagal.'),
   });
 
   const loading = guardLoading || fetchLoading;
@@ -548,13 +548,13 @@ export default function MerchantSettingsPage() {
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-5 w-5" />QRIS Dinamis & rekening payout</CardTitle>
-            <CardDescription>Ajukan atau pantau aktivasi QRIS Dinamis GDC. Rekening yang ditampilkan digunakan untuk settlement/payout dan bukan untuk mengatur QRIS statis.</CardDescription>
+            <CardDescription>Ajukan atau pantau aktivasi QRIS. Rekening yang ditampilkan digunakan untuk settlement/payout dan bukan untuk mengatur QRIS statis.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-6">
             <div className="space-y-4 rounded-lg border p-4">
               <div>
                 <h3 className="text-sm font-semibold">Rekening payout / settlement</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Isi rekening tujuan pencairan QRIS, simpan pengaturan toko, lalu periksa kecocokan nama melalui GDC. Proses ini hanya inquiry dan tidak mengirim transfer.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Isi rekening tujuan pencairan QRIS, simpan pengaturan toko, lalu periksa kecocokan nama rekening. Proses ini hanya inquiry dan tidak mengirim transfer.</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-2">
@@ -564,12 +564,12 @@ export default function MerchantSettingsPage() {
                     if (bank) setFormData((prev) => ({ ...prev, bank_name: bank.name }));
                   }}>
                     <SelectTrigger id="payout-bank-name" disabled={payoutBanksLoading || payoutBanksError}>
-                      <SelectValue placeholder={payoutBanksLoading ? 'Memuat daftar bank GDC...' : 'Pilih bank dari GDC'} />
+                      <SelectValue placeholder={payoutBanksLoading ? 'Memuat daftar bank...' : 'Pilih bank'} />
                     </SelectTrigger>
                     <SelectContent>{payoutBanks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectContent>
                   </Select>
-                  {payoutBanksError && <div className="space-y-2 text-xs text-destructive"><p>Daftar bank GDC tidak dapat dimuat. Coba muat ulang sebelum memverifikasi rekening.</p><Button type="button" variant="outline" size="sm" onClick={() => void refetchPayoutBanks()} disabled={payoutBanksFetching}>{payoutBanksFetching ? 'Memuat ulang...' : 'Muat ulang daftar bank'}</Button></div>}
-                  {formData.bank_name && !selectedPayoutBank && !payoutBanksLoading && !payoutBanksError && <p className="text-xs text-amber-700">Bank tersimpan “{formData.bank_name}” belum cocok dengan katalog GDC. Pilih ulang bank dari daftar.</p>}
+                  {payoutBanksError && <div className="space-y-2 text-xs text-destructive"><p>Daftar bank tidak dapat dimuat. Coba muat ulang sebelum memverifikasi rekening.</p><Button type="button" variant="outline" size="sm" onClick={() => void refetchPayoutBanks()} disabled={payoutBanksFetching}>{payoutBanksFetching ? 'Memuat ulang...' : 'Muat ulang daftar bank'}</Button></div>}
+                  {formData.bank_name && !selectedPayoutBank && !payoutBanksLoading && !payoutBanksError && <p className="text-xs text-amber-700">Bank tersimpan “{formData.bank_name}” belum cocok dengan katalog bank. Pilih ulang bank dari daftar.</p>}
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="payout-account-number">Nomor rekening</Label>
@@ -583,13 +583,13 @@ export default function MerchantSettingsPage() {
               {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening payout belum disimpan. Pengajuan QRIS Dinamis tetap dapat dikirim; simpan rekening secara terpisah jika ingin memperbarui data payout.</p>}
               <p role="status" className={`text-xs ${payoutDetailsVerified ? 'text-emerald-700' : 'text-muted-foreground'}`}>
                 {payoutDetailsVerified
-                  ? `Rekening terverifikasi oleh GDC pada ${new Date(merchant.bank_account_verified_at!).toLocaleString('id-ID')}.`
-                  : 'Verifikasi GDC berlaku untuk rekening payout saja dan tidak diperlukan untuk mengajukan QRIS Dinamis.'}
+                  ? `Rekening terverifikasi pada ${new Date(merchant.bank_account_verified_at!).toLocaleString('id-ID')}.`
+                  : 'Verifikasi rekening berlaku untuk rekening payout saja dan tidak diperlukan untuk mengajukan QRIS Dinamis.'}
               </p>
               <div className="flex justify-end">
                 <div className="flex flex-wrap justify-end gap-2">
                   <Button type="button" variant="outline" onClick={() => verifyPayoutMutation.mutate()} disabled={!payoutDetailsSaved || !payoutAccountFieldsComplete || !selectedPayoutBank || payoutBanksLoading || payoutBanksError || saveMutation.isPending || verifyPayoutMutation.isPending}>
-                    {verifyPayoutMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Memeriksa GDC...</> : 'Verifikasi rekening via GDC'}
+                    {verifyPayoutMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Memeriksa rekening...</> : 'Verifikasi rekening'}
                   </Button>
                   <Button type="submit" disabled={saveMutation.isPending}>
                   {saveMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Menyimpan...</> : 'Simpan rekening & pengaturan'}
@@ -598,7 +598,7 @@ export default function MerchantSettingsPage() {
               </div>
             </div>
             <div role="status" className="rounded-lg border border-warning/30 bg-warning/5 p-3">
-              <p className="text-sm font-medium">Pembayaran marketplace melalui QRIS Dinamis GDC</p>
+              <p className="text-sm font-medium">Pembayaran marketplace melalui QRIS</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 QR pembayaran dibuat otomatis berdasarkan total setiap pesanan. COD tidak tersedia untuk checkout marketplace dan tidak dapat diaktifkan dari halaman merchant.
               </p>

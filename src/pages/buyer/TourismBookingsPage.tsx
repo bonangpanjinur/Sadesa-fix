@@ -118,7 +118,7 @@ export default function TourismBookingsPage() {
             <Button asChild variant="ghost" size="icon" aria-label="Kembali ke wisata"><Link to="/tourism"><ArrowLeft className="h-5 w-5" /></Link></Button>
             <div className="min-w-0 flex-1">
               <h1 className="text-xl font-bold">Booking Wisata Saya</h1>
-              <p className="text-sm text-muted-foreground">Status booking dan pembayaran QRIS GDC</p>
+              <p className="text-sm text-muted-foreground">Status booking dan pembayaran QRIS</p>
             </div>
             <Button variant="outline" size="icon" aria-label="Muat ulang" onClick={() => void refetch()}><RefreshCw className="h-4 w-4" /></Button>
           </div>
@@ -173,7 +173,7 @@ export default function TourismBookingsPage() {
                   {qrVisible && (
                     <div className="space-y-3 rounded-xl border bg-white p-4 text-center">
                       <div className="mx-auto w-fit rounded-lg border p-3"><QRCodeSVG value={payment.qr_content!} size={208} level="M" includeMargin /></div>
-                      <p className="text-sm font-semibold">Scan QRIS GDC · {formatPrice(payment.amount)}</p>
+                      <p className="text-sm font-semibold">Scan QRIS · {formatPrice(payment.amount)}</p>
                       <p className="break-all text-xs text-muted-foreground">Referensi: {payment.reference_no}</p>
                       <Button variant="outline" className="w-full" disabled={busy} onClick={() => statusMutation.mutate(booking.id)}>
                         {statusMutation.isPending && statusMutation.variables === booking.id ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Clock3 className="mr-2 h-4 w-4" />}
@@ -207,7 +207,7 @@ export default function TourismBookingsPage() {
                       Periksa pembayaran yang terlambat
                     </Button>
                   )}
-                  {payment?.status === 'EXPIRED' && !payment.reference_no && <p className="text-sm text-amber-900">Status create tidak memiliki reference GDC untuk query otomatis. Jangan membayar ulang; hubungi admin desa untuk rekonsiliasi.</p>}
+                  {payment?.status === 'EXPIRED' && !payment.reference_no && <p className="text-sm text-amber-900">Status create tidak memiliki referensi pembayaran untuk pemeriksaan otomatis. Jangan membayar ulang; hubungi admin desa untuk rekonsiliasi.</p>}
 
                   {canPay && !qrVisible && payState !== 'PAID_REVIEW' && payState !== 'EXPIRED' && (
                     <Button className="w-full" disabled={busy} onClick={() => createMutation.mutate(booking.id)}>

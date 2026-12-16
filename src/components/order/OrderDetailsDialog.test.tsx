@@ -134,7 +134,7 @@ describe('OrderDetailsDialog payment proof', () => {
   it('keeps legacy proof visible as read-only and directs payment confirmation to GDC', () => {
     renderOrderDetails([], { status: 'PENDING_PAYMENT', payment_status: 'PENDING_TRANSFER' });
 
-    expect(screen.getByRole('note')).toHaveTextContent('Status pembayaran dikonfirmasi otomatis oleh GDC');
+    expect(screen.getByRole('note')).toHaveTextContent('Status pembayaran dikonfirmasi otomatis');
     expect(screen.queryByRole('button', { name: 'Konfirmasi Pembayaran' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tolak Bukti Pembayaran' })).not.toBeInTheDocument();
   });
@@ -149,7 +149,7 @@ describe('OrderDetailsDialog payment proof', () => {
   it('waits for a replacement proof after the current proof has been rejected', () => {
     renderOrderDetails([], { status: 'PENDING_PAYMENT', payment_status: 'FAILED' });
 
-    expect(screen.getByText('Pembayaran QRIS belum dikonfirmasi berhasil oleh GDC. Bukti transfer manual tidak dapat digunakan.')).toBeInTheDocument();
+    expect(screen.getByText('Pembayaran QRIS belum dikonfirmasi berhasil. Bukti transfer manual tidak dapat digunakan.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Konfirmasi Pembayaran' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Tolak Bukti Pembayaran' })).not.toBeInTheDocument();
   });
