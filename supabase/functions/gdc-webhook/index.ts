@@ -1,8 +1,9 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { isFreshGdcTimestamp, isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from "../_shared/gdcWebhook.ts";
+import { isFreshGdcTimestamp, isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex } from "../_shared/gdcWebhook.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 import { isLatePaymentSettlementRejection } from "../_shared/gdcMarketplaceSettlement.ts";
+import { callbackPublicKey, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -86,20 +87,18 @@ async function setEventStatus(
 
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
-  if (Deno.env.get("GDC_WEBHOOK_ENABLED") !== "true"
-    || Deno.env.get("GDC_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED") !== "true") {
-    return reply("4030000", "Webhook QRIS GDC belum diaktifkan atau kontrak provider belum dikonfirmasi.", 503);
-  }
-
-  const secret = Deno.env.get("GDC_WEBHOOK_SECRET") || "";
   const expectedPartnerId = Deno.env.get("GDC_PARTNER_ID") || "";
+  const publicKey = callbackPublicKey();
+  const tokenSecret = callbackTokenSecret();
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!secret || !expectedPartnerId || !supabaseUrl || !serviceRoleKey) {
+  if (!publicKey || !tokenSecret || !expectedPartnerId || !supabaseUrl || !serviceRoleKey) {
     return reply("5000000", "Konfigurasi webhook belum lengkap.", 503);
   }
-  if (!/^Bearer\s+\S+$/i.test(req.headers.get("Authorization") || "")) {
-    return reply("4010000", "Authorization callback tidak valid.", 401);
+  const bodyBytes = await readBoundedBody(req);
+  if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
+  if (!await verifySnapCallbackRequest(req, bodyBytes, publicKey, tokenSecret)) {
+    return reply("4010000", "Signature atau access-token callback tidak valid.", 401);
   }
   const partnerId = req.headers.get("X-PARTNER-ID") || "";
   if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) return reply("4010000", "Partner tidak valid.", 401);
@@ -109,11 +108,6 @@ async function handle(req: Request): Promise<Response> {
   }
   const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || "";
   if (!externalIdHeader) return reply("4000000", "External ID callback wajib diisi.", 400);
-  const bodyBytes = await readBoundedBody(req);
-  if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
-  if (!await verifyGdcWebhookSignature(bodyBytes, req.headers.get("X-Signature"), secret)) {
-    return reply("4010000", "Signature callback tidak valid.", 401);
-  }
   let rawBody: string;
   try {
     rawBody = new TextDecoder("utf-8", { fatal: true }).decode(bodyBytes);

@@ -37,6 +37,11 @@ verify_jwt = false
 # provider bearer token, partner ID, timestamp, signature, and payload.
 verify_jwt = false
 
+[functions.gdc-callback-access-token]
+# GDC obtains the short-lived B2B callback token from this partner endpoint.
+# The handler validates the GDC client signature with GDC_PUBLIC_KEY_PEM.
+verify_jwt = false
+
 [functions.gdc-withdraw-webhook]
 # GDC withdraw callbacks are authenticated inside the handler with the
 # provider callback contract, not with a Supabase user JWT.
