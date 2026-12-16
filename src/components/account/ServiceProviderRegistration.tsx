@@ -331,10 +331,31 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
           ? { label: 'Menunggu verifikasi', detail: 'Admin atau verifikator akan meninjau data Anda.', icon: Clock3, className: 'border-amber-200 bg-amber-50 text-amber-950' }
         : null;
   const StatusIcon = statusCopy?.icon;
+  const profileStepComplete = post.name.trim().length >= 2 && post.headline.trim().length >= 3 && post.phone.trim().length >= 8 && isValidKtpNumber(post.ktpNumber) && hasCompleteAccountAddress;
+  const skillsStepComplete = post.skills.length >= 1 && post.skills.length <= 2;
+  const requiredRequirements = applicableRequirements.filter((requirement) => requirement.is_required);
+  const completedRequirements = requiredRequirements.filter((requirement) => {
+    if (requirement.field_type === 'file') return Boolean(requirementFiles[requirement.id] || existingRequirementFiles[requirement.id]);
+    const value = requirement.data_key === 'profile_phone' ? post.phone : post.requirements[requirement.id] || savedRequirementValues.get(requirement.id) || '';
+    return !getRequirementError(requirement, value);
+  }).length;
+  const requirementsStepComplete = !requirementsLoading && completedRequirements === requiredRequirements.length;
+  const onboardingSteps = [
+    { label: 'Profil', complete: profileStepComplete },
+    { label: 'Keahlian', complete: skillsStepComplete },
+    { label: 'Persyaratan', complete: requirementsStepComplete },
+    { label: 'Kirim', complete: false },
+  ];
+  const completedOnboardingSteps = onboardingSteps.filter((step) => step.complete).length;
 
   const registrationFields = (
     <>
       <div className="space-y-4">
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4" role="status" aria-label="Progress pendaftaran provider">
+          <div className="flex items-start justify-between gap-3"><div><p className="text-sm font-bold text-emerald-950">Progress pendaftaran</p><p className="mt-1 text-xs text-emerald-900/75">Lengkapi tiga bagian data, lalu kirim untuk verifikasi admin.</p></div><span className="shrink-0 rounded-full bg-white px-2.5 py-1 text-xs font-bold text-emerald-900">{completedOnboardingSteps}/3 selesai</span></div>
+          <div className="mt-3 grid grid-cols-4 gap-2">{onboardingSteps.map((step, index) => <div key={step.label} className="space-y-1"><div className={`h-1.5 rounded-full ${step.complete ? 'bg-success' : index === completedOnboardingSteps ? 'bg-primary' : 'bg-border'}`} /><p className="text-[11px] font-semibold text-muted-foreground">{index + 1}. {step.label}</p></div>)}</div>
+          {requiredRequirements.length > 0 && <p className="mt-3 text-xs font-semibold text-emerald-900">Persyaratan wajib: {completedRequirements}/{requiredRequirements.length} selesai</p>}
+        </div>
         {status === 'PENDING' && (needsRequirementCorrection ? <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">Admin meminta perbaikan persyaratan. Baca catatan admin pada tiap persyaratan, perbarui yang diminta, lalu kirim ulang agar review dapat dilanjutkan.</div> : <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Pendaftaran sedang menunggu verifikasi. Anda tetap dapat memperbarui data jika diperlukan.</div>)}
         {status === 'REJECTED' && <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-900">Pendaftaran sebelumnya ditolak. Perbaiki data sesuai catatan lalu kirim kembali.</div>}
         {status === 'VERIFIED' && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950"><b>Perhatian: perubahan profil memicu verifikasi ulang.</b><p className="mt-1">Setelah dikirim, profil dan jasa Anda sementara tidak tayang. Keduanya akan aktif kembali setelah admin menyetujui profil.</p></div>}

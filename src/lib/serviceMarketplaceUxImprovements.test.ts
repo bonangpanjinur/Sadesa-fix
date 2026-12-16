@@ -13,6 +13,7 @@ const emailConfirmationPage = read('src/pages/EmailConfirmationPage.tsx');
 const providerRegistration = read('src/components/account/ServiceProviderRegistration.tsx');
 const providerListings = read('src/pages/ServiceProviderListingsPage.tsx');
 const providerHistory = read('src/pages/ServiceProviderHistoryPage.tsx');
+const qrisDialog = read('src/components/service/ServiceQrisPaymentDialog.tsx');
 
 describe('service marketplace UX improvements', () => {
   it('provides admin CRUD and safe deactivation for the service-specific taxonomy', () => {
@@ -114,5 +115,21 @@ describe('service marketplace UX improvements', () => {
     expect(providerListings).toContain('await refetchOfferings()');
     expect(providerHistory).toContain("profileStatus?.verification_status === 'VERIFIED' && profileStatus.is_active");
     expect(providerHistory).toContain('Tautan payout tetap dikunci');
+  });
+
+  it('keeps request creation focused with a three-step review flow', () => {
+    expect(offeringDetails).toContain('requestStep');
+    expect(offeringDetails).toContain("['Kebutuhan', 'Detail', 'Tinjau']");
+    expect(offeringDetails).toContain('Langkah {step}');
+    expect(offeringDetails).toContain('Ringkasan request');
+    expect(offeringDetails).toContain('Ini bukan pembayaran. Provider akan mengirim harga');
+  });
+
+  it('keeps onboarding and QRIS payment actions visible', () => {
+    expect(providerRegistration).toContain('Progress pendaftaran');
+    expect(providerRegistration).toContain('Persyaratan wajib:');
+    expect(qrisDialog).toContain('Total yang harus dibayar');
+    expect(qrisDialog).toContain('Salin nominal');
+    expect(qrisDialog).toContain('Kembali ke request');
   });
 });

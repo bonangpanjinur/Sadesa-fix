@@ -36,6 +36,7 @@ export default function ServiceOfferingDetailsPage() {
   const isBuyer = roles.includes('buyer');
   const [showRequest, setShowRequest] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [requestStep, setRequestStep] = useState<1 | 2 | 3>(1);
   const [request, setRequest] = useState<RequestForm>(emptyRequest);
   const { data: listing, isLoading, isError } = useQuery<Listing | null>({
     queryKey: ['service-offering-detail', listingId],
@@ -93,6 +94,7 @@ export default function ServiceOfferingDetailsPage() {
     }
 
     setRequest({ ...emptyRequest, title: listing.title, quantity: String(listing.minimum_quantity || 1) });
+    setRequestStep(1);
     setShowRequest(true);
   }, [requestIntent, authLoading, user, rolesLoading, listing, isBuyer, searchParams, setSearchParams]);
 
@@ -109,7 +111,33 @@ export default function ServiceOfferingDetailsPage() {
     if (!listing) return;
     if (listing.service_subcategories?.service_categories.slug === 'sewa') return toast.error('Penyewaan belum tersedia.');
     setRequest({ ...emptyRequest, title: listing.title, quantity: String(listing.minimum_quantity || 1) });
+    setRequestStep(1);
     setShowRequest(true);
+  }
+
+  function validateRequestStep(step: 1 | 2) {
+    if (!listing) return false;
+    if (step === 1 && (request.title.trim().length < 3 || request.description.trim().length < 10)) {
+      toast.error('Lengkapi judul dan detail pekerjaan terlebih dahulu.');
+      return false;
+    }
+    if (step === 2) {
+      const quantity = Number(request.quantity);
+      const budget = request.budget.trim() === '' ? null : Number(request.budget);
+      if (request.location.trim().length < 3) { toast.error('Isi lokasi pekerjaan terlebih dahulu.'); return false; }
+      if (!Number.isFinite(quantity) || quantity < Number(listing.minimum_quantity)) { toast.error(`Jumlah minimal ${listing.minimum_quantity} ${unitLabel[listing.pricing_unit]}.`); return false; }
+      if (budget !== null && (!Number.isFinite(budget) || budget < 0)) { toast.error('Anggaran harus berupa angka nol atau lebih.'); return false; }
+      if (listing.pricing_unit === 'PER_HOUR' && !request.workStartTime) { toast.error('Pilih waktu mulai untuk jasa per jam.'); return false; }
+      if (listing.pricing_unit === 'PER_DAY' && (!request.workStartDate || !request.workEndDate || request.workEndDate < request.workStartDate)) { toast.error('Pilih tanggal mulai dan selesai yang valid untuk jasa per hari.'); return false; }
+      if (listing.pricing_unit === 'PER_PROJECT' && (request.workScope.trim().length < 10 || request.workDeliverables.trim().length < 10 || !request.estimatedCompletionDate)) { toast.error('Lengkapi scope, deliverable, dan estimasi selesai proyek.'); return false; }
+      if (listing.pricing_unit === 'PER_COMPLETION' && request.acceptanceCriteria.trim().length < 10) { toast.error('Jelaskan kriteria hasil yang diterima minimal 10 karakter.'); return false; }
+    }
+    return true;
+  }
+
+  function advanceRequestStep() {
+    if (!validateRequestStep(requestStep === 1 ? 1 : 2)) return;
+    setRequestStep((step) => (step + 1) as 1 | 2 | 3);
   }
 
   async function submitRequest() {
@@ -121,6 +149,7 @@ export default function ServiceOfferingDetailsPage() {
     if (!isBuyer) return toast.error('Gunakan akun pembeli untuk menghubungi penyedia jasa.');
     if (!listing) return;
     if (listing.service_subcategories?.service_categories.slug === 'sewa') return toast.error('Penyewaan (belum tersedia).');
+    if (!validateRequestStep(1) || !validateRequestStep(2)) return;
     const budget = request.budget.trim() === '' ? null : Number(request.budget);
     const quantity = Number(request.quantity);
     if (request.title.trim().length < 3 || request.description.trim().length < 10 || request.location.trim().length < 3) return toast.error('Isi judul, detail pekerjaan, dan lokasi dengan lengkap.');
@@ -180,11 +209,37 @@ export default function ServiceOfferingDetailsPage() {
       </>}
     </main>
     <BottomNav />
-    <Dialog open={showRequest} onOpenChange={setShowRequest}><DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:rounded-3xl"><DialogHeader><DialogTitle>Ajukan kebutuhan kepada {listing?.service_profiles.provider_name}</DialogTitle><DialogDescription>Permintaan ini memulai proses penawaran, bukan checkout instan. Harga final ditetapkan provider dan disetujui sebelum pembayaran.</DialogDescription></DialogHeader><div className="space-y-3"><label className="space-y-1 text-sm font-medium">Judul kebutuhan<Input required maxLength={120} aria-label="Judul kebutuhan" value={request.title} onChange={(event) => setRequest({ ...request, title: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Detail pekerjaan / output<Textarea required minLength={10} maxLength={4000} aria-label="Detail pekerjaan atau output" value={request.description} onChange={(event) => setRequest({ ...request, description: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Lokasi pekerjaan<Input required minLength={3} maxLength={250} aria-label="Lokasi pekerjaan" value={request.location} onChange={(event) => setRequest({ ...request, location: event.target.value })} /></label><div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium">Jumlah ({listing ? unitLabel[listing.pricing_unit] : 'unit'})<Input required type="number" min={listing?.minimum_quantity || 1} step="any" aria-label="Jumlah pekerjaan" value={request.quantity} onChange={(event) => setRequest({ ...request, quantity: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Anggaran total (opsional)<Input type="number" min="0" step="1000" aria-label="Anggaran total opsional" value={request.budget} onChange={(event) => setRequest({ ...request, budget: event.target.value })} /></label></div>{indicativeMinimum !== null && <p className="rounded-xl bg-emerald-50 p-3 text-sm" aria-live="polite">Perkiraan minimum berdasarkan tarif mulai: <strong>{money(indicativeMinimum)}</strong> ({money(Number(listing!.min_price))} × {quantity} {unitLabel[listing!.pricing_unit]}). Ini bukan harga final; penyedia akan mengajukan harga untuk persetujuan Anda.</p>}
-      {listing?.pricing_unit === 'PER_HOUR' && <label className="space-y-1 text-sm font-medium">Waktu mulai pekerjaan<Input type="time" value={request.workStartTime} onChange={(event) => setRequest({ ...request, workStartTime: event.target.value })} aria-label="Waktu mulai pekerjaan" /></label>}
-      {listing?.pricing_unit === 'PER_DAY' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium">Tanggal mulai<Input type="date" value={request.workStartDate} onChange={(event) => setRequest({ ...request, workStartDate: event.target.value })} aria-label="Tanggal mulai" /></label><label className="space-y-1 text-sm font-medium">Tanggal selesai<Input type="date" value={request.workEndDate} onChange={(event) => setRequest({ ...request, workEndDate: event.target.value })} aria-label="Tanggal selesai" /></label></div>}
-      {listing?.pricing_unit === 'PER_PROJECT' && <><label className="space-y-1 text-sm font-medium">Cakupan proyek (minimal 10 karakter)<Textarea required minLength={10} maxLength={4000} placeholder="Jelaskan cakupan pekerjaan" value={request.workScope} onChange={(event) => setRequest({ ...request, workScope: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Hasil yang diharapkan (minimal 10 karakter)<Textarea required minLength={10} maxLength={4000} placeholder="Sebutkan hasil yang akan diserahkan" value={request.workDeliverables} onChange={(event) => setRequest({ ...request, workDeliverables: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Estimasi tanggal selesai<Input required type="date" value={request.estimatedCompletionDate} onChange={(event) => setRequest({ ...request, estimatedCompletionDate: event.target.value })} aria-label="Estimasi selesai proyek" /></label></>}
-      {listing?.pricing_unit === 'PER_COMPLETION' && <label className="space-y-1 text-sm font-medium">Kriteria hasil yang diterima (minimal 10 karakter)<Textarea required minLength={10} maxLength={4000} placeholder="Jelaskan hasil yang dapat diperiksa bersama" value={request.acceptanceCriteria} onChange={(event) => setRequest({ ...request, acceptanceCriteria: event.target.value })} /><p className="mt-1 text-xs font-normal text-muted-foreground">Tuliskan hasil yang dapat diperiksa bersama sebelum pekerjaan dimulai.</p></label>}
-    </div><DialogFooter><Button onClick={() => void submitRequest()} disabled={submitting} className="w-full rounded-full bg-emerald-700"><Wrench className="mr-2 h-4 w-4" />{submitting ? 'Mengirim...' : 'Kirim permintaan'}</Button></DialogFooter></DialogContent></Dialog>
+    <Dialog open={showRequest} onOpenChange={(open) => { setShowRequest(open); if (open) setRequestStep(1); }}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto rounded-2xl sm:rounded-3xl">
+        <DialogHeader>
+          <DialogTitle>Ajukan kebutuhan kepada {listing?.service_profiles.provider_name}</DialogTitle>
+          <DialogDescription>Isi kebutuhan secara bertahap. Ini bukan checkout instan; provider akan mengirim harga untuk Anda setujui.</DialogDescription>
+        </DialogHeader>
+        <div className="mb-4 grid grid-cols-3 gap-2" aria-label="Progress pengajuan">
+          {(['Kebutuhan', 'Detail', 'Tinjau'] as const).map((label, index) => {
+            const step = index + 1;
+            return <div key={label} className={`rounded-xl px-2 py-2 text-center text-xs font-semibold ${requestStep === step ? 'bg-primary text-primary-foreground' : requestStep > step ? 'bg-success/15 text-success' : 'bg-muted text-muted-foreground'}`}>
+              <span className="block text-[10px]">Langkah {step}</span>{label}
+            </div>;
+          })}
+        </div>
+        {requestStep === 1 && <div className="space-y-3">
+          <label className="space-y-1 text-sm font-medium">Judul kebutuhan<Input required maxLength={120} aria-label="Judul kebutuhan" value={request.title} onChange={(event) => setRequest({ ...request, title: event.target.value })} /></label>
+          <label className="space-y-1 text-sm font-medium">Detail pekerjaan / output<Textarea required minLength={10} maxLength={4000} aria-label="Detail pekerjaan atau output" value={request.description} onChange={(event) => setRequest({ ...request, description: event.target.value })} /></label>
+          <p className="rounded-xl bg-muted/60 p-3 text-xs text-muted-foreground">Jelaskan hasil yang Anda butuhkan dengan bahasa sederhana. Detail ini membantu provider menyiapkan penawaran yang tepat.</p>
+        </div>}
+        {requestStep === 2 && <div className="space-y-3">
+          <label className="space-y-1 text-sm font-medium">Lokasi pekerjaan<Input required minLength={3} maxLength={250} aria-label="Lokasi pekerjaan" value={request.location} onChange={(event) => setRequest({ ...request, location: event.target.value })} /></label>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium">Jumlah ({listing ? unitLabel[listing.pricing_unit] : 'unit'})<Input required type="number" min={listing?.minimum_quantity || 1} step="any" aria-label="Jumlah pekerjaan" value={request.quantity} onChange={(event) => setRequest({ ...request, quantity: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Anggaran total (opsional)<Input type="number" min="0" step="1000" aria-label="Anggaran total opsional" value={request.budget} onChange={(event) => setRequest({ ...request, budget: event.target.value })} /></label></div>
+          {indicativeMinimum !== null && <p className="rounded-xl bg-success/10 p-3 text-sm" aria-live="polite">Perkiraan minimum berdasarkan tarif mulai: <strong>{money(indicativeMinimum)}</strong>. Ini bukan harga final.</p>}
+          {listing?.pricing_unit === 'PER_HOUR' && <label className="space-y-1 text-sm font-medium">Waktu mulai pekerjaan<Input type="time" value={request.workStartTime} onChange={(event) => setRequest({ ...request, workStartTime: event.target.value })} aria-label="Waktu mulai pekerjaan" /></label>}
+          {listing?.pricing_unit === 'PER_DAY' && <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="space-y-1 text-sm font-medium">Tanggal mulai<Input type="date" value={request.workStartDate} onChange={(event) => setRequest({ ...request, workStartDate: event.target.value })} aria-label="Tanggal mulai" /></label><label className="space-y-1 text-sm font-medium">Tanggal selesai<Input type="date" value={request.workEndDate} onChange={(event) => setRequest({ ...request, workEndDate: event.target.value })} aria-label="Tanggal selesai" /></label></div>}
+          {listing?.pricing_unit === 'PER_PROJECT' && <><label className="space-y-1 text-sm font-medium">Cakupan proyek (minimal 10 karakter)<Textarea required minLength={10} maxLength={4000} placeholder="Jelaskan cakupan pekerjaan" value={request.workScope} onChange={(event) => setRequest({ ...request, workScope: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Hasil yang diharapkan (minimal 10 karakter)<Textarea required minLength={10} maxLength={4000} placeholder="Sebutkan hasil yang akan diserahkan" value={request.workDeliverables} onChange={(event) => setRequest({ ...request, workDeliverables: event.target.value })} /></label><label className="space-y-1 text-sm font-medium">Estimasi tanggal selesai<Input required type="date" value={request.estimatedCompletionDate} onChange={(event) => setRequest({ ...request, estimatedCompletionDate: event.target.value })} aria-label="Estimasi selesai proyek" /></label></>}
+          {listing?.pricing_unit === 'PER_COMPLETION' && <label className="space-y-1 text-sm font-medium">Kriteria hasil yang diterima (minimal 10 karakter)<Textarea required minLength={10} maxLength={4000} placeholder="Jelaskan hasil yang dapat diperiksa bersama" value={request.acceptanceCriteria} onChange={(event) => setRequest({ ...request, acceptanceCriteria: event.target.value })} /></label>}
+        </div>}
+        {requestStep === 3 && <div className="space-y-3"><h3 className="font-heading text-base font-bold">Ringkasan request</h3><dl className="divide-y rounded-xl border text-sm"><div className="flex justify-between gap-4 p-3"><dt className="text-muted-foreground">Kebutuhan</dt><dd className="text-right font-medium">{request.title || 'Belum diisi'}</dd></div><div className="flex justify-between gap-4 p-3"><dt className="text-muted-foreground">Lokasi</dt><dd className="text-right font-medium">{request.location || 'Belum diisi'}</dd></div><div className="flex justify-between gap-4 p-3"><dt className="text-muted-foreground">Jumlah</dt><dd className="text-right font-medium">{request.quantity} {listing ? unitLabel[listing.pricing_unit] : 'unit'}</dd></div><div className="p-3"><dt className="text-muted-foreground">Detail</dt><dd className="mt-1 whitespace-pre-wrap font-medium">{request.description || 'Belum diisi'}</dd></div></dl><p className="rounded-xl bg-info/10 p-3 text-xs text-muted-foreground">Ini bukan pembayaran. Provider akan mengirim harga final berdasarkan detail request. Anda dapat meninjau dan menyetujui penawaran sebelum membayar.</p></div>}
+        <DialogFooter className="gap-2 sm:justify-between"><div>{requestStep > 1 && <Button type="button" variant="outline" onClick={() => setRequestStep((step) => (step - 1) as 1 | 2 | 3)} className="rounded-full">Kembali</Button>}</div>{requestStep < 3 ? <Button type="button" onClick={advanceRequestStep} className="rounded-full">Lanjut</Button> : <Button onClick={() => void submitRequest()} disabled={submitting} className="rounded-full bg-success hover:bg-success/90"><Wrench className="mr-2 h-4 w-4" />{submitting ? 'Mengirim...' : 'Kirim request'}</Button>}</DialogFooter>
+      </DialogContent>
+    </Dialog>
   </div>;
 }
