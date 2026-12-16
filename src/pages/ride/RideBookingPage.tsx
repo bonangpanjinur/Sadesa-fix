@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { safeGoBack } from '@/lib/utils';
-import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock, Banknote, QrCode } from 'lucide-react';
+import { Bike, Loader2, ArrowLeft, LocateFixed, MapPin, Navigation, Clock, Banknote, QrCode, Bookmark, Plus, Check } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { Button } from '@/components/ui/button';
 import {
@@ -26,6 +26,10 @@ import { NominatimAddressInput } from '@/components/transport/NominatimAddressIn
 import { requestRequiredLocation } from '@/lib/requiredLocation';
 import { Textarea } from '@/components/ui/textarea';
 import { normalizeRidePickupLandmark, RIDE_PICKUP_LANDMARK_MAX_LENGTH } from '@/lib/ridePickupLandmark';
+import { useSavedAddresses, type SavedAddress } from '@/hooks/useSavedAddresses';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 interface FareSettings { base_fare: number; per_km_fare: number; min_fare: number; max_fare: number; }
 const DEFAULT_FARE: FareSettings = { base_fare: 5000, per_km_fare: 3000, min_fare: 5000, max_fare: 100000 };
@@ -44,7 +48,7 @@ export default function RideBookingPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const [mode, setMode] = useState<'pickup' | 'destination'>('pickup');
-  const [bookingStep, setBookingStep] = useState<'pickup' | 'destination' | 'payment'>('pickup');
+  const [bookingStep, setBookingStep] = useState<'pickup' | 'destination' | 'payment'>('destination');
   const [pickupInputMode, setPickupInputMode] = useState<'map' | 'address'>('map');
   const [destinationInputMode, setDestinationInputMode] = useState<'map' | 'address'>('map');
   const [pickupLocation, setPickupLocation] = useState<{ lat: number; lng: number } | null>(null);
@@ -66,8 +70,15 @@ export default function RideBookingPage() {
   const [showConfirm, setShowConfirm] = useState(false);
   const [roadRoute, setRoadRoute] = useState<RoadRoute | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
+  const [locationStatus, setLocationStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [saveAddressOpen, setSaveAddressOpen] = useState(false);
+  const [newAddressLabel, setNewAddressLabel] = useState('Rumah');
+  const [newRecipientName, setNewRecipientName] = useState('');
+  const [newPhone, setNewPhone] = useState('');
+  const [savingAddress, setSavingAddress] = useState(false);
   const geocodeAbort = useRef<AbortController | null>(null);
   const manualAddressRef = useRef({ pickup: false, destination: false });
+  const { addresses: savedAddresses, loading: savedAddressesLoading, addAddress } = useSavedAddresses();
 
   const nearbyDrivers = useMemo(() => {
     if (!pickupLocation) return drivers;
@@ -121,8 +132,10 @@ export default function RideBookingPage() {
   const handleGps = useCallback(() => {
     if (!navigator.geolocation) {
       toast({ title: 'GPS tidak tersedia', description: 'Perangkat atau browser ini tidak menyediakan akses lokasi.', variant: 'destructive' });
+      setLocationStatus('error');
       return;
     }
+    setLocationStatus('loading');
     setGettingGps(true);
     navigator.geolocation.getCurrentPosition(
       async (pos) => {
@@ -132,6 +145,9 @@ export default function RideBookingPage() {
         manualAddressRef.current.pickup = false;
         setGettingGps(false);
         setMode('destination');
+        setBookingStep('destination');
+        setPickupInputMode('map');
+        setLocationStatus('ready');
         // Reverse geocode GPS position
         setGeocoding(true);
         try {
@@ -145,6 +161,7 @@ export default function RideBookingPage() {
       },
       (error) => {
         setGettingGps(false);
+        setLocationStatus('error');
         toast({
           title: 'Lokasi GPS belum tersedia',
           description: error.code === error.PERMISSION_DENIED
@@ -171,6 +188,8 @@ export default function RideBookingPage() {
           });
         }
       });
+    // GPS is required for the ride origin; request it as soon as booking opens.
+    void handleGps();
     // Fetch nearby drivers
     fetchDrivers();
     // Do not permit a new request when RLS/API errors prevent checking existing rides.
@@ -395,6 +414,39 @@ export default function RideBookingPage() {
     setBookingStep('payment');
   };
 
+  const selectSavedDestination = (address: SavedAddress) => {
+    if (address.lat == null || address.lng == null) {
+      toast({ title: 'Alamat belum memiliki titik peta', description: 'Edit alamat ini di menu Alamat Tersimpan atau pilih tujuan lewat peta.', variant: 'destructive' });
+      return;
+    }
+    setDestLocation({ lat: address.lat, lng: address.lng });
+    setDestAddress(address.full_address || address.address_detail || address.label);
+    setDestinationInputMode('address');
+    setMode('destination');
+  };
+
+  const saveCurrentDestination = async () => {
+    if (!destLocation || !destAddress.trim() || !newRecipientName.trim() || !newPhone.trim()) {
+      toast({ title: 'Data alamat belum lengkap', description: 'Isi nama penerima dan nomor telepon untuk menyimpan alamat.', variant: 'destructive' });
+      return;
+    }
+    setSavingAddress(true);
+    const created = await addAddress({
+      label: newAddressLabel,
+      recipient_name: newRecipientName.trim(),
+      phone: newPhone.trim(),
+      full_address: destAddress.trim(),
+      address_detail: destAddress.trim(),
+      lat: destLocation.lat,
+      lng: destLocation.lng,
+    });
+    setSavingAddress(false);
+    if (created) {
+      setSaveAddressOpen(false);
+      toast({ title: 'Alamat tujuan tersimpan', description: `Alamat ${newAddressLabel} siap dipilih lain kali.` });
+    }
+  };
+
   return (
     <div className="fixed inset-0 flex flex-col bg-background">
       {/* Compact, touch-friendly header */}
@@ -539,14 +591,25 @@ export default function RideBookingPage() {
 
             {bookingStep === 'destination' && (
               <div className="space-y-4">
-                <div className="rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm"><p className="text-overline font-semibold uppercase tracking-wide text-success">Titik jemput terpilih</p><p className="mt-1 truncate text-sm font-semibold">{pickupAddress}</p><button type="button" className="mt-2 text-xs font-semibold text-primary" onClick={() => setBookingStep('pickup')}>Ubah titik jemput</button></div>
-                <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
-                  <div><h3 className="text-sm font-semibold">Mau diantar ke mana?</h3><p className="mt-1 text-xs text-muted-foreground">Pilih tujuan lewat peta atau isi alamat tujuan.</p></div>
-                  <div className="flex rounded-xl bg-muted p-1" role="tablist" aria-label="Cara memilih tujuan"><button type="button" role="tab" aria-selected={destinationInputMode === 'map'} onClick={() => { setDestinationInputMode('map'); setMode('destination'); }} className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition ${destinationInputMode === 'map' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>Pilih di peta</button><button type="button" role="tab" aria-selected={destinationInputMode === 'address'} onClick={() => { setDestinationInputMode('address'); setMode('destination'); }} className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition ${destinationInputMode === 'address' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'}`}>Isi alamat</button></div>
-                  {destinationInputMode === 'map' ? <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><p className="font-semibold text-foreground">Ketuk peta di atas untuk memilih tujuan</p>{destAddress && <p className="mt-2 rounded-lg bg-background px-3 py-2 text-foreground">{destAddress}</p>}</div> : <><label htmlFor="ride-destination-address" className="mb-1 block text-overline font-semibold uppercase tracking-wide text-muted-foreground">Tujuan</label><NominatimAddressInput id="ride-destination-address" placeholder="Ketik alamat tujuan" value={destAddress} onFocus={() => setMode('destination')} onChange={(value) => { manualAddressRef.current.destination = true; setDestLocation(null); setDestAddress(value); }} className="h-11 rounded-xl" onPlaceSelected={({ address, location }) => { manualAddressRef.current.destination = false; setDestAddress(address); setDestLocation(location); }} /></>}
+                <div className="rounded-2xl border border-success/20 bg-success/5 p-4">
+                  <div className="flex items-start gap-3">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-success/10"><Check className="h-4 w-4 text-success" /></span>
+                    <div className="min-w-0 flex-1"><p className="text-overline font-semibold uppercase tracking-wide text-success">Lokasi kamu saat ini</p><p className="mt-1 truncate text-sm font-semibold">{locationStatus === 'loading' ? 'Mengambil lokasi GPS...' : pickupAddress || 'Lokasi GPS aktif'}</p><p className="mt-1 text-xs text-muted-foreground">Asal otomatis dari GPS dan wajib aktif untuk memesan.</p></div>
+                    <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={handleGps} disabled={gettingGps} aria-label="Perbarui lokasi GPS">{gettingGps ? <Loader2 className="h-4 w-4 animate-spin" /> : <LocateFixed className="h-4 w-4" />}</Button>
+                  </div>
+                  {locationStatus === 'error' && <Button variant="outline" size="sm" className="mt-3 w-full" onClick={handleGps}>Aktifkan GPS untuk melanjutkan</Button>}
                 </div>
-                <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm"><div className="flex items-center justify-between gap-3"><label htmlFor="ride-pickup-landmark" className="text-sm font-semibold">Patokan titik jemput</label><span className="rounded-full bg-destructive/10 px-2.5 py-1 text-overline font-semibold text-destructive">WAJIB</span></div><Textarea id="ride-pickup-landmark" value={pickupLandmark} onChange={(event) => setPickupLandmark(event.target.value)} placeholder="Contoh: depan madrasah, pagar biru, masuk gang kedua" maxLength={RIDE_PICKUP_LANDMARK_MAX_LENGTH} rows={2} required aria-describedby="ride-pickup-landmark-help" className="min-h-20 resize-none rounded-xl border-border bg-background leading-relaxed focus-visible:ring-primary/20" /><div id="ride-pickup-landmark-help" className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>Bantu ojek menemukan lokasi persis.</span><span className="shrink-0 tabular-nums">{pickupLandmark.length}/{RIDE_PICKUP_LANDMARK_MAX_LENGTH}</span></div></div>
-                <Button className="h-12 w-full rounded-xl font-bold" onClick={continueToPayment} disabled={!canContinueToPayment || distanceKm <= 0.05}>Lanjut ke pembayaran <Navigation className="ml-2 h-4 w-4" /></Button>
+
+                <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm">
+                  <div><h3 className="text-sm font-semibold">Pilih lokasi tujuan</h3><p className="mt-1 text-xs text-muted-foreground">Pilih alamat tersimpan atau cari tujuan baru.</p></div>
+                  {savedAddressesLoading ? <div className="flex items-center gap-2 rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Memuat alamat tersimpan...</div> : savedAddresses.length > 0 ? <div className="grid grid-cols-2 gap-2">{savedAddresses.slice(0, 4).map((address) => <button key={address.id} type="button" onClick={() => selectSavedDestination(address)} className={`flex min-w-0 items-center gap-2 rounded-xl border px-3 py-3 text-left transition ${destAddress === (address.full_address || address.address_detail || address.label) ? 'border-primary bg-primary/5 ring-1 ring-primary/20' : 'border-border hover:border-primary/40'}`}><Bookmark className="h-4 w-4 shrink-0 text-primary" /><span className="min-w-0"><span className="block truncate text-xs font-bold">{address.label}</span><span className="mt-0.5 block truncate text-[10px] text-muted-foreground">{address.full_address || address.address_detail || 'Alamat tersimpan'}</span></span></button>)}</div> : <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">Belum ada alamat tersimpan. Pilih tujuan baru lalu simpan agar lebih cepat lain kali.</div>}
+                  <div className="flex rounded-xl bg-muted p-1" role="tablist" aria-label="Cara memilih tujuan"><button type="button" role="tab" aria-selected={destinationInputMode === 'map'} onClick={() => { setDestinationInputMode('map'); setMode('destination'); }} className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition ${destinationInputMode === 'map' ? 'bg-background text-foreground' : 'text-muted-foreground'}`}>Pilih di peta</button><button type="button" role="tab" aria-selected={destinationInputMode === 'address'} onClick={() => { setDestinationInputMode('address'); setMode('destination'); }} className={`flex-1 rounded-lg px-3 py-2 text-xs font-semibold transition ${destinationInputMode === 'address' ? 'bg-background text-foreground' : 'text-muted-foreground'}`}>Cari alamat</button></div>
+                  {destinationInputMode === 'map' ? <div className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground"><p className="font-semibold text-foreground">Ketuk peta untuk memilih tujuan</p>{destAddress && <p className="mt-2 rounded-lg bg-background px-3 py-2 text-foreground">{destAddress}</p>}</div> : <><label htmlFor="ride-destination-address" className="mb-1 block text-overline font-semibold uppercase tracking-wide text-muted-foreground">Tujuan</label><NominatimAddressInput id="ride-destination-address" placeholder="Cari alamat tujuan" value={destAddress} onFocus={() => setMode('destination')} onChange={(value) => { manualAddressRef.current.destination = true; setDestLocation(null); setDestAddress(value); }} className="h-11 rounded-xl" onPlaceSelected={({ address, location }) => { manualAddressRef.current.destination = false; setDestAddress(address); setDestLocation(location); }} /></>}
+                  {destLocation && destAddress && <Button type="button" variant="outline" className="h-10 w-full rounded-xl text-xs" onClick={() => setSaveAddressOpen(true)}><Plus className="mr-2 h-3.5 w-3.5" />Simpan tujuan ini</Button>}
+                </div>
+
+                <div className="space-y-3 rounded-2xl border border-border/70 bg-card p-3.5 shadow-sm"><div className="flex items-center justify-between gap-3"><label htmlFor="ride-pickup-landmark" className="text-sm font-semibold">Patokan titik jemput</label><span className="rounded-full bg-destructive/10 px-2.5 py-1 text-overline font-semibold text-destructive">WAJIB</span></div><Textarea id="ride-pickup-landmark" value={pickupLandmark} onChange={(event) => setPickupLandmark(event.target.value)} placeholder="Contoh: depan madrasah, pagar biru" maxLength={RIDE_PICKUP_LANDMARK_MAX_LENGTH} rows={2} required aria-describedby="ride-pickup-landmark-help" className="min-h-20 resize-none rounded-xl border-border bg-background leading-relaxed focus-visible:ring-primary/20" /><div id="ride-pickup-landmark-help" className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span>Bantu ojek menemukan lokasi persis.</span><span className="shrink-0 tabular-nums">{pickupLandmark.length}/{RIDE_PICKUP_LANDMARK_MAX_LENGTH}</span></div></div>
+                <Button className="h-12 w-full rounded-xl font-bold" onClick={continueToPayment} disabled={!canContinueToPayment || distanceKm <= 0.05 || locationStatus !== 'ready'}>Lanjut ke pembayaran <Navigation className="ml-2 h-4 w-4" /></Button>
                 <p className="text-center text-xs text-muted-foreground">{routeLoading ? 'Menghitung rute...' : destLocation ? `${distanceKm.toFixed(1)} km · ~${formatETA(etaMinutes)}` : 'Pilih tujuan untuk melihat estimasi rute'}</p>
               </div>
             )}
@@ -563,6 +626,21 @@ export default function RideBookingPage() {
           {bookingStep === 'payment' && canOrder && <div className="shrink-0 border-t border-border/70 bg-background/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 shadow-2xl backdrop-blur-xl lg:px-5"><Button className="flex h-12 w-full rounded-xl text-sm font-bold shadow-lg" onClick={() => setShowConfirm(true)} disabled={submitting}><Bike className="mr-2 h-4 w-4" />Pesan ojek · {formatPrice(estimatedFare)}</Button></div>}
         </section>
       </div>
+
+      <Dialog open={saveAddressOpen} onOpenChange={setSaveAddressOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Simpan alamat tujuan</DialogTitle>
+            <DialogDescription>Simpan tujuan ini agar bisa dipilih cepat pada pemesanan berikutnya.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-2">
+            <div className="space-y-2"><Label>Label alamat</Label><div className="grid grid-cols-3 gap-2">{['Rumah', 'Kantor', 'Lainnya'].map((label) => <Button key={label} type="button" variant={newAddressLabel === label ? 'default' : 'outline'} onClick={() => setNewAddressLabel(label)}>{label}</Button>)}</div></div>
+            <div className="space-y-2"><Label htmlFor="ride-save-recipient">Nama penerima</Label><Input id="ride-save-recipient" value={newRecipientName} onChange={(event) => setNewRecipientName(event.target.value)} placeholder="Nama kamu" /></div>
+            <div className="space-y-2"><Label htmlFor="ride-save-phone">Nomor telepon</Label><Input id="ride-save-phone" value={newPhone} onChange={(event) => setNewPhone(event.target.value)} placeholder="08xxxxxxxxxx" inputMode="tel" /></div>
+          </div>
+          <DialogFooter><Button variant="outline" onClick={() => setSaveAddressOpen(false)}>Batal</Button><Button onClick={() => void saveCurrentDestination()} disabled={savingAddress}>{savingAddress ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Bookmark className="mr-2 h-4 w-4" />}Simpan alamat</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Booking Confirmation Dialog */}
       <AlertDialog open={showConfirm} onOpenChange={setShowConfirm}>
