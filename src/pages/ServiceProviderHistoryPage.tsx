@@ -82,6 +82,8 @@ const statusMeta: Record<string, { label: string; tone: 'default' | 'secondary' 
 
 const unitLabel: Record<string, string> = { PER_HOUR: 'jam', PER_DAY: 'hari', PER_PROJECT: 'proyek', PER_COMPLETION: 'penyelesaian' };
 const dateLabel = (value: string | null | undefined) => value ? new Date(value).toLocaleString('id-ID') : 'Belum ditentukan';
+const providerRequestBaseSelect = 'id,title,description,location,agreed_price,requester_budget,pricing_unit,requested_quantity,quoted_quantity,quoted_unit_price,travel_fee,offer_expires_at,platform_fee,transfer_fee,provider_payout,requester_approved,provider_approved,requester_completed,provider_completed,service_type,rental_start_at,rental_end_at,rental_deposit,rental_late_fee_per_day,handover_condition,payment_due_at,negotiation_due_at,completion_due_at,status,created_at';
+const providerRequestPhase2Select = `${providerRequestBaseSelect},work_start_time,work_start_date,work_end_date,work_scope,work_deliverables,estimated_completion_date,acceptance_criteria`;
 
 function ProviderWorkDetails({ request }: { request: ServiceRequest }) {
   const unit = request.pricing_unit || '';
@@ -149,7 +151,12 @@ function ServiceProviderHistoryContent() {
     queryKey: ['service-provider-history', user?.id],
     enabled: Boolean(user),
     queryFn: async () => {
-      const { data: requests, error: requestError } = await db.from('service_requests').select('id,title,description,location,agreed_price,requester_budget,pricing_unit,requested_quantity,quoted_quantity,quoted_unit_price,travel_fee,offer_expires_at,platform_fee,transfer_fee,provider_payout,requester_approved,provider_approved,requester_completed,provider_completed,service_type,rental_start_at,rental_end_at,rental_deposit,rental_late_fee_per_day,handover_condition,work_start_time,work_start_date,work_end_date,work_scope,work_deliverables,estimated_completion_date,acceptance_criteria,payment_due_at,negotiation_due_at,completion_due_at,status,created_at').eq('provider_id', user!.id).order('created_at', { ascending: false });
+      let { data: requests, error: requestError } = await db.from('service_requests').select(providerRequestPhase2Select).eq('provider_id', user!.id).order('created_at', { ascending: false });
+      if (requestError?.code === '42703') {
+        const fallback = await db.from('service_requests').select(providerRequestBaseSelect).eq('provider_id', user!.id).order('created_at', { ascending: false });
+        requests = fallback.data;
+        requestError = fallback.error;
+      }
       if (requestError) throw requestError;
       const requestIds = (requests || []).map((request: ServiceRequest) => request.id);
       if (requestIds.length === 0) return { requests: [], payouts: [], proofs: [], messages: [], ledger: [] };
