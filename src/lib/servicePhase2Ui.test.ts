@@ -87,4 +87,9 @@ describe('service marketplace phase 2 integration contracts', () => {
     expect(requesterPage).toContain('<ServiceRequestTimeline request={request} actor="requester" />');
     expect(providerPage).toContain('<ServiceRequestTimeline request={request} actor="provider" />');
   });
+  it('keeps provider history compatible with deployments missing phase-2 request columns', () => {
+    expect(providerPage).toContain('providerRequestPhase2Select');
+    expect(providerPage).toContain("requestError?.code === '42703'");
+    expect(providerPage).toContain('providerRequestBaseSelect');
+  });
 });
