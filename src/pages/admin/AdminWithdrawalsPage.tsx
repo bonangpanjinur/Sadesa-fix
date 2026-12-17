@@ -61,6 +61,19 @@ interface GdcPayoutAttempt {
   reconciled_at: string | null;
 }
 
+interface StagingSimulationRequest {
+  id: string;
+  merchant_id: string;
+  principal_amount_rupiah: number;
+  fee_amount_rupiah: number;
+  destination_provider: string;
+  account_last_four: string;
+  destination_name: string;
+  status: 'PENDING_REVIEW' | 'APPROVED_SIMULATED' | 'REJECTED';
+  admin_note: string | null;
+  created_at: string;
+}
+
 const STATUS_LABELS: Record<PayoutStatus, string> = {
   PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', PAID: 'Dibayar',
   REJECTED: 'Ditolak', CANCELLED: 'Dibatalkan', FAILED: 'Gagal / review',
@@ -119,6 +132,11 @@ export default function AdminWithdrawalsPage() {
   const [pinSaving, setPinSaving] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const isStagingAdmin = typeof window !== 'undefined' && window.location.hostname === 'staging.sadesa.id';
+  const [simulationRequests, setSimulationRequests] = useState<StagingSimulationRequest[]>([]);
+  const [simulationNote, setSimulationNote] = useState('');
+  const [simulationReviewingId, setSimulationReviewingId] = useState<string | null>(null);
+  const simulationApproveLabel = 'Setujui permintaan simulasi';
   const detailRequestId = useRef(0);
 
   const fetchWithdrawals = useCallback(async () => {
@@ -148,6 +166,45 @@ export default function AdminWithdrawalsPage() {
   useEffect(() => {
     void supabase.rpc('has_my_admin_payout_pin').then(({ data }) => setPinConfigured(data === true));
   }, []);
+
+  const fetchSimulationRequests = useCallback(async () => {
+    if (!isStagingAdmin) return;
+    const { data, error } = await supabase
+      .from('staging_payout_simulation_requests')
+      .select('id,merchant_id,principal_amount_rupiah,fee_amount_rupiah,destination_provider,account_last_four,destination_name,status,admin_note,created_at')
+      .order('created_at', { ascending: false });
+    if (error) {
+      toast({ title: 'Antrean simulasi gagal dimuat', description: error.message, variant: 'destructive' });
+      return;
+    }
+    setSimulationRequests((data ?? []) as StagingSimulationRequest[]);
+  }, [isStagingAdmin, toast]);
+
+  useEffect(() => { void fetchSimulationRequests(); }, [fetchSimulationRequests]);
+
+  const reviewSimulationRequest = async (request: StagingSimulationRequest, decision: 'APPROVE' | 'REJECT') => {
+    const note = simulationNote.trim();
+    if (decision === 'REJECT' && (note.length < 5 || note.length > 300)) {
+      toast({ title: 'Catatan wajib', description: 'Masukkan catatan penolakan 5–300 karakter.', variant: 'destructive' });
+      return;
+    }
+    setSimulationReviewingId(request.id);
+    try {
+      const { error } = await supabase.rpc('review_staging_payout_simulation_request', {
+        p_request_id: request.id,
+        p_decision: decision,
+        p_note: note || null,
+      });
+      if (error) throw error;
+      setSimulationNote('');
+      toast({ title: 'Review simulasi tersimpan', description: 'Tidak menahan saldo, membuat payout live, atau mengaktifkan aksi GDC.' });
+      await fetchSimulationRequests();
+    } catch (error) {
+      toast({ title: 'Review simulasi gagal', description: error instanceof Error ? error.message : 'Permintaan simulasi belum dapat ditinjau.', variant: 'destructive' });
+    } finally {
+      setSimulationReviewingId(null);
+    }
+  };
 
   const runAction = async () => {
     if (!selectedWithdrawal || !dialogAction) return;
@@ -359,6 +416,13 @@ export default function AdminWithdrawalsPage() {
         <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
         <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
       </div>
+      {isStagingAdmin && <section className="mb-4 rounded-xl border border-amber-300 bg-amber-50/60 p-4 dark:bg-amber-950/20" aria-label="Antrean simulasi payout staging">
+        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+          <div><h2 className="font-semibold">Simulasi payout staging</h2><p className="text-sm text-muted-foreground">Antrean ini hanya untuk review uji coba. Tidak menahan saldo, membuat payout live, atau mengaktifkan aksi GDC.</p></div>
+          <Badge variant="pending">STAGING ONLY</Badge>
+        </div>
+        {simulationRequests.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada permintaan simulasi.</p> : <div className="space-y-3">{simulationRequests.map((request) => <div key={request.id} className="rounded-lg border bg-background p-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{formatCurrency(Number(request.principal_amount_rupiah))} · {request.destination_provider} · ••••{request.account_last_four}</p><p className="text-sm text-muted-foreground">{request.destination_name} · {format(new Date(request.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}</p></div><Badge variant={request.status === 'PENDING_REVIEW' ? 'pending' : request.status === 'APPROVED_SIMULATED' ? 'success' : 'destructive'}>{request.status}</Badge></div>{request.status === 'PENDING_REVIEW' && <div className="mt-3 flex flex-wrap items-end gap-2"><Input value={simulationNote} onChange={(event) => setSimulationNote(event.target.value)} placeholder="Catatan review (wajib saat menolak)" maxLength={300} className="min-w-[240px] flex-1" /><Button size="sm" onClick={() => void reviewSimulationRequest(request, 'APPROVE')} disabled={simulationReviewingId === request.id}>{simulationApproveLabel}</Button><Button size="sm" variant="destructive" onClick={() => void reviewSimulationRequest(request, 'REJECT')} disabled={simulationReviewingId === request.id}>Tolak</Button></div>}{request.admin_note && <p className="mt-2 text-sm text-muted-foreground">Catatan: {request.admin_note}</p>}</div>)}</div>}
+      </section>}
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
         <div className="mb-4 overflow-x-auto"><TabsList>
           <TabsTrigger value="all">Semua</TabsTrigger>
