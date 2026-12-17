@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { isValidGdcTimestamp, parseGdcQrisCallback, parseGdcWithdrawCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -46,6 +46,30 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(withdrawHandler).toContain('callbackPublicKey()');
     expect(withdrawHandler).toContain('callbackTokenSecret()');
     expect(withdrawHandler).toContain('verifySnapCallbackRequest');
+    expect(withdrawHandler).toContain('GDC_WITHDRAW_WEBHOOK_ENABLED');
+    expect(withdrawHandler).toContain('GDC_WITHDRAW_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED');
+  });
+
+  it('requires the GDC withdraw callback transactionId required by SNAP', () => {
+    const callback = {
+      partnerReferenceNo: '50b297cc-6998-47cb-9dee-8fc596ef6285',
+      amount: { value: '10000.00', currency: 'IDR' },
+      beneficiaryAccountNo: '1122334455',
+      beneficiaryAccountName: 'Jane Roe',
+      beneficiaryBankCode: '014',
+      sourceAccountNo: '62895234567890',
+      transactionDate: '2026-12-17T01:00:00Z',
+      additionalInfo: {
+        paymentDate: '2026-12-17T01:00:00Z',
+        paymentMethod: 'interbank',
+        transactionType: 'withdraw',
+        latestTransactionStatus: '00',
+        transactionStatusDesc: 'SUCCESS',
+        transactionId: 'gdc-transaction-1',
+      },
+    };
+    expect(parseGdcWithdrawCallback(JSON.stringify(callback))?.additionalInfo.transactionId).toBe('gdc-transaction-1');
+    expect(parseGdcWithdrawCallback(JSON.stringify({ ...callback, additionalInfo: { ...callback.additionalInfo, transactionId: undefined } }))).toBeNull();
   });
 
   it('defines short-lived JWT issuance and strict RSA verification for GDC callbacks', () => {

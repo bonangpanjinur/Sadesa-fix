@@ -89,6 +89,10 @@ async function handle(req: Request): Promise<Response> {
   const sourceAccountNo = Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER") || "";
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  if (Deno.env.get("GDC_WITHDRAW_WEBHOOK_ENABLED") !== "true"
+    || Deno.env.get("GDC_WITHDRAW_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED") !== "true") {
+    return reply("5030000", "Callback withdraw belum diaktifkan atau kontrak provider belum dikonfirmasi.", 503);
+  }
   if (!publicKey || !tokenSecret || !expectedPartnerId || !sourceAccountNo || !supabaseUrl || !serviceRoleKey) {
     return reply("5000000", "Konfigurasi callback withdraw belum lengkap.", 503);
   }
@@ -119,7 +123,7 @@ async function handle(req: Request): Promise<Response> {
   if (!callback || callback.amount.currency !== "IDR") return reply("4000000", "Payload callback withdraw tidak valid.", 400);
 
   const amount = amountRupiah(callback.amount.value);
-  const providerReferenceNo = callback.additionalInfo.transactionId?.trim() || callback.referenceNo?.trim() || "";
+  const providerReferenceNo = callback.additionalInfo.transactionId.trim();
   if (amount === null || !providerReferenceNo) return reply("4000000", "Nominal atau reference provider tidak valid.", 400);
 
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });

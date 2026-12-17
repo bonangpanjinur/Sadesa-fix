@@ -17,7 +17,6 @@ export interface GdcQrisCallback {
 
 export interface GdcWithdrawCallback {
   partnerReferenceNo: string;
-  referenceNo?: string;
   amount: { value: string; currency: string };
   beneficiaryAccountNo: string;
   beneficiaryAccountName: string;
@@ -31,7 +30,7 @@ export interface GdcWithdrawCallback {
     transactionType: string;
     latestTransactionStatus: string;
     transactionStatusDesc: string;
-    transactionId?: string;
+    transactionId: string;
   };
 }
 
@@ -120,12 +119,10 @@ export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback |
   if (!Number.isFinite(Date.parse(value.transactionDate as string))
     || !Number.isFinite(Date.parse(additionalInfo.paymentDate as string))) return null;
   if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value.amount.value as string)) return null;
-  const referenceNo = typeof value.referenceNo === 'string' ? value.referenceNo.trim() : '';
   const transactionId = typeof additionalInfo.transactionId === 'string' ? additionalInfo.transactionId.trim() : '';
-  if (!referenceNo && !transactionId) return null;
+  if (!transactionId) return null;
   return {
     partnerReferenceNo: value.partnerReferenceNo as string,
-    ...(referenceNo ? { referenceNo } : {}),
     amount: { value: value.amount.value as string, currency: value.amount.currency as string },
     beneficiaryAccountNo: value.beneficiaryAccountNo as string,
     beneficiaryAccountName: value.beneficiaryAccountName as string,
@@ -138,7 +135,7 @@ export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback |
       transactionType: additionalInfo.transactionType as string,
       latestTransactionStatus: additionalInfo.latestTransactionStatus as string,
       transactionStatusDesc: additionalInfo.transactionStatusDesc as string,
-      ...(transactionId ? { transactionId } : {}),
+      transactionId,
       ...(typeof additionalInfo.remarks === 'string' ? { remarks: additionalInfo.remarks } : {}),
     },
   };
