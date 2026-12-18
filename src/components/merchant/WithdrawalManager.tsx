@@ -48,6 +48,15 @@ interface PayoutWithdrawal {
   paid_at: string | null;
 }
 
+interface PayoutWithdrawalEvent {
+  id: string;
+  withdrawal_id: string;
+  from_status: string | null;
+  to_status: string;
+  note: string | null;
+  created_at: string;
+}
+
 interface WithdrawalManagerProps {
   ownerId: string;
   ownerType?: 'MERCHANT' | 'COURIER';
@@ -70,6 +79,15 @@ interface StagingSimulationRequest {
   destination_name: string;
   status: 'PENDING_REVIEW' | 'APPROVED_SIMULATED' | 'REJECTED';
   admin_note: string | null;
+  created_at: string;
+}
+
+interface StagingSimulationEvent {
+  id: string;
+  request_id: string;
+  from_status: string | null;
+  to_status: string;
+  note: string | null;
   created_at: string;
 }
 
@@ -104,7 +122,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const [summary, setSummary] = useState<PayoutSummary>({ available_rupiah: 0, pending_rupiah: 0, held_rupiah: 0, paid_rupiah: 0 });
   const [policy, setPolicy] = useState<PayoutPolicy | null>(null);
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
+  const [withdrawalEvents, setWithdrawalEvents] = useState<Record<string, PayoutWithdrawalEvent[]>>({});
   const [simulationRequests, setSimulationRequests] = useState<StagingSimulationRequest[]>([]);
+  const [simulationEvents, setSimulationEvents] = useState<Record<string, StagingSimulationEvent[]>>({});
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
@@ -130,6 +150,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       const [
         { data: summaryData, error: summaryError },
         { data: withdrawalData, error: withdrawalError },
+        { data: withdrawalEventData, error: withdrawalEventError },
         { data: policyData, error: policyError },
         { data: simulationData, error: simulationError },
       ] = await Promise.all([
@@ -138,6 +159,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
           .select('id,principal_amount_rupiah,fee_amount_rupiah,transfer_amount_rupiah,total_debit_amount_rupiah,status,destination_type,destination_provider,destination_account,destination_name,admin_note,transfer_reference,created_at,paid_at')
           .eq(ownerType === 'MERCHANT' ? 'merchant_id' : 'courier_id', ownerId)
           .order('created_at', { ascending: false }),
+        supabase.from('payout_withdrawal_events')
+          .select('id,withdrawal_id,from_status,to_status,note,created_at')
+          .order('created_at', { ascending: true }),
         supabase.rpc('get_my_payout_withdrawal_policy'),
         isPayoutSimulationMode && ownerType === 'MERCHANT'
           ? supabase.from('staging_payout_simulation_requests')
@@ -148,6 +172,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       ]);
       if (summaryError) throw summaryError;
       if (withdrawalError) throw withdrawalError;
+      if (withdrawalEventError) throw withdrawalEventError;
       if (policyError) throw policyError;
       if (simulationError) throw simulationError;
       const row = Array.isArray(summaryData) ? summaryData[0] : summaryData;
@@ -167,7 +192,26 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         is_enabled: Boolean(policyRow.is_enabled),
       } as PayoutPolicy : null);
       setWithdrawals((withdrawalData ?? []) as PayoutWithdrawal[]);
+      setWithdrawalEvents((withdrawalEventData ?? []).reduce<Record<string, PayoutWithdrawalEvent[]>>((groups, event) => {
+        const typedEvent = event as PayoutWithdrawalEvent;
+        (groups[typedEvent.withdrawal_id] ??= []).push(typedEvent);
+        return groups;
+      }, {}));
       setSimulationRequests((simulationData ?? []) as StagingSimulationRequest[]);
+      if (isPayoutSimulationMode && ownerType === 'MERCHANT' && (simulationData ?? []).length > 0) {
+        const { data: simulationEventData, error: simulationEventError } = await supabase
+          .from('staging_payout_simulation_events')
+          .select('id,request_id,from_status,to_status,note,created_at')
+          .order('created_at', { ascending: true });
+        if (simulationEventError) throw simulationEventError;
+        setSimulationEvents((simulationEventData ?? []).reduce<Record<string, StagingSimulationEvent[]>>((groups, event) => {
+          const typedEvent = event as StagingSimulationEvent;
+          (groups[typedEvent.request_id] ??= []).push(typedEvent);
+          return groups;
+        }, {}));
+      } else {
+        setSimulationEvents({});
+      }
     } catch (error) {
       console.error('Error fetching payout data:', error);
       setErrorMessage(formatError(error, 'Data payout belum dapat dimuat.'));
@@ -464,6 +508,12 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
                     <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Building2 className="h-3 w-3" />{withdrawal.destination_provider} · {maskDestination(withdrawal.destination_account)}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{format(new Date(withdrawal.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}{withdrawal.transfer_reference ? ` · Ref: ${withdrawal.transfer_reference}` : ''}</p>
                     {withdrawal.admin_note && <p className="mt-1 text-xs italic text-muted-foreground">Catatan: {withdrawal.admin_note}</p>}
+                    {(withdrawalEvents[withdrawal.id] ?? []).length > 0 && <div className="mt-3 border-l-2 border-muted pl-3 text-xs text-muted-foreground">
+                      {(withdrawalEvents[withdrawal.id] ?? []).map((event) => <div key={event.id} className="mb-2 last:mb-0">
+                        <p className="font-medium text-foreground">{event.from_status ? `${STATUS_CONFIG[event.from_status]?.label ?? event.from_status} → ` : ''}{STATUS_CONFIG[event.to_status]?.label ?? event.to_status}</p>
+                        <p>{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}{event.note ? ` · ${event.note}` : ''}</p>
+                      </div>)}
+                    </div>}
                   </div>
                 </div>;
               })}
@@ -482,6 +532,12 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
                     <p className="mt-1 flex items-center gap-1 text-xs text-muted-foreground"><Building2 className="h-3 w-3" />{request.destination_provider} · •••• {request.account_last_four} · {request.destination_name}</p>
                     <p className="mt-1 text-xs text-muted-foreground">{format(new Date(request.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}</p>
                     {request.admin_note && <p className="mt-1 text-xs italic text-muted-foreground">Catatan admin: {request.admin_note}</p>}
+                    {(simulationEvents[request.id] ?? []).length > 0 && <div className="mt-3 border-l-2 border-muted pl-3 text-xs text-muted-foreground">
+                      {(simulationEvents[request.id] ?? []).map((event) => <div key={event.id} className="mb-2 last:mb-0">
+                        <p className="font-medium text-foreground">{event.from_status ? `${STATUS_CONFIG[event.from_status]?.label ?? event.from_status} → ` : ''}{STATUS_CONFIG[event.to_status]?.label ?? event.to_status}</p>
+                        <p>{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}{event.note ? ` · ${event.note}` : ''}</p>
+                      </div>)}
+                    </div>}
                   </div>
                 </div>;
               })}

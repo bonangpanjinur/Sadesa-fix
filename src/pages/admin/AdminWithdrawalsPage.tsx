@@ -184,7 +184,6 @@ export default function AdminWithdrawalsPage() {
           destination_provider,account_last_four,destination_name,status,
           admin_note,reviewed_by,reviewed_at,created_at,merchant:merchants(name,phone)
         `)
-        .eq('status', 'PENDING_REVIEW')
         .order('created_at', { ascending: true });
 
       if (error) throw error;
@@ -501,12 +500,14 @@ export default function AdminWithdrawalsPage() {
                         </p>
                         <p className="text-xs text-muted-foreground">{request.destination_name}</p>
                       </div>
-                      <Badge variant="pending">Menunggu review simulasi</Badge>
+                      <Badge variant={request.status === 'REJECTED' ? 'destructive' : request.status === 'APPROVED_SIMULATED' ? 'success' : 'pending'}>
+                        {request.status === 'APPROVED_SIMULATED' ? 'Disetujui (simulasi)' : request.status === 'REJECTED' ? 'Ditolak (simulasi)' : 'Menunggu review simulasi'}
+                      </Badge>
                     </div>
-                    <div className="mt-3 flex gap-2">
+                    {request.status === 'PENDING_REVIEW' ? <div className="mt-3 flex gap-2">
                       <Button size="sm" onClick={() => { setSelectedSimulation(request); setSimulationDecision('APPROVE'); setSimulationNote(''); }}>{'Setujui permintaan simulasi'}</Button>
                       <Button size="sm" variant="outline" onClick={() => { setSelectedSimulation(request); setSimulationDecision('REJECT'); setSimulationNote(''); }}>Tolak</Button>
-                    </div>
+                    </div> : <p className="mt-3 text-xs text-muted-foreground">Direview {request.reviewed_at ? format(new Date(request.reviewed_at), 'dd MMM yyyy, HH:mm', { locale: id }) : '—'}{request.admin_note ? ` · ${request.admin_note}` : ''}</p>}
                   </div>
                 ))}
               </div>
