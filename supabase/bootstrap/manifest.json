@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 479,
-  "bundle_count": 273,
+  "migration_count": 480,
+  "bundle_count": 274,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2393,6 +2393,14 @@
       ],
       "sha256": "5d355c5dc4bea34ed87364a0d29266aabb7a768e1a008d8d44ea5992d3a06fe4",
       "bytes": 8581
+    },
+    {
+      "file": "236_20261218100000_disable_staging_live_withdrawal_requests.sql",
+      "source_files": [
+        "236_20261218100000_disable_staging_live_withdrawal_requests.sql"
+      ],
+      "sha256": "85b0c6c645608ffe76161bb1b53b2ad2311c44bc67408a3b219c846d167c6c74",
+      "bytes": 686
     }
   ]
 }
