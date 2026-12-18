@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
-import { gdcGet, gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { gdcAccessTokenPost, gdcGet, gdcPost, getGdcCredentials, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { decryptGdcSecret, encryptGdcSecret, refreshGdcB2b2cAccessToken } from "../_shared/gdcB2b2cToken.ts";
 
 const API = {
   getAuthCode: "/v1.0/get-auth-code",
@@ -47,33 +48,6 @@ function html(message: string, status = 200): Response {
 }
 function sha256(value: string): Promise<string> {
   return crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)).then((digest) => [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
-}
-function base64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-function bytesFromBase64(value: string): Uint8Array {
-  return Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-}
-async function vaultKey(): Promise<CryptoKey> {
-  const raw = Deno.env.get("GDC_PAYOUT_AUTH_ENCRYPTION_KEY")?.trim() || "";
-  if (!raw) throw new Error("GDC_PAYOUT_AUTH_ENCRYPTION_KEY is missing");
-  const bytes = bytesFromBase64(raw);
-  if (bytes.byteLength !== 32) throw new Error("GDC_PAYOUT_AUTH_ENCRYPTION_KEY must decode to 32 bytes");
-  const buffer = new ArrayBuffer(bytes.byteLength); new Uint8Array(buffer).set(bytes);
-  return crypto.subtle.importKey("raw", buffer, "AES-GCM", false, ["encrypt", "decrypt"]);
-}
-async function encryptSecret(value: string): Promise<string> {
-  const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, await vaultKey(), new TextEncoder().encode(value));
-  return `${base64(nonce)}.${base64(new Uint8Array(encrypted))}`;
-}
-async function decryptSecret(value: string): Promise<string> {
-  const [noncePart, payloadPart] = value.split(".");
-  if (!noncePart || !payloadPart) throw new Error("Encrypted token format is invalid");
-  const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: bytesFromBase64(noncePart) }, await vaultKey(), bytesFromBase64(payloadPart));
-  return new TextDecoder().decode(plaintext);
 }
 function mobileNumber(value: unknown): string {
   const normalized = typeof value === "string" ? value.replace(/[\s+()-]/g, "") : "";
@@ -142,13 +116,13 @@ async function redeem(state: string, authCode: string, admin: AdminClient): Prom
   if (error || !data) throw new Error("GDC binding state was not found");
   const binding = data as Binding;
   if (new Date(binding.state_expires_at).getTime() < Date.now()) { await admin.from("gdc_b2b2c_bindings").update({ status: "EXPIRED", updated_at: new Date().toISOString() }).eq("id", binding.id); throw new Error("GDC binding state expired"); }
-  const storedAuthCode = binding.auth_code_ciphertext ? await decryptSecret(binding.auth_code_ciphertext) : "";
+  const storedAuthCode = binding.auth_code_ciphertext ? await decryptGdcSecret(binding.auth_code_ciphertext) : "";
   if (authCode && storedAuthCode && authCode !== storedAuthCode) throw new Error("GDC auth code does not match binding state");
   const savedAuthCode = storedAuthCode || authCode;
   if (!savedAuthCode) throw new Error("GDC auth code is unavailable");
-  const result = await gdcPost(getGdcCredentials(), API.accessTokenB2b2c, { grantType: "authorization_code", authCode: savedAuthCode, refreshToken: "", additionalInfo: { deviceId: binding.device_id } }, crypto.randomUUID()) as BindingResponse;
+  const result = await gdcAccessTokenPost(getGdcCredentials(), API.accessTokenB2b2c, { grantType: "authorization_code", authCode: savedAuthCode, refreshToken: "", additionalInfo: { deviceId: binding.device_id } }, crypto.randomUUID()) as BindingResponse;
   if (result.responseCode !== "2007400" || !result.accessToken || !result.refreshToken || !result.accessTokenExpiryTime || !result.refreshTokenExpiryTime) throw new Error("GDC did not return a complete B2B2C token pair");
-  await admin.from("gdc_b2b2c_bindings").update({ auth_code_hash: await sha256(savedAuthCode), auth_code_ciphertext: null, access_token_ciphertext: await encryptSecret(result.accessToken), refresh_token_ciphertext: await encryptSecret(result.refreshToken), access_token_expires_at: result.accessTokenExpiryTime, refresh_token_expires_at: result.refreshTokenExpiryTime, status: "BOUND", last_provider_code: result.responseCode, updated_at: new Date().toISOString() }).eq("id", binding.id);
+  await admin.from("gdc_b2b2c_bindings").update({ auth_code_hash: await sha256(savedAuthCode), auth_code_ciphertext: null, access_token_ciphertext: await encryptGdcSecret(result.accessToken), refresh_token_ciphertext: await encryptGdcSecret(result.refreshToken), access_token_expires_at: result.accessTokenExpiryTime, refresh_token_expires_at: result.refreshTokenExpiryTime, status: "BOUND", last_provider_code: result.responseCode, updated_at: new Date().toISOString() }).eq("id", binding.id);
 }
 async function callback(req: Request): Promise<Response> {
   const url = new URL(req.url); let state = url.searchParams.get("state") || ""; let authCode = url.searchParams.get("authCode") || url.searchParams.get("auth_code") || url.searchParams.get("code") || "";
@@ -158,13 +132,8 @@ async function callback(req: Request): Promise<Response> {
 }
 async function refresh(req: Request): Promise<Response> {
   const context = await requireAdmin(req); if (context instanceof Response) return context;
-  const { data, error } = await context.admin.from("gdc_b2b2c_bindings").select("id,device_id,refresh_token_ciphertext,status").eq("status", "BOUND").order("created_at", { ascending: false }).limit(1).maybeSingle();
-  if (error || !data?.refresh_token_ciphertext) return response(req, { error: "Belum ada binding GDC aktif." }, 409);
-  const refreshToken = await decryptSecret(data.refresh_token_ciphertext);
-  const result = await gdcPost(getGdcCredentials(), API.accessTokenB2b2c, { grantType: "refresh_token", authCode: "", refreshToken, additionalInfo: { deviceId: data.device_id } }, crypto.randomUUID()) as BindingResponse;
-  if (result.responseCode !== "2007400" || !result.accessToken || !result.refreshToken) throw new Error("GDC token refresh failed");
-  await context.admin.from("gdc_b2b2c_bindings").update({ access_token_ciphertext: await encryptSecret(result.accessToken), refresh_token_ciphertext: await encryptSecret(result.refreshToken), access_token_expires_at: result.accessTokenExpiryTime || null, refresh_token_expires_at: result.refreshTokenExpiryTime || null, last_provider_code: result.responseCode, updated_at: new Date().toISOString() }).eq("id", data.id);
-  return response(req, { status: "B2B2C_TOKEN_REFRESHED", access_token_expires_at: result.accessTokenExpiryTime || null, refresh_token_expires_at: result.refreshTokenExpiryTime || null });
+  const result = await refreshGdcB2b2cAccessToken(context.admin);
+  return response(req, { status: "B2B2C_TOKEN_REFRESHED", access_token_expires_at: result.accessTokenExpiryTime, refresh_token_expires_at: result.refreshTokenExpiryTime });
 }
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...CORS_HEADERS, "Access-Control-Allow-Origin": allowedOrigin(req) } });

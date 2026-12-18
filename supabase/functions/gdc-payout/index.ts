@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { getGdcB2b2cAccessToken } from "../_shared/gdcB2b2cToken.ts";
 import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
@@ -106,12 +107,6 @@ function sourceAccountConfig() {
     customerNumber: requiredString(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER"), "GDC_PAYOUT_CUSTOMER_NUMBER"),
   };
 }
-function configuredB2b2cToken(): string {
-  const token = Deno.env.get("GDC_PAYOUT_B2B2C_ACCESS_TOKEN")?.trim() || "";
-  if (!token) throw new Error("GDC_PAYOUT_B2B2C_ACCESS_TOKEN is missing");
-  return token;
-}
-
 function authorizationUrlTtl(): number {
   const configured = Number(Deno.env.get("GDC_PAYOUT_AUTHORIZATION_URL_TTL_SECONDS") || 900);
   return Number.isSafeInteger(configured) ? Math.min(Math.max(configured, 60), 3600) : 900;
@@ -221,11 +216,11 @@ async function startAuthorization(admin: AdminClient, userId: string, withdrawal
     throw new Error("No resumable authorization exists; a second GDC transfer will not be started.");
   }
 
+  const customerToken = await getGdcB2b2cAccessToken(admin);
   const confirmed = await inquiry(withdrawal);
   if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
     throw new Error("GDC account name does not match the saved withdrawal destination");
   }
-  const customerToken = configuredB2b2cToken();
   const account = sourceAccountConfig();
   // Validate URL encryption configuration before asking GDC to create a transfer.
   const encryptionKey = Deno.env.get("GDC_PAYOUT_AUTH_ENCRYPTION_KEY")?.trim() || "";
