@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminFilterBar, AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
+import { GdcB2b2cSandboxPanel } from '@/components/admin/GdcB2b2cSandboxPanel';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
@@ -482,6 +483,7 @@ export default function AdminWithdrawalsPage() {
         <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
         <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
       </div>
+      {isStaging && <GdcB2b2cSandboxPanel />}
       {isStaging && (
         <Card className="mb-6 border-amber-300 bg-amber-50/40">
           <CardHeader>
