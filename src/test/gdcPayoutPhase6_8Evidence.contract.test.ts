@@ -17,12 +17,12 @@ describe('GDC payout phase 6-8 evidence contract', () => {
   it('stores referenceNumber and transaction date as evidence alongside referenceNo', () => {
     expect(migration).toContain('provider_reference_number text');
     expect(migration).toContain('transaction_date timestamptz');
-    expect(adapter).toContain('p_provider_reference_number: providerResponse.referenceNumber || null');
-    expect(adapter).toContain('providerResponse.referenceNo || submission.referenceNo');
+    expect(adapter).toContain('p_provider_reference_number: confirmedProviderResponse.referenceNumber || null');
+    expect(adapter).toContain('confirmedProviderResponse.referenceNo || submission.referenceNo');
   });
 
   it('redacts evidence before persistence and never stores provider secrets', () => {
-    expect(adapter).toContain('redactGdcEvidence(providerResponse)');
+    expect(adapter).toContain('redactGdcEvidence(confirmedProviderResponse)');
     expect(sandbox).toContain('token|secret');
     expect(sandbox).toContain('[REDACTED]');
     expect(migration).toContain('redacted_evidence jsonb NOT NULL');

@@ -61,7 +61,7 @@ describe('GDC dynamic bank list contract', () => {
   it('supports pre-submission payout inquiry only for the authenticated active merchant and matching destination name', () => {
     const payoutInquiry = adapter.split('async function merchantPayoutDestinationInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(adapter).toContain('action === "merchant_payout_destination_inquiry"');
-    expect(adapter).toContain('!["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"]');
+    expect(adapter).toContain('!["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry"]');
     expect(payoutInquiry).toContain('data.user_id !== userId');
     expect(payoutInquiry).toContain('data.status !== "ACTIVE" || data.registration_status !== "APPROVED"');
     expect(payoutInquiry).toContain('API.accountInquiry');

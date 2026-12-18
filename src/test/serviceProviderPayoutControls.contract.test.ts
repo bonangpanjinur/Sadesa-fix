@@ -72,13 +72,13 @@ describe('service provider payout controls contract', () => {
   it('limits provider GDC account inquiry to the authenticated owner and never initiates a transfer', () => {
     const inquiry = payoutEdge.slice(
       payoutEdge.indexOf('async function serviceProviderBankAccountInquiry'),
-      payoutEdge.indexOf('async function getAdminContext'),
+      payoutEdge.indexOf('async function hasPayoutGate'),
     );
     expect(payoutEdge).toContain('action === "service_provider_method_inquiry"');
-    expect(payoutEdge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "service_provider_method_inquiry"].includes(action))');
+    expect(payoutEdge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry"].includes(action))');
     expect(inquiry).toContain('.eq("id", methodId).maybeSingle()');
     expect(inquiry).toContain('method.provider_id !== userId');
-    expect(inquiry).toContain('verification_status", "VERIFIED"');
+    expect(inquiry).toContain('method.verification_status !== "VERIFIED"');
     expect(inquiry).toContain('API.accountInquiry');
     expect(inquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(inquiry).toContain('transfer_initiated: false');
