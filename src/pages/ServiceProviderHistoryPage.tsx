@@ -151,10 +151,13 @@ function ServiceProviderHistoryContent() {
     queryKey: ['service-provider-history', user?.id],
     enabled: Boolean(user),
     queryFn: async () => {
-      let { data: requests, error: requestError } = await db.from('service_requests').select(providerRequestPhase2Select).eq('provider_id', user!.id).order('created_at', { ascending: false });
+      const primary = await db.from('service_requests').select(providerRequestPhase2Select).eq('provider_id', user!.id).order('created_at', { ascending: false });
+      let requests: ServiceRequest[] | null = primary.data as unknown as ServiceRequest[] | null;
+      let requestError = primary.error;
       if (requestError?.code === '42703') {
         const fallback = await db.from('service_requests').select(providerRequestBaseSelect).eq('provider_id', user!.id).order('created_at', { ascending: false });
-        requests = fallback.data;
+        // The legacy projection omits phase-two columns, which are optional on the app model.
+        requests = fallback.data as unknown as ServiceRequest[] | null;
         requestError = fallback.error;
       }
       if (requestError) throw requestError;

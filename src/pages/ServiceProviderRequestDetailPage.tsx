@@ -76,10 +76,13 @@ function DetailContent() {
     queryKey: ['service-provider-request-detail', user?.id, requestId],
     enabled: Boolean(user?.id && requestId),
     queryFn: async () => {
-      let { data: request, error: requestError } = await db.from('service_requests').select(phase2Select).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
+      const primary = await db.from('service_requests').select(phase2Select).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
+      let request: Request | null = primary.data as unknown as Request | null;
+      let requestError = primary.error;
       if (requestError?.code === '42703') {
         const fallback = await db.from('service_requests').select(baseSelect).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
-        request = fallback.data;
+        // The legacy projection omits phase-two columns, which are optional on Request.
+        request = fallback.data as unknown as Request | null;
         requestError = fallback.error;
       }
       if (requestError) throw requestError;
