@@ -27,7 +27,7 @@ describe('admin payout PIN security contract', () => {
     expect(adminPage).toContain("supabase.rpc('set_my_admin_payout_pin'");
     expect(adminPage).toContain("supabase.rpc('has_my_admin_payout_pin'");
     expect(adminPage).toContain('Ganti PIN');
-    expect(adminPage).toContain('PIN diverifikasi server dan tidak dikirim ke GDC.');
+    expect(adminPage).toContain('Ini hanya PIN approval internal Sadesa, bukan PIN GDC.');
     expect(adminPage).toContain('p_pin: [\'APPROVE\', \'PROCESS\'].includes(dialogAction) ? adminPin : null');
     expect(adminPage).toContain("!/^\\d{6}$/.test(adminPin)");
   });

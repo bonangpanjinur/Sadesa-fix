@@ -47,7 +47,7 @@ describe('GDC payout phase 6-8 evidence contract', () => {
     expect(adapter).toContain('reconcile_queue');
     expect(adapter).toContain('Math.min(Math.max(requestedLimit, 1), 20)');
     expect(adapter).toContain('RECONCILIATION_BATCH_COMPLETED');
-    expect(adapter).toContain('.in("status", ["SUBMITTED", "NEEDS_REVIEW"])');
+    expect(adapter).toContain('.in("status", ["SUBMITTING", "SUBMITTED", "NEEDS_REVIEW"])');
     expect(adapter).toContain('reconcileAttempt(admin, row)');
     expect(adapter).toContain('automatic retry is blocked');
   });
