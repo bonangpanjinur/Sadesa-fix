@@ -25,8 +25,21 @@ fi
 echo "Linking Supabase project $SUPABASE_PROJECT_REF ($TARGET_LABEL)"
 supabase link --project-ref "$SUPABASE_PROJECT_REF"
 echo "Applying canonical bootstrap bundles"
-mapfile -t bundles < <(find supabase/bootstrap -maxdepth 1 -type f -name '[0-9]*_*.sql' -printf '%f\n' | sort -V)
+mapfile -t bundles < <(python3 - <<'PY'
+import json
+from pathlib import Path
+
+manifest = json.loads(Path('supabase/bootstrap/manifest.json').read_text(encoding='utf-8'))
+for bundle in manifest['bundles']:
+    print(bundle['file'])
+PY
+)
+if (( ${#bundles[@]} == 0 )); then
+  echo "Refusing deployment: manifest contains no bootstrap bundles" >&2
+  exit 1
+fi
 for bundle in "${bundles[@]}"; do
+  [[ -f "supabase/bootstrap/$bundle" ]] || { echo "Missing manifest bundle: $bundle" >&2; exit 1; }
   echo "Applying supabase/bootstrap/$bundle"
   psql "$SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f "supabase/bootstrap/$bundle"
 done
