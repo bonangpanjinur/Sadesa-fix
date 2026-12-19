@@ -64,6 +64,19 @@ describe('GDC payout authorization contract', () => {
     expect(refreshLockMigration).toContain('REVOKE ALL ON FUNCTION public.gdc_b2b2c_claim_refresh_lock(uuid, uuid) FROM PUBLIC, anon, authenticated');
   });
 
+  it('fails closed for malformed customer binding context and keeps provider errors secret-safe', () => {
+    expect(tokenVault).toContain('GDC_MOBILE_NUMBER');
+    expect(tokenVault).toContain('GDC_DEVICE_ID');
+    expect(tokenVault).toContain('validateBindingIdentity(row)');
+    expect(tokenVault).toContain('validateAccessToken(await decryptGdcSecret');
+    expect(adapter).toContain('GDC merchant bank account inquiry failed');
+    expect(adapter).toContain('error instanceof Error ? error.name : "unknown"');
+    expect(adapter).not.toMatch(/console\.(log|warn|error)[^\n]*(accessToken|refreshToken|privateKey|accountNumber)/i);
+    const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
+    expect(merchantInquiry).not.toContain('API.transferBank');
+    expect(snapClient).not.toMatch(/providerMessage:\s*data\.responseMessage/);
+  });
+
   it('keeps authorization and live payout gates closed by default', () => {
     expect(adapter).toContain('GDC_PAYOUT_AUTHORIZATION_ENABLED')
     expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_FLOW") !== "direct_b2b"');

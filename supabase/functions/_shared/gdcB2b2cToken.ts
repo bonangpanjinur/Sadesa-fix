@@ -24,6 +24,8 @@ type B2b2cTokenResponse = GdcResponse & {
   accessTokenExpiryTime?: string;
   refreshTokenExpiryTime?: string;
 };
+const GDC_MOBILE_NUMBER = /^628\d{8,13}$/;
+const GDC_DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function base64(bytes: Uint8Array): string {
   let binary = "";
@@ -66,6 +68,20 @@ function tokenIsFresh(row: BindingTokenRow, now = Date.now()): boolean {
   const expiresAt = row.access_token_expires_at ? Date.parse(row.access_token_expires_at) : NaN;
   return Boolean(row.access_token_ciphertext) && Number.isFinite(expiresAt) && expiresAt > now + REFRESH_SKEW_MS;
 }
+function validateBindingIdentity(row: BindingTokenRow): void {
+  if (!GDC_MOBILE_NUMBER.test(row.mobile_number)) {
+    throw new Error("GDC B2B2C binding has an invalid customer mobile number");
+  }
+  if (!GDC_DEVICE_ID.test(row.device_id)) {
+    throw new Error("GDC B2B2C binding has an invalid device UUID");
+  }
+}
+function validateAccessToken(value: string): string {
+  if (typeof value !== "string" || !value.trim()) {
+    throw new Error("GDC B2B2C access token is unavailable; binding is required");
+  }
+  return value;
+}
 async function loadBinding(admin: AdminClient, id?: string): Promise<BindingTokenRow | null> {
   let query = admin.from(TABLE).select(
     "id,mobile_number,device_id,status,access_token_ciphertext,refresh_token_ciphertext,access_token_expires_at,refresh_token_expires_at,refresh_lock_id,updated_at",
@@ -102,6 +118,7 @@ async function refreshBinding(
   initial: BindingTokenRow,
   force: boolean,
 ): Promise<{ accessToken: string; accessTokenExpiryTime: string; refreshTokenExpiryTime: string }> {
+  validateBindingIdentity(initial);
   const lockId = crypto.randomUUID();
   for (let attempt = 0; attempt < WAIT_RETRIES; attempt += 1) {
     const claimed = await claimRefreshLock(admin, initial.id, lockId);
@@ -109,17 +126,18 @@ async function refreshBinding(
       try {
         const row = await loadBinding(admin, initial.id);
         if (!row || row.status !== "BOUND") throw new Error("GDC B2B2C binding is unavailable");
+        validateBindingIdentity(row);
         // A concurrent refresh may have completed while this caller waited for the lock.
         if (row.updated_at !== initial.updated_at && tokenIsFresh(row)) {
           return {
-            accessToken: await decryptGdcSecret(row.access_token_ciphertext!),
+            accessToken: validateAccessToken(await decryptGdcSecret(row.access_token_ciphertext!)),
             accessTokenExpiryTime: row.access_token_expires_at!,
             refreshTokenExpiryTime: row.refresh_token_expires_at || "",
           };
         }
         if (!force && tokenIsFresh(row)) {
           return {
-            accessToken: await decryptGdcSecret(row.access_token_ciphertext!),
+            accessToken: validateAccessToken(await decryptGdcSecret(row.access_token_ciphertext!)),
             accessTokenExpiryTime: row.access_token_expires_at!,
             refreshTokenExpiryTime: row.refresh_token_expires_at || "",
           };
@@ -183,9 +201,10 @@ async function refreshBinding(
 
     const latest = await loadBinding(admin, initial.id);
     if (!latest || latest.status !== "BOUND") throw new Error("GDC B2B2C binding is unavailable");
+    validateBindingIdentity(latest);
     if (tokenIsFresh(latest) && (!force || latest.updated_at !== initial.updated_at)) {
       return {
-        accessToken: await decryptGdcSecret(latest.access_token_ciphertext!),
+        accessToken: validateAccessToken(await decryptGdcSecret(latest.access_token_ciphertext!)),
         accessTokenExpiryTime: latest.access_token_expires_at!,
         refreshTokenExpiryTime: latest.refresh_token_expires_at || "",
       };
@@ -198,7 +217,8 @@ async function refreshBinding(
 export async function getGdcB2b2cAccessToken(admin: AdminClient): Promise<string> {
   const row = await loadBinding(admin);
   if (!row || row.status !== "BOUND") throw new Error("No active GDC B2B2C customer binding is available");
-  if (tokenIsFresh(row)) return decryptGdcSecret(row.access_token_ciphertext!);
+  validateBindingIdentity(row);
+  if (tokenIsFresh(row)) return validateAccessToken(await decryptGdcSecret(row.access_token_ciphertext!));
   const refreshed = await refreshBinding(admin, row, false);
   return refreshed.accessToken;
 }
@@ -208,9 +228,10 @@ export async function getGdcB2b2cCustomerContext(
 ): Promise<{ accessToken: string; mobileNumber: string; deviceId: string }> {
   const row = await loadBinding(admin);
   if (!row || row.status !== "BOUND") throw new Error("No active GDC B2B2C customer binding is available");
+  validateBindingIdentity(row);
   const accessToken = tokenIsFresh(row)
-    ? await decryptGdcSecret(row.access_token_ciphertext!)
-    : (await refreshBinding(admin, row, false)).accessToken;
+    ? validateAccessToken(await decryptGdcSecret(row.access_token_ciphertext!))
+    : validateAccessToken((await refreshBinding(admin, row, false)).accessToken);
   return { accessToken, mobileNumber: row.mobile_number, deviceId: row.device_id };
 }
 
@@ -219,6 +240,7 @@ export async function refreshGdcB2b2cAccessToken(
 ): Promise<{ accessTokenExpiryTime: string; refreshTokenExpiryTime: string }> {
   const row = await loadBinding(admin);
   if (!row || row.status !== "BOUND") throw new Error("No active GDC B2B2C customer binding is available");
+  validateBindingIdentity(row);
   const refreshed = await refreshBinding(admin, row, true);
   return {
     accessTokenExpiryTime: refreshed.accessTokenExpiryTime,
