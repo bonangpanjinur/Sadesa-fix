@@ -177,7 +177,7 @@ export async function gdcPost(
   body: Record<string, unknown>,
   externalId?: string,
   timeoutMs = 12_000,
-  options: { includeChannelDeviceHeaders?: boolean; customerAccessToken?: string } = {},
+  options: { includeChannelDeviceHeaders?: boolean } = {},
 ): Promise<GdcResponse> {
   const token = await getAccessToken(credentials);
   const now = timestamp();
@@ -188,7 +188,6 @@ export async function gdcPost(
       method: "POST",
       headers: {
         Authorization: `Bearer ${token}`,
-        ...(options.customerAccessToken ? { "Authorization-Customer": `Bearer ${options.customerAccessToken}` } : {}),
       "Content-Type": "application/json",
       "X-TIMESTAMP": now,
       "X-PARTNER-ID": credentials.partnerId,

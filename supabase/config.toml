@@ -38,7 +38,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.gdc-callback-access-token]
-# GDC obtains the short-lived B2B callback token from this partner endpoint.
+# GDC obtains the short-lived partner callback token from this endpoint.
 # The handler validates the GDC client signature with GDC_PUBLIC_KEY_PEM.
 verify_jwt = false
 

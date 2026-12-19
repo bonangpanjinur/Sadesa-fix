@@ -48,11 +48,12 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).toContain('Pemeriksaan ini tidak mengirim transfer.');
   });
 
-  it('routes processing through admin-owned GDC authorization/reconcile and never manually marks PAID', () => {
-    expect(adminWithdrawal).toContain("invokeGdcPayout('start_authorization'");
+  it('routes processing through admin-owned GDC submit/reconcile and never manually marks PAID', () => {
+    expect(adminWithdrawal).toContain("invokeGdcPayout('submit'");
     expect(adminWithdrawal).toContain("invokeGdcPayout('reconcile'");
     expect(adminWithdrawal).toContain('Status PAID hanya ditetapkan setelah rekonsiliasi provider');
-    expect(adminWithdrawal).toContain('Masukkan PIN hanya pada halaman resmi GDC');
+    expect(adminWithdrawal).toContain('PIN approval internal Sadesa');
+    expect(adminWithdrawal).toContain('bukan PIN GDC');
     expect(adminWithdrawal).not.toContain("openActionDialog(withdrawal, 'PAID')");
     expect(adminWithdrawal).not.toContain('Tandai dibayar');
     expect(adminWithdrawal).not.toContain("type PayoutAction = 'APPROVE' | 'PROCESS' | 'PAID'");

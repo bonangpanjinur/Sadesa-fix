@@ -1,7 +1,7 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 483,
+  "migration_count": 484,
   "bundle_count": 276,
   "bundles": [
     {
@@ -2417,6 +2417,14 @@
       ],
       "sha256": "baf867d70e64c9b7ce365a5c09ad5a10de80a79e9cd3c8c106f63d0829cc570f",
       "bytes": 2338
+    },
+    {
+      "file": "277_20261220000000_remove_legacy_gdc_b2b2c.sql",
+      "source_files": [
+        "277_20261220000000_remove_legacy_gdc_b2b2c.sql"
+      ],
+      "sha256": "df3e5de7b83449e7171aaa92a65d6fa8576d145e31995003e0e0eb0dbee3d574",
+      "bytes": 828
     }
   ]
 }
