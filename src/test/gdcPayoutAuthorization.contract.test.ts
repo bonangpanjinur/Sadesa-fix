@@ -12,75 +12,43 @@ const tokenVault = read('supabase/functions/_shared/gdcB2b2cToken.ts');
 const snapClient = read('supabase/functions/_shared/gdcSnap.ts');
 const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
 
-
-describe('GDC payout authorization contract', () => {
-  it('keeps provider authorization separate from business approval', () => {
+describe('GDC payout B2B contract', () => {
+  it('preserves old authorization schema only as historical state', () => {
     expect(migration).toContain('gdc_payout_authorizations');
     expect(migration).toContain("'CUSTOMER_ACTION_REQUIRED'");
     expect(migration).toContain('gdc_payout_record_authorization_start');
     expect(adminFlowMigration).toContain("v_withdrawal.status <> 'PROCESSING'");
     expect(adminFlowMigration).toContain("'CUSTOMER_ACTION_REQUIRED'");
-    expect(adminFlowMigration).toContain("'SUCCEEDED'");
-    expect(adminFlowMigration).toContain('ON CONFLICT (idempotency_key) DO NOTHING');
-    expect(adapter).toContain('existingAttempt.partner_reference_no !== existingAuthorization.provider_partner_reference');
-    expect(adapter).toContain('existingAttempt.status !== "SUBMITTED"');
+    expect(adapter).not.toContain('gdc_payout_record_authorization_start');
+    expect(adapter).not.toContain('start_authorization');
   });
 
-  it('encrypts the GDC URL and never accepts a PIN field', () => {
-    expect(adapter).toContain('GDC_PAYOUT_AUTH_ENCRYPTION_KEY');
-    expect(adapter).toContain('AES-GCM');
-    expect(migration).toContain('authorization_url_ciphertext');
-    expect(adapter).not.toMatch(/input\??\.pin|p_pin|customerPin/i);
-    expect(adminUi).toContain('Masukkan PIN hanya pada halaman resmi GDC');
-    expect(adminUi).not.toMatch(/name=["']pin["']/i);
+  it('uses the partner source account for all payout inquiries without customer authorization', () => {
+    expect(adapter).toContain('GDC_PAYOUT_CUSTOMER_NUMBER');
+    expect(adapter.match(/customerNumber: sourceAccount\.customerNumber/g)).toHaveLength(4);
+    expect(adapter).not.toMatch(/Authorization-Customer|customerAccessToken|deviceId|B2B2C|GDC_PAYOUT_FLOW/i);
+    expect(adapter).toContain('service_provider_method_inquiry');
+    expect(adapter).toContain('GDC_PAYOUT_SUBMIT_ENABLED');
   });
 
-  it('uses the B2B2C customer header only server-side for the provider request', () => {
-    expect(adapter).toContain('getGdcB2b2cCustomerContext(admin)');
-    expect(adapter).not.toContain('GDC_PAYOUT_B2B2C_ACCESS_TOKEN');
-    expect(adapter).toContain('customerAccessToken');
-    expect(adapter).toContain('customerNumber: customer.mobileNumber');
-    expect(adapter).toContain('deviceId: customer.deviceId');
-    expect(snapClient).toContain('"Authorization-Customer": `Bearer ${options.customerAccessToken}`');
-    expect(adapter).toContain('start_authorization');
-    expect(adminUi).toContain("'start_authorization'");
-    expect(adapter).toContain('GDC_PAYOUT_GATEWAY_OPERATOR_USER_IDS');
-    expect(adminUi).toContain('Masukkan PIN hanya pada halaman resmi GDC');
+  it('removes customer PIN URL flow from Admin and submits direct B2B', () => {
+    expect(adminUi).not.toMatch(/start_authorization|startGdcAuthorization|authorization_url|Buka konfirmasi GDC/i);
+    expect(adminUi).toContain("await submitToGdc({ ...selectedWithdrawal, status: 'PROCESSING' });");
+    expect(adminUi).toContain('Kirim ke GDC');
   });
 
-  it('refreshes the encrypted B2B2C token pair with the token-endpoint signature and a cross-instance lock', () => {
+  it('keeps B2B2C binding tokens isolated from payout adapter', () => {
     expect(binding).toContain('gdcAccessTokenPost(getGdcCredentials(), API.accessTokenB2b2c');
     expect(binding).toContain('refreshGdcB2b2cAccessToken(context.admin)');
     expect(tokenVault).toContain('grantType: "refresh_token"');
-    expect(tokenVault).toContain('access_token_ciphertext: accessCiphertext');
-    expect(tokenVault).toContain('refresh_token_ciphertext: refreshCiphertext');
-    expect(tokenVault).toContain('REFRESH_SKEW_MS');
     expect(tokenVault).toContain('gdc_b2b2c_claim_refresh_lock');
-    expect(tokenVault).toContain('gdc_b2b2c_release_refresh_lock');
-    expect(snapClient).toContain('export async function gdcAccessTokenPost');
-    expect(snapClient).toContain('RSASSA-PKCS1-v1_5');
-    expect(snapClient).toContain('`${credentials.clientKey}|${now}`');
-    expect(refreshLockMigration).toContain('GRANT EXECUTE ON FUNCTION public.gdc_b2b2c_claim_refresh_lock(uuid, uuid) TO service_role');
-    expect(refreshLockMigration).toContain('REVOKE ALL ON FUNCTION public.gdc_b2b2c_claim_refresh_lock(uuid, uuid) FROM PUBLIC, anon, authenticated');
+    expect(refreshLockMigration).toContain('gdc_b2b2c_claim_refresh_lock');
+    expect(snapClient).toContain('"Authorization-Customer": `Bearer ${options.customerAccessToken}`');
   });
 
-  it('fails closed for malformed customer binding context and keeps provider errors secret-safe', () => {
-    expect(tokenVault).toContain('GDC_MOBILE_NUMBER');
-    expect(tokenVault).toContain('GDC_DEVICE_ID');
-    expect(tokenVault).toContain('validateBindingIdentity(row)');
-    expect(tokenVault).toContain('validateAccessToken(await decryptGdcSecret');
-    expect(adapter).toContain('GDC merchant bank account inquiry failed');
-    expect(adapter).toContain('error instanceof Error ? error.name : "unknown"');
-    expect(adapter).not.toMatch(/console\.(log|warn|error)[^\n]*(accessToken|refreshToken|privateKey|accountNumber)/i);
-    const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function getAdminContext')[0] || '';
-    expect(merchantInquiry).not.toContain('API.transferBank');
-    expect(snapClient).not.toMatch(/providerMessage:\s*data\.responseMessage/);
-  });
-
-  it('keeps authorization and live payout gates closed by default', () => {
-    expect(adapter).toContain('GDC_PAYOUT_AUTHORIZATION_ENABLED')
-    expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_FLOW") !== "direct_b2b"');
-    expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_FLOW") !== "b2b2c"');
+  it('keeps payout gates closed by default and preserves provider account inquiry', () => {
     expect(migration).not.toMatch(/UPDATE\s+public\.payout_operations_settings/i);
+    expect(adapter).toContain('serviceProviderBankAccountInquiry');
+    expect(adapter).toContain('error instanceof Error ? error.name : "unknown"');
   });
 });

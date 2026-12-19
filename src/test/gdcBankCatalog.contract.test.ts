@@ -50,9 +50,9 @@ describe('GDC dynamic bank list contract', () => {
     expect(merchantInquiry).toContain('amount: { value: "10000.00", currency: "IDR" }');
     expect(merchantInquiry).toContain('beneficiaryBankCode: bankCode');
     expect(merchantInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(merchantInquiry.indexOf('additionalInfo:'));
-    expect(merchantInquiry).toContain('customerNumber: customer.mobileNumber');
-    expect(merchantInquiry).toContain('customerAccessToken: customer.accessToken');
-    expect(merchantInquiry).toContain('deviceId: customer.deviceId');
+    expect(merchantInquiry).toContain('customerNumber: sourceAccount.customerNumber');
+    expect(merchantInquiry).not.toMatch(/customerAccessToken|Authorization-Customer/);
+    expect(merchantInquiry).not.toContain('deviceId');
     expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
     expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
@@ -71,12 +71,22 @@ describe('GDC dynamic bank list contract', () => {
     expect(payoutInquiry).toContain('result.beneficiaryAccountNumber !== accountNumber');
     expect(payoutInquiry).toContain('result.beneficiaryBankCode !== bankCode');
     expect(payoutInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(payoutInquiry.indexOf('additionalInfo:'));
-    expect(payoutInquiry).toContain('customerNumber: customer.mobileNumber');
-    expect(payoutInquiry).toContain('customerAccessToken: customer.accessToken');
-    expect(payoutInquiry).toContain('deviceId: customer.deviceId');
+    expect(payoutInquiry).toContain('customerNumber: sourceAccount.customerNumber');
+    expect(payoutInquiry).not.toMatch(/customerAccessToken|Authorization-Customer/);
+    expect(payoutInquiry).not.toContain('deviceId');
     expect(payoutInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(payoutInquiry).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(payoutInquiry).not.toContain('API.transferBank');
+  });
+
+  it('verifies service-provider payout accounts with the partner source account and no customer token', () => {
+    const providerInquiry = adapter.split('async function serviceProviderBankAccountInquiry')[1]?.split('async function hasPayoutGate')[0] || '';
+    expect(adapter).toContain('action === "service_provider_method_inquiry"');
+    expect(providerInquiry).toContain('API.accountInquiry');
+    expect(providerInquiry).toContain('customerNumber: sourceAccount.customerNumber');
+    expect(providerInquiry).not.toMatch(/customerAccessToken|Authorization-Customer|deviceId/);
+    expect(providerInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
+    expect(providerInquiry).not.toContain('API.transferBank');
   });
 
   it('invalidates stale account verification and gates QRIS submission against the verified merchant record', () => {

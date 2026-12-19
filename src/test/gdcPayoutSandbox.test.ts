@@ -48,7 +48,7 @@ describe('GDC payout sandbox helpers (mocked only)', () => {
 
   it('records a confirmed mocked transfer as SUBMITTED exactly once', async () => {
     const submit = vi.fn().mockResolvedValue({
-      responseCode: '2004300',
+      responseCode: '2000000',
       partnerReferenceNo: 'withdrawal-ref-1',
       referenceNo: 'provider-ref-1',
     });
@@ -58,13 +58,24 @@ describe('GDC payout sandbox helpers (mocked only)', () => {
       status: 'SUBMITTED', referenceNo: 'provider-ref-1',
     });
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(record).toHaveBeenCalledWith('SUBMITTED', 'provider-ref-1', '2004300', null);
+    expect(record).toHaveBeenCalledWith('SUBMITTED', 'provider-ref-1', '2000000', null);
+  });
+
+
+  it('accepts documented B2B success without a returned partner reference for history reconciliation', async () => {
+    const submit = vi.fn().mockResolvedValue({ responseCode: '2000000' });
+    const record = vi.fn().mockResolvedValue(undefined);
+
+    await expect(submitGdcTransferOnce('withdrawal-ref-b2b', submit, record)).resolves.toEqual({
+      status: 'SUBMITTED', referenceNo: null,
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith('SUBMITTED', null, '2000000', null);
   });
 
   it.each([
     ['response code is not a confirmed transfer', { responseCode: '5000000', partnerReferenceNo: 'withdrawal-ref-5' }],
-    ['partner reference is missing', { responseCode: '2004300' }],
-    ['partner reference does not match', { responseCode: '2004300', partnerReferenceNo: 'another-withdrawal' }],
+    ['supplied partner reference does not match', { responseCode: '2000000', partnerReferenceNo: 'another-withdrawal' }],
   ])('keeps a single %s response in manual review', async (_scenario, response) => {
     const submit = vi.fn().mockResolvedValue(response);
     const record = vi.fn().mockResolvedValue(undefined);
@@ -99,14 +110,14 @@ describe('GDC payout sandbox helpers (mocked only)', () => {
   });
 
   it('reconciles a persistence exception to NEEDS_REVIEW without repeating the transfer', async () => {
-    const submit = vi.fn().mockResolvedValue({ responseCode: '2004300', partnerReferenceNo: 'withdrawal-ref-4' });
+    const submit = vi.fn().mockResolvedValue({ responseCode: '2000000', partnerReferenceNo: 'withdrawal-ref-4' });
     const record = vi.fn().mockRejectedValueOnce(new Error('mock storage timeout')).mockResolvedValueOnce(undefined);
 
     await expect(submitGdcTransferOnce('withdrawal-ref-4', submit, record)).resolves.toEqual({
       status: 'NEEDS_REVIEW', referenceNo: null,
     });
     expect(submit).toHaveBeenCalledTimes(1);
-    expect(record).toHaveBeenNthCalledWith(1, 'SUBMITTED', null, '2004300', null);
+    expect(record).toHaveBeenNthCalledWith(1, 'SUBMITTED', null, '2000000', null);
     expect(record).toHaveBeenNthCalledWith(2, 'NEEDS_REVIEW', null, null, 'transport_or_storage_outcome_unknown');
   });
 

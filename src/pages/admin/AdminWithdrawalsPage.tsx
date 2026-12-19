@@ -85,7 +85,7 @@ interface StagingSimulationRequest {
 }
 
 const STATUS_LABELS: Record<PayoutStatus, string> = {
-  PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', CUSTOMER_ACTION_REQUIRED: 'Menunggu konfirmasi GDC', PAID: 'Dibayar',
+  PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', CUSTOMER_ACTION_REQUIRED: 'Status authorization lama — perlu rekonsiliasi', PAID: 'Dibayar',
   REJECTED: 'Ditolak', CANCELLED: 'Dibatalkan', FAILED: 'Gagal / review',
 };
 
@@ -142,7 +142,6 @@ export default function AdminWithdrawalsPage() {
   const [confirmPin, setConfirmPin] = useState('');
   const [pinSaving, setPinSaving] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
-  const [gdcAuthorization, setGdcAuthorization] = useState<{ url: string; expiresAt: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [simulationRequests, setSimulationRequests] = useState<StagingSimulationRequest[]>([]);
   const [simulationLoading, setSimulationLoading] = useState(false);
@@ -239,7 +238,7 @@ export default function AdminWithdrawalsPage() {
       closeActionDialog();
       setAdminPin('');
       if (dialogAction === 'PROCESS') {
-        await startGdcAuthorization({ ...selectedWithdrawal, status: 'PROCESSING' });
+        await submitToGdc({ ...selectedWithdrawal, status: 'PROCESSING' });
       }
       await fetchWithdrawals();
     } catch (error) {
@@ -377,40 +376,21 @@ export default function AdminWithdrawalsPage() {
     }
   };
 
-  const invokeGdcPayout = async (action: 'submit' | 'reconcile' | 'start_authorization', withdrawal: PayoutWithdrawal) => {
+  const invokeGdcPayout = async (action: 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
     const { data, error } = await supabase.functions.invoke<{
       status?: string;
       message?: string;
       error?: string;
       provider_reference_no?: string | null;
-      authorization_url?: string;
-      authorization_expires_at?: string;
     }>('gdc-payout', { body: { action, withdrawal_id: withdrawal.id } });
     if (error) throw error;
     if (data?.status === 'NEEDS_REVIEW') {
       throw new Error(data.message || data.error || 'Hasil transfer belum dapat dipastikan. Rekonsiliasi manual diperlukan.');
     }
-    if (action === 'start_authorization' && data?.status === 'CUSTOMER_ACTION_REQUIRED') return data;
     if (!['SUBMITTED', 'SUCCEEDED', 'PENDING', 'FAILED'].includes(data?.status || '')) {
       throw new Error(data?.message || data?.error || `GDC ${action} gagal diproses.`);
     }
     return data;
-  };
-
-  const startGdcAuthorization = async (withdrawal: PayoutWithdrawal) => {
-    setInquiringId(withdrawal.id);
-    try {
-      const data = await invokeGdcPayout('start_authorization', withdrawal);
-      const parsed = new URL(data.authorization_url || '');
-      if (parsed.protocol !== 'https:' || !(parsed.hostname === 'gdc.co.id' || parsed.hostname.endsWith('.gdc.co.id'))) throw new Error('Tautan konfirmasi GDC tidak valid. Jangan lanjutkan.');
-      setGdcAuthorization({ url: parsed.toString(), expiresAt: data.authorization_expires_at || '' });
-      toast({ title: 'Konfirmasi pemilik akun gateway diperlukan', description: 'PIN GDC hanya dimasukkan admin/operator pada halaman resmi GDC.' });
-      await fetchWithdrawals();
-    } catch (error) {
-      toast({ title: 'Otorisasi GDC belum tersedia', description: error instanceof Error ? error.message : 'Periksa status attempt dan lakukan rekonsiliasi sebelum mengulang.', variant: 'destructive' });
-    } finally {
-      setInquiringId(null);
-    }
   };
 
   const reconcileWithGdc = async (withdrawal: PayoutWithdrawal) => {
@@ -550,8 +530,8 @@ export default function AdminWithdrawalsPage() {
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
                 {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
                 {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
-                {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void startGdcAuthorization(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Buka konfirmasi GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
-                {withdrawal.status === 'CUSTOMER_ACTION_REQUIRED' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void startGdcAuthorization(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Buka kembali halaman GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi setelah konfirmasi</Button></>}
+                {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
+                {withdrawal.status === 'CUSTOMER_ACTION_REQUIRED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi status lama</Button>}
               </div></TableCell>
             </TableRow>)}</TableBody>
           </Table>}
@@ -562,16 +542,9 @@ export default function AdminWithdrawalsPage() {
 
       <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Checker memproses payout. Admin/operator pemilik akun payment gateway mengonfirmasi pada halaman resmi GDC. PIN GDC tidak dimasukkan ke Sadesa. Status PAID hanya ditetapkan setelah rekonsiliasi provider.' : 'Approval memerlukan PIN pribadi admin dan alasan yang tercatat.'}</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Checker memproses payout. Server mengirim satu transfer B2B langsung dari rekening partner setelah memverifikasi tujuan. Status PAID hanya ditetapkan setelah rekonsiliasi provider.' : 'Approval memerlukan PIN pribadi admin dan alasan yang tercatat.'}</DialogDescription></DialogHeader>
           {selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {MASKED_DESTINATION}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">{selectedWithdrawal.owner_type === 'MERCHANT' ? 'Alasan wajib (5–300 karakter)' : dialogAction === 'REJECT' ? 'Catatan *' : 'Catatan (opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={selectedWithdrawal.owner_type === 'MERCHANT' ? 'Jelaskan alasan tindakan payout...' : dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={selectedWithdrawal.owner_type === 'MERCHANT' ? 300 : 1000} /></div>{['APPROVE', 'PROCESS'].includes(dialogAction || '') && <div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-pin">PIN approval Sadesa (6 digit)</label><Input id="payout-admin-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={adminPin} onChange={(event) => setAdminPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" /><p className="text-xs text-muted-foreground">Ini hanya PIN approval internal Sadesa, bukan PIN GDC. PIN GDC hanya dimasukkan di halaman resmi GDC oleh operator pemilik akun.</p></div>}</div>}
           <DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5) || (['APPROVE', 'PROCESS'].includes(dialogAction || '') && (!pinConfigured || !/^\d{6}$/.test(adminPin)))}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog open={Boolean(gdcAuthorization)} onOpenChange={(open) => { if (!open) setGdcAuthorization(null); }}>
-        <DialogContent>
-          <DialogHeader><DialogTitle>Konfirmasi transfer pada GDC</DialogTitle><DialogDescription>Hanya admin/operator pemilik akun payment gateway yang boleh melanjutkan. Masukkan PIN hanya pada halaman resmi GDC. Jangan masukkan atau simpan PIN di Sadesa.</DialogDescription></DialogHeader>
-          {gdcAuthorization && <div className="space-y-3"><p className="text-sm">Kembali ke Sadesa setelah konfirmasi dan jalankan rekonsiliasi. PIN saja belum menetapkan status PAID.</p>{gdcAuthorization.expiresAt && <p className="text-xs text-muted-foreground">Tautan berlaku sampai {format(new Date(gdcAuthorization.expiresAt), 'dd MMM yyyy, HH:mm:ss', { locale: id })}.</p>}<a className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground" href={gdcAuthorization.url} target="_blank" rel="noopener noreferrer">Buka halaman resmi GDC</a></div>}
-          <DialogFooter><Button variant="outline" onClick={() => setGdcAuthorization(null)}>Tutup</Button></DialogFooter>
         </DialogContent>
       </Dialog>
       <Dialog open={Boolean(selectedSimulation)} onOpenChange={(open) => { if (!open) { setSelectedSimulation(null); setSimulationDecision(null); setSimulationNote(''); } }}>

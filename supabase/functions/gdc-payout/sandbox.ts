@@ -91,7 +91,8 @@ export async function submitGdcTransferOnce<T extends GdcTransferSubmitResponse>
 ): Promise<{ status: GdcTransferSubmitStatus; referenceNo: string | null }> {
   try {
     const response = await submit();
-    if (response.responseCode === "2004300" && response.partnerReferenceNo === expectedPartnerReferenceNo) {
+    if (response.responseCode === "2000000"
+        && (!response.partnerReferenceNo || response.partnerReferenceNo === expectedPartnerReferenceNo)) {
       const referenceNo = response.referenceNo || response.referenceNumber || null;
       await record("SUBMITTED", referenceNo, response.responseCode, null);
       return { status: "SUBMITTED", referenceNo };
