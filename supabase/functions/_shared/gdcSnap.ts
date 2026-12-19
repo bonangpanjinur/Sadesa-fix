@@ -129,6 +129,45 @@ async function getAccessToken(credentials: GdcCredentials) {
   tokenCache = { token: data.accessToken, expiresAt: Date.now() + Math.max(60, Number(data.expiresIn || 900)) * 1000 };
   return data.accessToken;
 }
+export async function gdcAccessTokenPost(
+  credentials: GdcCredentials,
+  path: string,
+  body: Record<string, unknown>,
+  externalId?: string,
+  timeoutMs = 12_000,
+): Promise<GdcResponse> {
+  const b2bToken = await getAccessToken(credentials);
+  const now = timestamp();
+  const keyBytes = pemBytes(credentials.privateKeyPem);
+  const keyBuffer = new ArrayBuffer(keyBytes.byteLength);
+  new Uint8Array(keyBuffer).set(keyBytes);
+  const key = await crypto.subtle.importKey("pkcs8", keyBuffer, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, encoder.encode(`${credentials.clientKey}|${now}`));
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${b2bToken}`,
+    "Client-Key": credentials.clientKey,
+    "Content-Type": "application/json",
+    "X-TIMESTAMP": now,
+    "X-PARTNER-ID": credentials.partnerId,
+    "X-EXTERNAL-ID": externalId || crypto.randomUUID(),
+    "X-Signature": base64(new Uint8Array(signature)),
+  };
+  if (credentials.channelId) headers["CHANNEL-ID"] = credentials.channelId;
+  if (credentials.deviceId) headers["X-DEVICE-ID"] = credentials.deviceId;
+  const { response, data } = await timedJson(`${GDC_API_BASE}${path}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+  }, timeoutMs);
+  if (!response.ok) {
+    const responseCode = typeof data.responseCode === "string" && /^[A-Z0-9-]{1,32}$/i.test(data.responseCode)
+      ? data.responseCode
+      : null;
+    console.warn("GDC access-token endpoint rejected", { path, httpStatus: response.status, responseCode });
+    throw new Error("GDC access-token request failed");
+  }
+  return data;
+}
 export async function gdcPost(
   credentials: GdcCredentials,
   path: string,

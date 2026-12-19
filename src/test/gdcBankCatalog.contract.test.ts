@@ -50,7 +50,9 @@ describe('GDC dynamic bank list contract', () => {
     expect(merchantInquiry).toContain('amount: { value: "10000.00", currency: "IDR" }');
     expect(merchantInquiry).toContain('beneficiaryBankCode: bankCode');
     expect(merchantInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(merchantInquiry.indexOf('additionalInfo:'));
-    expect(merchantInquiry).toContain('customerNumber: sourceAccount.customerNumber');
+    expect(merchantInquiry).toContain('customerNumber: customer.mobileNumber');
+    expect(merchantInquiry).toContain('customerAccessToken: customer.accessToken');
+    expect(merchantInquiry).toContain('deviceId: customer.deviceId');
     expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
     expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
@@ -69,7 +71,9 @@ describe('GDC dynamic bank list contract', () => {
     expect(payoutInquiry).toContain('result.beneficiaryAccountNumber !== accountNumber');
     expect(payoutInquiry).toContain('result.beneficiaryBankCode !== bankCode');
     expect(payoutInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(payoutInquiry.indexOf('additionalInfo:'));
-    expect(payoutInquiry).toContain('customerNumber: sourceAccount.customerNumber');
+    expect(payoutInquiry).toContain('customerNumber: customer.mobileNumber');
+    expect(payoutInquiry).toContain('customerAccessToken: customer.accessToken');
+    expect(payoutInquiry).toContain('deviceId: customer.deviceId');
     expect(payoutInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(payoutInquiry).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(payoutInquiry).not.toContain('API.transferBank');

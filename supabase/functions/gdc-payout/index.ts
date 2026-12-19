@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
+import { getGdcB2b2cCustomerContext } from "../_shared/gdcB2b2cToken.ts";
 import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
@@ -143,7 +144,7 @@ async function startAuthorization(admin: AdminClient, userId: string, withdrawal
   if (withdrawal.status !== "APPROVED" || withdrawal.destination_type !== "BANK") {
     throw new Error("Only an APPROVED bank withdrawal can start GDC authorization");
   }
-  const confirmed = await inquiry(withdrawal);
+  const confirmed = await inquiry(withdrawal, admin);
   if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
     throw new Error("GDC account name does not match the saved withdrawal destination");
   }
@@ -273,8 +274,8 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
   if (error) throw new Error("Unable to load payout withdrawal");
   return data as Withdrawal | null;
 }
-async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
-  const account = sourceAccountConfig();
+async function inquiry(withdrawal: Withdrawal, admin: AdminClient): Promise<GdcPayoutResponse> {
+  const customer = await getGdcB2b2cCustomerContext(admin);
   const bankCode = withdrawal.destination_provider.trim();
   const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
   const partnerReferenceNo = crypto.randomUUID();
@@ -284,14 +285,15 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
     partnerReferenceNo,
-    customerNumber: account.customerNumber,
+    customerNumber: customer.mobileNumber,
     amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
     additionalInfo: {
       beneficiaryBankCode: bankCode,
+      deviceId: customer.deviceId,
       remarks: `Payout account check ${withdrawal.id}`,
     },
-  }, crypto.randomUUID());
+  }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken });
   const result = response as GdcPayoutResponse;
   if (result.responseCode !== "2004200"
       || result.partnerReferenceNo !== partnerReferenceNo
@@ -335,18 +337,19 @@ async function merchantBankAccountInquiry(
     if (!bank || normalizeName(bank.name) !== normalizeName(bankName)) {
       return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
     }
-    const sourceAccount = sourceAccountConfig();
+    const customer = await getGdcB2b2cCustomerContext(admin);
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
-      customerNumber: sourceAccount.customerNumber,
+      customerNumber: customer.mobileNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: {
         beneficiaryBankCode: bankCode,
+        deviceId: customer.deviceId,
         remarks: "Merchant settlement account verification",
       },
-    }, crypto.randomUUID()) as GdcPayoutResponse;
+    }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken }) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
         || result.beneficiaryAccountNumber !== accountNumber
@@ -408,15 +411,15 @@ async function merchantPayoutDestinationInquiry(
   try {
     const bank = (await bankList()).find((item) => item.code === bankCode);
     if (!bank) return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
-    const sourceAccount = sourceAccountConfig();
+    const customer = await getGdcB2b2cCustomerContext(admin);
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
-      customerNumber: sourceAccount.customerNumber,
+      customerNumber: customer.mobileNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
-    }, crypto.randomUUID()) as GdcPayoutResponse;
+      additionalInfo: { deviceId: customer.deviceId, beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
+    }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken }) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
         || result.beneficiaryAccountNumber !== accountNumber
@@ -519,7 +522,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   if (["SUCCEEDED", "FAILED"].includes(attempt.status)) return attempt.status;
   const withdrawal = await loadWithdrawal(admin, attempt.withdrawal_id);
   if (!withdrawal) throw new Error("Payout withdrawal is unavailable for reconciliation");
-  const inquiryResult = await inquiry(withdrawal);
+  const inquiryResult = await inquiry(withdrawal, admin);
   const inquiryAccountType = resolveAccountType(inquiryResult.accountType);
   const account = sourceAccountConfig();
   let referenceNo: string | null = null;
@@ -775,7 +778,7 @@ async function handle(req: Request): Promise<Response> {
   }
   if (input.action === "inquire") {
     try {
-      const result = await inquiry(withdrawal);
+      const result = await inquiry(withdrawal, admin);
       return json(req, {
         status: "INQUIRY_CONFIRMED",
         beneficiary_name: result.beneficiaryAccountName,
@@ -802,7 +805,7 @@ async function handle(req: Request): Promise<Response> {
     }
     let confirmed: GdcPayoutResponse;
     try {
-      confirmed = await inquiry(withdrawal);
+      confirmed = await inquiry(withdrawal, admin);
     } catch (error) {
       console.warn("GDC payout pre-transfer inquiry failed", error instanceof Error ? error.message : "unknown");
       return json(req, { error: "Destination verification failed; no transfer was submitted." }, 409);
