@@ -9,6 +9,7 @@ const WAIT_INTERVAL_MS = 200;
 type AdminClient = SupabaseClient;
 type BindingTokenRow = {
   id: string;
+  mobile_number: string;
   device_id: string;
   status: string;
   access_token_ciphertext: string | null;
@@ -67,7 +68,7 @@ function tokenIsFresh(row: BindingTokenRow, now = Date.now()): boolean {
 }
 async function loadBinding(admin: AdminClient, id?: string): Promise<BindingTokenRow | null> {
   let query = admin.from(TABLE).select(
-    "id,device_id,status,access_token_ciphertext,refresh_token_ciphertext,access_token_expires_at,refresh_token_expires_at,refresh_lock_id,updated_at",
+    "id,mobile_number,device_id,status,access_token_ciphertext,refresh_token_ciphertext,access_token_expires_at,refresh_token_expires_at,refresh_lock_id,updated_at",
   );
   if (id) query = query.eq("id", id);
   else query = query.eq("status", "BOUND").order("created_at", { ascending: false }).limit(1);
@@ -200,6 +201,17 @@ export async function getGdcB2b2cAccessToken(admin: AdminClient): Promise<string
   if (tokenIsFresh(row)) return decryptGdcSecret(row.access_token_ciphertext!);
   const refreshed = await refreshBinding(admin, row, false);
   return refreshed.accessToken;
+}
+
+export async function getGdcB2b2cCustomerContext(
+  admin: AdminClient,
+): Promise<{ accessToken: string; mobileNumber: string; deviceId: string }> {
+  const row = await loadBinding(admin);
+  if (!row || row.status !== "BOUND") throw new Error("No active GDC B2B2C customer binding is available");
+  const accessToken = tokenIsFresh(row)
+    ? await decryptGdcSecret(row.access_token_ciphertext!)
+    : (await refreshBinding(admin, row, false)).accessToken;
+  return { accessToken, mobileNumber: row.mobile_number, deviceId: row.device_id };
 }
 
 export async function refreshGdcB2b2cAccessToken(
