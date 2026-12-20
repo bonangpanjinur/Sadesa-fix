@@ -234,6 +234,10 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   );
   const merchantBankLabel = banks.find((bank) => bank.code === merchantDestination?.bank_account_verified_bank_code)?.name || merchantDestination?.bank_name || merchantDestination?.bank_account_verified_bank_code || 'Bank belum diverifikasi';
   const requiresMerchantBankInquiry = ownerType === 'MERCHANT' && destinationType === 'BANK';
+  // Temporary staging mode: merchants may submit a request for admin review
+  // before GDC bank inquiry credentials are configured. Admin must verify the
+  // destination before approval; provider transfer remains server-side and gated.
+  const merchantBankInquiryRequired = false;
   const destinationKey = JSON.stringify([ownerId, provider, accountNumber.trim(), accountHolder.trim()]);
   const destinationInquiryIsCurrent = destinationInquiry?.key === destinationKey;
   const minimumWithdrawal = policy?.minimum_amount ?? 0;
@@ -244,9 +248,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const minimumFee = policy && policy.is_enabled && policy.charged_to === 'OWNER'
     ? Math.round(policy.fee_type === 'PERCENT' ? minimumWithdrawal * policy.fee_value / 100 : policy.fee_value)
     : 0;
-  const payoutSubmitBlockedReason = !merchantDestinationVerified
+  const payoutSubmitBlockedReason = merchantBankInquiryRequired && !merchantDestinationVerified
     ? 'Rekening merchant belum diverifikasi'
-    : requiresMerchantBankInquiry && !destinationInquiryIsCurrent
+    : merchantBankInquiryRequired && requiresMerchantBankInquiry && !destinationInquiryIsCurrent
       ? 'Periksa rekening tujuan terlebih dahulu'
       : !policy || !policy.is_enabled
         ? 'Payout belum diaktifkan'
@@ -276,14 +280,14 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       toast.error('Lengkapi semua data tujuan payout');
       return;
     }
-    if (ownerType === 'MERCHANT' && (!merchantDestinationVerified
+    if (merchantBankInquiryRequired && ownerType === 'MERCHANT' && (!merchantDestinationVerified
       || provider !== merchantDestination?.bank_account_verified_bank_code
       || accountNumber.trim() !== merchantDestination?.bank_account_number?.trim()
       || accountHolder.trim() !== merchantDestination?.bank_account_name?.trim())) {
       toast.error('Verifikasi rekening bank merchant terlebih dahulu sebelum mengajukan payout');
       return;
     }
-    if (requiresMerchantBankInquiry && !destinationInquiryIsCurrent) {
+    if (merchantBankInquiryRequired && requiresMerchantBankInquiry && !destinationInquiryIsCurrent) {
       toast.error('Periksa dan konfirmasi rekening bank sebelum mengajukan payout.');
       return;
     }
@@ -306,9 +310,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         .eq('id', withdrawalId)
         .single();
       if (!snapshotError && snapshot) {
-        toast.success(`Permintaan payout berhasil. Transfer ${formatPrice(snapshot.transfer_amount_rupiah)}; fee ${formatPrice(snapshot.fee_amount_rupiah)}; total debit ${formatPrice(snapshot.total_debit_amount_rupiah)}.`);
+        toast.success(`Pengajuan payout masuk antrean admin. Nominal transfer ${formatPrice(snapshot.transfer_amount_rupiah)}; fee ${formatPrice(snapshot.fee_amount_rupiah)}; total debit ${formatPrice(snapshot.total_debit_amount_rupiah)}.`);
       } else {
-        toast.success('Permintaan payout sudah tercatat oleh server. Muat ulang riwayat untuk melihat rincian snapshot fee.');
+        toast.success('Pengajuan payout sudah masuk antrean admin. Muat ulang riwayat untuk melihat rincian snapshot fee.');
       }
       setShowDialog(false);
       resetForm();
@@ -344,18 +348,6 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     setDestinationInquiryError(null);
     setDestinationInquiryLoading(true);
     try {
-      if (isPayoutSimulationMode) {
-        setDestinationInquiry({
-          key: requestedKey,
-          beneficiaryName: requestedName,
-          bankName: selectedBank.name,
-          maskedAccount: maskDestination(requestedAccount),
-          simulated: true,
-        });
-        toast.success('Simulasi pemeriksaan rekening berhasil. Inquiry GDC tidak dikirim.');
-        return;
-      }
-
       if (ownerType === 'MERCHANT') {
         const savedBankName = merchantDestination?.bank_name?.trim() || '';
         const savedAccountNumber = merchantDestination?.bank_account_number?.trim() || '';
@@ -487,7 +479,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
               <div><p className="text-xs font-medium text-muted-foreground">Saldo tersedia</p><p className="mt-0.5 text-xl font-bold">{formatPrice(summary.available_rupiah)}</p></div>
               <Wallet className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </div>
-            {ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm leading-5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><p>Form ini untuk memeriksa rekening. Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi.</p></div>}
+            {ownerType === 'MERCHANT' && !merchantDestinationVerified && <div role="status" className="flex gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm leading-5"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" /><p>Pengajuan akan masuk antrean admin. Admin wajib memeriksa rekening sebelum menyetujui atau memproses transfer GDC.</p></div>}
 
             <div className="space-y-2">
               <div className="flex items-baseline justify-between gap-2"><Label htmlFor="payout-amount">Jumlah payout</Label><span className="text-xs text-muted-foreground">Min. {formatPrice(minimumWithdrawal)}{policy?.maximum_amount !== null && policy?.maximum_amount !== undefined ? ` · Maks. ${formatPrice(policy.maximum_amount)}` : ''}</span></div>
@@ -516,7 +508,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
               <div className="space-y-2"><Label htmlFor="payout-account-name">Nama pemilik rekening</Label><Input id="payout-account-name" placeholder="Sesuai nama di bank" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
             </div>
 
-            {requiresMerchantBankInquiry && <div className={`space-y-2 rounded-xl border p-3 ${destinationInquiryIsCurrent ? 'border-success/40 bg-success/5' : 'bg-muted/30'}`}>
+            {merchantBankInquiryRequired && requiresMerchantBankInquiry && <div className={`space-y-2 rounded-xl border p-3 ${destinationInquiryIsCurrent ? 'border-success/40 bg-success/5' : 'bg-muted/30'}`}>
               <Button type="button" variant={destinationInquiryIsCurrent ? 'outline' : 'secondary'} className="w-full sm:w-auto" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
                 {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Periksa ulang rekening' : 'Periksa rekening'}
               </Button>
@@ -527,7 +519,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
           </div>
           <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:px-6">
             <Button type="button" variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Tutup</Button>
-            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || Boolean(payoutSubmitBlockedReason)}>{saving ? 'Mengirim permintaan…' : payoutSubmitBlockedReason || 'Ajukan Payout'}</Button>
+            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || Boolean(payoutSubmitBlockedReason)}>{saving ? 'Mengirim pengajuan…' : payoutSubmitBlockedReason || 'Ajukan Payout'}</Button>
           </DialogFooter>
 
         </DialogContent>

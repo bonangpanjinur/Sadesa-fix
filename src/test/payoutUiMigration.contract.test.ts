@@ -38,14 +38,13 @@ describe('payout UI migration contract', () => {
     expect(adminWithdrawal).toContain('INQUIRY_CONFIRMED');
   });
 
-  it('requires an account inquiry for merchant bank payout before creating the withdrawal', () => {
-    expect(merchantWithdrawal).toContain("ownerType === 'MERCHANT' && destinationType === 'BANK'");
-    expect(merchantWithdrawal).toContain("action: 'merchant_payout_destination_inquiry'");
-    expect(merchantWithdrawal).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
-    expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
-    expect(merchantWithdrawal).toContain('setDestinationInquiry(null)');
-    expect(merchantWithdrawal).toContain('Periksa rekening');
-    expect(merchantWithdrawal).toContain('Pemeriksaan ini menghubungi GDC untuk memvalidasi rekening, tetapi tidak mengirim transfer.');
+  it('queues merchant payout for admin review without merchant-side inquiry or transfer', () => {
+    expect(merchantWithdrawal).toContain('const merchantBankInquiryRequired = false');
+    expect(merchantWithdrawal).toContain("supabase.rpc('create_payout_withdrawal'");
+    expect(merchantWithdrawal).toContain('Pengajuan akan masuk antrean admin');
+    expect(merchantWithdrawal).toContain('Admin wajib memeriksa rekening sebelum menyetujui atau memproses transfer GDC');
+    expect(merchantWithdrawal).toContain('Pengajuan payout masuk antrean admin');
+    expect(merchantWithdrawal).not.toContain("action: 'transfer'");
   });
 
   it('does not route staging merchant or admin payout actions through local simulation tables or RPCs', () => {
