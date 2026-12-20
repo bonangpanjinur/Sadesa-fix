@@ -376,12 +376,12 @@ export default function AdminWithdrawalsPage() {
       </Tabs>
 
           <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}>
-            <DialogContent className="max-h-[90vh] max-w-3xl overflow-hidden p-0">
+            <DialogContent className="flex h-[min(90vh,850px)] max-h-[90vh] max-w-3xl flex-col overflow-hidden p-0">
               <DialogHeader className="border-b px-6 py-5 pr-12">
                 <DialogTitle>Detail payout</DialogTitle>
                 <DialogDescription>Ringkasan tujuan transfer, status GDC, dan riwayat perubahan payout.</DialogDescription>
               </DialogHeader>
-              {selectedWithdrawal && <div className="max-h-[calc(90vh-7rem)] space-y-5 overflow-y-auto px-6 pb-6 pt-5">
+              {selectedWithdrawal && <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6 pt-5">
                 <div className="flex items-start gap-3 rounded-xl border bg-muted/30 p-4">
                   <div className="rounded-lg bg-background p-2 shadow-sm"><Building className="h-5 w-5 text-muted-foreground" /></div>
                   <div className="min-w-0"><p className="font-semibold leading-5">{selectedWithdrawal.merchant?.name || 'Merchant tidak diketahui'}</p><p className="mt-1 text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone || 'Nomor telepon tidak tersedia'}</p></div>
