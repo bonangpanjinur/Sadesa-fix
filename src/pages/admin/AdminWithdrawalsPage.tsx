@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, LockKeyhole } from 'lucide-react';
+import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, LockKeyhole, ExternalLink } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
@@ -148,6 +148,7 @@ export default function AdminWithdrawalsPage() {
   const [simulationDecision, setSimulationDecision] = useState<'APPROVE' | 'REJECT' | null>(null);
   const [simulationNote, setSimulationNote] = useState('');
   const [simulationProcessing, setSimulationProcessing] = useState(false);
+  const [authorizationLoadingId, setAuthorizationLoadingId] = useState<string | null>(null);
   const detailRequestId = useRef(0);
 
   const fetchWithdrawals = useCallback(async () => {
@@ -406,6 +407,32 @@ export default function AdminWithdrawalsPage() {
     }
   };
 
+  const startGdcAuthorization = async (withdrawal: PayoutWithdrawal) => {
+    setAuthorizationLoadingId(withdrawal.id);
+    try {
+      const { data, error } = await supabase.functions.invoke<{
+        status?: string;
+        authorization_url?: string;
+        authorization_expires_at?: string;
+        error?: string;
+      }>('gdc-payout', { body: { action: 'start_authorization', withdrawal_id: withdrawal.id } });
+      if (error) throw error;
+      if (data?.status !== 'CUSTOMER_ACTION_REQUIRED' || !data.authorization_url) {
+        throw new Error(data?.error || 'Otorisasi GDC belum dapat dimulai.');
+      }
+      window.open(data.authorization_url, '_blank', 'noopener,noreferrer');
+      toast({
+        title: 'Otorisasi GDC dibuka',
+        description: 'Masukkan PIN hanya pada halaman resmi GDC. Setelah selesai, kembali ke sini untuk mengirim dan merekonsiliasi transfer.',
+      });
+      await fetchWithdrawals();
+    } catch (error) {
+      toast({ title: 'Otorisasi GDC belum dimulai', description: error instanceof Error ? error.message : 'URL otorisasi belum tersedia.', variant: 'destructive' });
+    } finally {
+      setAuthorizationLoadingId(null);
+    }
+  };
+
   const reconcileWithGdc = async (withdrawal: PayoutWithdrawal) => {
     setInquiringId(withdrawal.id);
     try {
@@ -539,7 +566,7 @@ export default function AdminWithdrawalsPage() {
                 <Button variant="ghost" size="icon" onClick={() => void openWithdrawalDetail(withdrawal)} aria-label="Lihat detail"><Eye className="h-4 w-4" /></Button>
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
                 {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
-                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
+                {withdrawal.status === 'APPROVED' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void startGdcAuthorization(withdrawal)} disabled={authorizationLoadingId === withdrawal.id}><ExternalLink className={authorizationLoadingId === withdrawal.id ? 'mr-1 h-3 w-3 animate-pulse' : 'mr-1 h-3 w-3'} />Otorisasi GDC</Button><Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button></>}
                 {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
               </div></TableCell>
             </TableRow>)}</TableBody>
