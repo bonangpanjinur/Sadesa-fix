@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, isAllowedGdcPayoutBaseUrl, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -681,6 +681,13 @@ async function handle(req: Request): Promise<Response> {
   const context = await getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry"].includes(action));
   if (context instanceof Response) return context;
   const { admin, userId } = context;
+  if (!isAllowedGdcPayoutBaseUrl(
+    GDC_API_BASE,
+    Deno.env.get("GDC_PAYOUT_LIVE_APPROVED"),
+    Deno.env.get("GDC_PAYOUT_LIVE_API_HOST"),
+  )) {
+    return json(req, { error: "GDC payout API endpoint is not an approved Sandbox or explicitly allowlisted live endpoint." }, 503);
+  }
   if (action === "bank_list") {
     try {
       return json(req, { status: "BANK_LIST_CONFIRMED", banks: await bankList() });
