@@ -28,6 +28,8 @@ describe('GDC payout B2B-only contract', () => {
     expect(adapter).toContain('API.accountInquiry');
     expect(adapter).toContain('API.transferBank');
     expect(adapter).toContain('Only an approved bank withdrawal in PROCESSING may be submitted.');
+    expect(adapter).toContain('requireSandboxForStaging');
+    expect(adapter).toContain('neo-sandbox-api.gdc.co.id');
   });
 
   it('presents the merchant and admin B2B withdrawal journey', () => {
@@ -37,5 +39,9 @@ describe('GDC payout B2B-only contract', () => {
     expect(adminUi).toContain('Alur payout GDC');
     expect(adminUi).toContain('Mulai payout GDC');
     expect(adminUi).toContain('reconcileQueueWithGdc');
+    expect(merchantManager).not.toContain('submit_staging_payout_simulation_request');
+    expect(merchantManager).not.toContain('isPayoutSimulationMode');
+    expect(adminUi).not.toContain('staging_payout_simulation_requests');
+    expect(adminUi).not.toContain('review_staging_payout_simulation_request');
   });
 });

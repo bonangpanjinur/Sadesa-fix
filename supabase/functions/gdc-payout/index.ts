@@ -11,6 +11,8 @@ const API = {
   historyList: "/v1.0/transaction-history-list",
   historyDetail: "/v1.0/transaction-history-detail",
 } as const;
+const GDC_SANDBOX_HOST = "neo-sandbox-api.gdc.co.id";
+const SADESA_STAGING_ORIGIN = "https://staging.sadesa.id";
 const CORS_HEADERS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -92,6 +94,11 @@ function corsHeaders(req: Request): Record<string, string> {
   const origin = req.headers.get("origin") || "";
   const allowed = allowedOrigins();
   return { ...CORS_HEADERS, "Access-Control-Allow-Origin": isAllowedOrigin(origin, allowed) ? origin : DEFAULT_ORIGINS[0] };
+}
+function requireSandboxForStaging(req: Request): Response | null {
+  if (req.headers.get("origin") !== SADESA_STAGING_ORIGIN) return null;
+  if (new URL(GDC_API_BASE).hostname === GDC_SANDBOX_HOST) return null;
+  return json(req, { error: "Permintaan payout dari staging hanya diizinkan ke endpoint GDC sandbox." }, 409);
 }
 function validUuid(value: unknown): value is string {
   return typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
@@ -590,6 +597,8 @@ async function transactionHistoryDetail(input: { original_partner_reference_no?:
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
+  const sandboxGuard = requireSandboxForStaging(req);
+  if (sandboxGuard) return sandboxGuard;
   const input = await req.json().catch(() => null) as {
     action?: string; withdrawal_id?: string; merchant_id?: string; bank_code?: string; account_number?: string; account_name?: string;
     from_date?: string; to_date?: string; type?: string; page_number?: number; requested_limit?: number;

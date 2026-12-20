@@ -40,7 +40,7 @@ Dokumen ini menjelaskan alur penarikan dana merchant Sadesa ke rekening bank mel
 | `FAILED` | Perlu review/resolusi Finance; hold tidak dilepas otomatis. |
 | `REJECTED` / `CANCELLED` | Permintaan dihentikan dan ledger melepas hold melalui transisi yang diaudit. |
 
-Transfer fail-closed kecuali seluruh feature gate Edge Function, gate database, dan persetujuan live yang diperlukan sudah aktif. Nilai default gate adalah nonaktif. Tidak ada transfer otomatis saat permintaan diajukan, tidak ada retry otomatis pada operasi transfer, dan deployment kode tidak mengaktifkan payout.
+Transfer fail-closed kecuali feature gate Edge Function `GDC_PAYOUT_SUBMIT_ENABLED` dan gate database `gdc_payout_enabled` sudah aktif. Jika host API bukan sandbox, `GDC_PAYOUT_LIVE_APPROVED` juga diwajibkan. Permintaan dengan origin `https://staging.sadesa.id` ditolak server kecuali host API persis `neo-sandbox-api.gdc.co.id`, terlepas dari persetujuan live. Nilai default gate adalah nonaktif. Tidak ada transfer otomatis saat permintaan diajukan, tidak ada retry otomatis pada operasi transfer, dan deployment kode tidak mengaktifkan payout.
 
 ## Konfigurasi server
 
@@ -50,7 +50,7 @@ Konfigurasi yang dibutuhkan untuk aktivasi transfer/callback dan gate terkait di
 
 ## Lingkup UI
 
-- Merchant: `/merchant/withdrawal` — ringkasan dana, form pengajuan, inquiry rekening, kalkulasi fee, informasi gate/simulasi staging, serta riwayat payout.
+- Merchant: `/merchant/withdrawal` — ringkasan dana, form pengajuan, inquiry rekening, kalkulasi fee, informasi alur GDC Sandbox pada staging, serta riwayat payout.
 - Admin: `/admin/withdrawals` — filter status, pencarian, detail dan timeline, inquiry rekening, approval PIN, penolakan beralasan, submit transfer, rekonsiliasi satu transaksi, dan rekonsiliasi antrean.
 
-Di `staging.sadesa.id`, jalur simulasi tetap terpisah: tidak menahan saldo, tidak mengirim inquiry/transfer live, dan tidak mengubah status payout live.
+Di `staging.sadesa.id`, UI memakai ledger payout kanonis dan Edge Function yang sama seperti alur payout B2B; inquiry dan submit benar-benar memanggil API GDC pada host sandbox. Tidak ada antrean atau RPC simulasi lokal. Transaksi sandbox adalah pengujian provider dan bukan pembayaran produksi. Submit tetap tidak berjalan sampai gate Edge Function dan database sengaja diaktifkan; belum ada transaksi sandbox yang dikirim hanya karena kode ini diimplementasikan.

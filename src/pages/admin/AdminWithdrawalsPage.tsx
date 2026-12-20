@@ -8,7 +8,6 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, LockKeyhole, ExternalLink } from 'lucide-react';
@@ -60,27 +59,6 @@ interface GdcPayoutAttempt {
   safe_error_code: string | null;
   created_at: string;
   reconciled_at: string | null;
-}
-
-type SimulationStatus =
-  | 'PENDING_REVIEW'
-  | 'APPROVED_SIMULATED'
-  | 'REJECTED';
-
-interface StagingSimulationRequest {
-  id: string;
-  merchant_id: string;
-  principal_amount_rupiah: number;
-  fee_amount_rupiah: number;
-  destination_provider: string;
-  account_last_four: string;
-  destination_name: string;
-  status: SimulationStatus;
-  admin_note: string | null;
-  reviewed_by: string | null;
-  reviewed_at: string | null;
-  created_at: string;
-  merchant: { name: string; phone: string | null } | null;
 }
 
 const STATUS_LABELS: Record<PayoutStatus, string> = {
@@ -142,12 +120,6 @@ export default function AdminWithdrawalsPage() {
   const [pinSaving, setPinSaving] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [simulationRequests, setSimulationRequests] = useState<StagingSimulationRequest[]>([]);
-  const [simulationLoading, setSimulationLoading] = useState(false);
-  const [selectedSimulation, setSelectedSimulation] = useState<StagingSimulationRequest | null>(null);
-  const [simulationDecision, setSimulationDecision] = useState<'APPROVE' | 'REJECT' | null>(null);
-  const [simulationNote, setSimulationNote] = useState('');
-  const [simulationProcessing, setSimulationProcessing] = useState(false);
   const detailRequestId = useRef(0);
 
   const fetchWithdrawals = useCallback(async () => {
@@ -172,44 +144,9 @@ export default function AdminWithdrawalsPage() {
     }
   }, [filter, toast]);
 
-  const fetchSimulationRequests = useCallback(async () => {
-    if (!isStaging) return;
-
-    setSimulationLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('staging_payout_simulation_requests')
-        .select(`
-          id,merchant_id,principal_amount_rupiah,fee_amount_rupiah,
-          destination_provider,account_last_four,destination_name,status,
-          admin_note,reviewed_by,reviewed_at,created_at,merchant:merchants(name,phone)
-        `)
-        .eq('status', 'PENDING_REVIEW')
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
-      setSimulationRequests(
-        (data ?? []).map((row) => ({
-          ...row,
-          merchant: row.merchant as unknown as StagingSimulationRequest['merchant'],
-        })) as unknown as StagingSimulationRequest[],
-      );
-    } catch (error) {
-      console.error('Error fetching staging simulation requests:', error);
-      toast({
-        title: 'Gagal memuat simulasi staging',
-        description: 'Antrean simulasi tidak dapat dimuat.',
-        variant: 'destructive',
-      });
-    } finally {
-      setSimulationLoading(false);
-    }
-  }, [isStaging, toast]);
-
   useEffect(() => {
     void fetchWithdrawals();
-    void fetchSimulationRequests();
-  }, [fetchWithdrawals, fetchSimulationRequests]);
+  }, [fetchWithdrawals]);
 
   useEffect(() => {
     void supabase.rpc('has_my_admin_payout_pin').then(({ data }) => setPinConfigured(data === true));
@@ -246,57 +183,6 @@ export default function AdminWithdrawalsPage() {
       toast({ title: 'Error', description: error instanceof Error ? error.message : 'Gagal memproses payout', variant: 'destructive' });
     } finally {
       setProcessing(false);
-    }
-  };
-
-  const reviewSimulation = async () => {
-    if (!selectedSimulation || !simulationDecision) return;
-
-    const note = simulationNote.trim();
-    if (simulationDecision === 'REJECT' && (note.length < 5 || note.length > 300)) {
-      toast({
-        title: 'Catatan wajib',
-        description: 'Alasan penolakan harus 5–300 karakter.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    if (note.length > 300) {
-      toast({
-        title: 'Catatan terlalu panjang',
-        description: 'Catatan maksimum 300 karakter.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    setSimulationProcessing(true);
-    try {
-      const { error } = await supabase.rpc('review_staging_payout_simulation_request', {
-        p_request_id: selectedSimulation.id,
-        p_decision: simulationDecision,
-        p_note: note || null,
-      });
-      if (error) throw error;
-
-      toast({
-        title: 'Review simulasi berhasil',
-        description: simulationDecision === 'APPROVE'
-          ? 'Request menjadi APPROVED_SIMULATED.'
-          : 'Request simulasi ditolak.',
-      });
-      setSelectedSimulation(null);
-      setSimulationDecision(null);
-      setSimulationNote('');
-      await fetchSimulationRequests();
-    } catch (error) {
-      toast({
-        title: 'Review simulasi gagal',
-        description: error instanceof Error ? error.message : 'Request simulasi belum dapat diproses.',
-        variant: 'destructive',
-      });
-    } finally {
-      setSimulationProcessing(false);
     }
   };
 
@@ -476,49 +362,11 @@ export default function AdminWithdrawalsPage() {
         <h2 className="font-semibold">Alur payout GDC</h2>
         <p className="mt-1 text-sm text-muted-foreground">Merchant mengajukan penarikan → Admin menyetujui → server memeriksa ulang rekening dan mengirim satu transfer B2B → rekonsiliasi history/callback mengonfirmasi hasil. Status Dibayar hanya ditetapkan setelah nominal dan referensi provider cocok; hasil ambigu tetap masuk tinjauan dan tidak dikirim ulang.</p>
       </section>
+      {isStaging && <p role="status" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm font-medium text-primary">Staging menggunakan API GDC Sandbox, bukan antrean simulasi lokal. Server menolak permintaan dari staging jika host GDC bukan sandbox.</p>}
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
         <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
         <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
       </div>
-      {isStaging && (
-        <Card className="mb-6 border-amber-300 bg-amber-50/40">
-          <CardHeader>
-            <CardTitle>Antrean Simulasi Payout Staging</CardTitle>
-            <CardDescription>
-              Tidak menahan saldo, membuat payout live, atau mengaktifkan aksi GDC.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {simulationLoading ? (
-              <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Memuat antrean simulasi…</div>
-            ) : simulationRequests.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Tidak ada request simulasi yang menunggu review.</p>
-            ) : (
-              <div className="space-y-3">
-                {simulationRequests.map((request) => (
-                  <div key={request.id} className="rounded-lg border bg-background p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium">{request.merchant?.name ?? 'Merchant tidak diketahui'}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatCurrency(Number(request.principal_amount_rupiah))} · Provider {request.destination_provider} · •••• {request.account_last_four}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{request.destination_name}</p>
-                      </div>
-                      <Badge variant="pending">Menunggu review simulasi</Badge>
-                    </div>
-                    <div className="mt-3 flex gap-2">
-                      <Button size="sm" onClick={() => { setSelectedSimulation(request); setSimulationDecision('APPROVE'); setSimulationNote(''); }}>{'Setujui permintaan simulasi'}</Button>
-                      <Button size="sm" variant="outline" onClick={() => { setSelectedSimulation(request); setSimulationDecision('REJECT'); setSimulationNote(''); }}>Tolak</Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
-
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
         <div className="mb-4 overflow-x-auto"><TabsList>
           <TabsTrigger value="all">Semua</TabsTrigger>
@@ -560,36 +408,6 @@ export default function AdminWithdrawalsPage() {
           <DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5) || (['APPROVE', 'PROCESS'].includes(dialogAction || '') && (!pinConfigured || !/^\d{6}$/.test(adminPin)))}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={Boolean(selectedSimulation)} onOpenChange={(open) => { if (!open) { setSelectedSimulation(null); setSimulationDecision(null); setSimulationNote(''); } }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{simulationDecision === 'REJECT' ? 'Tolak simulasi payout' : 'Setujui simulasi payout'}</DialogTitle>
-            <DialogDescription>
-              Tindakan ini hanya memanggil RPC review simulasi. Tidak memanggil process_payout_withdrawal atau gdc-payout, tidak menahan saldo, dan tidak membuat payout live.
-            </DialogDescription>
-          </DialogHeader>
-          {selectedSimulation && (
-            <div className="space-y-4">
-              <div className="rounded-lg border bg-muted/50 p-4">
-                <p className="font-semibold">{formatCurrency(Number(selectedSimulation.principal_amount_rupiah))}</p>
-                <p className="text-sm text-muted-foreground">{selectedSimulation.merchant?.name ?? 'Merchant tidak diketahui'} · {selectedSimulation.destination_provider} · •••• {selectedSimulation.account_last_four}</p>
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="simulation-review-note">{simulationDecision === 'REJECT' ? 'Alasan penolakan (5–300 karakter)' : 'Catatan (opsional, maksimal 300 karakter)'}</label>
-                <Textarea id="simulation-review-note" value={simulationNote} onChange={(event) => setSimulationNote(event.target.value)} maxLength={300} placeholder={simulationDecision === 'REJECT' ? 'Jelaskan alasan penolakan simulasi…' : 'Catatan review simulasi…'} />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setSelectedSimulation(null); setSimulationDecision(null); setSimulationNote(''); }}>Batal</Button>
-            <Button variant={simulationDecision === 'REJECT' ? 'destructive' : 'default'} onClick={() => void reviewSimulation()} disabled={simulationProcessing || !simulationDecision || (simulationDecision === 'REJECT' && simulationNote.trim().length < 5)}>
-              {simulationProcessing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {simulationDecision === 'REJECT' ? 'Tolak simulasi' : 'Setujui simulasi'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={showPinSetup} onOpenChange={(open) => { setShowPinSetup(open); if (!open) { setNewPin(''); setConfirmPin(''); } }}><DialogContent>
 <DialogHeader><DialogTitle>{pinConfigured ? 'Ganti PIN approval payout' : 'Atur PIN approval payout'}</DialogTitle><DialogDescription>PIN ini hanya berlaku untuk akun admin Anda. Gunakan PIN berbeda dari password dan jangan membagikannya.</DialogDescription></DialogHeader><div className="space-y-4"><div className="space-y-2"><label className="text-sm font-medium" htmlFor="new-payout-pin">PIN baru (6 digit)</label><Input id="new-payout-pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="confirm-payout-pin">Konfirmasi PIN</label><Input id="confirm-payout-pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></div></div><DialogFooter><Button variant="outline" onClick={() => setShowPinSetup(false)}>Batal</Button><Button onClick={() => void savePin()} disabled={pinSaving || !/^\d{6}$/.test(newPin) || newPin !== confirmPin}>{pinSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Simpan PIN</Button></DialogFooter></DialogContent></Dialog>
     </AdminLayout>
