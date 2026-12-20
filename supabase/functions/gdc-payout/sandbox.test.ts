@@ -1,11 +1,43 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildB2bTransferPayload,
+  isB2bPayoutFlow,
   mapGdcTransferStatus,
   resolveGdcAccountType,
   submitGdcTransferOnce,
 } from "./sandbox.ts";
 
 describe("GDC payout contract helpers", () => {
+  it("requires an explicit B2B flow selector", () => {
+    expect(isB2bPayoutFlow("b2b")).toBe(true);
+    expect(isB2bPayoutFlow(" B2B ")).toBe(true);
+    expect(isB2bPayoutFlow("b2b2c")).toBe(false);
+    expect(isB2bPayoutFlow(undefined)).toBe(false);
+  });
+
+  it("builds the B2B transfer contract without sessionId", () => {
+    const payload = buildB2bTransferPayload({
+      partnerReferenceNo: "partner-1",
+      customerNumber: "customer-1",
+      accountType: "active_account",
+      beneficiaryAccountNumber: "1234567890",
+      beneficiaryBankCode: "002",
+      amountValue: "1000.00",
+      remarks: "Payout test",
+    });
+
+    expect(payload).toEqual({
+      partnerReferenceNo: "partner-1",
+      customerNumber: "customer-1",
+      accountType: "active_account",
+      beneficiaryAccountNumber: "1234567890",
+      beneficiaryBankCode: "002",
+      amount: { value: "1000.00", currency: "IDR" },
+      additionalInfo: { remarks: "Payout test" },
+    });
+    expect(payload).not.toHaveProperty("sessionId");
+  });
+
   it("uses the configured account type when the sandbox inquiry omits it", () => {
     expect(resolveGdcAccountType("", "active_account")).toBe("active_account");
   });

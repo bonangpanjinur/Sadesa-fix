@@ -61,8 +61,10 @@ describe('payout UI migration contract', () => {
     expect(adminWithdrawal).toContain("invokeGdcPayout('submit'");
     expect(adminWithdrawal).toContain("invokeGdcPayout('reconcile'");
     expect(adminWithdrawal).toContain('Status PAID hanya ditetapkan setelah rekonsiliasi provider');
-    expect(adminWithdrawal).toContain('PIN approval internal Sadesa');
-    expect(adminWithdrawal).toContain('bukan PIN GDC');
+    expect(adminWithdrawal).not.toContain('has_my_admin_payout_pin');
+    expect(adminWithdrawal).not.toContain('set_my_admin_payout_pin');
+    expect(adminWithdrawal).not.toContain('PIN approval');
+    expect(adminWithdrawal).not.toContain('p_pin');
     expect(adminWithdrawal).not.toContain("openActionDialog(withdrawal, 'PAID')");
     expect(adminWithdrawal).not.toContain('Tandai dibayar');
     expect(adminWithdrawal).not.toContain("type PayoutAction = 'APPROVE' | 'PROCESS' | 'PAID'");

@@ -134,3 +134,39 @@ export async function submitGdcTransferOnce<T extends GdcTransferSubmitResponse>
     return { status: "NEEDS_REVIEW", referenceNo: null };
   }
 }
+
+
+export type B2bTransferPayload = {
+  partnerReferenceNo: string;
+  customerNumber: string;
+  accountType: string;
+  beneficiaryAccountNumber: string;
+  beneficiaryBankCode: string;
+  amount: { value: string; currency: "IDR" };
+  additionalInfo: { remarks: string };
+};
+
+/** Construct the B2B server-to-server request; the schema intentionally has no sessionId. */
+export function buildB2bTransferPayload(input: {
+  partnerReferenceNo: string;
+  customerNumber: string;
+  accountType: string;
+  beneficiaryAccountNumber: string;
+  beneficiaryBankCode: string;
+  amountValue: string;
+  remarks: string;
+}): B2bTransferPayload {
+  return {
+    partnerReferenceNo: input.partnerReferenceNo,
+    customerNumber: input.customerNumber,
+    accountType: input.accountType,
+    beneficiaryAccountNumber: input.beneficiaryAccountNumber,
+    beneficiaryBankCode: input.beneficiaryBankCode,
+    amount: { value: input.amountValue, currency: "IDR" },
+    additionalInfo: { remarks: input.remarks },
+  };
+}
+
+export function isB2bPayoutFlow(value: unknown): boolean {
+  return typeof value === "string" && value.trim().toLowerCase() === "b2b";
+}

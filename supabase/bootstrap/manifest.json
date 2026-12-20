@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 486,
-  "bundle_count": 276,
+  "migration_count": 493,
+  "bundle_count": 284,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2299,6 +2299,14 @@
       "bytes": 402
     },
     {
+      "file": "228_20261216180000_admin_payout_pin_security.sql",
+      "source_files": [
+        "228_20261216180000_admin_payout_pin_security.sql"
+      ],
+      "sha256": "9c6d8d2e29fa21f1ede6d8606cdd20dd917eefcd8f29e970ca1b8059e5be5b10",
+      "bytes": 9175
+    },
+    {
       "file": "229_20261127140000_service_audit_findings_1_2.sql",
       "source_files": [
         "229_20261127140000_service_audit_findings_1_2.sql"
@@ -2403,12 +2411,37 @@
       "bytes": 686
     },
     {
+      "file": "236_20261218190000_staging_payout_simulation_audit.sql",
+      "source_files": [
+        "236_20261218190000_staging_payout_simulation_audit.sql"
+      ],
+      "sha256": "74447c6dc650d3192ab4a5958fecf86cb091954283364760dbe963cdb1ecc51d",
+      "bytes": 2501
+    },
+    {
+      "file": "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql",
+      "source_files": [
+        "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql"
+      ],
+      "sha256": "2161c3e17b107f3f1845fa0728ebde5546b0d5da3fbb5658999cb594cf1653b6",
+      "bytes": 10333
+    },
+    {
+      "file": "238_20261219000000_gdc_b2b2c_refresh_lock.sql",
+      "source_files": [
+        "238_20261219000000_gdc_b2b2c_refresh_lock.sql"
+      ],
+      "sha256": "470a30d02ee1a019ee876f53bfaa7ba39fa46121da1de6faa42f7f672db293ef",
+      "bytes": 1931
+    },
+    {
       "file": "275_20261218190000_to_20261218233000.sql",
       "source_files": [
         "236_20261218190000_staging_payout_simulation_audit.sql",
         "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql"
       ],
-      "sha256": "e0026690599044835efa5dab5ba9d2b1a75c16d7026fba253955231f6cd776f9"
+      "sha256": "e0026690599044835efa5dab5ba9d2b1a75c16d7026fba253955231f6cd776f9",
+      "bytes": 13434
     },
     {
       "file": "276_20261219000000_to_20261219000000.sql",
@@ -2421,12 +2454,36 @@
     {
       "file": "277_20261220000000_remove_legacy_gdc_b2b2c.sql",
       "source_files": [
-        "277_20261220000000_remove_legacy_gdc_b2b2c.sql",
         "278_20261220143000_allow_pending_payout_before_inquiry.sql",
+        "279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql",
+        "280_20261220150000_process_payout_without_admin_pin.sql"
+      ],
+      "sha256": "d60c3ff0eda67fb0d235c809717a2c879f9569ee6ea6461bce1408119d78951b",
+      "bytes": 11291
+    },
+    {
+      "file": "278_20261220143000_allow_pending_payout_before_inquiry.sql",
+      "source_files": [
+        "278_20261220143000_allow_pending_payout_before_inquiry.sql"
+      ],
+      "sha256": "80c37c4007b1060e0c7ba1a516b68e0232e29d247f7aa1b062d9426de87c9f90",
+      "bytes": 4001
+    },
+    {
+      "file": "279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql",
+      "source_files": [
         "279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql"
       ],
-      "sha256": "17adaf533d2f73fe16ff0ba5f6d9210d043aa147529c8a7a9c1c40bf162402e7",
-      "bytes": 5525
+      "sha256": "9887b80d2d4837257aca2288347ffa9f2de444aec4e3008bac96d07f39ab4689",
+      "bytes": 325
+    },
+    {
+      "file": "280_20261220150000_process_payout_without_admin_pin.sql",
+      "source_files": [
+        "280_20261220150000_process_payout_without_admin_pin.sql"
+      ],
+      "sha256": "a97dfd67b10af64a7d9735dcf9fb0d4822952e8cf0a89c6e41772e1acdb531fb",
+      "bytes": 5597
     }
   ]
 }

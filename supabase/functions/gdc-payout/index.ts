@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, isAllowedGdcPayoutBaseUrl, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isB2bPayoutFlow, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -795,6 +795,12 @@ async function handle(req: Request): Promise<Response> {
     }
   }
   if (input.action === "submit") {
+    if (!isB2bPayoutFlow(Deno.env.get("GDC_PAYOUT_FLOW"))) {
+      return json(req, { error: "GDC payout submission requires GDC_PAYOUT_FLOW=b2b." }, 409);
+    }
+    if (!configuredAccountType()) {
+      return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE is required for B2B payout submission." }, 503);
+    }
     if (Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true" || !(await hasPayoutGate(admin))) {
       return json(req, { error: "GDC payout submission is disabled by fail-closed controls." }, 409);
     }
@@ -833,16 +839,15 @@ async function handle(req: Request): Promise<Response> {
     let providerResponse: GdcPayoutResponse | null = null;
     const submission = await submitGdcTransferOnce(
       claim.partner_reference_no,
-      () => gdcPost(getGdcCredentials(), API.transferBank, {
+      () => gdcPost(getGdcCredentials(), API.transferBank, buildB2bTransferPayload({
         partnerReferenceNo: claim.partner_reference_no,
         customerNumber: account.customerNumber,
         accountType: inquiryAccountType,
         beneficiaryAccountNumber: withdrawal.destination_account,
         beneficiaryBankCode: withdrawal.destination_provider,
-        amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
-        sessionId: confirmed.sessionId || "",
-        additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-      }, claim.partner_reference_no, 12_000).then((response) => {
+        amountValue: rupiah(withdrawal.transfer_amount_rupiah),
+        remarks: `Payout ${withdrawal.id}`,
+      }), claim.partner_reference_no, 12_000).then((response) => {
         providerResponse = response as GdcPayoutResponse;
         return response as GdcPayoutResponse;
       }),

@@ -6,11 +6,10 @@ import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
-import { Input } from '@/components/ui/input';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, LockKeyhole } from 'lucide-react';
+import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
@@ -112,12 +111,6 @@ export default function AdminWithdrawalsPage() {
   const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
   const [batchReconciling, setBatchReconciling] = useState(false);
-  const [adminPin, setAdminPin] = useState('');
-  const [pinConfigured, setPinConfigured] = useState(false);
-  const [showPinSetup, setShowPinSetup] = useState(false);
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [pinSaving, setPinSaving] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const detailRequestId = useRef(0);
@@ -148,10 +141,6 @@ export default function AdminWithdrawalsPage() {
     void fetchWithdrawals();
   }, [fetchWithdrawals]);
 
-  useEffect(() => {
-    void supabase.rpc('has_my_admin_payout_pin').then(({ data }) => setPinConfigured(data === true));
-  }, []);
-
   const runAction = async () => {
     if (!selectedWithdrawal || !dialogAction) return;
     const reason = adminNote.trim();
@@ -168,12 +157,10 @@ export default function AdminWithdrawalsPage() {
         p_note: adminNote.trim() || null,
         p_transfer_reference: null,
         p_proof_path: null,
-        p_pin: ['APPROVE', 'PROCESS'].includes(dialogAction) ? adminPin : null,
       });
       if (error) throw error;
       toast({ title: 'Berhasil', description: `Payout ${STATUS_LABELS[selectedWithdrawal.status]} diproses ke status baru.` });
       closeActionDialog();
-      setAdminPin('');
       if (dialogAction === 'PROCESS') {
         await submitToGdc({ ...selectedWithdrawal, status: 'PROCESSING' });
       }
@@ -238,29 +225,8 @@ export default function AdminWithdrawalsPage() {
   const closeActionDialog = () => {
     setDialogAction(null);
     setAdminNote('');
-    setAdminPin('');
   };
 
-  const savePin = async () => {
-    if (!/^\d{6}$/.test(newPin) || newPin !== confirmPin) {
-      toast({ title: 'PIN tidak valid', description: 'PIN harus 6 digit dan konfirmasi harus sama.', variant: 'destructive' });
-      return;
-    }
-    setPinSaving(true);
-    try {
-      const { error } = await supabase.rpc('set_my_admin_payout_pin', { p_pin: newPin });
-      if (error) throw error;
-      setPinConfigured(true);
-      setShowPinSetup(false);
-      setNewPin('');
-      setConfirmPin('');
-      toast({ title: 'PIN tersimpan', description: 'PIN approval payout pribadi Anda sudah aktif.' });
-    } catch (error) {
-      toast({ title: 'PIN gagal disimpan', description: error instanceof Error ? error.message : 'PIN belum dapat disimpan.', variant: 'destructive' });
-    } finally {
-      setPinSaving(false);
-    }
-  };
 
   const invokeGdcPayout = async (action: 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
     const { data, error } = await supabase.functions.invoke<{
@@ -361,10 +327,6 @@ export default function AdminWithdrawalsPage() {
 
   return (
     <AdminLayout title="Manajemen Payout" subtitle="Kelola antrean payout merchant dari payout_ledger dan payout_withdrawals">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
-        <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
-        <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
-      </div>
       {isStaging && <p role="status" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm font-medium text-primary">Staging menggunakan API GDC Sandbox, bukan antrean simulasi lokal. Server menolak permintaan dari staging jika host GDC bukan sandbox.</p>}
 
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
@@ -404,13 +366,11 @@ export default function AdminWithdrawalsPage() {
 
       <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Checker memproses payout. Server mengirim satu transfer B2B langsung dari rekening partner setelah memverifikasi tujuan. Status PAID hanya ditetapkan setelah rekonsiliasi provider.' : 'Approval memerlukan PIN pribadi admin dan alasan yang tercatat.'}</DialogDescription></DialogHeader>
-          {selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {MASKED_DESTINATION}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">{selectedWithdrawal.owner_type === 'MERCHANT' ? 'Alasan wajib (5–300 karakter)' : dialogAction === 'REJECT' ? 'Catatan *' : 'Catatan (opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={selectedWithdrawal.owner_type === 'MERCHANT' ? 'Jelaskan alasan tindakan payout...' : dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={selectedWithdrawal.owner_type === 'MERCHANT' ? 300 : 1000} /></div>{['APPROVE', 'PROCESS'].includes(dialogAction || '') && <div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-pin">PIN approval Sadesa (6 digit)</label><Input id="payout-admin-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={adminPin} onChange={(event) => setAdminPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" /><p className="text-xs text-muted-foreground">Ini hanya PIN approval internal Sadesa, bukan PIN GDC. PIN GDC hanya dimasukkan di halaman resmi GDC oleh operator pemilik akun.</p></div>}</div>}
-          <DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5) || (['APPROVE', 'PROCESS'].includes(dialogAction || '') && (!pinConfigured || !/^\d{6}$/.test(adminPin)))}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter>
+          <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Checker memproses payout. Server mengirim satu transfer B2B langsung dari rekening partner setelah memverifikasi tujuan. Status PAID hanya ditetapkan setelah rekonsiliasi provider.' : 'Approval memerlukan autentikasi admin dan alasan yang tercatat.'}</DialogDescription></DialogHeader>
+          {selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {MASKED_DESTINATION}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">{selectedWithdrawal.owner_type === 'MERCHANT' ? 'Alasan wajib (5–300 karakter)' : dialogAction === 'REJECT' ? 'Catatan *' : 'Catatan (opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={selectedWithdrawal.owner_type === 'MERCHANT' ? 'Jelaskan alasan tindakan payout...' : dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={selectedWithdrawal.owner_type === 'MERCHANT' ? 300 : 1000} /></div></div>}
+          <DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5)}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={showPinSetup} onOpenChange={(open) => { setShowPinSetup(open); if (!open) { setNewPin(''); setConfirmPin(''); } }}><DialogContent>
-<DialogHeader><DialogTitle>{pinConfigured ? 'Ganti PIN approval payout' : 'Atur PIN approval payout'}</DialogTitle><DialogDescription>PIN ini hanya berlaku untuk akun admin Anda. Gunakan PIN berbeda dari password dan jangan membagikannya.</DialogDescription></DialogHeader><div className="space-y-4"><div className="space-y-2"><label className="text-sm font-medium" htmlFor="new-payout-pin">PIN baru (6 digit)</label><Input id="new-payout-pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="confirm-payout-pin">Konfirmasi PIN</label><Input id="confirm-payout-pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></div></div><DialogFooter><Button variant="outline" onClick={() => setShowPinSetup(false)}>Batal</Button><Button onClick={() => void savePin()} disabled={pinSaving || !/^\d{6}$/.test(newPin) || newPin !== confirmPin}>{pinSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Simpan PIN</Button></DialogFooter></DialogContent></Dialog>
     </AdminLayout>
   );
 }

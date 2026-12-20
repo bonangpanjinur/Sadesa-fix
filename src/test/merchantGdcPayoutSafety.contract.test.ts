@@ -90,6 +90,7 @@ describe('merchant GDC payout safety contract', () => {
   it('keeps all operational gates fail-closed and leaves courier destination rules unchanged', () => {
     expect(migration).not.toMatch(/UPDATE\s+public\.payout_operations_settings/i);
     expect(migration).toContain("IF OLD.owner_type = 'MERCHANT' AND (");
-    expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' THEN");
+    expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' AND NEW.destination_type <> 'BANK' THEN");
+    expect(migration).not.toContain("IF NEW.owner_type = 'COURIER' THEN");
   });
 });
