@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 479,
-  "bundle_count": 273,
+  "migration_count": 276,
+  "bundle_count": 276,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2299,6 +2299,14 @@
       "bytes": 402
     },
     {
+      "file": "228_20261216180000_admin_payout_pin_security.sql",
+      "source_files": [
+        "228_20261216180000_admin_payout_pin_security.sql"
+      ],
+      "sha256": "9c6d8d2e29fa21f1ede6d8606cdd20dd917eefcd8f29e970ca1b8059e5be5b10",
+      "bytes": 9175
+    },
+    {
       "file": "229_20261127140000_service_audit_findings_1_2.sql",
       "source_files": [
         "229_20261127140000_service_audit_findings_1_2.sql"
@@ -2393,6 +2401,22 @@
       ],
       "sha256": "5d355c5dc4bea34ed87364a0d29266aabb7a768e1a008d8d44ea5992d3a06fe4",
       "bytes": 8581
+    },
+    {
+      "file": "236_20261220130000_retire_gdc_b2b2c_payout.sql",
+      "source_files": [
+        "236_20261220130000_retire_gdc_b2b2c_payout.sql"
+      ],
+      "sha256": "dbb79e6062a657b352d3267f30dc655eb815f6536bb30043cf0d48333e46dce7",
+      "bytes": 3997
+    },
+    {
+      "file": "237_20261220133000_gdc_b2b_only_ledger_fee_contract.sql",
+      "source_files": [
+        "237_20261220133000_gdc_b2b_only_ledger_fee_contract.sql"
+      ],
+      "sha256": "86d10e6431a7713bdeb5a7c5573d857cb11fdca97dfe301d0ad009d9f3d87452",
+      "bytes": 1263
     }
   ]
 }

@@ -1,7 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { getGdcB2b2cCustomerContext } from "../_shared/gdcB2b2cToken.ts";
 import { accountTypeFromInquiry, boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
@@ -108,74 +107,6 @@ function sourceAccountConfig() {
   };
 }
 
-function authorizationUrlTtl(): number {
-  const configured = Number(Deno.env.get("GDC_PAYOUT_AUTHORIZATION_URL_TTL_SECONDS") || 900);
-  return Number.isSafeInteger(configured) ? Math.min(Math.max(configured, 60), 3600) : 900;
-}
-
-function base64Bytes(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
-}
-
-async function encryptAuthorizationUrl(url: string): Promise<{ ciphertext: string; hash: string }> {
-  const rawKey = Deno.env.get("GDC_PAYOUT_AUTH_ENCRYPTION_KEY")?.trim() || "";
-  if (!rawKey) throw new Error("GDC_PAYOUT_AUTH_ENCRYPTION_KEY is missing");
-  const keyBytes = Uint8Array.from(atob(rawKey), (char) => char.charCodeAt(0));
-  if (keyBytes.byteLength !== 32) throw new Error("GDC_PAYOUT_AUTH_ENCRYPTION_KEY must be base64 encoded 32 bytes");
-  const keyBuffer = new ArrayBuffer(keyBytes.byteLength);
-  new Uint8Array(keyBuffer).set(keyBytes);
-  const key = await crypto.subtle.importKey("raw", keyBuffer, "AES-GCM", false, ["encrypt"]);
-  const nonce = crypto.getRandomValues(new Uint8Array(12));
-  const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, key, new TextEncoder().encode(url));
-  return { ciphertext: `${base64Bytes(nonce)}.${base64Bytes(new Uint8Array(encrypted))}`, hash: await sha256Hex(url) };
-}
-
-async function startAuthorization(admin: AdminClient, userId: string, withdrawal: Withdrawal): Promise<{ url: string; expiresAt: string }> {
-  if (Deno.env.get("GDC_PAYOUT_AUTHORIZATION_ENABLED") !== "true") {
-    throw new Error("GDC payout authorization is disabled until the B2B2C provider contract is approved");
-  }
-  if (withdrawal.status !== "APPROVED" || withdrawal.destination_type !== "BANK") {
-    throw new Error("Only an APPROVED bank withdrawal can start GDC authorization");
-  }
-  const confirmed = await inquiry(withdrawal, admin);
-  if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
-    throw new Error("GDC account name does not match the saved withdrawal destination");
-  }
-  // The PIN authorization belongs to the bound admin/customer account. Read
-  // the encrypted binding state and refresh it when necessary; never accept a
-  // long-lived B2B2C access token through a deployment environment variable.
-  const customer = await getGdcB2b2cCustomerContext(admin);
-  const account = sourceAccountConfig();
-  const result = await gdcPost(getGdcCredentials(), API.transferBank, {
-    partnerReferenceNo: crypto.randomUUID(),
-    customerNumber: account.customerNumber,
-    amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
-    beneficiaryAccountNumber: withdrawal.destination_account,
-    beneficiaryBankCode: withdrawal.destination_provider,
-    additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-  }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken });
-  const response = result as GdcPayoutResponse;
-  const url = response.additionalInfo && typeof response.additionalInfo.url === "string"
-    ? response.additionalInfo.url.trim() : "";
-  if (response.responseCode !== "2004300" || !url || !/^https:\/\//i.test(url)) {
-    throw new Error("GDC did not return a valid authorization URL");
-  }
-  const encrypted = await encryptAuthorizationUrl(url);
-  const expiresAt = new Date(Date.now() + authorizationUrlTtl() * 1000).toISOString();
-  const { error } = await admin.rpc("gdc_payout_record_authorization_start", {
-    p_withdrawal_id: withdrawal.id,
-    p_started_by: userId,
-    p_url_ciphertext: encrypted.ciphertext,
-    p_url_hash: encrypted.hash,
-    p_expires_at: expiresAt,
-    p_provider_session_reference: null,
-    p_provider_partner_reference: response.partnerReferenceNo || null,
-  });
-  if (error) throw new Error("Unable to persist GDC authorization state");
-  return { url, expiresAt };
-}
 
 function configuredAccountType(): string | null {
   const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || "";
@@ -273,7 +204,7 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
   return data as Withdrawal | null;
 }
 async function inquiry(withdrawal: Withdrawal, admin: AdminClient): Promise<GdcPayoutResponse> {
-  const customer = await getGdcB2b2cCustomerContext(admin);
+  const account = sourceAccountConfig();
   const bankCode = withdrawal.destination_provider.trim();
   const expectedAmount = rupiah(withdrawal.transfer_amount_rupiah);
   const partnerReferenceNo = crypto.randomUUID();
@@ -283,15 +214,14 @@ async function inquiry(withdrawal: Withdrawal, admin: AdminClient): Promise<GdcP
   }
   const response = await gdcPost(getGdcCredentials(), API.accountInquiry, {
     partnerReferenceNo,
-    customerNumber: customer.mobileNumber,
+    customerNumber: account.customerNumber,
     amount: { value: expectedAmount, currency: "IDR" },
     beneficiaryAccountNumber: withdrawal.destination_account,
     additionalInfo: {
       beneficiaryBankCode: bankCode,
-      deviceId: customer.deviceId,
       remarks: `Payout account check ${withdrawal.id}`,
     },
-  }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken });
+  }, crypto.randomUUID(), 12_000);
   const result = response as GdcPayoutResponse;
   if (result.responseCode !== "2004200"
       || result.partnerReferenceNo !== partnerReferenceNo
@@ -335,19 +265,18 @@ async function merchantBankAccountInquiry(
     if (!bank || normalizeName(bank.name) !== normalizeName(bankName)) {
       return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
     }
-    const customer = await getGdcB2b2cCustomerContext(admin);
+    const account = sourceAccountConfig();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
-      customerNumber: customer.mobileNumber,
+      customerNumber: account.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: {
         beneficiaryBankCode: bankCode,
-        deviceId: customer.deviceId,
         remarks: "Merchant settlement account verification",
       },
-    }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken }) as GdcPayoutResponse;
+    }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
         || result.beneficiaryAccountNumber !== accountNumber
@@ -409,15 +338,15 @@ async function merchantPayoutDestinationInquiry(
   try {
     const bank = (await bankList()).find((item) => item.code === bankCode);
     if (!bank) return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
-    const customer = await getGdcB2b2cCustomerContext(admin);
+    const account = sourceAccountConfig();
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
       partnerReferenceNo,
-      customerNumber: customer.mobileNumber,
+      customerNumber: account.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      additionalInfo: { deviceId: customer.deviceId, beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
-    }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken }) as GdcPayoutResponse;
+      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
+    }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
         || result.beneficiaryAccountNumber !== accountNumber
@@ -667,12 +596,12 @@ async function handle(req: Request): Promise<Response> {
     original_partner_reference_no?: string; original_reference_no?: string;
   } | null;
   const action = input?.action || "";
-  const withdrawalAction = ["inquire", "submit", "reconcile", "start_authorization"].includes(action);
+  const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
   const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "start_authorization", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
@@ -765,15 +694,6 @@ async function handle(req: Request): Promise<Response> {
   }
   const withdrawal = await loadWithdrawal(admin, input.withdrawal_id);
   if (!withdrawal) return json(req, { error: "Payout withdrawal not found." }, 404);
-  if (input.action === "start_authorization") {
-    try {
-      const result = await startAuthorization(admin, userId, withdrawal);
-      return json(req, { status: "CUSTOMER_ACTION_REQUIRED", authorization_url: result.url, authorization_expires_at: result.expiresAt });
-    } catch (error) {
-      console.warn("GDC payout authorization start failed", error instanceof Error ? error.message : "unknown");
-      return json(req, { error: error instanceof Error ? error.message : "GDC authorization could not be started." }, 409);
-    }
-  }
   if (input.action === "inquire") {
     try {
       const result = await inquiry(withdrawal, admin);

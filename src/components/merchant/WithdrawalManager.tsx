@@ -521,7 +521,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
                 <SelectTrigger id="payout-provider" className="h-11"><SelectValue placeholder={banksLoading ? 'Memuat daftar bank...' : 'Pilih bank tujuan'} /></SelectTrigger>
                 <SelectContent><SelectGroup><SelectLabel>Bank</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent>
               </Select>
-              <p className="text-xs leading-5 text-muted-foreground">{isPayoutSimulationMode ? 'Simulasi staging memakai bank tujuan tanpa verifikasi live. E-wallet tidak tersedia.' : 'Payout merchant hanya ke rekening bank terverifikasi. E-wallet tidak tersedia.'}</p>
+              <p className="text-xs leading-5 text-muted-foreground">Pilihan bank diambil dari katalog resmi GDC. {isPayoutSimulationMode ? 'Simulasi staging memakai bank tujuan tanpa verifikasi live. E-wallet tidak tersedia.' : 'Payout merchant hanya ke rekening bank terverifikasi. E-wallet tidak tersedia.'}</p>
               {banksError && <p role="alert" className="text-sm text-destructive">{banksError}</p>}
             </div>
 
@@ -534,7 +534,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
               <Button type="button" variant={destinationInquiryIsCurrent ? 'outline' : 'secondary'} className="w-full sm:w-auto" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
                 {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? (isPayoutSimulationMode ? 'Simulasi pemeriksaan ulang' : 'Periksa ulang rekening') : (isPayoutSimulationMode ? 'Simulasikan pemeriksaan' : 'Periksa rekening')}
               </Button>
-              <p className="text-xs leading-5 text-muted-foreground">Pastikan nama dan nomor rekening sudah benar. {isPayoutSimulationMode ? 'Simulasi ini tidak menghubungi GDC.' : 'Pemeriksaan ini tidak mengirim uang.'}</p>
+              <p className="text-xs leading-5 text-muted-foreground">Pastikan nama dan nomor rekening sudah benar. {isPayoutSimulationMode ? 'Simulasi ini tidak menghubungi GDC.' : 'Pemeriksaan ini tidak mengirim transfer.'}</p>
               {destinationInquiryIsCurrent && destinationInquiry && <p role="status" className="text-sm font-medium text-success">{destinationInquiry.simulated ? 'SIMULASI — ' : 'Terkonfirmasi: '}{destinationInquiry.beneficiaryName} · {destinationInquiry.bankName} · {destinationInquiry.maskedAccount}</p>}
               {destinationInquiryError && <p role="alert" className="text-sm text-destructive">{destinationInquiryError}</p>}
             </div>}
