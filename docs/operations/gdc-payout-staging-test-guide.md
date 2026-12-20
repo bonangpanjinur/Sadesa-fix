@@ -71,6 +71,8 @@ Jangan mengubah `created_at` secara manual pada database staging untuk melewati 
 
 ## Uji UI merchant
 
+Pada branch `staging`, merchant dan admin memakai alur withdrawal canonical (`payout_withdrawals`), tanpa tabel/RPC antrean simulasi. Pemeriksaan rekening merchant menghubungi GDC Sandbox; tindakan itu hanya inquiry dan tidak mengirim transfer. Transfer B2B hanya dapat dikirim oleh Admin setelah approval dan semua gate server/database aktif.
+
 1. Buka halaman payout dengan akun merchant staging.
 2. Pastikan saldo ditampilkan terpisah sebagai saldo tersedia, saldo menunggu 24 jam, saldo ditahan, dan total dibayar jika komponen menampilkannya.
 3. Pastikan nominal Rp49.999 ditolak dengan pesan minimum payout.
@@ -94,7 +96,7 @@ Jangan melakukan retry terhadap transfer provider setelah timeout atau hasil pro
 
 Uji provider dilakukan sesudah seluruh pengujian read-only lulus. Pastikan semua gate berikut tetap khusus staging dan sandbox:
 
-- Provider base URL harus tepat `https://neo-sandbox-api.gdc.co.id/snap`; handler payout menolak URL yang bukan HTTPS SNAP endpoint atau host Sandbox resmi.
+- Provider base URL harus tepat `https://neo-sandbox-api.gdc.co.id/snap`; handler payout menolak URL yang bukan HTTPS SNAP endpoint atau host Sandbox resmi. Request dengan `Origin: https://staging.sadesa.id` juga ditolak sebelum diproses bila host GDC bukan Sandbox, sekalipun allowlist endpoint mengizinkan live untuk environment lain.
 - Credential hanya berasal dari Edge Function secrets staging.
 - Jangan set `GDC_PAYOUT_LIVE_APPROVED` atau `GDC_PAYOUT_LIVE_API_HOST` pada staging. Jalur live memerlukan flag eksplisit dan hostname yang cocok persis dengan allowlist terpisah.
 - Kill switch payout provider tersedia dan dapat dibaca operator.

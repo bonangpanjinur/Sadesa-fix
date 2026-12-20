@@ -45,7 +45,17 @@ describe('payout UI migration contract', () => {
     expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
     expect(merchantWithdrawal).toContain('setDestinationInquiry(null)');
     expect(merchantWithdrawal).toContain('Periksa rekening');
-    expect(merchantWithdrawal).toContain('Pemeriksaan ini tidak mengirim transfer.');
+    expect(merchantWithdrawal).toContain('Pemeriksaan ini menghubungi GDC untuk memvalidasi rekening, tetapi tidak mengirim transfer.');
+  });
+
+  it('does not route staging merchant or admin payout actions through local simulation tables or RPCs', () => {
+    expect(merchantWithdrawal).not.toContain('isPayoutSimulationMode');
+    expect(merchantWithdrawal).not.toContain('staging_payout_simulation_requests');
+    expect(merchantWithdrawal).not.toContain('submit_staging_payout_simulation_request');
+    expect(adminWithdrawal).not.toContain('staging_payout_simulation_requests');
+    expect(adminWithdrawal).not.toContain('review_staging_payout_simulation_request');
+    expect(adminWithdrawal).toContain('invokeGdcPayout(\'submit\'');
+    expect(adminWithdrawal).toContain('Staging menggunakan API GDC Sandbox');
   });
 
   it('routes processing through admin-owned GDC submit/reconcile and never manually marks PAID', () => {

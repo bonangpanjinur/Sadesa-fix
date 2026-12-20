@@ -17,6 +17,8 @@ const CORS_HEADERS = {
   "Vary": "Origin",
 };
 const DEFAULT_ORIGINS = ["https://sadesa.id", "https://www.sadesa.id", "https://staging.sadesa.id"];
+const GDC_SANDBOX_HOST = "neo-sandbox-api.gdc.co.id";
+const SADESA_STAGING_ORIGIN = "https://staging.sadesa.id";
 const SADESA_PREVIEW_ORIGIN = /^https:\/\/sadesa-[a-z0-9][a-z0-9-]*-bonang-panji-nurs-projects\.vercel\.app$/i;
 type AdminClient = SupabaseClient;
 type Withdrawal = {
@@ -655,6 +657,10 @@ async function transactionHistoryDetail(input: { original_partner_reference_no?:
 async function handle(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders(req) });
   if (req.method !== "POST") return json(req, { error: "Method not allowed" }, 405);
+  if (req.headers.get("origin") === SADESA_STAGING_ORIGIN
+      && new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST) {
+    return json(req, { error: "Permintaan payout dari staging hanya diizinkan ke endpoint GDC sandbox." }, 409);
+  }
   const input = await req.json().catch(() => null) as {
     action?: string; withdrawal_id?: string; merchant_id?: string; method_id?: string; bank_code?: string; account_number?: string; account_name?: string;
     from_date?: string; to_date?: string; type?: string; page_number?: number; requested_limit?: number;
@@ -793,7 +799,7 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { error: "GDC payout submission is disabled by fail-closed controls." }, 409);
     }
     const host = new URL(GDC_API_BASE).hostname;
-    if (host !== "neo-sandbox-api.gdc.co.id" && Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true") {
+    if (host !== GDC_SANDBOX_HOST && Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true") {
       return json(req, { error: "Live GDC payout is blocked pending explicit production approval." }, 409);
     }
     if (withdrawal.status !== "PROCESSING" || withdrawal.destination_type !== "BANK") {
