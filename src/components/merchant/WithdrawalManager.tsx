@@ -344,19 +344,46 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     setDestinationInquiryError(null);
     setDestinationInquiryLoading(true);
     try {
+      if (isPayoutSimulationMode) {
+        setDestinationInquiry({
+          key: requestedKey,
+          beneficiaryName: requestedName,
+          bankName: selectedBank.name,
+          maskedAccount: maskDestination(requestedAccount),
+          simulated: true,
+        });
+        toast.success('Simulasi pemeriksaan rekening berhasil. Inquiry GDC tidak dikirim.');
+        return;
+      }
+
+      if (ownerType === 'MERCHANT') {
+        const savedBankName = merchantDestination?.bank_name?.trim() || '';
+        const savedAccountNumber = merchantDestination?.bank_account_number?.trim() || '';
+        const savedAccountName = merchantDestination?.bank_account_name?.trim() || '';
+        if (selectedBank.name !== savedBankName
+          || requestedAccount !== savedAccountNumber
+          || requestedName !== savedAccountName) {
+          throw new Error('Data rekening berbeda dari pengaturan merchant. Simpan rekening merchant terlebih dahulu.');
+        }
+      }
+
       const { data, error } = await supabase.functions.invoke<{
         status?: string;
         beneficiary_name?: string;
         bank_name?: string;
+        bank_code?: string;
+        verified_at?: string;
         account_number_masked?: string;
         error?: string;
       }>('gdc-payout', {
         body: {
-          action: 'merchant_payout_destination_inquiry',
+          action: ownerType === 'MERCHANT' ? 'merchant_account_inquiry' : 'merchant_payout_destination_inquiry',
           merchant_id: ownerId,
           bank_code: selectedBank.code,
-          account_number: requestedAccount,
-          account_name: requestedName,
+          ...(ownerType === 'MERCHANT' ? {} : {
+            account_number: requestedAccount,
+            account_name: requestedName,
+          }),
         },
       });
       if (error) {
@@ -364,16 +391,24 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
         throw new Error(details?.error || error.message || 'Rekening belum dapat diperiksa.');
       }
-      if (data?.status !== 'MERCHANT_PAYOUT_DESTINATION_CONFIRMED'
-          || !data.beneficiary_name
-          || !data.account_number_masked) {
+      const inquiryConfirmed = ownerType === 'MERCHANT'
+        ? data?.status === 'MERCHANT_ACCOUNT_INQUIRY_CONFIRMED'
+        : data?.status === 'MERCHANT_PAYOUT_DESTINATION_CONFIRMED';
+      if (!inquiryConfirmed || !data.beneficiary_name) {
         throw new Error(data?.error || 'Rekening tujuan belum dapat dikonfirmasi.');
+      }
+      if (ownerType === 'MERCHANT') {
+        setMerchantDestination((current) => current ? {
+          ...current,
+          bank_account_verified_at: data.verified_at || new Date().toISOString(),
+          bank_account_verified_bank_code: data.bank_code || selectedBank.code,
+        } : current);
       }
       setDestinationInquiry({
         key: requestedKey,
         beneficiaryName: data.beneficiary_name,
         bankName: data.bank_name || selectedBank.name,
-        maskedAccount: data.account_number_masked,
+        maskedAccount: data.account_number_masked || maskDestination(requestedAccount),
       });
       toast.success('Rekening tujuan terkonfirmasi.');
     } catch (error) {
