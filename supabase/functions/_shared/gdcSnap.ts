@@ -95,9 +95,6 @@ export function getGdcCredentials(): GdcCredentials {
   if ([credentials.clientKey, credentials.clientSecret, credentials.privateKeyPem, credentials.partnerId].some((value) => !value)) {
     throw new Error("Konfigurasi pembayaran GDC belum lengkap.");
   }
-  if (!credentials.channelId) {
-    throw new Error("GDC_CHANNEL_ID belum dikonfigurasi.");
-  }
   if (!/^[0-9a-f-]{36}$/i.test(credentials.partnerId)) throw new Error("Konfigurasi partner GDC tidak valid.");
   if (!GDC_API_BASE.startsWith("https://")) throw new Error("Base URL GDC harus menggunakan HTTPS.");
   return credentials;

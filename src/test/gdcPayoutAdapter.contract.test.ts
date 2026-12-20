@@ -97,6 +97,7 @@ describe('GDC payout adapter contract', () => {
     expect(migration.match(/auth\.role\(\) IS DISTINCT FROM 'service_role'/g)).toHaveLength(payoutRpcs.length);
     expect(migration).toContain('REVOKE ALL ON FUNCTION public.gdc_payout_claim_transfer(uuid) FROM PUBLIC, anon, authenticated');
     expect(shared).toContain('AbortController');
+    expect(shared).not.toContain('GDC_CHANNEL_ID belum dikonfigurasi');
     expect(adapter).toContain('12_000');
   });
 });

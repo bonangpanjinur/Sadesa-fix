@@ -584,9 +584,7 @@ function historyItem(row: Record<string, unknown>) {
   };
 }
 function historyCredentials() {
-  const credentials = getGdcCredentials();
-  if (!credentials.channelId) throw new Error("GDC_HISTORY_CHANNEL_ID_MISSING");
-  return credentials;
+  return getGdcCredentials();
 }
 function validHistoryDate(value: unknown): value is string {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
@@ -759,10 +757,6 @@ async function handle(req: Request): Promise<Response> {
       if ("error" in result) return json(req, result, 400);
       return json(req, result);
     } catch (error) {
-      if (error instanceof Error && error.message === "GDC_HISTORY_CHANNEL_ID_MISSING") {
-        console.warn("GDC transaction history is not configured: Channel-Id is missing", { action });
-        return json(req, { error: "Channel-Id GDC belum dikonfigurasi untuk riwayat transaksi." }, 503);
-      }
       console.warn("GDC transaction history request failed", {
         action,
         failureKind: error instanceof GdcSnapApiError ? "provider_http_rejection"
