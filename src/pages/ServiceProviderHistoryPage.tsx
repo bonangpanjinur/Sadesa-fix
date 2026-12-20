@@ -151,10 +151,12 @@ function ServiceProviderHistoryContent() {
     queryKey: ['service-provider-history', user?.id],
     enabled: Boolean(user),
     queryFn: async () => {
-      let { data: requests, error: requestError } = await db.from('service_requests').select(providerRequestPhase2Select).eq('provider_id', user!.id).order('created_at', { ascending: false });
+      const initial = await db.from('service_requests').select(providerRequestPhase2Select).eq('provider_id', user!.id).order('created_at', { ascending: false });
+      let requests = initial.data as unknown as ServiceRequest[] | null;
+      let requestError = initial.error;
       if (requestError?.code === '42703') {
         const fallback = await db.from('service_requests').select(providerRequestBaseSelect).eq('provider_id', user!.id).order('created_at', { ascending: false });
-        requests = fallback.data;
+        requests = fallback.data as unknown as ServiceRequest[] | null;
         requestError = fallback.error;
       }
       if (requestError) throw requestError;

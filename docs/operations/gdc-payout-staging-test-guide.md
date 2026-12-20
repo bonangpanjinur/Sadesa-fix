@@ -94,8 +94,9 @@ Jangan melakukan retry terhadap transfer provider setelah timeout atau hasil pro
 
 Uji provider dilakukan sesudah seluruh pengujian read-only lulus. Pastikan semua gate berikut tetap khusus staging dan sandbox:
 
-- Provider base URL adalah endpoint sandbox.
+- Provider base URL harus tepat `https://neo-sandbox-api.gdc.co.id/snap`; handler payout menolak URL yang bukan HTTPS SNAP endpoint atau host Sandbox resmi.
 - Credential hanya berasal dari Edge Function secrets staging.
+- Jangan set `GDC_PAYOUT_LIVE_APPROVED` atau `GDC_PAYOUT_LIVE_API_HOST` pada staging. Jalur live memerlukan flag eksplisit dan hostname yang cocok persis dengan allowlist terpisah.
 - Kill switch payout provider tersedia dan dapat dibaca operator.
 - Tidak ada routing ke bank atau merchant production.
 - Limit nominal dan allowlist destination sandbox aktif.
@@ -117,7 +118,7 @@ Jalankan skenario berikut melalui Edge Function dengan authenticated merchant at
 | Callback replay | Callback kedua tidak mengubah hasil final atau menambah ledger |
 | Callback out of order | Transition ilegal ditolak atau diabaikan tanpa downgrade status final |
 
-Untuk tahap provider ini, validasi aksi harus menggunakan allowlist yang sudah ditetapkan Edge Function. Aksi `submit` hanya boleh dijalankan dengan fixture sandbox dan persetujuan operator staging. `scripts/test-payout-staging.sh` tidak menjalankan aksi tersebut.
+Untuk tahap provider ini, validasi aksi harus menggunakan allowlist yang sudah ditetapkan Edge Function. Aksi `submit` hanya boleh dijalankan dengan fixture sandbox dan persetujuan operator staging. `scripts/test-payout-staging.sh` tidak menjalankan aksi tersebut. Handler lokal default tetap menunjuk ke Sandbox, tetapi gate runtime dan database harus diverifikasi operator secara terpisah sebelum submit; jangan mengaktifkan gate hanya untuk menjalankan contract test.
 
 ## Uji reconciliation queue
 

@@ -76,10 +76,12 @@ function DetailContent() {
     queryKey: ['service-provider-request-detail', user?.id, requestId],
     enabled: Boolean(user?.id && requestId),
     queryFn: async () => {
-      let { data: request, error: requestError } = await db.from('service_requests').select(phase2Select).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
+      const initial = await db.from('service_requests').select(phase2Select).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
+      let request = initial.data as unknown as Request | null;
+      let requestError = initial.error;
       if (requestError?.code === '42703') {
         const fallback = await db.from('service_requests').select(baseSelect).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
-        request = fallback.data;
+        request = fallback.data as unknown as Request | null;
         requestError = fallback.error;
       }
       if (requestError) throw requestError;

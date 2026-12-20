@@ -1,4 +1,34 @@
 const SENSITIVE_KEY = /(token|secret|signature|private.?key|authorization|account.?number|customer.?number|password|credential)/i;
+export const GDC_PAYOUT_SANDBOX_API_HOST = "neo-sandbox-api.gdc.co.id";
+
+/** Accept the exact GDC SNAP path on Sandbox, or an explicitly approved exact live host. */
+export function isAllowedGdcPayoutBaseUrl(apiBase: string, liveApproved: unknown, liveAllowedHost: unknown): boolean {
+  let url: URL;
+  try {
+    url = new URL(apiBase);
+  } catch {
+    return false;
+  }
+
+  const basePath = url.pathname.replace(/\/+$/, "");
+  if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash || basePath !== "/snap") {
+    return false;
+  }
+  if (url.hostname.toLowerCase() === GDC_PAYOUT_SANDBOX_API_HOST) return true;
+  if (liveApproved !== "true" || typeof liveAllowedHost !== "string") return false;
+
+  const configuredHost = liveAllowedHost.trim().toLowerCase();
+  if (!configuredHost) return false;
+  try {
+    const hostUrl = new URL(`https://${configuredHost}`);
+    if (hostUrl.hostname !== configuredHost || hostUrl.pathname !== "/" || hostUrl.port || hostUrl.username || hostUrl.password) {
+      return false;
+    }
+  } catch {
+    return false;
+  }
+  return url.hostname.toLowerCase() === configuredHost;
+}
 
 /** Redact values before retaining provider data as operational evidence. */
 export function redactGdcEvidence(value: unknown, key = ""): unknown {
