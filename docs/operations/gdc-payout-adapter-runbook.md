@@ -1,59 +1,43 @@
-# Runbook adapter payout bank GDC
+# Runbook adapter payout bank GDC B2B
 
-Dokumen GDC yang dirujuk untuk implementasi ini adalah [GDC API Documentation](https://neo-docs.gdc.co.id/documentation#terminologies), khususnya bagian B2B SNAP: **Bank Account Inquiry**, **Transfer Bank**, **Transaction History List**, dan **Transaction History Detail**.
+Dokumentasi utama: [GDC API Documentation](https://neo-docs.gdc.co.id/documentation#terminologies). Ringkasan journey merchant dan Finance ada di [alur payout GDC B2B](./gdc-payout-b2b-flow.md).
 
-## Kontrak API yang dipakai
+## Kontrak API
 
 | Operasi | Endpoint | Perilaku adapter |
 | --- | --- | --- |
-| Inquiry rekening | `POST /v1.0/emoney/bank-account-inquiry` | Dipanggil server-side saat Merchant memeriksa tujuan bank sebelum membuat withdrawal (nominal verifikasi IDR 10.000) dan diulang dari snapshot withdrawal sebelum Admin submit transfer (nominal transfer dari database). |
-| Transfer bank | `POST /v1.0/emoney/transfer-bank` | Hanya menerima `withdrawal_id`; server mengambil nominal dan tujuan dari database, lalu mengirim referensi stabil berbasis UUID withdrawal. |
-| Daftar transaksi | `POST /v1.0/transaction-history-list` | Rekonsiliasi berdasarkan account number/type, tipe `WITHDRAWAL`, dan hari pencatatan attempt. Ukuran halaman 25; rentang query harian tetap di bawah batas 7 hari GDC. |
-| Detail transaksi | `POST /v1.0/transaction-history-detail` | Mencocokkan `partnerReferenceNo`, `referenceNo`, tipe, status, dan nominal sebelum settlement lokal. |
-| Katalog bank | `GET /v1.0/bank/list` | Mengambil katalog SNAP dengan `responseCode=200B000`; hanya kode bank tiga digit yang dipakai untuk payout. |
+| Katalog bank | `GET /v1.0/bank/list` | Katalog SNAP; hanya kode bank yang valid dipakai untuk payout. |
+| Inquiry rekening | `POST /v1.0/emoney/bank-account-inquiry` | Pemeriksaan tujuan sebelum permintaan dicatat dan diulang sebelum submit transfer Admin. Tidak memindahkan dana. |
+| Transfer bank | `POST /v1.0/emoney/transfer-bank` | Hanya server yang mengirim request berdasarkan withdrawal yang telah disetujui dan snapshot DB. |
+| Daftar transaksi | `POST /v1.0/transaction-history-list` | Rekonsiliasi history sesuai akun, tipe transaksi, dan tanggal attempt. |
+| Detail transaksi | `POST /v1.0/transaction-history-detail` | Mencocokkan referensi partner/GDC, tipe, status, serta nominal sebelum settlement lokal. |
 
-GDC mendokumentasikan endpoint `GET /v1.0/bank/list` di bawah base URL SNAP `https://neo-sandbox-api.gdc.co.id/snap`, dengan bearer token, `X-TIMESTAMP`, `X-PARTNER-ID`, `X-EXTERNAL-ID`, dan `X-Signature`; `CHANNEL-ID` tersedia sebagai header opsional ([GDC](https://neo-docs.gdc.co.id/documentation#terminologies)). Endpoint legacy `/open/v1/api/bank` adalah API berbeda dan tidak boleh dipakai sebagai fallback untuk adapter SNAP ini. Jika katalog gagal dengan HTTP 502, periksa event log `GDC SNAP API GET request rejected`: adapter hanya mencatat path, status HTTP, response code yang tervalidasi, dan kategori penolakan; jangan mencatat atau menampilkan token, signature, secret, atau body respons mentah.
+Request SNAP ditandatangani dari Edge Function dengan kredensial partner B2B. Access token, private key, signature, service-role key, dan nomor rekening lengkap tidak dikirim ke browser atau ditulis ke log.
 
-Pada uji staging versi 4, `GET /v1.0/bank/list` menerima HTTP 400 dengan `responseCode=400B002`, lalu UI menerima 502 dari Edge Function. Dokumentasi publik GDC tidak memetakan kode ini ke nama field tertentu. Kode tersebut konsisten dengan format SNAP umum `HTTP code + service code + error code`; tabel kode SNAP Espay mendeskripsikan akhiran `02` pada HTTP 400 sebagai mandatory field yang hilang/tidak valid ([Espay](https://docs.espay.id/disbursement/general-information/response-code/en/)), tetapi itu bukan konfirmasi khusus dari GDC. Spesifikasi header transaksi ASPI menandai `Content-Type` sebagai wajib ([ASPI](https://apidevportal.aspi-indonesia.or.id/api-services/keamanan)), sehingga adapter staging kini mengirim `Content-Type: application/json` pada GET tanpa mengubah signature body kosong. Diagnostik juga mencatat hanya nama header yang dikenal bila response message menyebutnya, serta boolean keberadaan `CHANNEL-ID`; jangan menambahkan header lain berdasarkan dugaan sebelum log baru atau konfirmasi GDC mendukungnya.
+## Alur dan kontrol
 
-Semua request berjalan dari Supabase Edge Function dengan helper SNAP yang menandatangani request. Fungsi memerlukan sesi login; submit dan rekonsiliasi diwajibkan untuk Admin. Inquiry sebelum withdrawal memverifikasi bahwa user memiliki Merchant aktif dan disetujui, serta hanya mengembalikan hasil yang cocok dengan nama tujuan yang dimasukkan. Rahasia GDC dan service-role key tidak dikirim ke browser. Flow ini adalah B2B SNAP untuk rekening sumber partner, sehingga tidak mengirim `Authorization-Customer` dan tidak membuka URL PIN customer seperti flow B2B2C pada bagian dokumentasi GDC yang berbeda.
+- Merchant hanya dapat mengajukan ke rekening bank merchant yang diverifikasi. Inquiry tujuan tidak membuat hold. RPC `create_payout_withdrawal` memvalidasi ulang data dan membuat snapshot biaya, referensi idempotensi, serta ledger hold secara atomik.
+- Admin menyetujui atau menolak permintaan dengan audit trail. Status `APPROVED` bukan bukti pembayaran. Sebelum transfer, server mengambil data withdrawal dari database, melakukan inquiry ulang atas tujuan, lalu mengklaim maksimal satu attempt untuk request tersebut.
+- `partnerReferenceNo` berasal dari referensi stabil withdrawal. GDC mengembalikan `referenceNo`/`trxId` untuk pencocokan hasil. Transfer tidak dikirim ulang otomatis, termasuk saat timeout atau respons tidak konklusif.
+- Balasan transfer yang berhasil diterima hanya berstatus submitted/pending. `PAID` hanya dapat ditetapkan sesudah rekonsiliasi mengonfirmasi status sukses serta kecocokan referensi, tujuan, currency IDR, dan nominal transfer.
+- Status provider gagal tetap menahan saldo untuk resolusi Finance. Status tidak dikenal, referensi/nominal berbeda, atau timeout menjadi `NEEDS_REVIEW`. Operator harus merekonsiliasi attempt yang ada sebelum tindakan lain.
+- Callback Withdraw tidak diaktifkan hanya karena endpoint tersedia pada dokumentasi. Aktifkan setelah GDC mengonfirmasi kontrak callback payout keluar dan verifikasi signature, timestamp, partner, referensi, sumber/tujuan, nominal, serta pemrosesan event idempoten sudah diuji.
 
-Sebelum membuat permintaan payout bank, formulir Merchant memanggil aksi `merchant_payout_destination_inquiry`. Server memvalidasi bank terhadap katalog GDC, nomor rekening numerik, kepemilikan Merchant, referensi, nominal inquiry IDR 10.000, dan kecocokan nama beneficiary. UI hanya mengizinkan `create_payout_withdrawal` setelah inquiry sukses untuk kombinasi bank/nomor/nama yang sama. Mengubah tujuan atau menutup dialog menghapus konfirmasi UI. Inquiry ini tidak membuat hold, tidak memotong saldo, dan tidak mengirim transfer; hold baru dibuat oleh RPC payout setelah pengguna mengajukan permintaan. Admin tetap melakukan inquiry ulang dari snapshot withdrawal sebelum transfer dikirim.
+Transfer diblokir kecuali gate Edge Function `GDC_PAYOUT_SUBMIT_ENABLED=true`, gate database `payout_operations_settings.gdc_payout_enabled=true`, dan approval live yang relevan telah tersedia. Gate default nonaktif. Untuk host production, `GDC_PAYOUT_LIVE_APPROVED=true` juga diwajibkan. Kode/deployment tidak mengaktifkan gate.
 
-## Pengaman transfer
+## Konfigurasi
 
-Transfer diblokir kecuali dua gate aktif: environment `GDC_PAYOUT_SUBMIT_ENABLED=true` pada Edge Function dan kolom database `payout_operations_settings.gdc_payout_enabled=true`. Migration menambahkan kolom dengan nilai default `false`; migration tidak mengaktifkannya. Host produksi juga diblokir kecuali ada `GDC_PAYOUT_LIVE_APPROVED=true`. Nilai-nilai gate tersebut belum disetel oleh perubahan kode ini.
+Kredensial SNAP bersama (misalnya client key/secret, private key, partner ID, dan channel ID) serta `GDC_PAYOUT_CUSTOMER_NUMBER` dan `GDC_PAYOUT_ACCOUNT_TYPE` harus disetel sebagai Supabase Edge Function secrets pada environment yang sesuai. Jangan simpan nilainya dalam source, dokumentasi, issue, `.env.example`, log, atau browser. `GDC_PAYOUT_CUSTOMER_NUMBER` adalah akun sumber partner; tipe akun yang didukung harus dikonfirmasi terhadap konfigurasi akun GDC (`active_account` atau `account`) dan response inquiry.
 
-Sebelum mengirim, adapter melakukan inquiry ulang dan mensyaratkan `partnerReferenceNo`, nomor rekening, kode bank, nominal IDR, dan nama beneficiary cocok dengan request/snapshot tujuan. Tujuan harus bertipe `BANK` dengan kode bank tiga digit. E-wallet ditolak. `accountType` dari inquiry dipakai bila tersedia; untuk response sandbox yang mengosongkannya, adapter hanya memakai `GDC_PAYOUT_ACCOUNT_TYPE` bila nilainya tersedia dan tidak bertentangan dengan inquiry.
+Untuk callback, secret bearer/tanda tangan dan toleransi timestamp juga harus ditetapkan sebagai server secrets bila kontrak callback sudah disetujui. Jangan mengaktifkan webhook sebelum endpoint dan mapping status provider diuji.
 
-Database mengizinkan satu provider attempt per withdrawal. Claim dibuat sebelum pemanggilan transfer. Bila koneksi timeout, respons tidak konklusif, atau pencatatan respons gagal, attempt tidak boleh dikirim ulang otomatis dan harus direkonsiliasi. Dokumentasi publik GDC yang dirujuk tidak menjelaskan jaminan idempotensi/duplicate suppression bagi endpoint transfer; `partnerReferenceNo` yang stabil tidak dianggap sebagai bukti jaminan tersebut.
+## Validasi sebelum aktivasi
 
-Respons transfer `2004300` hanya menandai attempt `SUBMITTED`, bukan `PAID`. Settlement baru dicatat setelah status inquiry memberikan `SUCCESS`, referensi provider tersedia, dan nominal cocok persis dengan transfer amount. Proses ini secara atomik melepaskan hold dan mencatat debit withdrawal. `FAILED` dari provider tetap menahan dana untuk resolusi Finance. Status yang tidak dikenal atau tidak cocok masuk `NEEDS_REVIEW`; jangan kirim transfer kedua.
+1. Pastikan katalog bank dan inquiry rekening berfungsi pada sandbox/staging terisolasi.
+2. Pastikan transaksi yang diajukan tanpa persetujuan Admin tidak dapat di-claim oleh worker.
+3. Uji duplikasi idempotency, timeout submit, crash setelah provider menerima request, respons history yang tertunda, status `SUCCESS`/`FAILED`/tidak dikenal, mismatch nominal/referensi, serta callback replay bila callback disetujui.
+4. Pastikan transfer hanya dipanggil satu kali; rekonsiliasi berhasil tidak menghasilkan transfer ulang.
+5. Uji settlement dan pelepasan hold atomik; failure atau hasil ambigu tidak melepaskan hold otomatis.
+6. Pastikan nilai gate masih nonaktif setelah deployment dan minta persetujuan pemilik Engineering, Finance, Operations, dan Security sebelum aktivasi.
 
-Endpoint `gdc-withdraw-webhook` menerima callback `POST` dari GDC pada `/functions/v1/gdc-withdraw-webhook`. Handler memverifikasi bearer token, partner ID, timestamp yang masih segar, HMAC body, referensi attempt, rekening sumber, rekening tujuan, nama beneficiary, bank, dan nominal. Payload tidak disimpan mentah. Event yang sudah pernah diterima diproses idempoten melalui `payout_provider_events`.
-
-Callback hanya boleh dipasang setelah kontrak provider untuk payout keluar dikonfirmasi. Dua gate Edge Function wajib bernilai `true`: `GDC_WITHDRAW_WEBHOOK_ENABLED` dan `GDC_WITHDRAW_WEBHOOK_PROVIDER_CONTRACT_CONFIRMED`. Jika callback tidak tersedia atau kontraknya belum dikonfirmasi, rekonsiliasi tetap memakai transaction history. Status `SUCCESS` baru mengubah withdrawal menjadi `PAID`; status `FAILED` mempertahankan hold sampai Finance menyelesaikannya. Callback tidak pernah memicu transfer ulang. Retry terbatas hanya berlaku pada lookup transaction-history; transfer tidak pernah di-retry otomatis. Status provider yang tidak dikenali dipetakan ke nilai ambigu agar RPC mempertahankan `NEEDS_REVIEW`.
-
-Mock lifecycle coverage lokal kini juga memakai helper yang sama dengan handler transfer: respons terkonfirmasi menghasilkan `SUBMITTED`; timeout transport, response/reference yang tidak konklusif, atau kegagalan menyimpan hasil memetakan attempt ke `NEEDS_REVIEW`. Contract test juga mencakup fallback/konflik `accountType` dan pemetaan status provider. Setiap skenario memastikan fungsi submit hanya dipanggil sekali. Hasil ini membuktikan perilaku source/mock saja; bukan transfer sandbox, settlement, inquiry rekening, maupun bukti provider.
-
-## Konfigurasi server yang dibutuhkan
-
-Selain secret GDC SNAP yang telah dipakai QRIS (`GDC_CLIENT_KEY`, `GDC_CLIENT_SECRET`, `GDC_PRIVATE_KEY_PEM`, `GDC_PARTNER_ID`, `GDC_CHANNEL_ID` wajib untuk shared adapter, serta opsional `GDC_DEVICE_ID` dan `GDC_API_BASE_URL`), fungsi memerlukan `GDC_PAYOUT_CUSTOMER_NUMBER` dan `GDC_PAYOUT_ACCOUNT_TYPE` untuk rekening sumber GDC. Callback withdraw memakai `GDC_WITHDRAW_WEBHOOK_SECRET`, atau fallback `GDC_WEBHOOK_SECRET`, dan dapat membatasi bearer token dengan `GDC_WITHDRAW_WEBHOOK_BEARER_TOKEN`. `GDC_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS` mengatur toleransi timestamp dan default-nya 300 detik. `GDC_CHANNEL_ID` harus berupa nilai resmi untuk partner; jika tidak ada, `getGdcCredentials()` menghentikan request. Konfigurasi ini hanya boleh disimpan sebagai Supabase Edge Function secrets. Jangan simpan nilai rahasia di `.env.example`, source code, atau browser.
-
-## Hasil validasi Sadesa-Staging
-
-Pada `gdc-payout` versi 5 (`verify_jwt=true`), request katalog bank mengembalikan HTTP 200 dan pengguna mengonfirmasi daftar bank sudah tampil. Request terpisah `merchant_account_inquiry` mengembalikan HTTP 502; log runtime tidak menunjukkan penolakan POST dari GDC. Inspeksi nama secret Sadesa-Staging menunjukkan `GDC_PAYOUT_CUSTOMER_NUMBER` dan `GDC_PAYOUT_ACCOUNT_TYPE` belum terdaftar. `sourceAccountConfig()` memerlukan `GDC_PAYOUT_CUSTOMER_NUMBER` sebelum membentuk request inquiry, sehingga ketiadaan key ini menjelaskan 502 tanpa request inquiry mencapai GDC. Tambahkan key tersebut hanya pada Edge Function secrets Sadesa-Staging sebelum mencoba verifikasi rekening lagi. `GDC_PAYOUT_ACCOUNT_TYPE` diperlukan untuk alur submit/reconcile Admin selanjutnya, tetapi tidak untuk memuat katalog bank. Tidak ada transfer bank yang dikirim dan tidak ada secret yang nilainya dibuka atau diubah.
-
-## Deployment dan validasi yang masih wajib
-
-Perubahan ini belum melakukan deployment dan tidak mengaktifkan gate payout, earning, withdrawal, atau callback. Sebelum sandbox test, lakukan pengujian pada proyek staging terisolasi yang terpisah melalui proses database yang disetujui, verifikasi struktur tabel/RPC, lalu uji inquiry, duplicate request, timeout simulasi, callback `PENDING/SUCCESS/FAILED`, ketidakcocokan nominal/referensi, replay timestamp, dan pemulihan exception. Konfirmasi lagi kepada GDC kontrak idempotensi, perilaku timeout, format callback payout keluar, dan hak akun partner untuk layanan transfer bank.
-
-Production tetap membutuhkan approval Engineering, Finance, Operations, Security, dan owner, serta otorisasi aktivasi terpisah. Kode ini tidak melakukan rollout atau mengaktifkan earning/withdrawal safety switch.
-
-## Flow authorization GDC tahap pertama
-
-Untuk flow B2B2C yang telah dikonfirmasi provider, Admin Finance melakukan `ACC` terlebih dahulu. Setelah itu action `Mulai otorisasi GDC` memanggil tahap pertama `Transfer Bank` dengan header `Authorization-Customer`. GDC harus mengembalikan `additionalInfo.url`; URL dibuka langsung pada halaman resmi GDC dan operator memasukkan PIN di sana. Sadesa tidak menyediakan input PIN, tidak menerima PIN dari browser, dan tidak mencatat PIN pada log/database.
-
-State provider dicatat terpisah pada `gdc_payout_authorizations`. URL disimpan sebagai ciphertext AES-GCM menggunakan secret Edge Function `GDC_PAYOUT_AUTH_ENCRYPTION_KEY` (base64 32-byte key), sedangkan browser hanya menerima URL sesaat untuk membuka halaman GDC. Secret B2B2C disimpan sebagai `GDC_PAYOUT_B2B2C_ACCESS_TOKEN`. Flow tetap fail-closed sampai `GDC_PAYOUT_AUTHORIZATION_ENABLED=true` dan Engineering/Finance mengonfirmasi kontrak binding, expiry, callback, serta mekanisme continuation tahap kedua.
-
-Status `CUSTOMER_ACTION_REQUIRED` berarti URL authorization telah dibuat dan menunggu tindakan operator di GDC; status ini bukan bukti transfer berhasil. `PAID` tetap hanya boleh ditetapkan oleh rekonsiliasi provider dengan reference, nominal, tujuan, currency, dan status yang cocok. Jangan mengaktifkan `GDC_PAYOUT_AUTHORIZATION_ENABLED`, `GDC_PAYOUT_SUBMIT_ENABLED`, atau gate database payout pada production tanpa approval rollout terpisah.
+Dokumentasi publik tidak menjadi konfirmasi bahwa akun partner telah diberi akses untuk semua rute, atau bahwa endpoint transfer menjamin idempotensi provider. Minta konfirmasi GDC atas hak akses, perilaku timeout/duplikasi, response code, dan callback payout keluar sebelum production rollout.

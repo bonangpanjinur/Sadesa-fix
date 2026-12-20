@@ -471,7 +471,11 @@ export default function AdminWithdrawalsPage() {
   const dialogTitle = dialogAction === 'APPROVE' ? 'Setujui payout' : dialogAction === 'PROCESS' ? 'Mulai proses transfer GDC' : 'Tolak payout';
 
   return (
-    <AdminLayout title="Manajemen Payout" subtitle="Kelola antrean payout merchant dari payout_ledger dan payout_withdrawals">
+    <AdminLayout title="Manajemen Payout GDC" subtitle="Kelola penarikan merchant melalui transfer rekening partner GDC B2B">
+      <section className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-4" aria-label="Alur payout GDC B2B">
+        <h2 className="font-semibold">Alur payout GDC</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Merchant mengajukan penarikan → Admin menyetujui → server memeriksa ulang rekening dan mengirim satu transfer B2B → rekonsiliasi history/callback mengonfirmasi hasil. Status Dibayar hanya ditetapkan setelah nominal dan referensi provider cocok; hasil ambigu tetap masuk tinjauan dan tidak dikirim ulang.</p>
+      </section>
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
         <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
         <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
@@ -539,7 +543,7 @@ export default function AdminWithdrawalsPage() {
                 <Button variant="ghost" size="icon" onClick={() => void openWithdrawalDetail(withdrawal)} aria-label="Lihat detail"><Eye className="h-4 w-4" /></Button>
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
                 {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
-                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer B2B</Button>}
+                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai payout GDC</Button>}
                 {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
               </div></TableCell>
             </TableRow>)}</TableBody>

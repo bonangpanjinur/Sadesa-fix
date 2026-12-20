@@ -423,7 +423,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   if (loading) {
     return (
       <Card>
-        <CardHeader><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Payout Earnings</CardTitle></CardHeader>
+        <CardHeader><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Penarikan Saldo</CardTitle></CardHeader>
         <CardContent><div className="animate-pulse space-y-4"><div className="h-24 rounded bg-muted" /><div className="h-48 rounded bg-muted" /></div></CardContent>
       </Card>
     );
@@ -433,7 +433,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     <>
       <Card>
         <CardHeader className="flex flex-row items-center justify-between">
-          <div><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Payout Earnings</CardTitle><p className="mt-1 text-sm text-muted-foreground">Pendapatan {ownerType === 'COURIER' ? 'kurir' : 'merchant'} dari ledger payout canonical, terpisah dari saldo legacy.</p></div>
+          <div><CardTitle className="flex items-center gap-2"><Wallet className="h-5 w-5" />Penarikan Saldo</CardTitle><p className="mt-1 text-sm text-muted-foreground">Pendapatan {ownerType === 'COURIER' ? 'kurir' : 'merchant'} dari ledger payout canonical, terpisah dari saldo legacy.</p></div>
           <Button variant="outline" size="icon" onClick={() => void fetchData()} aria-label="Muat ulang payout"><RefreshCw className="h-4 w-4" /></Button>
         </CardHeader>
         <CardContent className="space-y-6">
