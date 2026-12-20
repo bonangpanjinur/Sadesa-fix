@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
-const migration = read('supabase/bootstrap/281_20261220160000_staging_payout_without_account_verification.sql');
+const migration = read('supabase/bootstrap/282_20261220161000_staging_payout_single_admin_approval.sql');
 const reasonMigration = read('supabase/bootstrap/227_20261208110000_merchant_payout_admin_reason.sql');
 const merchantUi = read('src/components/merchant/WithdrawalManager.tsx');
 const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
@@ -64,11 +64,13 @@ describe('merchant GDC payout safety contract', () => {
     expect(adminUi).toContain("'Nomor rekening disembunyikan'");
   });
 
-  it('enforces separate maker and checker actors server-side', () => {
+  it('allows one staging admin to approve and process while retaining an approval audit actor', () => {
     expect(migration).toContain('NEW.approved_by := auth.uid()');
     expect(migration).toContain('NEW.approved_at := now()');
-    expect(migration).toContain('OLD.approved_by = COALESCE(NEW.processed_by, auth.uid())');
-    expect(migration).toContain('Maker dan checker payout harus merupakan admin yang berbeda');
+    expect(migration).toContain('IF OLD.approved_by IS NULL THEN');
+    expect(migration).toContain('Approval payout harus tercatat sebelum processing');
+    expect(migration).not.toContain('OLD.approved_by = COALESCE(NEW.processed_by, auth.uid())');
+    expect(migration).not.toContain('Maker dan checker payout harus merupakan admin yang berbeda');
   });
 
   it('requires an audited 5-300 character reason for merchant status transitions in RPC and admin UI', () => {
