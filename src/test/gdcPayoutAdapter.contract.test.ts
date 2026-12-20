@@ -66,11 +66,12 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('bankList: "/v1.0/bank/list"');
   });
 
-  it('confirms the beneficiary before any transfer submission', () => {
-    expect(adapter).toContain('input.action === "inquire"');
-    expect(adapter).toContain('beneficiaryAccountName');
-    expect(adapter).toContain('normalizeName(confirmed.beneficiaryAccountName || "")');
-    expect(adapter.indexOf('await inquiry(withdrawal)')).toBeLessThan(adapter.indexOf('API.transferBank'));
+  it('submits B2B transfers without requiring a beneficiary inquiry or name match', () => {
+    const submit = adapter.slice(adapter.indexOf('if (input.action === "submit")'));
+    expect(submit).toContain('const transferAccountType = configuredAccountType()');
+    expect(submit).not.toContain('await inquiry(withdrawal)');
+    expect(submit).not.toContain('confirmed.beneficiaryAccountName');
+    expect(submit).toContain('API.transferBank');
   });
 
   it('posts hold release and withdrawal debit idempotently in the settlement transaction', () => {

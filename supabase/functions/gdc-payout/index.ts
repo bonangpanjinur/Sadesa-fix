@@ -811,21 +811,18 @@ async function handle(req: Request): Promise<Response> {
     if (withdrawal.status !== "PROCESSING" || withdrawal.destination_type !== "BANK") {
       return json(req, { error: "Only an approved bank withdrawal in PROCESSING may be submitted." }, 409);
     }
-    let confirmed: GdcPayoutResponse;
+    let supportedBanks: GdcBankOption[];
     try {
-      confirmed = await inquiry(withdrawal);
-    } catch (error) {
-      console.warn("GDC payout pre-transfer inquiry failed", error instanceof Error ? error.message : "unknown");
-      return json(req, { error: "Destination verification failed; no transfer was submitted." }, 409);
-    }
-    if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
-      return json(req, { error: "GDC account name does not match the saved withdrawal destination; no transfer was submitted." }, 409);
-    }
-    let inquiryAccountType: string;
-    try {
-      inquiryAccountType = resolveAccountType(confirmed.accountType);
+      supportedBanks = await bankList();
     } catch {
-      return json(req, { error: "GDC inquiry account type is unavailable or conflicts with payout configuration; no transfer was submitted." }, 409);
+      return json(req, { error: "GDC bank catalog is unavailable; no transfer was submitted." }, 503);
+    }
+    if (!supportedBanks.some((bank) => bank.code === withdrawal.destination_provider)) {
+      return json(req, { error: "Payout bank code is not in the current GDC bank catalog; no transfer was submitted." }, 422);
+    }
+    const transferAccountType = configuredAccountType();
+    if (!transferAccountType) {
+      return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE is required for B2B payout submission." }, 503);
     }
     const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawal.id });
     if (claimError || !Array.isArray(claimRows) || !claimRows[0]) {
@@ -842,7 +839,7 @@ async function handle(req: Request): Promise<Response> {
       () => gdcPost(getGdcCredentials(), API.transferBank, buildB2bTransferPayload({
         partnerReferenceNo: claim.partner_reference_no,
         customerNumber: account.customerNumber,
-        accountType: inquiryAccountType,
+        accountType: transferAccountType,
         beneficiaryAccountNumber: withdrawal.destination_account,
         beneficiaryBankCode: withdrawal.destination_provider,
         amountValue: rupiah(withdrawal.transfer_amount_rupiah),

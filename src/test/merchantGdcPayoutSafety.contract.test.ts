@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
-const migration = read('supabase/bootstrap/278_20261220143000_allow_pending_payout_before_inquiry.sql');
+const migration = read('supabase/bootstrap/281_20261220160000_staging_payout_without_account_verification.sql');
 const reasonMigration = read('supabase/bootstrap/227_20261208110000_merchant_payout_admin_reason.sql');
 const merchantUi = read('src/components/merchant/WithdrawalManager.tsx');
 const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
@@ -20,8 +20,8 @@ const submitWithdrawalHandler = merchantUi.slice(merchantUi.indexOf('const submi
 describe('merchant GDC payout safety contract', () => {
   it('allows a merchant PENDING request but keeps the destination snapshot bank-only and immutable', () => {
     expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' AND NEW.destination_type <> 'BANK'");
-    expect(migration).toContain('merchant.bank_account_verified_bank_code');
-    expect(migration).toContain('merchant.bank_account_verified_at');
+    expect(migration).not.toContain('bank_account_verified_bank_code');
+    expect(migration).not.toContain('bank_account_verified_at');
     expect(migration).toContain('NEW.destination_account');
     expect(migration).toContain("IF OLD.owner_type = 'MERCHANT' AND (");
     expect(merchantUi).toContain('const merchantBankInquiryRequired = false');
@@ -53,7 +53,8 @@ describe('merchant GDC payout safety contract', () => {
     expect(submitWithdrawalHandler).not.toContain("action: 'transfer'");
     expect(merchantUi).toContain('Pengajuan payout masuk antrean admin');
     expect(migration).toContain('PENDING');
-    expect(migration).toContain('Admin wajib memverifikasi rekening merchant sebelum approval payout');
+    expect(migration).not.toContain('Admin wajib memverifikasi rekening merchant sebelum approval payout');
+    expect(migration).toContain('NEW.approved_by := auth.uid()');
   });
 
 
