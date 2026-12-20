@@ -54,7 +54,7 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(callbackAuth).toContain('verifyCallbackTokenRequest');
     expect(callbackAuth).toContain('verifySnapCallbackRequest');
     expect(callbackAuth).toContain('payload.exp > Math.floor(Date.now() / 1000)');
-    expect(callbackAuth).toContain('${req.method}:${pathname}:${payloadHash}:${timestamp}');
+    expect(callbackAuth).toContain('${req.method}:${pathname}:${token}:${payloadHash}:${timestamp}');
     expect(accessTokenHandler).toContain('grantType !== "client_credentials"');
     expect(accessTokenHandler).toContain('responseCode: "2007300"');
   });
