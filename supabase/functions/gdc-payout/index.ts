@@ -107,11 +107,6 @@ function sourceAccountConfig() {
     customerNumber: requiredString(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER"), "GDC_PAYOUT_CUSTOMER_NUMBER"),
   };
 }
-function configuredB2b2cToken(): string {
-  const token = Deno.env.get("GDC_PAYOUT_B2B2C_ACCESS_TOKEN")?.trim() || "";
-  if (!token) throw new Error("GDC_PAYOUT_B2B2C_ACCESS_TOKEN is missing");
-  return token;
-}
 
 function authorizationUrlTtl(): number {
   const configured = Number(Deno.env.get("GDC_PAYOUT_AUTHORIZATION_URL_TTL_SECONDS") || 900);
@@ -148,7 +143,10 @@ async function startAuthorization(admin: AdminClient, userId: string, withdrawal
   if (normalizeName(confirmed.beneficiaryAccountName || "") !== normalizeName(withdrawal.destination_name)) {
     throw new Error("GDC account name does not match the saved withdrawal destination");
   }
-  const customerToken = configuredB2b2cToken();
+  // The PIN authorization belongs to the bound admin/customer account. Read
+  // the encrypted binding state and refresh it when necessary; never accept a
+  // long-lived B2B2C access token through a deployment environment variable.
+  const customer = await getGdcB2b2cCustomerContext(admin);
   const account = sourceAccountConfig();
   const result = await gdcPost(getGdcCredentials(), API.transferBank, {
     partnerReferenceNo: crypto.randomUUID(),
@@ -157,7 +155,7 @@ async function startAuthorization(admin: AdminClient, userId: string, withdrawal
     beneficiaryAccountNumber: withdrawal.destination_account,
     beneficiaryBankCode: withdrawal.destination_provider,
     additionalInfo: { remarks: `Payout ${withdrawal.id}` },
-  }, crypto.randomUUID(), 12_000, { customerAccessToken: customerToken });
+  }, crypto.randomUUID(), 12_000, { customerAccessToken: customer.accessToken });
   const response = result as GdcPayoutResponse;
   const url = response.additionalInfo && typeof response.additionalInfo.url === "string"
     ? response.additionalInfo.url.trim() : "";

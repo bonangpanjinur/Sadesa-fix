@@ -26,7 +26,8 @@ describe('GDC payout authorization contract', () => {
   });
 
   it('uses the B2B2C customer header only server-side for the provider request', () => {
-    expect(adapter).toContain('GDC_PAYOUT_B2B2C_ACCESS_TOKEN');
+    expect(adapter).toContain('getGdcB2b2cCustomerContext(admin)');
+    expect(adapter).not.toContain('GDC_PAYOUT_B2B2C_ACCESS_TOKEN');
     expect(adapter).toContain('customerAccessToken');
     expect(adapter).toContain('start_authorization');
     expect(adminUi).toContain("action: 'start_authorization'");
