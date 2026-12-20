@@ -60,6 +60,16 @@ Payload yang diterima dibatasi pada status final QRIS `00` atau `06` dan memvali
 - mata uang pembayaran adalah `IDR`;
 - referensi provider, external ID, nominal, dan payment record cocok dengan transaksi SaDesa.
 
+Signature callback diverifikasi dengan PublicKey GDC. String yang ditandatangani mengikuti
+komponen SNAP transactional signature dan mengikat bearer access token callback:
+
+```text
+<HTTP method>:<full callback path>:<access token>:<sha256 hex dari JSON minified>:<X-TIMESTAMP>
+```
+
+Dengan demikian token callback tidak dapat dipakai untuk replay signature pada token atau
+endpoint callback lain. Timestamp harus ISO 8601 dan masih berada dalam toleransi lima menit.
+
 Contoh payload:
 
 ```json
@@ -139,7 +149,31 @@ GDC_CALLBACK_TOKEN_SECRET=<secret acak internal SaDesa>
 | TC.010 | Callback reference atau external ID mismatch | HTTP 400, tidak ada settlement/credit |
 | TC.011 | Callback timestamp kedaluwarsa atau signature salah | HTTP 400/401, callback tidak diproses |
 
-Transfer/disburse belum termasuk acceptance callback pada dokumen ini dan harus diuji pada fase terpisah setelah service tersebut diaktifkan oleh partner.
+## Acceptance callback withdraw/transfer
+
+Gunakan endpoint berikut sebagai callback transaksi withdraw/transfer pada menu Integrasi:
+
+```text
+https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/gdc-withdraw-webhook
+```
+
+Handler memvalidasi bearer access token dari endpoint token callback, PublicKey GDC,
+partner ID, external ID, timestamp, nominal IDR, rekening dan bank beneficiary, source
+account, partner reference, serta status provider. Event provider dicatat idempotently
+sebelum rekonsiliasi. Status `SUCCESS` hanya mengubah withdrawal menjadi `PAID` jika
+reference dan nominal cocok; `FAILED` tetap menyimpan dana dalam status yang aman untuk
+resolusi eksplisit; status tidak dikenal atau mismatch menjadi `NEEDS_REVIEW`.
+
+| ID | Skenario | Hasil yang diharapkan |
+|---|---|---|
+| TC.012 | Callback withdraw sukses `00` dengan beneficiary, source account, reference, dan nominal cocok | HTTP 200, `responseCode=2000000`, attempt `SUCCEEDED`, withdrawal `PAID` satu kali |
+| TC.013 | Callback withdraw gagal `06` | HTTP 200, `responseCode=2000000`, attempt `FAILED`, withdrawal tidak dibayar dan dana tetap ditahan untuk resolusi |
+| TC.014 | Callback withdraw duplikat, mismatch nominal/rekening, atau status provider tidak dikenal | Duplikat HTTP 200 tanpa mutasi kedua; mismatch HTTP 400 tanpa settlement; status tidak dikenal masuk `NEEDS_REVIEW` |
+
+Kedua endpoint callback harus dideploy dengan `verify_jwt = false` pada gateway Supabase,
+namun autentikasi SNAP tetap wajib dilakukan di dalam handler. Callback belum dapat dianggap
+UAT PASS sebelum transaksi withdraw nyata pada sandbox partner dibuat ulang dan callback
+`gdc-withdraw-webhook` terlihat pada log/evidence yang sudah disanitasi.
 
 ## File implementasi
 

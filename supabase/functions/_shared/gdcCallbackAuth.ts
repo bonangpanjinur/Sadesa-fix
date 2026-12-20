@@ -121,6 +121,9 @@ export async function verifySnapCallbackRequest(req: Request, body: Uint8Array, 
   const payloadHash = await sha256Hex(compactBody);
   const pathname = new URL(req.url).pathname;
   const timestamp = req.headers.get("X-TIMESTAMP") || "";
-  const stringToSign = `${req.method}:${pathname}:${payloadHash}:${timestamp}`;
+  // SNAP transactional signatures bind the bearer token as well as the
+  // request path, body digest, and timestamp. Without the token here, a
+  // valid signature could be replayed against another callback token.
+  const stringToSign = `${req.method}:${pathname}:${token}:${payloadHash}:${timestamp}`;
   return verifyRsa(stringToSign, signature, publicKey);
 }
