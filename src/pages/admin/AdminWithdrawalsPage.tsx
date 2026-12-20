@@ -115,6 +115,15 @@ export default function AdminWithdrawalsPage() {
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const detailRequestId = useRef(0);
+  const detailScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showDetailDialog) return;
+    const frame = requestAnimationFrame(() => {
+      if (detailScrollRef.current) detailScrollRef.current.scrollTop = 0;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showDetailDialog, selectedWithdrawal?.id]);
 
   const fetchWithdrawals = useCallback(async () => {
     setLoading(true);
@@ -193,6 +202,7 @@ export default function AdminWithdrawalsPage() {
 
   const openWithdrawalDetail = async (withdrawal: PayoutWithdrawal) => {
     const requestId = ++detailRequestId.current;
+    if (detailScrollRef.current) detailScrollRef.current.scrollTop = 0;
     setSelectedWithdrawal(withdrawal);
     setWithdrawalEvents([]);
     setEventsError(null);
@@ -381,7 +391,7 @@ export default function AdminWithdrawalsPage() {
                 <DialogTitle>Detail payout</DialogTitle>
                 <DialogDescription>Ringkasan tujuan transfer, status GDC, dan riwayat perubahan payout.</DialogDescription>
               </DialogHeader>
-              {selectedWithdrawal && <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6 pt-5">
+              {selectedWithdrawal && <div ref={detailScrollRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6 pt-5">
                 <div className="flex items-start gap-3 rounded-xl border bg-muted/30 p-4">
                   <div className="rounded-lg bg-background p-2 shadow-sm"><Building className="h-5 w-5 text-muted-foreground" /></div>
                   <div className="min-w-0"><p className="font-semibold leading-5">{selectedWithdrawal.merchant?.name || 'Merchant tidak diketahui'}</p><p className="mt-1 text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone || 'Nomor telepon tidak tersedia'}</p></div>
