@@ -107,3 +107,13 @@ COMMENT ON FUNCTION public.enforce_merchant_gdc_payout_contract() IS
 NOTIFY pgrst, 'reload schema';
 
 -- ===== END SOURCE: 278_20261220143000_allow_pending_payout_before_inquiry.sql =====
+
+-- ===== BEGIN SOURCE: 279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql =====
+-- Compatibility repair: staging RPCs may reference provider fee snapshot
+-- before the canonical payout_withdrawals column exists.
+ALTER TABLE public.payout_withdrawals
+  ADD COLUMN IF NOT EXISTS provider_fee_amount_rupiah bigint NOT NULL DEFAULT 0
+  CHECK (provider_fee_amount_rupiah >= 0);
+
+NOTIFY pgrst, 'reload schema';
+-- ===== END SOURCE: 279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql =====
