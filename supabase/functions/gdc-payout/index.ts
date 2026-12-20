@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isB2bPayoutFlow, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -795,14 +795,11 @@ async function handle(req: Request): Promise<Response> {
     }
   }
   if (input.action === "submit") {
-    if (!isB2bPayoutFlow(Deno.env.get("GDC_PAYOUT_FLOW"))) {
-      return json(req, { error: "GDC payout submission requires GDC_PAYOUT_FLOW=b2b." }, 409);
-    }
     if (!configuredAccountType()) {
       return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE is required for B2B payout submission." }, 503);
     }
-    if (Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true" || !(await hasPayoutGate(admin))) {
-      return json(req, { error: "GDC payout submission is disabled by fail-closed controls." }, 409);
+    if (!(await hasPayoutGate(admin))) {
+      return json(req, { error: "GDC payout submission is disabled by the database gate." }, 409);
     }
     const host = new URL(GDC_API_BASE).hostname;
     if (host !== GDC_SANDBOX_HOST && Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true") {

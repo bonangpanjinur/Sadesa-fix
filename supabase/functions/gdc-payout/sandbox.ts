@@ -166,7 +166,3 @@ export function buildB2bTransferPayload(input: {
     additionalInfo: { remarks: input.remarks },
   };
 }
-
-export function isB2bPayoutFlow(value: unknown): boolean {
-  return typeof value === "string" && value.trim().toLowerCase() === "b2b";
-}

@@ -16,12 +16,14 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).not.toContain('ewallet');
   });
 
-  it('requires admin authentication and two independent payout gates', () => {
+  it('requires admin authentication and the database payout gate without provider-irrelevant flow flags', () => {
     expect(adapter).toContain('userClient.auth.getUser(token)');
     expect(adapter).toContain('userClient.rpc("is_admin")');
-    expect(adapter).toContain('GDC_PAYOUT_SUBMIT_ENABLED');
     expect(adapter).toContain('gdc_payout_enabled');
     expect(adapter).toContain('GDC_PAYOUT_LIVE_APPROVED');
+    expect(adapter).not.toContain('GDC_PAYOUT_FLOW');
+    expect(adapter).not.toContain('GDC_PAYOUT_SUBMIT_ENABLED');
+    expect(adapter).toContain('new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST');
     expect(migration).toContain('gdc_payout_enabled boolean NOT NULL DEFAULT false');
   });
 
@@ -69,6 +71,8 @@ describe('GDC payout adapter contract', () => {
   it('submits B2B transfers without requiring a beneficiary inquiry or name match', () => {
     const submit = adapter.slice(adapter.indexOf('if (input.action === "submit")'));
     expect(submit).toContain('const transferAccountType = configuredAccountType()');
+    expect(submit).toContain('buildB2bTransferPayload');
+    expect(submit).toContain('GDC_PAYOUT_ACCOUNT_TYPE');
     expect(submit).not.toContain('await inquiry(withdrawal)');
     expect(submit).not.toContain('confirmed.beneficiaryAccountName');
     expect(submit).toContain('API.transferBank');

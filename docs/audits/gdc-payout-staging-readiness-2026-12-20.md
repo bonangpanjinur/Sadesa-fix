@@ -79,3 +79,9 @@ Secret hanya boleh berada pada Supabase Edge Function secrets. Jangan masukkan k
 - Build frontend sebelumnya lulus.
 - Lint source sebelumnya lulus tanpa error; warning existing tetap berada di file non-payout.
 - Tidak ada transfer nyata dan tidak ada PIN GDC yang dimasukkan.
+
+## Addendum penyesuaian kontrak transfer B2B
+
+Source pada branch `staging` diperbarui setelah audit awal ini. `GDC_PAYOUT_FLOW=b2b` dan `GDC_PAYOUT_SUBMIT_ENABLED=true` bukan syarat dokumentasi Neo GDC dan tidak lagi diwajibkan oleh handler. Request B2B tetap membentuk seluruh field wajib (`partnerReferenceNo`, `customerNumber`, `accountType`, beneficiary, amount/currency, dan `additionalInfo.remarks`), tanpa `sessionId`; response sukses `2004300` dicatat sebagai `SUBMITTED`, bukan langsung `PAID`.
+
+Kontrol aplikasi yang tetap berlaku adalah autentikasi Admin, gate database payout, bank dari katalog GDC, one-attempt claim, evidence, dan settlement melalui reconciliation. Origin staging tetap hanya boleh mengarah ke host GDC sandbox; host live tetap memerlukan approval serta hostname allowlist. Inquiry rekening merupakan endpoint terpisah dan bukan prasyarat protokol transfer-bank. Addendum ini adalah perubahan source/dokumentasi saja: belum di-deploy dan tidak ada request transfer atau transaksi yang dikirim.
