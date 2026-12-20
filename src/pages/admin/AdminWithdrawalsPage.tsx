@@ -37,6 +37,7 @@ interface PayoutWithdrawal {
   approved_by: string | null;
   approved_at: string | null;
   processed_by: string | null;
+  gdc_attempt_status?: string | null;
   merchant: { name: string; phone: string | null } | null;
 }
 
@@ -127,7 +128,18 @@ export default function AdminWithdrawalsPage() {
       if (filter !== 'all') query = query.eq('status', filter);
       const { data, error } = await query;
       if (error) throw error;
-      setWithdrawals((data ?? []).map((row) => ({ ...row, merchant: row.merchant as unknown as PayoutWithdrawal['merchant'] })) as PayoutWithdrawal[]);
+      const rows = (data ?? []) as unknown as PayoutWithdrawal[];
+      const withdrawalIds = rows.map((row) => row.id);
+      const { data: attempts, error: attemptsError } = withdrawalIds.length === 0
+        ? { data: [], error: null }
+        : await supabase.from('gdc_payout_transfer_attempts').select('withdrawal_id,status').in('withdrawal_id', withdrawalIds);
+      if (attemptsError) throw attemptsError;
+      const attemptStatusByWithdrawal = new Map((attempts ?? []).map((attempt) => [attempt.withdrawal_id, attempt.status]));
+      setWithdrawals(rows.map((row) => ({
+        ...row,
+        merchant: row.merchant as unknown as PayoutWithdrawal['merchant'],
+        gdc_attempt_status: attemptStatusByWithdrawal.get(row.id) ?? null,
+      })));
     } catch (error) {
       console.error('Error fetching payout withdrawals:', error);
       setErrorMessage('Gagal memuat antrean payout. Periksa koneksi dan permission database, lalu coba lagi.');
@@ -354,7 +366,8 @@ export default function AdminWithdrawalsPage() {
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
                 {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
                 {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
-                {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
+                {withdrawal.status === 'PROCESSING' && !withdrawal.gdc_attempt_status && <Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button>}
+                {withdrawal.status === 'PROCESSING' && withdrawal.gdc_attempt_status && withdrawal.gdc_attempt_status !== 'SUCCEEDED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button>}
                 {withdrawal.status === 'CUSTOMER_ACTION_REQUIRED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi status lama</Button>}
               </div></TableCell>
             </TableRow>)}</TableBody>

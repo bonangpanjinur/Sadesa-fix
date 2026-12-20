@@ -70,6 +70,12 @@ describe('payout UI migration contract', () => {
     expect(adminWithdrawal).not.toContain("type PayoutAction = 'APPROVE' | 'PROCESS' | 'PAID'");
   });
 
+  it('hides duplicate GDC submission after an attempt exists and exposes reconciliation instead', () => {
+    expect(adminWithdrawal).toContain(".from('gdc_payout_transfer_attempts').select('withdrawal_id,status')");
+    expect(adminWithdrawal).toContain('!withdrawal.gdc_attempt_status');
+    expect(adminWithdrawal).toContain("withdrawal.gdc_attempt_status !== 'SUCCEEDED'");
+  });
+
   it('uses the payout status machine for admin processing', () => {
     expect(adminWithdrawal).toContain("supabase.from('payout_withdrawals')");
     expect(adminWithdrawal).toContain("supabase.rpc('process_payout_withdrawal'");
