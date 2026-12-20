@@ -67,12 +67,11 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
   if (!isUuid(value.originalPartnerReferenceNo) || !isUuid(value.originalReferenceNo)) return null;
   if (value.latestTransactionStatus !== '00' && value.latestTransactionStatus !== '06') return null;
   if (typeof value.transactionStatusDesc !== 'string' || value.transactionStatusDesc.trim().length === 0) return null;
-  if (typeof value.paidAmount.value !== 'string' || typeof value.paidAmount.currency !== 'string'
-    || typeof value.feeAmount.value !== 'string' || typeof value.feeAmount.currency !== 'string') return null;
+  if (typeof value.paidAmount.value !== 'string' || value.paidAmount.currency !== 'IDR'
+    || typeof value.feeAmount.value !== 'string' || value.feeAmount.currency !== 'IDR') return null;
   if (typeof value.additionalInfo.paymentDate !== 'string'
     || !Number.isFinite(Date.parse(value.additionalInfo.paymentDate))
-    || typeof value.additionalInfo.paymentMethod !== 'string'
-    || value.additionalInfo.paymentMethod.trim().length === 0
+    || value.additionalInfo.paymentMethod !== 'qris'
     || typeof value.additionalInfo.transactionType !== 'string'
     || value.additionalInfo.transactionType.trim().length === 0
     || (value.additionalInfo.remarks !== undefined && typeof value.additionalInfo.remarks !== 'string')) return null;

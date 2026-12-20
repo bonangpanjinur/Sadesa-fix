@@ -17,7 +17,7 @@ const payload = {
   transactionStatusDesc: 'SUCCESS',
   paidAmount: { value: '25000.000000', currency: 'IDR' },
   feeAmount: { value: '2500.000000', currency: 'IDR' },
-  additionalInfo: { paymentDate: '2026-08-03T05:05:55.514Z', paymentMethod: 'qrisac', transactionType: 'deposit', remarks: 'notes payment' },
+  additionalInfo: { paymentDate: '2026-08-03T05:05:55.514Z', paymentMethod: 'qris', transactionType: 'deposit', remarks: 'notes payment' },
 };
 
 function sign(body: string, secret: string): string {
@@ -107,6 +107,9 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, latestTransactionStatus: '01' }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, transactionStatusDesc: undefined }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, feeAmount: undefined }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, paidAmount: { ...payload.paidAmount, currency: 'USD' } }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, feeAmount: { ...payload.feeAmount, currency: 'USD' } }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { ...payload.additionalInfo, paymentMethod: 'qrisac' } }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { ...payload.additionalInfo, transactionType: undefined } }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { paymentDate: 'not-a-date' } }))).toBeNull();
   });
