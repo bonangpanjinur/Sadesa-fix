@@ -11,11 +11,11 @@
 
 Merchant hanya mengajukan payout dari saldo internal yang sudah dikurangi komisi, fee, hold, dan aturan ledger. Sadesa menyimpan snapshot tujuan payout dan membuat hold secara atomik melalui `create_payout_withdrawal`.
 
-Admin melakukan inquiry rekening melalui `POST /v1.0/emoney/bank-account-inquiry` dengan akun sumber partner/admin. Inquiry harus mencocokkan kode bank, nomor rekening, nama penerima, nominal IDR, dan partner reference. Merchant tidak menerima access token GDC dan tidak memanggil API GDC langsung.
+Admin dapat melakukan inquiry rekening melalui `POST /v1.0/emoney/bank-account-inquiry` dengan akun sumber partner/admin. Bila inquiry digunakan, server mencocokkan kode bank, nomor rekening, nama penerima, nominal IDR, dan partner reference. Merchant tidak menerima access token GDC dan tidak memanggil API GDC langsung. Pada workflow staging, request payout dapat dibuat lebih dulu dan inquiry dilakukan oleh admin sesuai gate/UAT yang aktif.
 
-Setelah inquiry cocok, admin menyetujui request memakai PIN approval internal Sadesa dan checker/admin yang berbeda memproses request. Edge Function `gdc-payout` lalu memanggil `POST /v1.0/emoney/transfer-bank` secara server-side dengan kredensial partner GDC, `customerNumber` akun sumber partner, `accountType`, beneficiary bank/account, amount IDR, dan `sessionId` dari inquiry. PIN gateway tidak dimasukkan atau disimpan di Sadesa.
+Setelah tujuan payout siap, admin mengubah request ke `APPROVED` lalu `PROCESSING` melalui RPC server-side. Pada staging UAT, satu admin dapat melakukan kedua transisi tersebut; PIN internal Sadesa bukan prasyarat dan PIN gateway tidak pernah dimasukkan atau disimpan. Edge Function `gdc-payout` lalu memanggil `POST /v1.0/emoney/transfer-bank` secara server-side dengan kredensial partner GDC, `customerNumber` akun sumber partner, `accountType`, beneficiary bank/account, amount IDR, dan `additionalInfo.remarks`. Payload B2B staging tidak bergantung pada `sessionId` B2B2C.
 
-Status `PAID` hanya boleh dicatat setelah reference, status, tipe transaksi `WITHDRAWAL`, currency, dan nominal dikonfirmasi melalui riwayat/detail GDC. Timeout atau hasil ambigu masuk `NEEDS_REVIEW` dan tidak boleh di-submit ulang otomatis.
+Response submit `2004300` dicatat sebagai `SUBMITTED`, bukan langsung `PAID`. Status `PAID` hanya boleh dicatat setelah reference, status sukses, tipe transaksi `WITHDRAWAL`, currency, dan nominal dikonfirmasi melalui callback atau riwayat/detail GDC. Timeout atau hasil ambigu masuk `NEEDS_REVIEW` dan tidak boleh di-submit ulang otomatis; lakukan reconciliation terlebih dahulu.
 
 ## Catatan staging
 

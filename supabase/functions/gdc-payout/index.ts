@@ -516,15 +516,18 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   if (["SUCCEEDED", "FAILED"].includes(attempt.status)) return attempt.status;
   const withdrawal = await loadWithdrawal(admin, attempt.withdrawal_id);
   if (!withdrawal) throw new Error("Payout withdrawal is unavailable for reconciliation");
-  const inquiryResult = await inquiry(withdrawal);
-  const inquiryAccountType = resolveAccountType(inquiryResult.accountType);
+  // Reconciliation must remain read-only against transaction history. The transfer
+  // already claimed its account type at submit time; re-running beneficiary inquiry
+  // here can obscure an existing provider outcome when inquiry is temporarily down.
+  const configuredTransferAccountType = configuredAccountType();
+  if (!configuredTransferAccountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is missing");
   const account = sourceAccountConfig();
   let referenceNo: string | null = null;
   let detail: GdcPayoutResponse | null = null;
   if (attempt.provider_reference_no) {
     referenceNo = attempt.provider_reference_no;
   } else {
-    referenceNo = await findHistoryReference(attempt, inquiryAccountType);
+    referenceNo = await findHistoryReference(attempt, configuredTransferAccountType);
   }
   if (referenceNo) {
     detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
@@ -532,7 +535,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
       originalReferenceNo: referenceNo,
       additionalInfo: {
         accountNumber: account.customerNumber,
-        accountType: inquiryAccountType,
+        accountType: configuredTransferAccountType,
         type: "WITHDRAWAL",
       },
     }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
