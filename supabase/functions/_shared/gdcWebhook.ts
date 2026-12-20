@@ -71,7 +71,7 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
     || typeof value.feeAmount.value !== 'string' || value.feeAmount.currency !== 'IDR') return null;
   if (typeof value.additionalInfo.paymentDate !== 'string'
     || !Number.isFinite(Date.parse(value.additionalInfo.paymentDate))
-    || value.additionalInfo.paymentMethod !== 'qris'
+    || !['qris', 'qrisac'].includes(String(value.additionalInfo.paymentMethod).toLowerCase())
     || typeof value.additionalInfo.transactionType !== 'string'
     || value.additionalInfo.transactionType.trim().length === 0
     || (value.additionalInfo.remarks !== undefined && typeof value.additionalInfo.remarks !== 'string')) return null;
@@ -84,7 +84,7 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
     feeAmount: { value: value.feeAmount.value, currency: value.feeAmount.currency },
     additionalInfo: {
       paymentDate: value.additionalInfo.paymentDate,
-      paymentMethod: value.additionalInfo.paymentMethod,
+      paymentMethod: 'qris',
       transactionType: value.additionalInfo.transactionType,
       ...(typeof value.additionalInfo.remarks === 'string' ? { remarks: value.additionalInfo.remarks } : {}),
     },

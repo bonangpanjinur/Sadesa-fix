@@ -124,7 +124,7 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
   });
 
   it('authenticates callback processing with the documented SNAP callback contract', () => {
-    expect(webhook).toContain('callbackPublicKey()');
+    expect(webhook).toContain('callbackClientSecret()');
     expect(webhook).toContain('callbackTokenSecret()');
     expect(webhook).toContain('verifySnapCallbackRequest');
     expect(webhook).toContain('Deno.env.get("GDC_PARTNER_ID")');

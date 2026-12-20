@@ -74,6 +74,17 @@ async function hmacSha256(value: string, secret: string): Promise<Uint8Array> {
   );
 }
 
+async function hmacSha512(value: string, secret: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-512" },
+    false,
+    ["sign"],
+  );
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
+}
+
 async function sha256Hex(value: string): Promise<string> {
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", encoder.encode(value)),
@@ -121,6 +132,10 @@ export function callbackClientKey(): string {
 
 export function callbackPublicKey(): string {
   return (Deno.env.get("GDC_PUBLIC_KEY_PEM") || "").trim();
+}
+
+export function callbackClientSecret(): string {
+  return (Deno.env.get("GDC_CLIENT_SECRET") || "").trim();
 }
 
 export function callbackTokenSecret(): string {
@@ -181,10 +196,35 @@ export async function verifyCallbackTokenRequest(
   return verifyRsa(`${clientKey}|${timestamp}`, signature, publicKey);
 }
 
+export async function verifySnapCallbackSignature(
+  method: string,
+  pathname: string,
+  token: string,
+  compactBody: string,
+  timestamp: string,
+  signatureBase64: string,
+  clientSecret: string,
+): Promise<boolean> {
+  if (!signatureBase64 || !clientSecret) return false;
+  const payloadHash = await sha256Hex(compactBody);
+  const stringToSign = `${method}:${pathname}:${token}:${payloadHash}:${timestamp}`;
+  let supplied: Uint8Array;
+  try {
+    supplied = Uint8Array.from(atob(signatureBase64), (character) => character.charCodeAt(0));
+  } catch {
+    return false;
+  }
+  const expected = await hmacSha512(stringToSign, clientSecret);
+  if (expected.length !== supplied.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) difference |= expected[index] ^ supplied[index];
+  return difference === 0;
+}
+
 export async function verifySnapCallbackRequest(
   req: Request,
   body: Uint8Array,
-  publicKey: string,
+  clientSecret: string,
   tokenSecret: string,
 ): Promise<boolean> {
   const authorization = req.headers.get("Authorization") || "";
@@ -204,10 +244,7 @@ export async function verifySnapCallbackRequest(
   } catch {
     return false;
   }
-  const payloadHash = await sha256Hex(compactBody);
   const pathname = new URL(req.url).pathname;
   const timestamp = req.headers.get("X-TIMESTAMP") || "";
-  // Sertakan token jika spek GDC memakai format HTTPMethod:EndpointUrl:AccessToken:BodyHash:Timestamp
-  const stringToSign = `${req.method}:${pathname}:${token}:${payloadHash}:${timestamp}`;
-  return verifyRsa(stringToSign, signature, publicKey);
+  return verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
 }

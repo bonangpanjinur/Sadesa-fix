@@ -7,7 +7,7 @@ import {
   parseIdrMinorUnits,
   sha256Hex,
 } from "../_shared/gdcWebhook.ts";
-import { callbackPublicKey, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
+import { callbackClientSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -84,12 +84,12 @@ function providerStatus(latestStatus: string): "SUCCESS" | "FAILED" | "PENDING" 
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
   const expectedPartnerId = Deno.env.get("GDC_PARTNER_ID") || "";
-  const publicKey = callbackPublicKey();
+  const clientSecret = callbackClientSecret();
   const tokenSecret = callbackTokenSecret();
   const sourceAccountNo = Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER") || "";
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-  if (!publicKey || !tokenSecret || !expectedPartnerId || !sourceAccountNo || !supabaseUrl || !serviceRoleKey) {
+  if (!clientSecret || !tokenSecret || !expectedPartnerId || !sourceAccountNo || !supabaseUrl || !serviceRoleKey) {
     return reply("5000000", "Konfigurasi callback withdraw belum lengkap.", 503);
   }
 
@@ -105,7 +105,7 @@ async function handle(req: Request): Promise<Response> {
 
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
-  if (!await verifySnapCallbackRequest(req, bodyBytes, publicKey, tokenSecret)) {
+  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret)) {
     return reply("4010000", "Signature atau access-token callback tidak valid.", 401);
   }
 
