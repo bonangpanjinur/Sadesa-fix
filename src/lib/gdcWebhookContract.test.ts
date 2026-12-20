@@ -33,8 +33,8 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(isValidGdcTimestamp('2026-13-44T10:00:00Z')).toBe(false);
   });
 
-  it('uses the GDC public key and callback token contract without Supabase JWT verification', () => {
-    expect(webhookHandler).toContain('callbackPublicKey()');
+  it('uses the SNAP API client-secret signature and callback token contract without Supabase JWT verification', () => {
+    expect(webhookHandler).toContain('callbackApiSecret()');
     expect(webhookHandler).toContain('verifySnapCallbackRequest');
     expect(webhookHandler).toContain('isValidGdcTimestamp(timestampHeader)');
     expect(webhookHandler).toContain('const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || ""');
@@ -42,24 +42,26 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(supabaseConfig).toMatch(/\[functions\.gdc-callback-access-token\][\s\S]*?verify_jwt = false/);
   });
 
-  it('applies the same SNAP token and RSA signature contract to withdraw callbacks', () => {
-    expect(withdrawHandler).toContain('callbackPublicKey()');
+  it('applies the same SNAP token and HMAC API signature contract to withdraw callbacks', () => {
+    expect(withdrawHandler).toContain('callbackApiSecret()');
     expect(withdrawHandler).toContain('callbackTokenSecret()');
     expect(withdrawHandler).toContain('verifySnapCallbackRequest');
   });
 
-  it('defines short-lived JWT issuance and strict RSA verification for GDC callbacks', () => {
+  it('defines short-lived callback tokens, RSA access-token verification, and HMAC API verification', () => {
     expect(callbackAuth).toContain('issueCallbackAccessToken');
     expect(callbackAuth).toContain('verifyCallbackAccessToken');
     expect(callbackAuth).toContain('verifyCallbackTokenRequest');
     expect(callbackAuth).toContain('verifySnapCallbackRequest');
     expect(callbackAuth).toContain('payload.exp > Math.floor(Date.now() / 1000)');
+    expect(callbackAuth).toContain('hmacSha512');
     expect(callbackAuth).toContain('${req.method}:${pathname}:${token}:${payloadHash}:${timestamp}');
+    expect(callbackAuth).not.toContain('return verifyRsa(stringToSign, signature, publicKey)');
     expect(accessTokenHandler).toContain('grantType !== "client_credentials"');
     expect(accessTokenHandler).toContain('responseCode: "2007300"');
   });
 
-  it('accepts Base64 HMAC-SHA256 over the exact raw body', async () => {
+  it('accepts Base64 HMAC-SHA256 over the exact raw body for the legacy helper', async () => {
     const rawBody = JSON.stringify(payload);
     expect(await verifyGdcWebhookSignature(rawBody, sign(rawBody, 'test-secret'), 'test-secret')).toBe(true);
   });

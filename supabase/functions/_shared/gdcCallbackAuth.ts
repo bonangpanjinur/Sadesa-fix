@@ -56,6 +56,11 @@ async function hmacSha256(value: string, secret: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
 }
 
+async function hmacSha512(value: string, secret: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-512" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", key, encoder.encode(value)));
+}
+
 async function sha256Hex(value: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", encoder.encode(value)));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -85,6 +90,11 @@ export function callbackTokenSecret(): string {
   return (Deno.env.get("GDC_CALLBACK_TOKEN_SECRET") || "").trim();
 }
 
+/** Client secret used to verify GDC's SNAP transactional/API signatures. */
+export function callbackApiSecret(): string {
+  return (Deno.env.get("GDC_CALLBACK_CLIENT_SECRET") || Deno.env.get("GDC_CLIENT_SECRET") || "").trim();
+}
+
 export async function issueCallbackAccessToken(subject: string, secret: string, ttlSeconds = 900): Promise<string> {
   const now = Math.floor(Date.now() / 1000);
   const header = encodeBase64Url(encoder.encode(JSON.stringify({ alg: "HS256", typ: "JWT" })));
@@ -106,12 +116,13 @@ export async function verifyCallbackTokenRequest(clientKey: string, timestamp: s
   return verifyRsa(`${clientKey}|${timestamp}`, signature, publicKey);
 }
 
-export async function verifySnapCallbackRequest(req: Request, body: Uint8Array, publicKey: string, tokenSecret: string): Promise<boolean> {
+export async function verifySnapCallbackRequest(req: Request, body: Uint8Array, clientSecret: string, tokenSecret: string): Promise<boolean> {
   const authorization = req.headers.get("Authorization") || "";
   const token = authorization.replace(/^Bearer\s+/i, "");
-  if (!/^Bearer\s+\S+$/i.test(authorization) || !await verifyCallbackAccessToken(token, tokenSecret)) return false;
+  if (!clientSecret || !/^Bearer\s+\S+$/i.test(authorization) || !await verifyCallbackAccessToken(token, tokenSecret)) return false;
   const signature = req.headers.get("X-Signature") || "";
-  if (!signature) return false;
+  const timestamp = req.headers.get("X-TIMESTAMP") || "";
+  if (!signature || !timestamp) return false;
   let compactBody: string;
   try {
     compactBody = JSON.stringify(JSON.parse(new TextDecoder().decode(body)));
@@ -120,10 +131,18 @@ export async function verifySnapCallbackRequest(req: Request, body: Uint8Array, 
   }
   const payloadHash = await sha256Hex(compactBody);
   const pathname = new URL(req.url).pathname;
-  const timestamp = req.headers.get("X-TIMESTAMP") || "";
-  // SNAP transactional signatures bind the bearer token as well as the
-  // request path, body digest, and timestamp. Without the token here, a
-  // valid signature could be replayed against another callback token.
+  // SNAP API signatures are symmetric HMAC-SHA512 over the method, full
+  // request path, bearer token, minified-payload digest, and timestamp.
   const stringToSign = `${req.method}:${pathname}:${token}:${payloadHash}:${timestamp}`;
-  return verifyRsa(stringToSign, signature, publicKey);
+  const expected = await hmacSha512(stringToSign, clientSecret);
+  let supplied: Uint8Array;
+  try {
+    supplied = decodeBase64(signature);
+  } catch {
+    return false;
+  }
+  if (supplied.length !== expected.length) return false;
+  let difference = 0;
+  for (let index = 0; index < expected.length; index += 1) difference |= expected[index] ^ supplied[index];
+  return difference === 0;
 }
