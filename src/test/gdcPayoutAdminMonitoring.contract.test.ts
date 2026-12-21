@@ -20,3 +20,10 @@ describe('admin GDC payout monitoring contract', () => {
     expect(page).toContain('Preflight hanya menampilkan status konfigurasi aman');
   });
 });
+
+
+it('exposes a safe bank-account inquiry action before GDC transfer', () => {
+  expect(page).toContain("body: { action: 'inquire', withdrawal_id: withdrawal.id }");
+  expect(page).toContain('INQUIRY_CONFIRMED');
+  expect(page).toContain('Inquiry rekening');
+});
