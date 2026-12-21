@@ -597,11 +597,12 @@ async function handle(req: Request): Promise<Response> {
   } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
+  const preflightAction = action === "preflight";
   const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "inquire", "submit", "reconcile", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
@@ -621,6 +622,24 @@ async function handle(req: Request): Promise<Response> {
       console.warn("GDC bank list failed", error instanceof Error ? error.message : "unknown");
       return json(req, { error: "Daftar bank GDC belum dapat dimuat." }, 502);
     }
+  }
+  if (preflightAction) {
+    const host = (() => {
+      try { return new URL(GDC_API_BASE).hostname; } catch { return "invalid"; }
+    })();
+    let databaseGate = false;
+    try { databaseGate = await hasPayoutGate(admin); } catch { /* remain fail-closed */ }
+    return json(req, {
+      status: "PAYOUT_PREFLIGHT",
+      transfer_method: "B2B",
+      provider_host: host,
+      submit_enabled: Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") === "true",
+      live_approved: Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") === "true",
+      database_gate_enabled: databaseGate,
+      source_account_configured: Boolean(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER")?.trim()),
+      account_type_configured: Boolean(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim()),
+      live_host: host !== "neo-sandbox-api.gdc.co.id",
+    });
   }
   if (action === "merchant_account_inquiry") {
     const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!);
@@ -711,8 +730,17 @@ async function handle(req: Request): Promise<Response> {
     }
   }
   if (input.action === "submit") {
-    if (Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true" || !(await hasPayoutGate(admin))) {
-      return json(req, { error: "GDC payout submission is disabled by fail-closed controls." }, 409);
+    const submitDisabled = Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true";
+    const submitEnabled = !submitDisabled;
+    const databaseGate = await hasPayoutGate(admin);
+    if (Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true" || !databaseGate) {
+      return json(req, {
+        error: "Transfer B2B belum diaktifkan.",
+        missing_controls: [
+          ...(!submitEnabled ? ["GDC_PAYOUT_SUBMIT_ENABLED=true"] : []),
+          ...(!databaseGate ? ["payout_operations_settings.gdc_payout_enabled=true"] : []),
+        ],
+      }, 409);
     }
     const host = new URL(GDC_API_BASE).hostname;
     if (host !== "neo-sandbox-api.gdc.co.id" && Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true") {

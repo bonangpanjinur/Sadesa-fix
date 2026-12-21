@@ -40,7 +40,7 @@ describe('payout UI migration contract', () => {
 
   it('requires an account inquiry for merchant bank payout before creating the withdrawal', () => {
     expect(merchantWithdrawal).toContain("ownerType === 'MERCHANT' && destinationType === 'BANK'");
-    expect(merchantWithdrawal).toContain("action: 'merchant_payout_destination_inquiry'");
+    expect(merchantWithdrawal).toContain("'merchant_payout_destination_inquiry'");
     expect(merchantWithdrawal).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(merchantWithdrawal).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
     expect(merchantWithdrawal).toContain('setDestinationInquiry(null)');

@@ -62,6 +62,18 @@ interface GdcPayoutAttempt {
   reconciled_at: string | null;
 }
 
+interface GdcPayoutPreflight {
+  status: 'PAYOUT_PREFLIGHT';
+  transfer_method: 'B2B';
+  provider_host: string;
+  submit_enabled: boolean;
+  live_approved: boolean;
+  database_gate_enabled: boolean;
+  source_account_configured: boolean;
+  account_type_configured: boolean;
+  live_host: boolean;
+}
+
 type SimulationStatus =
   | 'PENDING_REVIEW'
   | 'APPROVED_SIMULATED'
@@ -131,6 +143,7 @@ export default function AdminWithdrawalsPage() {
   const [payoutAttempt, setPayoutAttempt] = useState<GdcPayoutAttempt | null>(null);
   const [attemptLoading, setAttemptLoading] = useState(false);
   const [attemptError, setAttemptError] = useState<string | null>(null);
+  const [payoutPreflight, setPayoutPreflight] = useState<GdcPayoutPreflight | null>(null);
   const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
   const [batchReconciling, setBatchReconciling] = useState(false);
@@ -206,10 +219,21 @@ export default function AdminWithdrawalsPage() {
     }
   }, [isStaging, toast]);
 
+  const fetchPayoutPreflight = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.functions.invoke<GdcPayoutPreflight>('gdc-payout', { body: { action: 'preflight' } });
+      if (error) throw error;
+      if (data?.status === 'PAYOUT_PREFLIGHT') setPayoutPreflight(data);
+    } catch {
+      setPayoutPreflight(null);
+    }
+  }, []);
+
   useEffect(() => {
     void fetchWithdrawals();
     void fetchSimulationRequests();
-  }, [fetchWithdrawals, fetchSimulationRequests]);
+    void fetchPayoutPreflight();
+  }, [fetchWithdrawals, fetchSimulationRequests, fetchPayoutPreflight]);
 
   useEffect(() => {
     void supabase.rpc('has_my_admin_payout_pin').then(({ data }) => setPinConfigured(data === true));
@@ -476,6 +500,15 @@ export default function AdminWithdrawalsPage() {
         <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
         <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
       </div>
+      {payoutPreflight && (
+        <Card className="mb-6">
+          <CardHeader className="pb-3"><CardTitle className="text-base">Kesiapan transfer B2B</CardTitle><CardDescription>Transfer hanya dikirim server setelah inquiry rekening dan approval admin.</CardDescription></CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <div className="flex flex-wrap gap-2"><Badge variant={payoutPreflight.submit_enabled && payoutPreflight.database_gate_enabled ? 'success' : 'pending'}>{payoutPreflight.submit_enabled && payoutPreflight.database_gate_enabled ? 'Siap mengirim' : 'Gate belum aktif'}</Badge><Badge variant="outline">{payoutPreflight.provider_host}</Badge></div>
+            <p className="text-muted-foreground">{[!payoutPreflight.submit_enabled && 'Environment submit belum aktif', !payoutPreflight.database_gate_enabled && 'Gate database belum aktif', !payoutPreflight.source_account_configured && 'Rekening sumber belum dikonfigurasi', !payoutPreflight.account_type_configured && 'Account type belum dikonfigurasi'].filter(Boolean).join(' · ') || 'Konfigurasi dasar tersedia. Status PAID tetap menunggu rekonsiliasi provider.'}</p>
+          </CardContent>
+        </Card>
+      )}
       {isStaging && (
         <Card className="mb-6 border-amber-300 bg-amber-50/40">
           <CardHeader>
