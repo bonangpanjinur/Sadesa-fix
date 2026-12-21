@@ -808,10 +808,11 @@ async function handle(req: Request): Promise<Response> {
       const { data: claims, error: claimError } = await admin.rpc("claim_staging_manual_gdc_transfer", { p_request_id: manual.id });
       if (claimError || !Array.isArray(claims) || !claims[0]) return json(req, { error: "Transaksi manual sudah diambil admin lain atau tidak dapat dikunci." }, 409);
       const claim = claims[0] as ManualTransfer;
+      const credentials = getGdcCredentials();
       const sourceAccount = sourceAccountConfig();
       const submission = await submitGdcTransferOnce(
         claim.gdc_partner_reference_no!,
-        () => gdcPost(getGdcCredentials(), API.transferBank, buildB2bTransferPayload({
+        () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({
           partnerReferenceNo: claim.gdc_partner_reference_no!,
           customerNumber: sourceAccount.customerNumber,
           accountType: resolveAccountType(result.accountType),
@@ -819,6 +820,7 @@ async function handle(req: Request): Promise<Response> {
           beneficiaryBankCode: bank.code,
           amountValue: rupiah(claim.amount_rupiah),
           remarks: `Staging manual transfer ${claim.id}`,
+          deviceId: credentials.deviceId,
         }), claim.gdc_partner_reference_no!, 12_000).then((response) => response as GdcPayoutResponse),
         async (status, referenceNo, code) => {
           const { error } = await admin.rpc("record_staging_manual_transfer_result", {
@@ -962,11 +964,12 @@ async function handle(req: Request): Promise<Response> {
     if (!claim.claimed) {
       return json(req, { status: claim.attempt_status, message: "This withdrawal already has a provider attempt; reconcile it instead of submitting again." }, 409);
     }
+    const credentials = getGdcCredentials();
     const account = sourceAccountConfig();
     let providerResponse: GdcPayoutResponse | null = null;
     const submission = await submitGdcTransferOnce(
       claim.partner_reference_no,
-      () => gdcPost(getGdcCredentials(), API.transferBank, buildB2bTransferPayload({
+      () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({
         partnerReferenceNo: claim.partner_reference_no,
         customerNumber: account.customerNumber,
         accountType: transferAccountType,
@@ -974,6 +977,7 @@ async function handle(req: Request): Promise<Response> {
         beneficiaryBankCode: withdrawal.destination_provider,
         amountValue: rupiah(withdrawal.transfer_amount_rupiah),
         remarks: `Payout ${withdrawal.id}`,
+        deviceId: credentials.deviceId,
       }), claim.partner_reference_no, 12_000).then((response) => {
         providerResponse = response as GdcPayoutResponse;
         return response as GdcPayoutResponse;

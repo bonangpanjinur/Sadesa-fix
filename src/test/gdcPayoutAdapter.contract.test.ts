@@ -40,6 +40,14 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).not.toContain('sessionId: confirmed.sessionId || ""');
   });
 
+  it('passes the configured device id into both Transfer Bank payloads when available', () => {
+    expect(sandbox).toContain('deviceId?: string');
+    expect(sandbox).toContain('deviceId: input.deviceId');
+    expect(adapter).toContain('deviceId: credentials.deviceId');
+    expect(adapter.match(/deviceId: credentials\.deviceId/g)?.length || 0).toBeGreaterThanOrEqual(2);
+    expect(adapter.match(/gdcPost\(credentials, API\.transferBank/g)?.length || 0).toBe(2);
+  });
+
   it('claims a single immutable attempt before the provider transfer and does not retry an existing attempt', () => {
     expect(migration).toContain('withdrawal_id uuid NOT NULL UNIQUE');
     expect(migration).toContain("p_withdrawal_id::text, v_withdrawal.transfer_amount_rupiah, 'SUBMITTING'");

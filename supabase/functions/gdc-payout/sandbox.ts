@@ -143,7 +143,7 @@ export type B2bTransferPayload = {
   beneficiaryAccountNumber: string;
   beneficiaryBankCode: string;
   amount: { value: string; currency: "IDR" };
-  additionalInfo: { remarks: string };
+  additionalInfo: { remarks: string; deviceId?: string };
 };
 
 /** Construct the B2B server-to-server request; the schema intentionally has no sessionId. */
@@ -155,6 +155,7 @@ export function buildB2bTransferPayload(input: {
   beneficiaryBankCode: string;
   amountValue: string;
   remarks: string;
+  deviceId?: string;
 }): B2bTransferPayload {
   return {
     partnerReferenceNo: input.partnerReferenceNo,
@@ -163,6 +164,6 @@ export function buildB2bTransferPayload(input: {
     beneficiaryAccountNumber: input.beneficiaryAccountNumber,
     beneficiaryBankCode: input.beneficiaryBankCode,
     amount: { value: input.amountValue, currency: "IDR" },
-    additionalInfo: { remarks: input.remarks },
+    additionalInfo: { remarks: input.remarks, ...(input.deviceId ? { deviceId: input.deviceId } : {}) },
   };
 }
