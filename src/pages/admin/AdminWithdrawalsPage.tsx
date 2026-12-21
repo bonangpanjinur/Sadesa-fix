@@ -207,14 +207,15 @@ export default function AdminWithdrawalsPage() {
     }
   }, []);
 
-  useEffect(() => { void fetchPayoutPreflight(); void fetchManualRequests(); }, [fetchPayoutPreflight, fetchManualRequests]);
-
   const fetchManualRequests = useCallback(async () => {
     if (!isStaging) return; setManualLoading(true);
     try { const { data, error } = await supabase.from('staging_manual_transfer_requests' as never).select('id,withdrawal_id,amount_rupiah,bank_name,account_number,beneficiary_name,status,transfer_reference,admin_note,created_at').order('created_at', { ascending: false }).limit(50); if (error) throw error; setManualRequests((data ?? []) as unknown as StagingManualTransferRequest[]); }
     catch (error) { toast({ title: 'Gagal memuat transaksi manual', description: error instanceof Error ? error.message : 'Antrean staging tidak dapat dimuat.', variant: 'destructive' }); }
     finally { setManualLoading(false); }
   }, [isStaging, toast]);
+
+  useEffect(() => { void fetchPayoutPreflight(); void fetchManualRequests(); }, [fetchPayoutPreflight, fetchManualRequests]);
+
   const createManualTransfer = async () => {
     const amount = Number(manualForm.amount);
     if (!Number.isInteger(amount) || amount <= 0 || !manualForm.bankName.trim() || !/^[0-9]{1,50}$/.test(manualForm.accountNumber.trim()) || !manualForm.beneficiaryName.trim()) { toast({ title: 'Data belum lengkap', description: 'Isi nominal, nama bank, nomor rekening angka, dan nama penerima.', variant: 'destructive' }); return; }
