@@ -369,7 +369,9 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         error?: string;
       }>('gdc-payout', {
         body: {
-          action: ownerType === 'MERCHANT' ? 'merchant_account_inquiry' : 'merchant_payout_destination_inquiry',
+          action: ownerType === 'MERCHANT' && destinationType === 'BANK'
+            ? 'merchant_account_inquiry'
+            : 'merchant_payout_destination_inquiry',
           merchant_id: ownerId,
           bank_code: selectedBank.code,
           ...(ownerType === 'MERCHANT' ? {} : {

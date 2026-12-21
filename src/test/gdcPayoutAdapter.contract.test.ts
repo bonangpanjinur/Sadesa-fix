@@ -27,6 +27,18 @@ describe('GDC payout adapter contract', () => {
     expect(migration).toContain('gdc_payout_enabled boolean NOT NULL DEFAULT false');
   });
 
+  it('exposes a safe admin preflight and sends the documented B2B transfer fields', () => {
+    expect(adapter).toContain('action === "preflight"');
+    expect(adapter).toContain('status: "PAYOUT_PREFLIGHT"');
+    expect(adapter).toContain('transfer_method: "B2B"');
+    expect(adapter).toContain('customerNumber: account.customerNumber');
+    expect(adapter).toContain('accountType: inquiryAccountType');
+    expect(adapter).toContain('beneficiaryAccountNumber: withdrawal.destination_account');
+    expect(adapter).toContain('beneficiaryBankCode: withdrawal.destination_provider');
+    expect(adapter).toContain('amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" }');
+    expect(adapter).toContain('sessionId: confirmed.sessionId || ""');
+  });
+
   it('claims a single immutable attempt before the provider transfer and does not retry an existing attempt', () => {
     expect(migration).toContain('withdrawal_id uuid NOT NULL UNIQUE');
     expect(migration).toContain("p_withdrawal_id::text, v_withdrawal.transfer_amount_rupiah, 'SUBMITTING'");

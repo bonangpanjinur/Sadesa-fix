@@ -61,6 +61,18 @@ interface GdcPayoutAttempt {
   reconciled_at: string | null;
 }
 
+interface GdcPayoutPreflight {
+  status: string;
+  transfer_method: string;
+  provider_host: string;
+  submit_enabled: boolean;
+  live_approved: boolean;
+  database_gate_enabled: boolean;
+  source_account_configured: boolean;
+  account_type_configured: boolean;
+  live_host: boolean;
+}
+
 const STATUS_LABELS: Record<PayoutStatus, string> = {
   PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', CUSTOMER_ACTION_REQUIRED: 'Status authorization lama — perlu rekonsiliasi', PAID: 'Dibayar',
   REJECTED: 'Ditolak', CANCELLED: 'Dibatalkan', FAILED: 'Gagal / review',
@@ -114,6 +126,8 @@ export default function AdminWithdrawalsPage() {
   const [batchReconciling, setBatchReconciling] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [payoutPreflight, setPayoutPreflight] = useState<GdcPayoutPreflight | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(true);
   const detailRequestId = useRef(0);
   const detailScrollRef = useRef<HTMLDivElement>(null);
 
@@ -161,6 +175,25 @@ export default function AdminWithdrawalsPage() {
   useEffect(() => {
     void fetchWithdrawals();
   }, [fetchWithdrawals]);
+
+  const fetchPayoutPreflight = useCallback(async () => {
+    setPreflightLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke<GdcPayoutPreflight | { error?: string }>('gdc-payout', { body: { action: 'preflight' } });
+      if (error) throw error;
+      if (!data || data.status !== 'PAYOUT_PREFLIGHT') throw new Error(('error' in (data || {}) && data.error) || 'Preflight payout belum tersedia.');
+      setPayoutPreflight(data as GdcPayoutPreflight);
+    } catch (error) {
+      console.warn('GDC payout preflight failed:', error);
+      setPayoutPreflight(null);
+    } finally {
+      setPreflightLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchPayoutPreflight();
+  }, [fetchPayoutPreflight]);
 
   const runAction = async () => {
     if (!selectedWithdrawal || !dialogAction) return;
@@ -350,6 +383,14 @@ export default function AdminWithdrawalsPage() {
   return (
     <AdminLayout title="Manajemen Payout" subtitle="Kelola antrean payout merchant dari payout_ledger dan payout_withdrawals">
       {isStaging && <p role="status" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm font-medium text-primary">Staging menggunakan API GDC Sandbox, bukan antrean simulasi lokal. Server menolak permintaan dari staging jika host GDC bukan sandbox.</p>}
+      <div className="mb-4 rounded-xl border border-border bg-card p-4" role="status" aria-label="Kesiapan transfer B2B GDC">
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="font-semibold">Kesiapan transfer bank Neo/GDC B2B</p><p className="text-sm text-muted-foreground">Preflight hanya menampilkan status konfigurasi aman; rahasia dan nomor rekening tidak ditampilkan.</p></div>
+          <Button variant="outline" size="sm" onClick={() => void fetchPayoutPreflight()} disabled={preflightLoading}>{preflightLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Periksa lagi'}</Button>
+        </div>
+        {payoutPreflight && <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><span>Metode: <strong>{payoutPreflight.transfer_method}</strong></span><span>Host: <strong>{payoutPreflight.provider_host}</strong></span><span>Submit: <strong>{payoutPreflight.submit_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Database gate: <strong>{payoutPreflight.database_gate_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Source account: <strong>{payoutPreflight.source_account_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span><span>Account type: <strong>{payoutPreflight.account_type_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span></div>}
+        {!preflightLoading && !payoutPreflight && <p className="mt-3 text-sm text-destructive">Preflight belum dapat dibaca. Transfer tetap dijaga oleh server dan tidak dikirim tanpa konfigurasi valid.</p>}
+      </div>
 
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
         <div className="mb-4 overflow-x-auto"><TabsList>
