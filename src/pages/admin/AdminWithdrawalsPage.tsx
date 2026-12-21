@@ -76,6 +76,12 @@ interface GdcPayoutAttempt {
   reconciled_at: string | null;
 }
 
+interface GdcPayoutQueueAttempt {
+  withdrawal_id: string;
+  status: 'SUBMITTING' | 'SUBMITTED' | 'NEEDS_REVIEW';
+  created_at: string;
+}
+
 interface GdcPayoutPreflight {
   status: 'PAYOUT_PREFLIGHT';
   transfer_method: 'B2B';
@@ -147,6 +153,10 @@ export default function AdminWithdrawalsPage() {
   const isStaging = typeof window !== 'undefined' && (window.location.hostname === 'staging.sadesa.id' || SUPABASE_PROJECT_ID === 'oinpwkiztwthtefsrvdo');
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
   const [loading, setLoading] = useState(true);
+  const [unresolvedAttempts, setUnresolvedAttempts] = useState<GdcPayoutQueueAttempt[]>([]);
+  const [attemptSummaryLoading, setAttemptSummaryLoading] = useState(false);
+  const [attemptSummaryError, setAttemptSummaryError] = useState(false);
+  const [attemptSummaryUpdatedAt, setAttemptSummaryUpdatedAt] = useState<Date | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
   const [search, setSearch] = useState('');
   const [selectedWithdrawal, setSelectedWithdrawal] = useState<PayoutWithdrawal | null>(null);
@@ -315,12 +325,33 @@ export default function AdminWithdrawalsPage() {
     }
   }, []);
 
+  const fetchUnresolvedAttempts = useCallback(async () => {
+    setAttemptSummaryLoading(true);
+    setAttemptSummaryError(false);
+    try {
+      const { data, error } = await supabase
+        .from('gdc_payout_transfer_attempts')
+        .select('withdrawal_id,status,created_at')
+        .in('status', ['SUBMITTING', 'SUBMITTED', 'NEEDS_REVIEW'])
+        .order('created_at', { ascending: true })
+        .limit(100);
+      if (error) throw error;
+      setUnresolvedAttempts((data ?? []) as GdcPayoutQueueAttempt[]);
+      setAttemptSummaryUpdatedAt(new Date());
+    } catch {
+      setAttemptSummaryError(true);
+    } finally {
+      setAttemptSummaryLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     void fetchWithdrawals();
     void fetchSimulationRequests();
     void fetchPayoutPreflight();
+    void fetchUnresolvedAttempts();
     void fetchManualRequests();
-  }, [fetchWithdrawals, fetchSimulationRequests, fetchPayoutPreflight, fetchManualRequests]);
+  }, [fetchWithdrawals, fetchSimulationRequests, fetchPayoutPreflight, fetchUnresolvedAttempts, fetchManualRequests]);
 
   useEffect(() => {
     void supabase.rpc('has_my_admin_payout_pin').then(({ data }) => setPinConfigured(data === true));
@@ -579,6 +610,12 @@ export default function AdminWithdrawalsPage() {
   });
 
   const pendingCount = withdrawals.filter((withdrawal) => ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED'].includes(withdrawal.status)).length;
+  const payoutGateConfigurationComplete = Boolean(payoutPreflight
+    && payoutPreflight.submit_enabled
+    && payoutPreflight.database_gate_enabled
+    && payoutPreflight.source_account_configured
+    && payoutPreflight.account_type_configured
+    && (!payoutPreflight.live_host || payoutPreflight.live_approved));
   const dialogTitle = dialogAction === 'APPROVE' ? 'Setujui payout' : dialogAction === 'PROCESS' ? 'Mulai proses transfer GDC' : 'Tolak payout';
 
   return (
@@ -589,13 +626,32 @@ export default function AdminWithdrawalsPage() {
       </div>
       {payoutPreflight && (
         <Card className="mb-6">
-          <CardHeader className="pb-3"><CardTitle className="text-base">Kesiapan transfer B2B</CardTitle><CardDescription>Transfer hanya dikirim server setelah inquiry rekening dan approval admin.</CardDescription></CardHeader>
+          <CardHeader className="pb-3"><CardTitle className="text-base">Kontrol aktivasi transfer B2B</CardTitle><CardDescription>Status konfigurasi saja; bukan bukti konektivitas, uji settlement, atau kesiapan operasional produksi.</CardDescription></CardHeader>
           <CardContent className="space-y-2 text-sm">
-            <div className="flex flex-wrap gap-2"><Badge variant={payoutPreflight.submit_enabled && payoutPreflight.database_gate_enabled ? 'success' : 'pending'}>{payoutPreflight.submit_enabled && payoutPreflight.database_gate_enabled ? 'Siap mengirim' : 'Gate belum aktif'}</Badge><Badge variant="outline">{payoutPreflight.provider_host}</Badge></div>
-            <p className="text-muted-foreground">{[!payoutPreflight.submit_enabled && 'Environment submit belum aktif', !payoutPreflight.database_gate_enabled && 'Gate database belum aktif', !payoutPreflight.source_account_configured && 'Rekening sumber belum dikonfigurasi', !payoutPreflight.account_type_configured && 'Account type belum dikonfigurasi'].filter(Boolean).join(' · ') || 'Konfigurasi dasar tersedia. Status PAID tetap menunggu rekonsiliasi provider.'}</p>
+            <div className="flex flex-wrap gap-2"><Badge variant={payoutGateConfigurationComplete ? 'success' : 'pending'}>{payoutGateConfigurationComplete ? 'Konfigurasi gate lengkap' : 'Gate/config belum lengkap'}</Badge><Badge variant="outline">{payoutPreflight.provider_host}</Badge></div>
+            <p className="text-muted-foreground">{[!payoutPreflight.submit_enabled && 'Environment submit belum aktif', !payoutPreflight.database_gate_enabled && 'Gate database belum aktif', !payoutPreflight.source_account_configured && 'Rekening sumber belum dikonfigurasi', !payoutPreflight.account_type_configured && 'Account type belum dikonfigurasi', payoutPreflight.live_host && !payoutPreflight.live_approved && 'Persetujuan live belum aktif'].filter(Boolean).join(' · ') || 'Gate sesuai konfigurasi. Validasi sandbox/staging, monitoring operasional, dan rekonsiliasi tetap wajib sebelum produksi.'}</p>
           </CardContent>
         </Card>
       )}
+      <Card className="mb-6">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div><CardTitle className="text-base">Monitoring attempt transfer GDC</CardTitle><CardDescription>Snapshot read-only untuk maksimal 100 attempt tertua yang belum final; ini bukan alert otomatis atau bukti settlement.</CardDescription></div>
+            <Button variant="outline" size="sm" onClick={() => void fetchUnresolvedAttempts()} disabled={attemptSummaryLoading}><RefreshCw className={`mr-2 h-4 w-4 ${attemptSummaryLoading ? 'animate-spin' : ''}`} />Segarkan status</Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-2 text-sm">
+          {attemptSummaryError ? <p role="alert" className="text-destructive">Ringkasan attempt gagal dimuat. Status payout tetap harus diperiksa satu per satu.</p> : <>
+            <div className="flex flex-wrap gap-2">
+              <Badge variant={unresolvedAttempts.some((attempt) => attempt.status === 'NEEDS_REVIEW') ? 'pending' : 'outline'}>Sampel perlu tinjauan: {unresolvedAttempts.filter((attempt) => attempt.status === 'NEEDS_REVIEW').length}</Badge>
+              <Badge variant="outline">Sampel menunggu rekonsiliasi: {unresolvedAttempts.filter((attempt) => attempt.status === 'SUBMITTED').length}</Badge>
+              <Badge variant="outline">Sampel pengiriman dimulai: {unresolvedAttempts.filter((attempt) => attempt.status === 'SUBMITTING').length}</Badge>
+            </div>
+            {unresolvedAttempts.length > 0 && <p className="text-muted-foreground">Attempt tertua belum final: {format(new Date(unresolvedAttempts[0].created_at), 'dd MMM yyyy, HH:mm', { locale: id })} · {unresolvedAttempts[0].withdrawal_id}</p>}
+            <p className="text-xs text-muted-foreground">Snapshot diperbarui {attemptSummaryUpdatedAt ? format(attemptSummaryUpdatedAt, 'dd MMM yyyy, HH:mm:ss', { locale: id }) : '—'}. Gunakan rekonsiliasi antrean untuk pemeriksaan provider; unknown/mismatch tetap perlu eskalasi manual.</p>
+          </>}
+        </CardContent>
+      </Card>
       {isStaging && (
         <Card className="mb-6 border-amber-300 bg-amber-50/40">
           <CardHeader>
