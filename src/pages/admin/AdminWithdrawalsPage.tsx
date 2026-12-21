@@ -1,37 +1,25 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminFilterBar, AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, SUPABASE_PROJECT_ID } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, LockKeyhole, ExternalLink, Plus, ClipboardCheck } from 'lucide-react';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, Plus, ClipboardCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
-type PayoutStatus = 'PENDING' | 'APPROVED' | 'PROCESSING' | 'PAID' | 'REJECTED' | 'CANCELLED' | 'FAILED';
+type PayoutStatus = 'PENDING' | 'APPROVED' | 'PROCESSING' | 'CUSTOMER_ACTION_REQUIRED' | 'PAID' | 'REJECTED' | 'CANCELLED' | 'FAILED';
 type PayoutAction = 'APPROVE' | 'PROCESS' | 'REJECT' | 'CANCEL' | 'FAIL';
 type Filter = 'all' | PayoutStatus;
 type ManualTransferStatus = 'NEEDS_REVIEW' | 'SUBMITTED' | 'SUCCEEDED' | 'FAILED';
-
-interface StagingManualTransferRequest {
-  id: string;
-  withdrawal_id: string | null;
-  amount_rupiah: number;
-  bank_name: string;
-  account_number: string;
-  beneficiary_name: string;
-  status: ManualTransferStatus;
-  transfer_reference: string | null;
-  admin_note: string | null;
-  created_at: string;
-}
+interface StagingManualTransferRequest { id: string; withdrawal_id: string | null; amount_rupiah: number; bank_name: string; account_number: string; beneficiary_name: string; status: ManualTransferStatus; transfer_reference: string | null; admin_note: string | null; created_at: string; }
 
 interface PayoutWithdrawal {
   id: string;
@@ -53,6 +41,7 @@ interface PayoutWithdrawal {
   approved_by: string | null;
   approved_at: string | null;
   processed_by: string | null;
+  gdc_attempt_status?: string | null;
   merchant: { name: string; phone: string | null } | null;
 }
 
@@ -77,8 +66,8 @@ interface GdcPayoutAttempt {
 }
 
 interface GdcPayoutPreflight {
-  status: 'PAYOUT_PREFLIGHT';
-  transfer_method: 'B2B';
+  status: string;
+  transfer_method: string;
   provider_host: string;
   submit_enabled: boolean;
   live_approved: boolean;
@@ -88,29 +77,8 @@ interface GdcPayoutPreflight {
   live_host: boolean;
 }
 
-type SimulationStatus =
-  | 'PENDING_REVIEW'
-  | 'APPROVED_SIMULATED'
-  | 'REJECTED';
-
-interface StagingSimulationRequest {
-  id: string;
-  merchant_id: string;
-  principal_amount_rupiah: number;
-  fee_amount_rupiah: number;
-  destination_provider: string;
-  account_last_four: string;
-  destination_name: string;
-  status: SimulationStatus;
-  admin_note: string | null;
-  reviewed_by: string | null;
-  reviewed_at: string | null;
-  created_at: string;
-  merchant: { name: string; phone: string | null } | null;
-}
-
 const STATUS_LABELS: Record<PayoutStatus, string> = {
-  PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', PAID: 'Dibayar',
+  PENDING: 'Menunggu', APPROVED: 'Disetujui', PROCESSING: 'Diproses', CUSTOMER_ACTION_REQUIRED: 'Status authorization lama — perlu rekonsiliasi', PAID: 'Dibayar',
   REJECTED: 'Ditolak', CANCELLED: 'Dibatalkan', FAILED: 'Gagal / review',
 };
 
@@ -126,6 +94,8 @@ const SAFE_ERROR_LABELS: Record<string, string> = {
   amount_or_reference_mismatch: 'Nominal atau referensi provider tidak cocok.',
   provider_status_unresolved: 'Status provider belum dapat dipetakan.',
   withdrawal_state_mismatch: 'Status withdrawal tidak cocok dengan attempt provider.',
+  provider_response_unconfirmed: 'GDC belum mengembalikan konfirmasi transfer yang valid.',
+  transport_or_storage_outcome_unknown: 'Hasil pengiriman belum dapat dipastikan. Jangan kirim ulang; jalankan rekonsiliasi terlebih dahulu.',
 };
 
 function formatCurrency(amount: number) {
@@ -144,7 +114,7 @@ function getStatusBadge(status: PayoutStatus) {
 
 export default function AdminWithdrawalsPage() {
   const { toast } = useToast();
-  const isStaging = typeof window !== 'undefined' && window.location.hostname === 'staging.sadesa.id';
+  const isStaging = typeof window !== 'undefined' && (window.location.hostname === 'staging.sadesa.id' || SUPABASE_PROJECT_ID === 'oinpwkiztwthtefsrvdo');
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
@@ -158,24 +128,13 @@ export default function AdminWithdrawalsPage() {
   const [payoutAttempt, setPayoutAttempt] = useState<GdcPayoutAttempt | null>(null);
   const [attemptLoading, setAttemptLoading] = useState(false);
   const [attemptError, setAttemptError] = useState<string | null>(null);
-  const [payoutPreflight, setPayoutPreflight] = useState<GdcPayoutPreflight | null>(null);
   const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
   const [batchReconciling, setBatchReconciling] = useState(false);
-  const [adminPin, setAdminPin] = useState('');
-  const [pinConfigured, setPinConfigured] = useState(false);
-  const [showPinSetup, setShowPinSetup] = useState(false);
-  const [newPin, setNewPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [pinSaving, setPinSaving] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [simulationRequests, setSimulationRequests] = useState<StagingSimulationRequest[]>([]);
-  const [simulationLoading, setSimulationLoading] = useState(false);
-  const [selectedSimulation, setSelectedSimulation] = useState<StagingSimulationRequest | null>(null);
-  const [simulationDecision, setSimulationDecision] = useState<'APPROVE' | 'REJECT' | null>(null);
-  const [simulationNote, setSimulationNote] = useState('');
-  const [simulationProcessing, setSimulationProcessing] = useState(false);
+  const [payoutPreflight, setPayoutPreflight] = useState<GdcPayoutPreflight | null>(null);
+  const [preflightLoading, setPreflightLoading] = useState(true);
   const [manualRequests, setManualRequests] = useState<StagingManualTransferRequest[]>([]);
   const [manualLoading, setManualLoading] = useState(false);
   const [showManualForm, setShowManualForm] = useState(false);
@@ -186,6 +145,15 @@ export default function AdminWithdrawalsPage() {
   const [manualNote, setManualNote] = useState('');
   const [manualForm, setManualForm] = useState({ withdrawalId: '', amount: '', bankName: '', accountNumber: '', beneficiaryName: '', note: '' });
   const detailRequestId = useRef(0);
+  const detailScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!showDetailDialog) return;
+    const frame = requestAnimationFrame(() => {
+      if (detailScrollRef.current) detailScrollRef.current.scrollTop = 0;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [showDetailDialog, selectedWithdrawal?.id]);
 
   const fetchWithdrawals = useCallback(async () => {
     setLoading(true);
@@ -199,7 +167,18 @@ export default function AdminWithdrawalsPage() {
       if (filter !== 'all') query = query.eq('status', filter);
       const { data, error } = await query;
       if (error) throw error;
-      setWithdrawals((data ?? []).map((row) => ({ ...row, merchant: row.merchant as unknown as PayoutWithdrawal['merchant'] })) as PayoutWithdrawal[]);
+      const rows = (data ?? []) as unknown as PayoutWithdrawal[];
+      const withdrawalIds = rows.map((row) => row.id);
+      const { data: attempts, error: attemptsError } = withdrawalIds.length === 0
+        ? { data: [], error: null }
+        : await supabase.from('gdc_payout_transfer_attempts').select('withdrawal_id,status').in('withdrawal_id', withdrawalIds);
+      if (attemptsError) throw attemptsError;
+      const attemptStatusByWithdrawal = new Map((attempts ?? []).map((attempt) => [attempt.withdrawal_id, attempt.status]));
+      setWithdrawals(rows.map((row) => ({
+        ...row,
+        merchant: row.merchant as unknown as PayoutWithdrawal['merchant'],
+        gdc_attempt_status: attemptStatusByWithdrawal.get(row.id) ?? null,
+      })));
     } catch (error) {
       console.error('Error fetching payout withdrawals:', error);
       setErrorMessage('Gagal memuat antrean payout. Periksa koneksi dan permission database, lalu coba lagi.');
@@ -209,122 +188,44 @@ export default function AdminWithdrawalsPage() {
     }
   }, [filter, toast]);
 
-  const fetchSimulationRequests = useCallback(async () => {
-    if (!isStaging) return;
-
-    setSimulationLoading(true);
-    try {
-      const { data, error } = await supabase
-        .from('staging_payout_simulation_requests')
-        .select(`
-          id,merchant_id,principal_amount_rupiah,fee_amount_rupiah,
-          destination_provider,account_last_four,destination_name,status,
-          admin_note,reviewed_by,reviewed_at,created_at,merchant:merchants(name,phone)
-        `)
-        .eq('status', 'PENDING_REVIEW')
-        .order('created_at', { ascending: true });
-
-      if (error) throw error;
-      setSimulationRequests(
-        (data ?? []).map((row) => ({
-          ...row,
-          merchant: row.merchant as unknown as StagingSimulationRequest['merchant'],
-        })) as unknown as StagingSimulationRequest[],
-      );
-    } catch (error) {
-      console.error('Error fetching staging simulation requests:', error);
-      toast({
-        title: 'Gagal memuat simulasi staging',
-        description: 'Antrean simulasi tidak dapat dimuat.',
-        variant: 'destructive',
-      });
-    } finally {
-      setSimulationLoading(false);
-    }
-  }, [isStaging, toast]);
-
-  const fetchManualRequests = useCallback(async () => {
-    if (!isStaging) return;
-    setManualLoading(true);
-    try {
-      const { data, error } = await supabase.from('staging_manual_transfer_requests' as never)
-        .select('id,withdrawal_id,amount_rupiah,bank_name,account_number,beneficiary_name,status,transfer_reference,admin_note,created_at')
-        .order('created_at', { ascending: false }).limit(50);
-      if (error) throw error;
-      setManualRequests((data ?? []) as unknown as StagingManualTransferRequest[]);
-    } catch (error) {
-      console.error('Error fetching manual staging transfers:', error);
-      toast({ title: 'Gagal memuat transaksi manual', description: 'Antrean transfer staging tidak dapat dimuat.', variant: 'destructive' });
-    } finally { setManualLoading(false); }
-  }, [isStaging, toast]);
-
-  const createManualTransfer = async () => {
-    const amount = Number(manualForm.amount);
-    if (!Number.isInteger(amount) || amount <= 0 || !manualForm.bankName.trim() || !/^[0-9]{1,50}$/.test(manualForm.accountNumber.trim()) || !manualForm.beneficiaryName.trim()) {
-      toast({ title: 'Data belum lengkap', description: 'Isi nominal, nama bank, nomor rekening angka, dan nama penerima.', variant: 'destructive' });
-      return;
-    }
-    setManualSaving(true);
-    try {
-      const { error } = await supabase.rpc('create_staging_manual_transfer_request' as never, {
-        p_withdrawal_id: manualForm.withdrawalId.trim() || null,
-        p_amount_rupiah: amount,
-        p_bank_name: manualForm.bankName.trim(),
-        p_account_number: manualForm.accountNumber.trim(),
-        p_beneficiary_name: manualForm.beneficiaryName.trim(),
-        p_note: manualForm.note.trim() || null,
-      } as never);
-      if (error) throw error;
-      toast({ title: 'Transaksi manual dibuat', description: 'Status awal NEEDS_REVIEW. Data belum dikirim ke GDC.' });
-      setManualForm({ withdrawalId: '', amount: '', bankName: '', accountNumber: '', beneficiaryName: '', note: '' });
-      setShowManualForm(false);
-      await fetchManualRequests();
-    } catch (error) {
-      toast({ title: 'Transaksi manual gagal dibuat', description: error instanceof Error ? error.message : 'Periksa gate staging dan data rekening.', variant: 'destructive' });
-    } finally { setManualSaving(false); }
-  };
-
-  const recordManualTransferResult = async () => {
-    if (!manualResultRequest) return;
-    if (manualResultStatus === 'SUCCEEDED' && !manualReference.trim()) {
-      toast({ title: 'Referensi wajib', description: 'Masukkan reference transfer saat menandai berhasil.', variant: 'destructive' });
-      return;
-    }
-    setManualSaving(true);
-    try {
-      const { error } = await supabase.rpc('record_staging_manual_transfer_result' as never, {
-        p_request_id: manualResultRequest.id, p_status: manualResultStatus,
-        p_transfer_reference: manualReference.trim() || null, p_note: manualNote.trim() || null,
-      } as never);
-      if (error) throw error;
-      toast({ title: 'Hasil transfer tersimpan', description: `Status manual: ${MANUAL_STATUS_LABELS[manualResultStatus]}.` });
-      setManualResultRequest(null); setManualReference(''); setManualNote('');
-      await fetchManualRequests();
-    } catch (error) {
-      toast({ title: 'Hasil transfer gagal disimpan', description: error instanceof Error ? error.message : 'Coba lagi.', variant: 'destructive' });
-    } finally { setManualSaving(false); }
-  };
-
-  const fetchPayoutPreflight = useCallback(async () => {
-    try {
-      const { data, error } = await supabase.functions.invoke<GdcPayoutPreflight>('gdc-payout', { body: { action: 'preflight' } });
-      if (error) throw error;
-      if (data?.status === 'PAYOUT_PREFLIGHT') setPayoutPreflight(data);
-    } catch {
-      setPayoutPreflight(null);
-    }
-  }, []);
-
   useEffect(() => {
     void fetchWithdrawals();
-    void fetchSimulationRequests();
-    void fetchPayoutPreflight();
-    void fetchManualRequests();
-  }, [fetchWithdrawals, fetchSimulationRequests, fetchPayoutPreflight, fetchManualRequests]);
+  }, [fetchWithdrawals]);
 
-  useEffect(() => {
-    void supabase.rpc('has_my_admin_payout_pin').then(({ data }) => setPinConfigured(data === true));
+  const fetchPayoutPreflight = useCallback(async () => {
+    setPreflightLoading(true);
+    try {
+      const { data, error } = await supabase.functions.invoke<GdcPayoutPreflight | { error?: string }>('gdc-payout', { body: { action: 'preflight' } });
+      if (error) throw error;
+      if (!data || data.status !== 'PAYOUT_PREFLIGHT') throw new Error(('error' in (data || {}) && data.error) || 'Preflight payout belum tersedia.');
+      setPayoutPreflight(data as GdcPayoutPreflight);
+    } catch (error) {
+      console.warn('GDC payout preflight failed:', error);
+      setPayoutPreflight(null);
+    } finally {
+      setPreflightLoading(false);
+    }
   }, []);
+
+  useEffect(() => { void fetchPayoutPreflight(); void fetchManualRequests(); }, [fetchPayoutPreflight, fetchManualRequests]);
+
+  const fetchManualRequests = useCallback(async () => {
+    if (!isStaging) return; setManualLoading(true);
+    try { const { data, error } = await supabase.from('staging_manual_transfer_requests' as never).select('id,withdrawal_id,amount_rupiah,bank_name,account_number,beneficiary_name,status,transfer_reference,admin_note,created_at').order('created_at', { ascending: false }).limit(50); if (error) throw error; setManualRequests((data ?? []) as unknown as StagingManualTransferRequest[]); }
+    catch (error) { toast({ title: 'Gagal memuat transaksi manual', description: error instanceof Error ? error.message : 'Antrean staging tidak dapat dimuat.', variant: 'destructive' }); }
+    finally { setManualLoading(false); }
+  }, [isStaging, toast]);
+  const createManualTransfer = async () => {
+    const amount = Number(manualForm.amount);
+    if (!Number.isInteger(amount) || amount <= 0 || !manualForm.bankName.trim() || !/^[0-9]{1,50}$/.test(manualForm.accountNumber.trim()) || !manualForm.beneficiaryName.trim()) { toast({ title: 'Data belum lengkap', description: 'Isi nominal, nama bank, nomor rekening angka, dan nama penerima.', variant: 'destructive' }); return; }
+    setManualSaving(true); try { const { error } = await supabase.rpc('create_staging_manual_transfer_request' as never, { p_withdrawal_id: manualForm.withdrawalId.trim() || null, p_amount_rupiah: amount, p_bank_name: manualForm.bankName.trim(), p_account_number: manualForm.accountNumber.trim(), p_beneficiary_name: manualForm.beneficiaryName.trim(), p_note: manualForm.note.trim() || null } as never); if (error) throw error; toast({ title: 'Transaksi manual dibuat', description: 'Status awal NEEDS_REVIEW. Data belum dikirim ke GDC.' }); setManualForm({ withdrawalId: '', amount: '', bankName: '', accountNumber: '', beneficiaryName: '', note: '' }); setShowManualForm(false); await fetchManualRequests(); }
+    catch (error) { toast({ title: 'Transaksi manual gagal dibuat', description: error instanceof Error ? error.message : 'Periksa gate staging dan data rekening.', variant: 'destructive' }); } finally { setManualSaving(false); }
+  };
+  const recordManualTransferResult = async () => {
+    if (!manualResultRequest) return; if (manualResultStatus === 'SUCCEEDED' && !manualReference.trim()) { toast({ title: 'Referensi wajib', description: 'Masukkan reference transfer saat menandai berhasil.', variant: 'destructive' }); return; }
+    setManualSaving(true); try { const { error } = await supabase.rpc('record_staging_manual_transfer_result' as never, { p_request_id: manualResultRequest.id, p_status: manualResultStatus, p_transfer_reference: manualReference.trim() || null, p_note: manualNote.trim() || null } as never); if (error) throw error; toast({ title: 'Hasil transfer tersimpan', description: `Status manual: ${MANUAL_STATUS_LABELS[manualResultStatus]}.` }); setManualResultRequest(null); setManualReference(''); setManualNote(''); await fetchManualRequests(); }
+    catch (error) { toast({ title: 'Hasil transfer gagal disimpan', description: error instanceof Error ? error.message : 'Coba lagi.', variant: 'destructive' }); } finally { setManualSaving(false); }
+  };
 
   const runAction = async () => {
     if (!selectedWithdrawal || !dialogAction) return;
@@ -342,12 +243,10 @@ export default function AdminWithdrawalsPage() {
         p_note: adminNote.trim() || null,
         p_transfer_reference: null,
         p_proof_path: null,
-        p_pin: ['APPROVE', 'PROCESS'].includes(dialogAction) ? adminPin : null,
       });
       if (error) throw error;
       toast({ title: 'Berhasil', description: `Payout ${STATUS_LABELS[selectedWithdrawal.status]} diproses ke status baru.` });
       closeActionDialog();
-      setAdminPin('');
       if (dialogAction === 'PROCESS') {
         await submitToGdc({ ...selectedWithdrawal, status: 'PROCESSING' });
       }
@@ -360,57 +259,6 @@ export default function AdminWithdrawalsPage() {
     }
   };
 
-  const reviewSimulation = async () => {
-    if (!selectedSimulation || !simulationDecision) return;
-
-    const note = simulationNote.trim();
-    if (simulationDecision === 'REJECT' && (note.length < 5 || note.length > 300)) {
-      toast({
-        title: 'Catatan wajib',
-        description: 'Alasan penolakan harus 5–300 karakter.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    if (note.length > 300) {
-      toast({
-        title: 'Catatan terlalu panjang',
-        description: 'Catatan maksimum 300 karakter.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    setSimulationProcessing(true);
-    try {
-      const { error } = await supabase.rpc('review_staging_payout_simulation_request', {
-        p_request_id: selectedSimulation.id,
-        p_decision: simulationDecision,
-        p_note: note || null,
-      });
-      if (error) throw error;
-
-      toast({
-        title: 'Review simulasi berhasil',
-        description: simulationDecision === 'APPROVE'
-          ? 'Request menjadi APPROVED_SIMULATED.'
-          : 'Request simulasi ditolak.',
-      });
-      setSelectedSimulation(null);
-      setSimulationDecision(null);
-      setSimulationNote('');
-      await fetchSimulationRequests();
-    } catch (error) {
-      toast({
-        title: 'Review simulasi gagal',
-        description: error instanceof Error ? error.message : 'Request simulasi belum dapat diproses.',
-        variant: 'destructive',
-      });
-    } finally {
-      setSimulationProcessing(false);
-    }
-  };
-
   const openActionDialog = (withdrawal: PayoutWithdrawal, action: PayoutAction) => {
     setSelectedWithdrawal(withdrawal);
     setDialogAction(action);
@@ -419,6 +267,7 @@ export default function AdminWithdrawalsPage() {
 
   const openWithdrawalDetail = async (withdrawal: PayoutWithdrawal) => {
     const requestId = ++detailRequestId.current;
+    if (detailScrollRef.current) detailScrollRef.current.scrollTop = 0;
     setSelectedWithdrawal(withdrawal);
     setWithdrawalEvents([]);
     setEventsError(null);
@@ -463,29 +312,8 @@ export default function AdminWithdrawalsPage() {
   const closeActionDialog = () => {
     setDialogAction(null);
     setAdminNote('');
-    setAdminPin('');
   };
 
-  const savePin = async () => {
-    if (!/^\d{6}$/.test(newPin) || newPin !== confirmPin) {
-      toast({ title: 'PIN tidak valid', description: 'PIN harus 6 digit dan konfirmasi harus sama.', variant: 'destructive' });
-      return;
-    }
-    setPinSaving(true);
-    try {
-      const { error } = await supabase.rpc('set_my_admin_payout_pin', { p_pin: newPin });
-      if (error) throw error;
-      setPinConfigured(true);
-      setShowPinSetup(false);
-      setNewPin('');
-      setConfirmPin('');
-      toast({ title: 'PIN tersimpan', description: 'PIN approval payout pribadi Anda sudah aktif.' });
-    } catch (error) {
-      toast({ title: 'PIN gagal disimpan', description: error instanceof Error ? error.message : 'PIN belum dapat disimpan.', variant: 'destructive' });
-    } finally {
-      setPinSaving(false);
-    }
-  };
 
   const invokeGdcPayout = async (action: 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
     const { data, error } = await supabase.functions.invoke<{
@@ -508,10 +336,13 @@ export default function AdminWithdrawalsPage() {
     setInquiringId(withdrawal.id);
     try {
       const data = await invokeGdcPayout('submit', withdrawal);
-      toast({ title: 'Transfer dikirim ke GDC', description: data.provider_reference_no ? `Reference: ${data.provider_reference_no}` : 'Status transfer menunggu rekonsiliasi.' });
+      toast({
+        title: data.status === 'SUBMITTED' ? 'Transfer dikirim ke GDC' : 'Transfer tercatat',
+        description: 'Status akhir akan ditetapkan setelah rekonsiliasi reference dan nominal dari GDC.',
+      });
       await fetchWithdrawals();
     } catch (error) {
-      toast({ title: 'Transfer belum dikirim', description: error instanceof Error ? error.message : 'Periksa status transfer dan lakukan rekonsiliasi.', variant: 'destructive' });
+      toast({ title: 'Transfer GDC belum selesai', description: error instanceof Error ? error.message : 'Transfer tidak dapat dikirim.', variant: 'destructive' });
     } finally {
       setInquiringId(null);
     }
@@ -583,67 +414,19 @@ export default function AdminWithdrawalsPage() {
 
   return (
     <AdminLayout title="Manajemen Payout" subtitle="Kelola antrean payout merchant dari payout_ledger dan payout_withdrawals">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 p-3">
-        <div className="flex items-center gap-2 text-sm"><LockKeyhole className="h-4 w-4 text-primary" /><span>{pinConfigured ? 'PIN approval payout aktif untuk akun admin ini.' : 'Atur PIN approval payout sebelum menyetujui transfer.'}</span></div>
-        <Button variant="outline" size="sm" onClick={() => setShowPinSetup(true)}><LockKeyhole className="mr-2 h-4 w-4" />{pinConfigured ? 'Ganti PIN' : 'Atur PIN'}</Button>
+      {isStaging && <p role="status" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm font-medium text-primary">Staging menggunakan API GDC Sandbox, bukan antrean simulasi lokal. Server menolak permintaan dari staging jika host GDC bukan sandbox.</p>}
+      <div className="mb-4 rounded-xl border border-border bg-card p-4" role="status" aria-label="Kesiapan transfer B2B GDC">
+        <div className="flex items-start justify-between gap-3">
+          <div><p className="font-semibold">Kesiapan transfer bank Neo/GDC B2B</p><p className="text-sm text-muted-foreground">Preflight hanya menampilkan status konfigurasi aman; rahasia dan nomor rekening tidak ditampilkan.</p></div>
+          <Button variant="outline" size="sm" onClick={() => void fetchPayoutPreflight()} disabled={preflightLoading}>{preflightLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Periksa lagi'}</Button>
+        </div>
+        {payoutPreflight && <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><span>Metode: <strong>{payoutPreflight.transfer_method}</strong></span><span>Host: <strong>{payoutPreflight.provider_host}</strong></span><span>Submit: <strong>{payoutPreflight.submit_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Database gate: <strong>{payoutPreflight.database_gate_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Source account: <strong>{payoutPreflight.source_account_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span><span>Account type: <strong>{payoutPreflight.account_type_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span></div>}
+        {!preflightLoading && !payoutPreflight && <p className="mt-3 text-sm text-destructive">Preflight belum dapat dibaca. Transfer tetap dijaga oleh server dan tidak dikirim tanpa konfigurasi valid.</p>}
       </div>
-      {payoutPreflight && (
-        <Card className="mb-6">
-          <CardHeader className="pb-3"><CardTitle className="text-base">Kesiapan transfer B2B</CardTitle><CardDescription>Transfer hanya dikirim server setelah inquiry rekening dan approval admin.</CardDescription></CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="flex flex-wrap gap-2"><Badge variant={payoutPreflight.submit_enabled && payoutPreflight.database_gate_enabled ? 'success' : 'pending'}>{payoutPreflight.submit_enabled && payoutPreflight.database_gate_enabled ? 'Siap mengirim' : 'Gate belum aktif'}</Badge><Badge variant="outline">{payoutPreflight.provider_host}</Badge></div>
-            <p className="text-muted-foreground">{[!payoutPreflight.submit_enabled && 'Environment submit belum aktif', !payoutPreflight.database_gate_enabled && 'Gate database belum aktif', !payoutPreflight.source_account_configured && 'Rekening sumber belum dikonfigurasi', !payoutPreflight.account_type_configured && 'Account type belum dikonfigurasi'].filter(Boolean).join(' · ') || 'Konfigurasi dasar tersedia. Status PAID tetap menunggu rekonsiliasi provider.'}</p>
-          </CardContent>
-        </Card>
-      )}
-      {isStaging && (
-        <Card className="mb-6 border-amber-300 bg-amber-50/40">
-          <CardHeader>
-            <CardTitle>Antrean Simulasi Payout Staging</CardTitle>
-            <CardDescription>
-              Tidak menahan saldo, membuat payout live, atau mengaktifkan aksi GDC.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {simulationLoading ? (
-              <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Memuat antrean simulasi…</div>
-            ) : simulationRequests.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Tidak ada request simulasi yang menunggu review.</p>
-            ) : (
-              <div className="space-y-3">
-                {simulationRequests.map((request) => (
-                  <div key={request.id} className="rounded-lg border bg-background p-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium">{request.merchant?.name ?? 'Merchant tidak diketahui'}</p>
-                        <p className="text-sm text-muted-foreground">
-                          {formatCurrency(Number(request.principal_amount_rupiah))} · Provider {request.destination_provider} · •••• {request.account_last_four}
-                        </p>
-                        <p className="text-xs text-muted-foreground">{request.destination_name}</p>
-                      </div>
-                      <Badge variant="pending">Menunggu review simulasi</Badge>
-                    </div>
-                    <div className="mt-3 flex gap-2">
-                      <Button size="sm" onClick={() => { setSelectedSimulation(request); setSimulationDecision('APPROVE'); setSimulationNote(''); }}>{'Setujui permintaan simulasi'}</Button>
-                      <Button size="sm" variant="outline" onClick={() => { setSelectedSimulation(request); setSimulationDecision('REJECT'); setSimulationNote(''); }}>Tolak</Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      )}
 
-      {isStaging && <Card className="mb-6 border-sky-300 bg-sky-50/40">
-        <CardHeader className="pb-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><CardTitle>Transaksi Manual Staging</CardTitle><CardDescription>Input rekening bank untuk uji transfer manual. Tidak memanggil GDC, tidak mengubah saldo, dan tidak menandai payout live.</CardDescription></div><Button onClick={() => setShowManualForm(true)} className="gap-2"><Plus className="h-4 w-4" />Tambah transaksi</Button></div></CardHeader>
-        <CardContent>{manualLoading ? <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Memuat transaksi manual…</div> : manualRequests.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada transaksi manual staging.</p> : <div className="space-y-3">{manualRequests.map((request) => <div key={request.id} className="rounded-lg border bg-background p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{request.beneficiary_name}</p><p className="text-sm text-muted-foreground">{formatCurrency(Number(request.amount_rupiah))} · {request.bank_name} · {request.account_number}</p><p className="text-xs text-muted-foreground">{request.withdrawal_id ? `Withdrawal ${request.withdrawal_id}` : 'Tanpa withdrawal ID'} · {format(new Date(request.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}</p></div><Badge variant={request.status === 'SUCCEEDED' ? 'success' : request.status === 'FAILED' ? 'destructive' : request.status === 'NEEDS_REVIEW' ? 'pending' : 'info'}>{MANUAL_STATUS_LABELS[request.status]}</Badge></div>{request.transfer_reference && <p className="mt-2 text-xs">Reference: {request.transfer_reference}</p>}{['NEEDS_REVIEW', 'SUBMITTED'].includes(request.status) && <Button size="sm" variant="outline" className="mt-3 gap-2" onClick={() => { setManualResultRequest(request); setManualResultStatus('SUBMITTED'); setManualReference(request.transfer_reference || ''); setManualNote(''); }}><ClipboardCheck className="h-4 w-4" />Catat hasil transfer</Button>}</div>)}</div>}</CardContent>
-      </Card>}
-
+      {isStaging && <Card className="mb-6 border-sky-300 bg-sky-50/40"><CardHeader className="pb-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><CardTitle>Transaksi Manual Staging</CardTitle><CardDescription>Input rekening bank untuk uji transfer manual. Tidak memanggil GDC, tidak mengubah saldo, dan tidak menandai payout live.</CardDescription></div><Button onClick={() => setShowManualForm(true)} className="gap-2"><Plus className="h-4 w-4" />Tambah transaksi</Button></div></CardHeader><CardContent>{manualLoading ? <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Memuat transaksi manual…</div> : manualRequests.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada transaksi manual staging.</p> : <div className="space-y-3">{manualRequests.map((request) => <div key={request.id} className="rounded-lg border bg-background p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{request.beneficiary_name}</p><p className="text-sm text-muted-foreground">{formatCurrency(Number(request.amount_rupiah))} · {request.bank_name} · {request.account_number}</p><p className="text-xs text-muted-foreground">{request.withdrawal_id ? `Withdrawal ${request.withdrawal_id}` : 'Tanpa withdrawal ID'} · {format(new Date(request.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}</p></div><Badge variant={request.status === 'SUCCEEDED' ? 'success' : request.status === 'FAILED' ? 'destructive' : request.status === 'NEEDS_REVIEW' ? 'pending' : 'info'}>{MANUAL_STATUS_LABELS[request.status]}</Badge></div>{request.transfer_reference && <p className="mt-2 text-xs">Reference: {request.transfer_reference}</p>}{['NEEDS_REVIEW', 'SUBMITTED'].includes(request.status) && <Button size="sm" variant="outline" className="mt-3 gap-2" onClick={() => { setManualResultRequest(request); setManualResultStatus('SUBMITTED'); setManualReference(request.transfer_reference || ''); setManualNote(''); }}><ClipboardCheck className="h-4 w-4" />Catat hasil transfer</Button>}</div>)}</div>}</CardContent></Card>}
       <Dialog open={showManualForm} onOpenChange={setShowManualForm}><DialogContent><DialogHeader><DialogTitle>Tambah transaksi manual staging</DialogTitle><DialogDescription>Gunakan untuk uji input transfer. Status dibuat NEEDS_REVIEW dan tidak ada request ke provider.</DialogDescription></DialogHeader><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-amount">Nominal (IDR) *</label><Input id="manual-amount" type="number" min="1" value={manualForm.amount} onChange={(e) => setManualForm({ ...manualForm, amount: e.target.value })} placeholder="50000" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-withdrawal-id">Withdrawal ID (opsional)</label><Input id="manual-withdrawal-id" value={manualForm.withdrawalId} onChange={(e) => setManualForm({ ...manualForm, withdrawalId: e.target.value })} placeholder="UUID withdrawal" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-bank-name">Nama bank *</label><Input id="manual-bank-name" value={manualForm.bankName} onChange={(e) => setManualForm({ ...manualForm, bankName: e.target.value })} placeholder="BCA" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-account-number">Nomor rekening *</label><Input id="manual-account-number" inputMode="numeric" value={manualForm.accountNumber} onChange={(e) => setManualForm({ ...manualForm, accountNumber: e.target.value.replace(/\D/g, '') })} placeholder="1234567890" /></div><div className="space-y-2 sm:col-span-2"><label className="text-sm font-medium" htmlFor="manual-beneficiary-name">Nama penerima *</label><Input id="manual-beneficiary-name" value={manualForm.beneficiaryName} onChange={(e) => setManualForm({ ...manualForm, beneficiaryName: e.target.value })} placeholder="Nama sesuai rekening" /></div><div className="space-y-2 sm:col-span-2"><label className="text-sm font-medium" htmlFor="manual-note">Catatan</label><Textarea id="manual-note" maxLength={500} value={manualForm.note} onChange={(e) => setManualForm({ ...manualForm, note: e.target.value })} placeholder="Catatan pengujian…" /></div></div><DialogFooter><Button variant="outline" onClick={() => setShowManualForm(false)}>Batal</Button><Button onClick={() => void createManualTransfer()} disabled={manualSaving}>{manualSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Buat transaksi</Button></DialogFooter></DialogContent></Dialog>
-
       <Dialog open={Boolean(manualResultRequest)} onOpenChange={(open) => { if (!open) setManualResultRequest(null); }}><DialogContent><DialogHeader><DialogTitle>Catat hasil transfer manual</DialogTitle><DialogDescription>Ini hanya memperbarui antrean staging. Tidak mengubah payout live.</DialogDescription></DialogHeader>{manualResultRequest && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4 text-sm"><p className="font-semibold">{manualResultRequest.beneficiary_name}</p><p>{formatCurrency(Number(manualResultRequest.amount_rupiah))} · {manualResultRequest.bank_name} · {manualResultRequest.account_number}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-result-status">Status hasil</label><select id="manual-result-status" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={manualResultStatus} onChange={(e) => setManualResultStatus(e.target.value as 'SUBMITTED' | 'SUCCEEDED' | 'FAILED')}><option value="SUBMITTED">Sudah ditransfer / menunggu konfirmasi</option><option value="SUCCEEDED">Berhasil</option><option value="FAILED">Gagal</option></select></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-reference">Reference transfer {manualResultStatus === 'SUCCEEDED' ? '*' : ''}</label><Input id="manual-reference" value={manualReference} onChange={(e) => setManualReference(e.target.value)} placeholder="Nomor referensi bank" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-result-note">Catatan</label><Textarea id="manual-result-note" maxLength={500} value={manualNote} onChange={(e) => setManualNote(e.target.value)} /></div></div>}<DialogFooter><Button variant="outline" onClick={() => setManualResultRequest(null)}>Batal</Button><Button onClick={() => void recordManualTransferResult()} disabled={manualSaving}>{manualSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Simpan hasil</Button></DialogFooter></DialogContent></Dialog>
-
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
         <div className="mb-4 overflow-x-auto"><TabsList>
           <TabsTrigger value="all">Semua</TabsTrigger>
@@ -668,55 +451,56 @@ export default function AdminWithdrawalsPage() {
                 <Button variant="ghost" size="icon" onClick={() => void openWithdrawalDetail(withdrawal)} aria-label="Lihat detail"><Eye className="h-4 w-4" /></Button>
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
                 {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
-                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer B2B</Button>}
-                {withdrawal.status === 'PROCESSING' && <><Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button><Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button></>}
+                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
+                {withdrawal.status === 'PROCESSING' && !withdrawal.gdc_attempt_status && <Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button>}
+                {withdrawal.status === 'PROCESSING' && withdrawal.gdc_attempt_status && withdrawal.gdc_attempt_status !== 'SUCCEEDED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button>}
+                {withdrawal.status === 'CUSTOMER_ACTION_REQUIRED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi status lama</Button>}
               </div></TableCell>
             </TableRow>)}</TableBody>
           </Table>}
         </div>
       </Tabs>
 
-          <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}><DialogContent><DialogHeader><DialogTitle>Detail payout</DialogTitle></DialogHeader>{selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg bg-muted/50 p-4"><div className="flex items-center gap-3"><Building className="h-8 w-8 text-muted-foreground" /><div><p className="font-semibold">{selectedWithdrawal.merchant?.name}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone}</p></div></div></div><div className="grid grid-cols-2 gap-4 text-sm"><div><p className="text-muted-foreground">Pokok</p><p className="text-lg font-bold text-primary">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Transfer bersih</p><p className="font-bold">{formatCurrency(Number(selectedWithdrawal.transfer_amount_rupiah))}</p></div><div><p className="text-muted-foreground">Status</p><div className="mt-1">{getStatusBadge(selectedWithdrawal.status)}</div></div><div><p className="text-muted-foreground">Tujuan</p><p className="font-medium">{selectedWithdrawal.destination_provider}</p></div><div><p className="text-muted-foreground">Rekening</p><p className="font-medium">{MASKED_DESTINATION}</p></div><div><p className="text-muted-foreground">Atas nama</p><p className="font-medium">{selectedWithdrawal.destination_name}</p></div><div className="col-span-2"><p className="text-muted-foreground">Diajukan</p><p className="font-medium">{format(new Date(selectedWithdrawal.created_at), 'dd MMMM yyyy, HH:mm', { locale: id })}</p></div><div><p className="text-muted-foreground">Maker approval</p><p className="font-medium">{selectedWithdrawal.approved_by || 'Belum disetujui'}{selectedWithdrawal.approved_at ? ` · ${format(new Date(selectedWithdrawal.approved_at), 'dd MMM yyyy, HH:mm', { locale: id })}` : ''}</p></div><div><p className="text-muted-foreground">Checker / pemroses</p><p className="font-medium">{selectedWithdrawal.processed_by || 'Belum diproses'}</p></div></div><section className="rounded-lg border p-4" aria-label="Status attempt GDC"><h3 className="mb-3 font-semibold">Attempt dan rekonsiliasi GDC</h3>{attemptLoading ? <p className="text-sm text-muted-foreground">Memuat status attempt provider…</p> : attemptError ? <p role="alert" className="text-sm text-destructive">{attemptError}</p> : !payoutAttempt ? <p className="text-sm text-muted-foreground">Belum ada attempt transfer GDC untuk withdrawal ini.</p> : <div className="space-y-2 text-sm"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</span><Badge variant={payoutAttempt.status === 'SUCCEEDED' ? 'success' : payoutAttempt.status === 'NEEDS_REVIEW' || payoutAttempt.status === 'FAILED' ? 'pending' : 'info'}>{payoutAttempt.status}</Badge></div>{payoutAttempt.provider_status && <p><span className="text-muted-foreground">Status provider: </span>{payoutAttempt.provider_status}</p>}{payoutAttempt.provider_reference_no && <p className="break-all"><span className="text-muted-foreground">Reference provider: </span>{payoutAttempt.provider_reference_no}</p>}{payoutAttempt.safe_error_code && <p role="alert" className="text-warning">{SAFE_ERROR_LABELS[payoutAttempt.safe_error_code] || `Perlu tinjauan: ${payoutAttempt.safe_error_code}`}</p>}<p className="text-xs text-muted-foreground">Dibuat: {format(new Date(payoutAttempt.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}{payoutAttempt.reconciled_at ? ` · Direkonsiliasi: ${format(new Date(payoutAttempt.reconciled_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}` : ''}</p></div>}</section>{selectedWithdrawal.transfer_reference && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Reference transfer</p><p className="font-medium">{selectedWithdrawal.transfer_reference}</p></div>}{selectedWithdrawal.admin_note && <div className="rounded-md bg-muted/50 p-3 text-sm"><p className="text-muted-foreground">Catatan admin saat ini</p><p>{selectedWithdrawal.admin_note}</p></div>}<section className="border-t pt-4"><h3 className="mb-3 font-semibold">Timeline pencatatan status</h3>{eventsLoading ? <p className="text-sm text-muted-foreground">Memuat riwayat perubahan…</p> : eventsError ? <p role="alert" className="text-sm text-destructive">{eventsError}</p> : withdrawalEvents.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada riwayat transisi yang tersimpan.</p> : <ol className="space-y-3">{withdrawalEvents.map((event) => <li key={event.id} className="rounded-lg border p-3 text-sm"><div className="flex flex-wrap items-center justify-between gap-2"><p className="font-medium">{event.from_status ? `${STATUS_LABELS[event.from_status as PayoutStatus] || event.from_status} → ` : ''}{STATUS_LABELS[event.to_status as PayoutStatus] || event.to_status}</p><time className="text-xs text-muted-foreground">{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}</time></div>{event.actor_id && <p className="mt-1 text-xs text-muted-foreground">Aktor: {event.actor_id}</p>}{event.note && <p className="mt-2 whitespace-pre-wrap">Catatan: {event.note}</p>}{event.transfer_reference && <p className="mt-1 break-all text-xs">Reference transfer: {event.transfer_reference}</p>}{event.proof_path && <p className="mt-1 break-all text-xs text-muted-foreground">Referensi bukti: {event.proof_path}</p>}</li>)}</ol>}</section></div>}</DialogContent></Dialog>
+          <Dialog open={showDetailDialog} onOpenChange={setShowDetailDialog}>
+            <DialogContent className="flex h-[min(90vh,850px)] max-h-[90vh] max-w-3xl flex-col overflow-hidden p-0">
+              <DialogHeader className="border-b px-6 py-5 pr-12">
+                <DialogTitle>Detail payout</DialogTitle>
+                <DialogDescription>Ringkasan tujuan transfer, status GDC, dan riwayat perubahan payout.</DialogDescription>
+              </DialogHeader>
+              {selectedWithdrawal && <div ref={detailScrollRef} className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 pb-6 pt-5">
+                <div className="flex items-start gap-3 rounded-xl border bg-muted/30 p-4">
+                  <div className="rounded-lg bg-background p-2 shadow-sm"><Building className="h-5 w-5 text-muted-foreground" /></div>
+                  <div className="min-w-0"><p className="font-semibold leading-5">{selectedWithdrawal.merchant?.name || 'Merchant tidak diketahui'}</p><p className="mt-1 text-sm text-muted-foreground">{selectedWithdrawal.merchant?.phone || 'Nomor telepon tidak tersedia'}</p></div>
+                </div>
+                <section aria-label="Ringkasan payout" className="grid grid-cols-1 gap-x-6 gap-y-4 text-sm sm:grid-cols-2">
+                  <div><p className="text-muted-foreground">Pokok</p><p className="mt-1 text-lg font-bold text-primary">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p></div>
+                  <div><p className="text-muted-foreground">Transfer bersih</p><p className="mt-1 text-lg font-bold">{formatCurrency(Number(selectedWithdrawal.transfer_amount_rupiah))}</p></div>
+                  <div><p className="text-muted-foreground">Status payout</p><div className="mt-1">{getStatusBadge(selectedWithdrawal.status)}</div></div>
+                  <div><p className="text-muted-foreground">Bank tujuan</p><p className="mt-1 font-medium">{selectedWithdrawal.destination_provider}</p></div>
+                  <div><p className="text-muted-foreground">Rekening</p><p className="mt-1 font-medium">{MASKED_DESTINATION}</p></div>
+                  <div><p className="text-muted-foreground">Atas nama</p><p className="mt-1 break-words font-medium">{selectedWithdrawal.destination_name}</p></div>
+                  <div><p className="text-muted-foreground">Diajukan</p><p className="mt-1 font-medium">{format(new Date(selectedWithdrawal.created_at), 'dd MMMM yyyy, HH:mm', { locale: id })}</p></div>
+                  <div><p className="text-muted-foreground">Maker approval</p><p className="mt-1 break-words font-medium">{selectedWithdrawal.approved_by || 'Belum disetujui'}{selectedWithdrawal.approved_at ? <span className="block text-xs font-normal text-muted-foreground">{format(new Date(selectedWithdrawal.approved_at), 'dd MMM yyyy, HH:mm', { locale: id })}</span> : null}</p></div>
+                  <div><p className="text-muted-foreground">Checker / pemroses</p><p className="mt-1 break-words font-medium">{selectedWithdrawal.processed_by || 'Belum diproses'}</p></div>
+                </section>
+                <section className="rounded-xl border bg-card p-4 shadow-sm" aria-label="Status transfer GDC">
+                  <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">Status transfer GDC</h3><p className="mt-1 text-xs text-muted-foreground">Transfer hanya menjadi Dibayar setelah GDC terkonfirmasi dan evidence tersimpan.</p></div>{payoutAttempt && <Badge variant={payoutAttempt.status === 'SUCCEEDED' ? 'success' : payoutAttempt.status === 'NEEDS_REVIEW' || payoutAttempt.status === 'FAILED' ? 'pending' : 'info'}>{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</Badge>}</div>
+                  <div className="mt-4">{attemptLoading ? <p className="text-sm text-muted-foreground">Memuat status transfer GDC…</p> : attemptError ? <p role="alert" className="text-sm text-destructive">{attemptError}</p> : !payoutAttempt ? <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm"><p className="font-medium">Belum dikirim ke GDC.</p><p className="mt-1 text-muted-foreground">Setujui payout, ubah ke status Diproses, lalu klik “Kirim ke GDC” untuk membuat satu transfer B2B.</p></div> : <div className="grid gap-2 text-sm sm:grid-cols-2"><div><p className="text-muted-foreground">Status transfer</p><p className="mt-1 font-medium">{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</p></div>{payoutAttempt.provider_status && <div><p className="text-muted-foreground">Status GDC</p><p className="mt-1 font-medium">{payoutAttempt.provider_status === 'PENDING' ? 'Masih menunggu konfirmasi' : payoutAttempt.provider_status}</p></div>}{payoutAttempt.provider_reference_no && <div className="sm:col-span-2"><p className="text-muted-foreground">Reference GDC</p><p className="mt-1 break-all font-medium">{payoutAttempt.provider_reference_no}</p></div>}{payoutAttempt.safe_error_code && <p role="alert" className="sm:col-span-2 rounded-lg bg-warning/10 p-3 text-sm text-warning">{SAFE_ERROR_LABELS[payoutAttempt.safe_error_code] || 'Transfer perlu ditinjau manual.'}</p>}{payoutAttempt.status === 'NEEDS_REVIEW' && <p className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">Langkah berikutnya: klik <strong>Rekonsiliasi</strong> untuk mencari status transfer di GDC. Jangan membuat pengiriman kedua sebelum hasilnya jelas.</p>}<p className="text-xs text-muted-foreground sm:col-span-2">Dibuat: {format(new Date(payoutAttempt.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}{payoutAttempt.reconciled_at ? ` · Direkonsiliasi: ${format(new Date(payoutAttempt.reconciled_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}` : ''}</p></div>}</div>
+                </section>
+                {selectedWithdrawal.transfer_reference && <div className="rounded-lg border bg-muted/30 p-3 text-sm"><p className="text-muted-foreground">Reference transfer</p><p className="mt-1 break-all font-medium">{selectedWithdrawal.transfer_reference}</p></div>}
+                {selectedWithdrawal.admin_note && <div className="rounded-lg border bg-muted/30 p-4 text-sm"><p className="text-muted-foreground">Catatan admin saat ini</p><p className="mt-2 whitespace-pre-wrap break-words leading-6">{selectedWithdrawal.admin_note}</p></div>}
+                <section className="border-t pt-5" aria-label="Timeline pencatatan status"><div className="mb-3"><h3 className="font-semibold">Timeline pencatatan status</h3><p className="mt-1 text-xs text-muted-foreground">Riwayat perubahan status dan aktor yang mencatatnya.</p></div>{eventsLoading ? <p className="text-sm text-muted-foreground">Memuat riwayat perubahan…</p> : eventsError ? <p role="alert" className="text-sm text-destructive">{eventsError}</p> : withdrawalEvents.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada riwayat transisi yang tersimpan.</p> : <ol className="relative space-y-3 border-l pl-5">{withdrawalEvents.map((event) => <li key={event.id} className="relative rounded-lg border bg-background p-3 text-sm shadow-sm"><span className="absolute -left-[1.72rem] top-4 h-2.5 w-2.5 rounded-full border-2 border-background bg-primary" /><div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between sm:gap-3"><p className="font-medium">{event.from_status ? `${STATUS_LABELS[event.from_status as PayoutStatus] || event.from_status} → ` : ''}{STATUS_LABELS[event.to_status as PayoutStatus] || event.to_status}</p><time className="shrink-0 text-xs text-muted-foreground">{format(new Date(event.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}</time></div>{event.actor_id && <p className="mt-1 break-all text-xs text-muted-foreground">Aktor: {event.actor_id}</p>}{event.note && <p className="mt-2 whitespace-pre-wrap break-words text-sm">Catatan: {event.note}</p>}{event.transfer_reference && <p className="mt-1 break-all text-xs">Reference transfer: {event.transfer_reference}</p>}{event.proof_path && <p className="mt-1 break-all text-xs text-muted-foreground">Referensi bukti: {event.proof_path}</p>}</li>)}</ol>}</section>
+              </div>}
+            </DialogContent>
+          </Dialog>
 
       <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}>
         <DialogContent>
-          <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Server akan melakukan inquiry rekening lalu mengirim satu attempt transfer ke GDC. Status PAID hanya ditetapkan oleh rekonsiliasi provider.' : 'Approval memerlukan PIN pribadi admin dan alasan yang tercatat.'}</DialogDescription></DialogHeader>
-          {selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {MASKED_DESTINATION}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">{selectedWithdrawal.owner_type === 'MERCHANT' ? 'Alasan wajib (5–300 karakter)' : dialogAction === 'REJECT' ? 'Catatan *' : 'Catatan (opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={selectedWithdrawal.owner_type === 'MERCHANT' ? 'Jelaskan alasan tindakan payout...' : dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={selectedWithdrawal.owner_type === 'MERCHANT' ? 300 : 1000} /></div>{['APPROVE', 'PROCESS'].includes(dialogAction || '') && <div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-pin">PIN pribadi admin (6 digit)</label><Input id="payout-admin-pin" type="password" inputMode="numeric" autoComplete="current-password" maxLength={6} value={adminPin} onChange={(event) => setAdminPin(event.target.value.replace(/\D/g, '').slice(0, 6))} placeholder="••••••" /><p className="text-xs text-muted-foreground">PIN diverifikasi server dan tidak dikirim ke GDC.</p></div>}</div>}
-          <DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5) || (['APPROVE', 'PROCESS'].includes(dialogAction || '') && (!pinConfigured || !/^\d{6}$/.test(adminPin)))}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter>
+          <DialogHeader><DialogTitle>{dialogTitle}</DialogTitle><DialogDescription>{dialogAction === 'REJECT' ? 'Saldo hold akan dilepas melalui ledger saat payout ditolak.' : dialogAction === 'PROCESS' ? 'Checker memproses payout. Server mengirim satu transfer B2B langsung dari rekening partner setelah memverifikasi tujuan. Status PAID hanya ditetapkan setelah rekonsiliasi provider.' : 'Approval memerlukan autentikasi admin dan alasan yang tercatat.'}</DialogDescription></DialogHeader>
+          {selectedWithdrawal && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4"><p className="font-semibold">{formatCurrency(Number(selectedWithdrawal.principal_amount_rupiah))}</p><p className="text-sm text-muted-foreground">{selectedWithdrawal.merchant?.name} · {selectedWithdrawal.destination_provider} · {MASKED_DESTINATION}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="payout-admin-note">{selectedWithdrawal.owner_type === 'MERCHANT' ? 'Alasan wajib (5–300 karakter)' : dialogAction === 'REJECT' ? 'Catatan *' : 'Catatan (opsional)'}</label><Textarea id="payout-admin-note" value={adminNote} onChange={(event) => setAdminNote(event.target.value)} placeholder={selectedWithdrawal.owner_type === 'MERCHANT' ? 'Jelaskan alasan tindakan payout...' : dialogAction === 'REJECT' ? 'Jelaskan alasan penolakan...' : 'Catatan Finance...'} maxLength={selectedWithdrawal.owner_type === 'MERCHANT' ? 300 : 1000} /></div></div>}
+          <DialogFooter><Button variant="outline" onClick={closeActionDialog}>Batal</Button><Button variant={dialogAction === 'REJECT' ? 'destructive' : 'default'} onClick={() => void runAction()} disabled={processing || (dialogAction === 'REJECT' && !adminNote.trim()) || (selectedWithdrawal?.owner_type === 'MERCHANT' && adminNote.trim().length < 5)}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{dialogAction === 'REJECT' ? 'Tolak payout' : 'Lanjutkan'}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
-      <Dialog open={Boolean(selectedSimulation)} onOpenChange={(open) => { if (!open) { setSelectedSimulation(null); setSimulationDecision(null); setSimulationNote(''); } }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{simulationDecision === 'REJECT' ? 'Tolak simulasi payout' : 'Setujui simulasi payout'}</DialogTitle>
-            <DialogDescription>
-              Tindakan ini hanya memanggil RPC review simulasi. Tidak memanggil process_payout_withdrawal atau gdc-payout, tidak menahan saldo, dan tidak membuat payout live.
-            </DialogDescription>
-          </DialogHeader>
-          {selectedSimulation && (
-            <div className="space-y-4">
-              <div className="rounded-lg border bg-muted/50 p-4">
-                <p className="font-semibold">{formatCurrency(Number(selectedSimulation.principal_amount_rupiah))}</p>
-                <p className="text-sm text-muted-foreground">{selectedSimulation.merchant?.name ?? 'Merchant tidak diketahui'} · {selectedSimulation.destination_provider} · •••• {selectedSimulation.account_last_four}</p>
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-medium" htmlFor="simulation-review-note">{simulationDecision === 'REJECT' ? 'Alasan penolakan (5–300 karakter)' : 'Catatan (opsional, maksimal 300 karakter)'}</label>
-                <Textarea id="simulation-review-note" value={simulationNote} onChange={(event) => setSimulationNote(event.target.value)} maxLength={300} placeholder={simulationDecision === 'REJECT' ? 'Jelaskan alasan penolakan simulasi…' : 'Catatan review simulasi…'} />
-              </div>
-            </div>
-          )}
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setSelectedSimulation(null); setSimulationDecision(null); setSimulationNote(''); }}>Batal</Button>
-            <Button variant={simulationDecision === 'REJECT' ? 'destructive' : 'default'} onClick={() => void reviewSimulation()} disabled={simulationProcessing || !simulationDecision || (simulationDecision === 'REJECT' && simulationNote.trim().length < 5)}>
-              {simulationProcessing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {simulationDecision === 'REJECT' ? 'Tolak simulasi' : 'Setujui simulasi'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={showPinSetup} onOpenChange={(open) => { setShowPinSetup(open); if (!open) { setNewPin(''); setConfirmPin(''); } }}><DialogContent>
-<DialogHeader><DialogTitle>{pinConfigured ? 'Ganti PIN approval payout' : 'Atur PIN approval payout'}</DialogTitle><DialogDescription>PIN ini hanya berlaku untuk akun admin Anda. Gunakan PIN berbeda dari password dan jangan membagikannya.</DialogDescription></DialogHeader><div className="space-y-4"><div className="space-y-2"><label className="text-sm font-medium" htmlFor="new-payout-pin">PIN baru (6 digit)</label><Input id="new-payout-pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="confirm-payout-pin">Konfirmasi PIN</label><Input id="confirm-payout-pin" type="password" inputMode="numeric" autoComplete="new-password" maxLength={6} value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, '').slice(0, 6))} /></div></div><DialogFooter><Button variant="outline" onClick={() => setShowPinSetup(false)}>Batal</Button><Button onClick={() => void savePin()} disabled={pinSaving || !/^\d{6}$/.test(newPin) || newPin !== confirmPin}>{pinSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Simpan PIN</Button></DialogFooter></DialogContent></Dialog>
     </AdminLayout>
   );
 }
