@@ -48,6 +48,14 @@ describe('GDC payout adapter contract', () => {
     expect(adapter.match(/gdcPost\(credentials, API\.transferBank/g)?.length || 0).toBe(2);
   });
 
+  it('guards manual inquiry bypass to the staging Sandbox and keeps normal inquiry unchanged', () => {
+    expect(adapter).toContain('GDC_PAYOUT_SANDBOX_BYPASS_INQUIRY');
+    expect(adapter).toContain('action === "manual_submit" && sandboxManualInquiryBypassEnabled()');
+    expect(adapter).toContain('new URL(GDC_API_BASE).hostname === GDC_SANDBOX_HOST');
+    expect(adapter).toContain('GDC_PAYOUT_ACCOUNT_TYPE diperlukan untuk bypass inquiry Sandbox.');
+    expect(adapter).toContain('Staging manual transfer ${claim.id}${inquiryBypassed ? " (Sandbox inquiry bypass)" : ""}');
+  });
+
   it('claims a single immutable attempt before the provider transfer and does not retry an existing attempt', () => {
     expect(migration).toContain('withdrawal_id uuid NOT NULL UNIQUE');
     expect(migration).toContain("p_withdrawal_id::text, v_withdrawal.transfer_amount_rupiah, 'SUBMITTING'");

@@ -125,6 +125,10 @@ function configuredAccountType(): string | null {
   const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || "";
   return value || null;
 }
+function sandboxManualInquiryBypassEnabled(): boolean {
+  return Deno.env.get("GDC_PAYOUT_SANDBOX_BYPASS_INQUIRY") === "true"
+    && new URL(GDC_API_BASE).hostname === GDC_SANDBOX_HOST;
+}
 function resolveAccountType(inquiryValue: unknown): string {
   const accountType = resolveGdcAccountType(inquiryValue, configuredAccountType());
   if (!accountType) throw new Error("GDC inquiry did not return account type and GDC_PAYOUT_ACCOUNT_TYPE is missing");
@@ -784,6 +788,7 @@ async function handle(req: Request): Promise<Response> {
       database_gate_enabled: databaseGate,
       source_account_configured: Boolean(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER")?.trim()),
       account_type_configured: Boolean(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim()),
+      sandbox_manual_inquiry_bypass: sandboxManualInquiryBypassEnabled(),
       live_host: host !== GDC_SANDBOX_HOST,
     });
   }
@@ -795,7 +800,28 @@ async function handle(req: Request): Promise<Response> {
     if (!manual) return json(req, { error: "Transaksi manual staging tidak ditemukan." }, 404);
     if (manual.status !== "NEEDS_REVIEW") return json(req, { error: "Transaksi manual sudah dikirim atau sudah selesai. Jangan kirim ulang." }, 409);
     try {
-      const { result, bank } = await manualInquiry(admin, manual);
+      const inquiryBypassed = action === "manual_submit" && sandboxManualInquiryBypassEnabled();
+      let result: GdcPayoutResponse;
+      let bank: GdcBankOption;
+      let transferAccountType: string;
+      if (inquiryBypassed) {
+        bank = (await bankList()).find((item) => item.code === manual.gdc_bank_code);
+        if (!bank) return json(req, { error: "Kode bank manual tidak tersedia di katalog GDC Sandbox." }, 409);
+        transferAccountType = configuredAccountType() || "";
+        if (!transferAccountType) return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE diperlukan untuk bypass inquiry Sandbox." }, 503);
+        result = {
+          accountType: transferAccountType,
+          beneficiaryAccountName: manual.beneficiary_name,
+          beneficiaryAccountNumber: manual.account_number,
+          beneficiaryBankCode: bank.code,
+          beneficiaryBankName: bank.name,
+        };
+      } else {
+        const inquiry = await manualInquiry(admin, manual);
+        result = inquiry.result;
+        bank = inquiry.bank;
+        transferAccountType = resolveAccountType(result.accountType);
+      }
       if (action === "manual_inquire") {
         return json(req, {
           status: "MANUAL_INQUIRY_CONFIRMED",
@@ -815,11 +841,11 @@ async function handle(req: Request): Promise<Response> {
         () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({
           partnerReferenceNo: claim.gdc_partner_reference_no!,
           customerNumber: sourceAccount.customerNumber,
-          accountType: resolveAccountType(result.accountType),
+          accountType: transferAccountType,
           beneficiaryAccountNumber: claim.account_number,
           beneficiaryBankCode: bank.code,
           amountValue: rupiah(claim.amount_rupiah),
-          remarks: `Staging manual transfer ${claim.id}`,
+          remarks: `Staging manual transfer ${claim.id}${inquiryBypassed ? " (Sandbox inquiry bypass)" : ""}`,
           deviceId: credentials.deviceId,
         }), claim.gdc_partner_reference_no!, 12_000).then((response) => response as GdcPayoutResponse),
         async (status, referenceNo, code) => {
