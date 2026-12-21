@@ -586,7 +586,13 @@ export default function AdminWithdrawalsPage() {
       });
       await fetchWithdrawals();
     } catch (error) {
-      toast({ title: 'Transfer GDC belum selesai', description: error instanceof Error ? error.message : 'Transfer tidak dapat dikirim.', variant: 'destructive' });
+      const detail = error instanceof Error ? `${error.message} ` : '';
+      toast({
+        title: 'Status transfer belum dipastikan',
+        description: `${detail}Jangan kirim ulang sebelum status attempt diperiksa. Antrean disegarkan; lakukan rekonsiliasi bila attempt tercatat.`,
+        variant: 'destructive',
+      });
+      await fetchWithdrawals();
     } finally {
       setInquiringId(null);
     }
