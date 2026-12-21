@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminFilterBar, AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
-import { supabase } from '@/integrations/supabase/client';
+import { supabase, SUPABASE_PROJECT_ID } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -144,7 +144,7 @@ function getStatusBadge(status: PayoutStatus) {
 
 export default function AdminWithdrawalsPage() {
   const { toast } = useToast();
-  const isStaging = typeof window !== 'undefined' && window.location.hostname === 'staging.sadesa.id';
+  const isStaging = typeof window !== 'undefined' && (window.location.hostname === 'staging.sadesa.id' || SUPABASE_PROJECT_ID === 'oinpwkiztwthtefsrvdo');
   const [withdrawals, setWithdrawals] = useState<PayoutWithdrawal[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<Filter>('all');
