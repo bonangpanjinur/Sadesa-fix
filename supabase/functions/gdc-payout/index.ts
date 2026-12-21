@@ -221,8 +221,10 @@ async function loadManualTransfer(admin: AdminClient, id: string): Promise<Manua
   return data as ManualTransfer | null;
 }
 async function manualInquiry(manual: ManualTransfer): Promise<{ result: GdcPayoutResponse; bank: GdcBankOption }> {
-  const bank = (await bankList()).find((item) => normalizeName(item.name) === normalizeName(manual.bank_name));
-  if (!bank) throw new Error("Nama bank manual tidak cocok dengan katalog bank GDC.");
+  const bankCode = manual.gdc_bank_code?.trim() || "";
+  if (!/^\d{3}$/.test(bankCode)) throw new Error("Kode bank GDC belum tersimpan pada transaksi ini. Buat ulang atau koreksi pilihan bank sebelum inquiry.");
+  const bank = (await bankList()).find((item) => item.code === bankCode);
+  if (!bank) throw new Error("Kode bank pada transaksi tidak tersedia di katalog GDC saat ini. Pilih ulang bank dari katalog.");
   const sourceAccount = sourceAccountConfig();
   const partnerReferenceNo = crypto.randomUUID();
   const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {

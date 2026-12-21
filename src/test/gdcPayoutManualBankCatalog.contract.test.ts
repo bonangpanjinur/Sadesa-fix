@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const page = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminWithdrawalsPage.tsx'), 'utf8');
+const edge = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-payout/index.ts'), 'utf8');
+const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/284_20261221120500_staging_manual_transfer_bank_code.sql'), 'utf8');
+
+describe('GDC bank-code selection for staging manual transfers', () => {
+  it('loads and normalizes the provider catalog and requires selecting a catalog option', () => {
+    expect(page).toContain("body: { action: 'bank_list' }");
+    expect(page).toContain('normalizeGdcBankOptions(data.banks)');
+    expect(page).toContain('id="manual-bank-code"');
+    expect(page).toContain('manualBanks.map((bank)');
+    expect(page).toContain('p_gdc_bank_code: selectedManualBank.code');
+    expect(page).toContain('p_bank_name: selectedManualBank.name');
+    expect(page).not.toContain('id="manual-bank-name"');
+  });
+
+  it('persists the selected provider code and requires it to be a three-digit value', () => {
+    expect(migration).toContain('p_gdc_bank_code text');
+    expect(migration).toContain("COALESCE(btrim(p_gdc_bank_code), '') !~ '^[0-9]{3}$'");
+    expect(migration).toContain('bank_name, gdc_bank_code, account_number');
+    expect(migration).toContain('btrim(p_gdc_bank_code)');
+    expect(migration).toContain('DROP FUNCTION IF EXISTS public.create_staging_manual_transfer_request');
+  });
+
+  it('uses stored GDC code as the lookup key and does not submit if legacy code is absent', () => {
+    const manualInquiry = edge.split('async function manualInquiry')[1]?.split('async function inquiry')[0] || '';
+    expect(manualInquiry).toContain('manual.gdc_bank_code?.trim()');
+    expect(manualInquiry).toContain('item.code === bankCode');
+    expect(manualInquiry).toContain('Kode bank GDC belum tersimpan');
+    expect(manualInquiry).not.toContain('normalizeName(item.name)');
+    expect(manualInquiry).toContain('API.accountInquiry');
+  });
+});
