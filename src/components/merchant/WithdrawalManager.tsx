@@ -348,16 +348,17 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
     setDestinationInquiryError(null);
     setDestinationInquiryLoading(true);
     try {
-      if (ownerType === 'MERCHANT') {
-        const savedBankName = merchantDestination?.bank_name?.trim() || '';
-        const savedAccountNumber = merchantDestination?.bank_account_number?.trim() || '';
-        const savedAccountName = merchantDestination?.bank_account_name?.trim() || '';
-        if (selectedBank.name !== savedBankName
-          || requestedAccount !== savedAccountNumber
-          || requestedName !== savedAccountName) {
-          throw new Error('Data rekening berbeda dari pengaturan merchant. Simpan rekening merchant terlebih dahulu.');
-        }
-      }
+      const savedBankName = merchantDestination?.bank_name?.trim() || '';
+      const savedAccountNumber = merchantDestination?.bank_account_number?.trim() || '';
+      const savedAccountName = merchantDestination?.bank_account_name?.trim() || '';
+      const matchesSavedAccount = Boolean(
+        savedBankName
+        && savedAccountNumber
+        && savedAccountName
+        && selectedBank.name === savedBankName
+        && requestedAccount === savedAccountNumber
+        && requestedName === savedAccountName,
+      );
 
       const { data, error } = await supabase.functions.invoke<{
         status?: string;
@@ -369,12 +370,12 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         error?: string;
       }>('gdc-payout', {
         body: {
-          action: ownerType === 'MERCHANT' && destinationType === 'BANK'
+          action: matchesSavedAccount
             ? 'merchant_account_inquiry'
             : 'merchant_payout_destination_inquiry',
           merchant_id: ownerId,
           bank_code: selectedBank.code,
-          ...(ownerType === 'MERCHANT' ? {} : {
+          ...(matchesSavedAccount ? {} : {
             account_number: requestedAccount,
             account_name: requestedName,
           }),
@@ -385,13 +386,13 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
         const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
         throw new Error(details?.error || error.message || 'Rekening belum dapat diperiksa.');
       }
-      const inquiryConfirmed = ownerType === 'MERCHANT'
+      const inquiryConfirmed = matchesSavedAccount
         ? data?.status === 'MERCHANT_ACCOUNT_INQUIRY_CONFIRMED'
         : data?.status === 'MERCHANT_PAYOUT_DESTINATION_CONFIRMED';
       if (!inquiryConfirmed || !data.beneficiary_name) {
         throw new Error(data?.error || 'Rekening tujuan belum dapat dikonfirmasi.');
       }
-      if (ownerType === 'MERCHANT') {
+      if (matchesSavedAccount) {
         setMerchantDestination((current) => current ? {
           ...current,
           bank_account_verified_at: data.verified_at || new Date().toISOString(),
@@ -510,7 +511,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
               <div className="space-y-2"><Label htmlFor="payout-account-name">Nama pemilik rekening</Label><Input id="payout-account-name" placeholder="Sesuai nama di bank" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} /></div>
             </div>
 
-            {merchantBankInquiryRequired && requiresMerchantBankInquiry && <div className={`space-y-2 rounded-xl border p-3 ${destinationInquiryIsCurrent ? 'border-success/40 bg-success/5' : 'bg-muted/30'}`}>
+            {requiresMerchantBankInquiry && <div className={`space-y-2 rounded-xl border p-3 ${destinationInquiryIsCurrent ? 'border-success/40 bg-success/5' : 'bg-muted/30'}`}>
               <Button type="button" variant={destinationInquiryIsCurrent ? 'outline' : 'secondary'} className="w-full sm:w-auto" onClick={() => void inquireMerchantPayoutDestination()} disabled={destinationInquiryLoading || banksLoading || !provider || !accountNumber.trim() || !accountHolder.trim()}>
                 {destinationInquiryLoading ? 'Memeriksa rekening…' : destinationInquiryIsCurrent ? 'Periksa ulang rekening' : 'Periksa rekening'}
               </Button>

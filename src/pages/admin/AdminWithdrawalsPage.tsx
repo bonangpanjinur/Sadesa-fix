@@ -9,9 +9,9 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, Plus, ClipboardCheck, Pencil } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
@@ -151,12 +151,12 @@ export default function AdminWithdrawalsPage() {
   const [payoutAttempt, setPayoutAttempt] = useState<GdcPayoutAttempt | null>(null);
   const [attemptLoading, setAttemptLoading] = useState(false);
   const [attemptError, setAttemptError] = useState<string | null>(null);
+  const [payoutPreflight, setPayoutPreflight] = useState<GdcPayoutPreflight | null>(null);
   const [adminNote, setAdminNote] = useState('');
   const [processing, setProcessing] = useState(false);
   const [batchReconciling, setBatchReconciling] = useState(false);
   const [inquiringId, setInquiringId] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [payoutPreflight, setPayoutPreflight] = useState<GdcPayoutPreflight | null>(null);
   const [preflightLoading, setPreflightLoading] = useState(true);
   const [unresolvedAttempts, setUnresolvedAttempts] = useState<GdcPayoutQueueAttempt[]>([]);
   const [attemptSummaryLoading, setAttemptSummaryLoading] = useState(false);
@@ -384,6 +384,57 @@ export default function AdminWithdrawalsPage() {
     }
   };
 
+  const reviewSimulation = async () => {
+    if (!selectedSimulation || !simulationDecision) return;
+
+    const note = simulationNote.trim();
+    if (simulationDecision === 'REJECT' && (note.length < 5 || note.length > 300)) {
+      toast({
+        title: 'Catatan wajib',
+        description: 'Alasan penolakan harus 5–300 karakter.',
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (note.length > 300) {
+      toast({
+        title: 'Catatan terlalu panjang',
+        description: 'Catatan maksimum 300 karakter.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setSimulationProcessing(true);
+    try {
+      const { error } = await supabase.rpc('review_staging_payout_simulation_request', {
+        p_request_id: selectedSimulation.id,
+        p_decision: simulationDecision,
+        p_note: note || null,
+      });
+      if (error) throw error;
+
+      toast({
+        title: 'Review simulasi berhasil',
+        description: simulationDecision === 'APPROVE'
+          ? 'Request menjadi APPROVED_SIMULATED.'
+          : 'Request simulasi ditolak.',
+      });
+      setSelectedSimulation(null);
+      setSimulationDecision(null);
+      setSimulationNote('');
+      await fetchSimulationRequests();
+    } catch (error) {
+      toast({
+        title: 'Review simulasi gagal',
+        description: error instanceof Error ? error.message : 'Request simulasi belum dapat diproses.',
+        variant: 'destructive',
+      });
+    } finally {
+      setSimulationProcessing(false);
+    }
+  };
+
   const openActionDialog = (withdrawal: PayoutWithdrawal, action: PayoutAction) => {
     setSelectedWithdrawal(withdrawal);
     setDialogAction(action);
@@ -440,6 +491,20 @@ export default function AdminWithdrawalsPage() {
   };
 
 
+  const extractFunctionError = async (error: unknown, fallback: string): Promise<string> => {
+    const context = (error as { context?: { clone?: () => Response } } | null)?.context;
+    if (context?.clone) {
+      const payload = await context.clone().json().catch(() => null) as { error?: string; message?: string; missing_controls?: string[] } | null;
+      if (payload) {
+        const missing = Array.isArray(payload.missing_controls) && payload.missing_controls.length > 0
+          ? ` (${payload.missing_controls.join(', ')})`
+          : '';
+        if (payload.error || payload.message) return `${payload.error || payload.message}${missing}`;
+      }
+    }
+    return error instanceof Error ? error.message : fallback;
+  };
+
   const invokeGdcPayout = async (action: 'inquire' | 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
     const { data, error } = await supabase.functions.invoke<{
       status?: string;
@@ -451,7 +516,9 @@ export default function AdminWithdrawalsPage() {
       account_number_masked?: string;
       provider_reference_no?: string | null;
     }>('gdc-payout', { body: { action, withdrawal_id: withdrawal.id } });
-    if (error) throw error;
+    if (error) {
+      throw new Error(await extractFunctionError(error, `GDC ${action} gagal diproses.`));
+    }
     if (data?.status === 'NEEDS_REVIEW') {
       throw new Error(data.message || data.error || 'Hasil transfer belum dapat dipastikan. Rekonsiliasi manual diperlukan.');
     }
@@ -546,7 +613,7 @@ export default function AdminWithdrawalsPage() {
         processed?: number;
         error?: string;
       }>('gdc-payout', { body: { action: 'reconcile_queue', limit: 20 } });
-      if (error) throw error;
+      if (error) throw new Error(await extractFunctionError(error, 'Antrean rekonsiliasi belum dapat diproses.'));
       if (data?.status !== 'RECONCILIATION_BATCH_COMPLETED') {
         throw new Error(data?.error || 'Antrean rekonsiliasi belum dapat diproses.');
       }
@@ -569,7 +636,7 @@ export default function AdminWithdrawalsPage() {
         bank_name?: string | null;
         error?: string;
       }>('gdc-payout', { body: { action: 'inquire', withdrawal_id: withdrawal.id } });
-      if (error) throw error;
+      if (error) throw new Error(await extractFunctionError(error, 'Rekening tujuan belum dapat dikonfirmasi GDC.'));
       if (data?.status !== 'INQUIRY_CONFIRMED' || !data.beneficiary_name || !data.bank_code) {
         throw new Error(data?.error || 'Rekening tujuan belum dapat dikonfirmasi GDC.');
       }

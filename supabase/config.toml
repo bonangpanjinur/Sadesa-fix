@@ -34,7 +34,7 @@ verify_jwt = false
 
 [functions.gdc-webhook]
 # GDC callbacks do not carry a Supabase user JWT. The handler validates the
-# provider bearer token, partner ID, timestamp, signature, and payload.
+# provider bearer token, partner ID, timestamp, SNAP HMAC API signature, and payload.
 verify_jwt = false
 
 [functions.gdc-callback-access-token]

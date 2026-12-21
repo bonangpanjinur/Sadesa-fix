@@ -14,6 +14,8 @@ SaDesa adalah marketplace UMKM dan destinasi wisata desa di Indonesia.
 
 Browse the [documentation index](docs/README.md) for API references, plans, audits, pentest and testing reports, operations, security, and database guidance.
 
+For the GDC QRIS SNAP callback endpoints, secrets, processing flow, and UAT checklist, see [GDC QRIS SNAP Callback](docs/api/gdc-qris-callback-snap.md).
+
 ## Getting Started
 
 ### Prerequisites

@@ -66,7 +66,7 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(accessTokenHandler).toContain('responseCode: "2007300"');
   });
 
-  it('accepts Base64 HMAC-SHA256 over the exact raw body', async () => {
+  it('accepts Base64 HMAC-SHA256 over the exact raw body for the legacy helper', async () => {
     const rawBody = JSON.stringify(payload);
     expect(await verifyGdcWebhookSignature(rawBody, sign(rawBody, 'test-secret'), 'test-secret')).toBe(true);
   });
