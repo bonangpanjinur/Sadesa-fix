@@ -56,6 +56,14 @@ interface PayoutWithdrawalEvent {
   created_at: string;
 }
 
+interface GdcTransferConfirmation {
+  withdrawal: PayoutWithdrawal;
+  beneficiary_name: string;
+  bank_name: string | null;
+  bank_code: string;
+  account_number_masked: string;
+}
+
 interface GdcPayoutAttempt {
   status: string;
   provider_status: string | null;
@@ -144,6 +152,7 @@ export default function AdminWithdrawalsPage() {
   const [manualReference, setManualReference] = useState('');
   const [manualNote, setManualNote] = useState('');
   const [manualForm, setManualForm] = useState({ withdrawalId: '', amount: '', bankName: '', accountNumber: '', beneficiaryName: '', note: '' });
+  const [transferConfirmation, setTransferConfirmation] = useState<GdcTransferConfirmation | null>(null);
   const detailRequestId = useRef(0);
   const detailScrollRef = useRef<HTMLDivElement>(null);
 
@@ -316,21 +325,73 @@ export default function AdminWithdrawalsPage() {
   };
 
 
-  const invokeGdcPayout = async (action: 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
+  const invokeGdcPayout = async (action: 'inquire' | 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
     const { data, error } = await supabase.functions.invoke<{
       status?: string;
       message?: string;
       error?: string;
+      beneficiary_name?: string;
+      bank_name?: string | null;
+      bank_code?: string;
+      account_number_masked?: string;
       provider_reference_no?: string | null;
     }>('gdc-payout', { body: { action, withdrawal_id: withdrawal.id } });
     if (error) throw error;
     if (data?.status === 'NEEDS_REVIEW') {
       throw new Error(data.message || data.error || 'Hasil transfer belum dapat dipastikan. Rekonsiliasi manual diperlukan.');
     }
-    if (!['SUBMITTED', 'SUCCEEDED', 'PENDING', 'FAILED'].includes(data?.status || '')) {
+    if (action === 'inquire' && data?.status !== 'INQUIRY_CONFIRMED') {
+      throw new Error(data?.message || data?.error || 'Rekening tujuan belum dapat dikonfirmasi GDC.');
+    }
+    if (action !== 'inquire' && !['SUBMITTED', 'SUCCEEDED', 'PENDING', 'FAILED'].includes(data?.status || '')) {
       throw new Error(data?.message || data?.error || `GDC ${action} gagal diproses.`);
     }
     return data;
+  };
+
+  const prepareGdcTransfer = async (withdrawal: PayoutWithdrawal) => {
+    setInquiringId(withdrawal.id);
+    try {
+      const data = await invokeGdcPayout('inquire', withdrawal);
+      if (!data.beneficiary_name || !data.bank_code || !data.account_number_masked) {
+        throw new Error('Hasil inquiry rekening GDC belum lengkap.');
+      }
+      setTransferConfirmation({
+        withdrawal,
+        beneficiary_name: data.beneficiary_name,
+        bank_name: data.bank_name || null,
+        bank_code: data.bank_code,
+        account_number_masked: data.account_number_masked,
+      });
+    } catch (error) {
+      toast({ title: 'Validasi rekening gagal', description: error instanceof Error ? error.message : 'Rekening tujuan belum dapat dikonfirmasi GDC.', variant: 'destructive' });
+    } finally {
+      setInquiringId(null);
+    }
+  };
+
+  const confirmGdcTransfer = async () => {
+    if (!transferConfirmation) return;
+    const { withdrawal } = transferConfirmation;
+    setProcessing(true);
+    try {
+      const { error } = await supabase.rpc('process_payout_withdrawal', {
+        p_withdrawal_id: withdrawal.id,
+        p_action: 'PROCESS',
+        p_note: 'Transfer dikonfirmasi melalui alur Transfer via GDC.',
+        p_transfer_reference: null,
+        p_proof_path: null,
+      });
+      if (error) throw error;
+      setTransferConfirmation(null);
+      await submitToGdc({ ...withdrawal, status: 'PROCESSING' });
+      await fetchWithdrawals();
+    } catch (error) {
+      toast({ title: 'Transfer GDC belum selesai', description: error instanceof Error ? error.message : 'Payout belum dapat dikirim ke GDC.', variant: 'destructive' });
+      await fetchWithdrawals();
+    } finally {
+      setProcessing(false);
+    }
   };
 
   const submitToGdc = async (withdrawal: PayoutWithdrawal) => {
@@ -452,8 +513,8 @@ export default function AdminWithdrawalsPage() {
                 <Button variant="ghost" size="icon" onClick={() => void openWithdrawalDetail(withdrawal)} aria-label="Lihat detail"><Eye className="h-4 w-4" /></Button>
                 {withdrawal.status === 'PENDING' && <><Button variant="ghost" size="icon" className="text-success hover:text-success" onClick={() => openActionDialog(withdrawal, 'APPROVE')} aria-label="Setujui"><Check className="h-4 w-4" /></Button><Button variant="ghost" size="icon" className="text-destructive hover:text-destructive" onClick={() => openActionDialog(withdrawal, 'REJECT')} aria-label="Tolak"><X className="h-4 w-4" /></Button></>}
                 {['PENDING', 'APPROVED'].includes(withdrawal.status) && <Button variant="ghost" size="icon" onClick={() => void inquireDestination(withdrawal)} disabled={inquiringId === withdrawal.id} aria-label="Inquiry rekening" title="Inquiry rekening"><SearchCheck className={inquiringId === withdrawal.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} /></Button>}
-                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => openActionDialog(withdrawal, 'PROCESS')}><Play className="mr-1 h-3 w-3" />Mulai transfer</Button>}
-                {withdrawal.status === 'PROCESSING' && !withdrawal.gdc_attempt_status && <Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className="mr-1 h-3 w-3" />Kirim ke GDC</Button>}
+                {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => void prepareGdcTransfer(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className={inquiringId === withdrawal.id ? 'mr-1 h-3 w-3 animate-pulse' : 'mr-1 h-3 w-3'} />Transfer via GDC</Button>}
+                {withdrawal.status === 'PROCESSING' && !withdrawal.gdc_attempt_status && <Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className={inquiringId === withdrawal.id ? 'mr-1 h-3 w-3 animate-pulse' : 'mr-1 h-3 w-3'} />Transfer via GDC</Button>}
                 {withdrawal.status === 'PROCESSING' && withdrawal.gdc_attempt_status && withdrawal.gdc_attempt_status !== 'SUCCEEDED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button>}
                 {withdrawal.status === 'CUSTOMER_ACTION_REQUIRED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi status lama</Button>}
               </div></TableCell>
@@ -486,7 +547,7 @@ export default function AdminWithdrawalsPage() {
                 </section>
                 <section className="rounded-xl border bg-card p-4 shadow-sm" aria-label="Status transfer GDC">
                   <div className="flex flex-wrap items-start justify-between gap-2"><div><h3 className="font-semibold">Status transfer GDC</h3><p className="mt-1 text-xs text-muted-foreground">Transfer hanya menjadi Dibayar setelah GDC terkonfirmasi dan evidence tersimpan.</p></div>{payoutAttempt && <Badge variant={payoutAttempt.status === 'SUCCEEDED' ? 'success' : payoutAttempt.status === 'NEEDS_REVIEW' || payoutAttempt.status === 'FAILED' ? 'pending' : 'info'}>{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</Badge>}</div>
-                  <div className="mt-4">{attemptLoading ? <p className="text-sm text-muted-foreground">Memuat status transfer GDC…</p> : attemptError ? <p role="alert" className="text-sm text-destructive">{attemptError}</p> : !payoutAttempt ? <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm"><p className="font-medium">Belum dikirim ke GDC.</p><p className="mt-1 text-muted-foreground">Setujui payout, ubah ke status Diproses, lalu klik “Kirim ke GDC” untuk membuat satu transfer B2B.</p></div> : <div className="grid gap-2 text-sm sm:grid-cols-2"><div><p className="text-muted-foreground">Status transfer</p><p className="mt-1 font-medium">{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</p></div>{payoutAttempt.provider_status && <div><p className="text-muted-foreground">Status GDC</p><p className="mt-1 font-medium">{payoutAttempt.provider_status === 'PENDING' ? 'Masih menunggu konfirmasi' : payoutAttempt.provider_status}</p></div>}{payoutAttempt.provider_reference_no && <div className="sm:col-span-2"><p className="text-muted-foreground">Reference GDC</p><p className="mt-1 break-all font-medium">{payoutAttempt.provider_reference_no}</p></div>}{payoutAttempt.safe_error_code && <p role="alert" className="sm:col-span-2 rounded-lg bg-warning/10 p-3 text-sm text-warning">{SAFE_ERROR_LABELS[payoutAttempt.safe_error_code] || 'Transfer perlu ditinjau manual.'}</p>}{payoutAttempt.status === 'NEEDS_REVIEW' && <p className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">Langkah berikutnya: klik <strong>Rekonsiliasi</strong> untuk mencari status transfer di GDC. Jangan membuat pengiriman kedua sebelum hasilnya jelas.</p>}<p className="text-xs text-muted-foreground sm:col-span-2">Dibuat: {format(new Date(payoutAttempt.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}{payoutAttempt.reconciled_at ? ` · Direkonsiliasi: ${format(new Date(payoutAttempt.reconciled_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}` : ''}</p></div>}</div>
+                  <div className="mt-4">{attemptLoading ? <p className="text-sm text-muted-foreground">Memuat status transfer GDC…</p> : attemptError ? <p role="alert" className="text-sm text-destructive">{attemptError}</p> : !payoutAttempt ? <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm"><p className="font-medium">Belum dikirim ke GDC.</p><p className="mt-1 text-muted-foreground">Setelah payout disetujui, gunakan tombol “Transfer via GDC” untuk memvalidasi rekening dan mengirim satu transfer B2B.</p></div> : <div className="grid gap-2 text-sm sm:grid-cols-2"><div><p className="text-muted-foreground">Status transfer</p><p className="mt-1 font-medium">{ATTEMPT_STATUS_LABELS[payoutAttempt.status] || payoutAttempt.status}</p></div>{payoutAttempt.provider_status && <div><p className="text-muted-foreground">Status GDC</p><p className="mt-1 font-medium">{payoutAttempt.provider_status === 'PENDING' ? 'Masih menunggu konfirmasi' : payoutAttempt.provider_status}</p></div>}{payoutAttempt.provider_reference_no && <div className="sm:col-span-2"><p className="text-muted-foreground">Reference GDC</p><p className="mt-1 break-all font-medium">{payoutAttempt.provider_reference_no}</p></div>}{payoutAttempt.safe_error_code && <p role="alert" className="sm:col-span-2 rounded-lg bg-warning/10 p-3 text-sm text-warning">{SAFE_ERROR_LABELS[payoutAttempt.safe_error_code] || 'Transfer perlu ditinjau manual.'}</p>}{payoutAttempt.status === 'NEEDS_REVIEW' && <p className="sm:col-span-2 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm">Langkah berikutnya: klik <strong>Rekonsiliasi</strong> untuk mencari status transfer di GDC. Jangan membuat pengiriman kedua sebelum hasilnya jelas.</p>}<p className="text-xs text-muted-foreground sm:col-span-2">Dibuat: {format(new Date(payoutAttempt.created_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}{payoutAttempt.reconciled_at ? ` · Direkonsiliasi: ${format(new Date(payoutAttempt.reconciled_at), 'dd MMM yyyy, HH:mm:ss', { locale: id })}` : ''}</p></div>}</div>
                 </section>
                 {selectedWithdrawal.transfer_reference && <div className="rounded-lg border bg-muted/30 p-3 text-sm"><p className="text-muted-foreground">Reference transfer</p><p className="mt-1 break-all font-medium">{selectedWithdrawal.transfer_reference}</p></div>}
                 {selectedWithdrawal.admin_note && <div className="rounded-lg border bg-muted/30 p-4 text-sm"><p className="text-muted-foreground">Catatan admin saat ini</p><p className="mt-2 whitespace-pre-wrap break-words leading-6">{selectedWithdrawal.admin_note}</p></div>}
@@ -494,6 +555,22 @@ export default function AdminWithdrawalsPage() {
               </div>}
             </DialogContent>
           </Dialog>
+
+      <Dialog open={Boolean(transferConfirmation)} onOpenChange={(open) => { if (!open && !processing) setTransferConfirmation(null); }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Konfirmasi transfer via GDC</DialogTitle>
+            <DialogDescription>Pastikan hasil inquiry GDC sudah sesuai. Setelah dikonfirmasi, Sadesa akan mengirim satu transfer B2B ke GDC Sandbox.</DialogDescription>
+          </DialogHeader>
+          {transferConfirmation && <div className="space-y-3 rounded-xl border bg-muted/30 p-4 text-sm">
+            <div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Nominal</span><strong className="text-lg">{formatCurrency(Number(transferConfirmation.withdrawal.transfer_amount_rupiah))}</strong></div>
+            <div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Nama penerima dari GDC</span><strong className="text-right">{transferConfirmation.beneficiary_name}</strong></div>
+            <div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Bank</span><strong>{transferConfirmation.bank_name || transferConfirmation.bank_code} ({transferConfirmation.bank_code})</strong></div>
+            <div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Nomor rekening</span><strong>{transferConfirmation.account_number_masked}</strong></div>
+          </div>}
+          <DialogFooter><Button variant="outline" onClick={() => setTransferConfirmation(null)} disabled={processing}>Batal</Button><Button onClick={() => void confirmGdcTransfer()} disabled={processing}>{processing && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Konfirmasi dan kirim</Button></DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={Boolean(dialogAction)} onOpenChange={(open) => { if (!open) closeActionDialog(); }}>
         <DialogContent>
