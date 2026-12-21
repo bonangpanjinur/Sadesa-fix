@@ -26,7 +26,7 @@ describe("GDC payout phase 8 activation and monitoring contract", () => {
     expect(adapter).toContain("hasPayoutGate(admin)");
     expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true"');
     expect(adapter).toContain('new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST');
-    expect(adapter).not.toContain("GDC_PAYOUT_SUBMIT_ENABLED");
+    expect(adapter).toContain("GDC_PAYOUT_SUBMIT_ENABLED");
     expect(adapter).not.toContain("GDC_PAYOUT_FLOW");
     expect(runbook).toContain("GDC_PAYOUT_LIVE_APPROVED=true");
     expect(runbook).not.toContain("GDC_PAYOUT_SUBMIT_ENABLED=true");

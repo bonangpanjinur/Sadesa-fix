@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 const migration = read('supabase/bootstrap/162_20261124080000_gdc_payout_transfer_adapter.sql');
 const adapter = read('supabase/functions/gdc-payout/index.ts');
 const shared = read('supabase/functions/_shared/gdcSnap.ts');
+const sandbox = read('supabase/functions/gdc-payout/sandbox.ts');
 
 describe('GDC payout adapter contract', () => {
   it('uses only the documented bank inquiry, bank transfer, and transaction history endpoints', () => {
@@ -22,7 +23,7 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('gdc_payout_enabled');
     expect(adapter).toContain('GDC_PAYOUT_LIVE_APPROVED');
     expect(adapter).not.toContain('GDC_PAYOUT_FLOW');
-    expect(adapter).not.toContain('GDC_PAYOUT_SUBMIT_ENABLED');
+    expect(adapter).toContain('GDC_PAYOUT_SUBMIT_ENABLED');
     expect(adapter).toContain('new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST');
     expect(migration).toContain('gdc_payout_enabled boolean NOT NULL DEFAULT false');
   });
@@ -32,11 +33,11 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('status: "PAYOUT_PREFLIGHT"');
     expect(adapter).toContain('transfer_method: "B2B"');
     expect(adapter).toContain('customerNumber: account.customerNumber');
-    expect(adapter).toContain('accountType: inquiryAccountType');
+    expect(adapter).toContain('accountType: transferAccountType');
     expect(adapter).toContain('beneficiaryAccountNumber: withdrawal.destination_account');
     expect(adapter).toContain('beneficiaryBankCode: withdrawal.destination_provider');
-    expect(adapter).toContain('amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" }');
-    expect(adapter).toContain('sessionId: confirmed.sessionId || ""');
+    expect(sandbox).toContain('amount: { value: input.amountValue, currency: "IDR" }');
+    expect(adapter).not.toContain('sessionId: confirmed.sessionId || ""');
   });
 
   it('claims a single immutable attempt before the provider transfer and does not retry an existing attempt', () => {
