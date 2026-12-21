@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 const page = readFileSync(resolve(process.cwd(), 'src/pages/admin/AdminWithdrawalsPage.tsx'), 'utf8');
 const edge = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-payout/index.ts'), 'utf8');
 const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/284_20261221120500_staging_manual_transfer_bank_code.sql'), 'utf8');
+const correctionMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/285_20261221121000_staging_manual_transfer_bank_correction.sql'), 'utf8');
 
 describe('GDC bank-code selection for staging manual transfers', () => {
   it('loads and normalizes the provider catalog and requires selecting a catalog option', () => {
@@ -32,5 +33,28 @@ describe('GDC bank-code selection for staging manual transfers', () => {
     expect(manualInquiry).toContain('Kode bank GDC belum tersimpan');
     expect(manualInquiry).not.toContain('normalizeName(item.name)');
     expect(manualInquiry).toContain('API.accountInquiry');
+  });
+
+  it('allows admins to correct a legacy bank only before inquiry and records before/after values with a reason', () => {
+    expect(page).toContain("correct_staging_manual_transfer_bank' as never");
+    expect(page).toContain('request.gdc_inquiry_started_at');
+    expect(page).toContain('manualBanks.map((bank) => <option');
+    expect(page).toContain('manualBankEditForm.reason.trim().length < 5');
+    expect(correctionMigration).toContain('gdc_inquiry_started_at timestamptz');
+    expect(correctionMigration).toContain('CREATE TABLE IF NOT EXISTS public.staging_manual_transfer_bank_corrections');
+    expect(correctionMigration).toContain('previous_bank_name, previous_gdc_bank_code');
+    expect(correctionMigration).toContain('new_bank_name, new_gdc_bank_code, reason, changed_by');
+    expect(correctionMigration).toContain("v_request.status <> 'NEEDS_REVIEW'");
+    expect(correctionMigration).toContain('v_request.gdc_inquiry_started_at IS NOT NULL');
+    expect(correctionMigration).toContain('v_request.gdc_partner_reference_no IS NOT NULL');
+  });
+
+  it('locks the stored bank before the account inquiry provider call begins', () => {
+    const manualInquiry = edge.split('async function manualInquiry')[1]?.split('async function inquiry')[0] || '';
+    expect(manualInquiry).toContain('const inquiryStartedAt = new Date().toISOString()');
+    expect(manualInquiry).toContain('gdc_inquiry_started_at: inquiryStartedAt');
+    expect(manualInquiry).toContain('.eq("gdc_bank_code", bank.code)');
+    expect(manualInquiry).toContain('.is("gdc_partner_reference_no", null)');
+    expect(manualInquiry.indexOf('gdc_inquiry_started_at:')).toBeLessThan(manualInquiry.indexOf('API.accountInquiry'));
   });
 });

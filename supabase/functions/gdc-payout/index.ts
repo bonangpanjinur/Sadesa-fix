@@ -38,7 +38,10 @@ type ManualTransfer = {
   beneficiary_name: string;
   status: string;
   gdc_bank_code: string | null;
+  gdc_inquiry_started_at: string | null;
   gdc_partner_reference_no: string | null;
+  gdc_provider_status: string | null;
+  transfer_reference: string | null;
 };
 type Attempt = {
   id: string;
@@ -215,19 +218,32 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
 }
 async function loadManualTransfer(admin: AdminClient, id: string): Promise<ManualTransfer | null> {
   const { data, error } = await admin.from("staging_manual_transfer_requests")
-    .select("id,amount_rupiah,bank_name,account_number,beneficiary_name,status,gdc_bank_code,gdc_partner_reference_no")
+    .select("id,amount_rupiah,bank_name,account_number,beneficiary_name,status,gdc_bank_code,gdc_inquiry_started_at,gdc_partner_reference_no,gdc_provider_status,transfer_reference")
     .eq("id", id).maybeSingle();
   if (error) throw new Error("Unable to load staging manual transfer");
   return data as ManualTransfer | null;
 }
-async function manualInquiry(manual: ManualTransfer): Promise<{ result: GdcPayoutResponse; bank: GdcBankOption }> {
+async function manualInquiry(admin: AdminClient, manual: ManualTransfer): Promise<{ result: GdcPayoutResponse; bank: GdcBankOption }> {
   const bankCode = manual.gdc_bank_code?.trim() || "";
   if (!/^\d{3}$/.test(bankCode)) throw new Error("Kode bank GDC belum tersimpan pada transaksi ini. Buat ulang atau koreksi pilihan bank sebelum inquiry.");
   const bank = (await bankList()).find((item) => item.code === bankCode);
   if (!bank) throw new Error("Kode bank pada transaksi tidak tersedia di katalog GDC saat ini. Pilih ulang bank dari katalog.");
+  const credentials = getGdcCredentials();
   const sourceAccount = sourceAccountConfig();
+  const inquiryStartedAt = new Date().toISOString();
+  const { data: inquiryLock, error: inquiryLockError } = await admin.from("staging_manual_transfer_requests")
+    .update({ gdc_inquiry_started_at: inquiryStartedAt, updated_at: inquiryStartedAt })
+    .eq("id", manual.id)
+    .eq("status", "NEEDS_REVIEW")
+    .eq("gdc_bank_code", bank.code)
+    .is("gdc_partner_reference_no", null)
+    .is("gdc_provider_status", null)
+    .is("transfer_reference", null)
+    .select("id")
+    .maybeSingle();
+  if (inquiryLockError || !inquiryLock) throw new Error("Pilihan bank berubah atau inquiry/transfer sudah dimulai. Segarkan transaksi sebelum melanjutkan.");
   const partnerReferenceNo = crypto.randomUUID();
-  const result = await gdcPost(getGdcCredentials(), API.accountInquiry, {
+  const result = await gdcPost(credentials, API.accountInquiry, {
     partnerReferenceNo,
     customerNumber: sourceAccount.customerNumber,
     amount: { value: rupiah(manual.amount_rupiah), currency: "IDR" },
@@ -772,7 +788,7 @@ async function handle(req: Request): Promise<Response> {
     if (!manual) return json(req, { error: "Transaksi manual staging tidak ditemukan." }, 404);
     if (manual.status !== "NEEDS_REVIEW") return json(req, { error: "Transaksi manual sudah dikirim atau sudah selesai. Jangan kirim ulang." }, 409);
     try {
-      const { result, bank } = await manualInquiry(manual);
+      const { result, bank } = await manualInquiry(admin, manual);
       if (action === "manual_inquire") {
         return json(req, {
           status: "MANUAL_INQUIRY_CONFIRMED",
