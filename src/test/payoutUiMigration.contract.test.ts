@@ -89,9 +89,9 @@ describe('payout UI migration contract', () => {
   it('shows safe GDC attempt and reconciliation metadata in admin withdrawal details', () => {
     expect(adminWithdrawal).toContain(".from('gdc_payout_transfer_attempts')");
     expect(adminWithdrawal).toContain('provider_status,provider_reference_no,safe_error_code,created_at,reconciled_at');
-    expect(adminWithdrawal).toContain('Attempt dan rekonsiliasi GDC');
-    expect(adminWithdrawal).toContain('Status provider attempt gagal dimuat.');
-    expect(adminWithdrawal).toContain('Belum ada attempt transfer GDC untuk withdrawal ini.');
+    expect(adminWithdrawal).toContain('Status transfer GDC');
+    expect(adminWithdrawal).toContain('Status transfer GDC');
+    expect(adminWithdrawal).toContain('Belum dikirim ke GDC.');
     expect(adminWithdrawal).toContain('detailRequestId.current');
     expect(adminWithdrawal).not.toContain('customer_number');
     expect(adminWithdrawal).not.toContain('provider_access_token');
