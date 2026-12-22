@@ -51,8 +51,16 @@ if [[ "$TARGET_LABEL" == "staging" ]]; then
 fi
 
 if [[ "${DEPLOY_NOTIFICATION_WORKER:-true}" == "true" ]]; then
-  echo "Deploying notification worker"
-  supabase functions deploy process-notification-queue
+  echo "Deploying staging Edge Functions"
+  for function_name in \
+    process-notification-queue \
+    gdc-payout \
+    gdc-callback-access-token \
+    gdc-webhook \
+    gdc-withdraw-webhook; do
+    echo "Deploying $function_name"
+    supabase functions deploy "$function_name"
+  done
 fi
 
 echo "Staging database and selected Edge Functions deployed successfully."
