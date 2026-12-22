@@ -511,9 +511,12 @@ async function submitBumdesPayout(admin: AdminClient, requestId: string): Promis
   return { status:submission.status, request_id:request.id, partner_reference_no:claim.partner_reference_no, provider_reference_no:submission.referenceNo };
 }
 async function reconcileBumdesPayout(admin: AdminClient, requestId: string): Promise<Record<string,unknown>> {
-  const { data: attempt, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id,request_id,provider_reference_no,expected_amount_rupiah,status").eq("request_id",requestId).maybeSingle();
+  const { data: attempt, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id,request_id,partner_reference_no,provider_reference_no,expected_amount_rupiah,status,created_at").eq("request_id",requestId).maybeSingle();
   if (error || !attempt) throw new Error("No BUMDes GDC transfer attempt exists.");
-  const result=await admin.rpc("bumdes_payout_reconcile", { p_attempt_id:attempt.id,p_provider_reference_no:attempt.provider_reference_no,p_provider_status:attempt.provider_reference_no?"PENDING":"UNKNOWN",p_amount_rupiah:attempt.expected_amount_rupiah });
+  const accountType = configuredAccountType();
+  if (!accountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for reconciliation.");
+  const outcome = await resolveHistoryOutcome(attempt as HistoryAttempt, accountType);
+  const result=await admin.rpc("bumdes_payout_reconcile", { p_attempt_id:attempt.id,p_provider_reference_no:outcome.detail?.referenceNo || outcome.referenceNo,p_provider_status:outcome.detail ? mapGdcTransferStatus(outcome.detail.status) : "UNVERIFIED",p_amount_rupiah:parseWholeRupiah(outcome.detail?.amount?.value) });
   if(result.error) throw new Error("Unable to persist BUMDes reconciliation.");
   return { status:typeof result.data === "string" ? result.data : "NEEDS_REVIEW", request_id:requestId };
 }
@@ -581,9 +584,13 @@ async function reconcileServiceProviderPayout(admin: AdminClient, payoutId: stri
     .select("id,payout_id,request_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
     .eq("payout_id", payoutId).maybeSingle();
   if (error || !attempt) throw new Error("No service provider GDC transfer attempt exists for this payout.");
-  const reference = attempt.provider_reference_no as string | null;
+  const accountType = configuredAccountType();
+  if (!accountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for reconciliation.");
+  const outcome = await resolveHistoryOutcome(attempt as HistoryAttempt, accountType);
   const { data, error: reconcileError } = await admin.rpc("service_gdc_payout_reconcile_transfer", {
-    p_attempt_id: attempt.id, p_provider_reference_no: reference, p_provider_status: reference ? "PENDING" : "UNKNOWN", p_amount_rupiah: attempt.expected_amount_rupiah,
+    p_attempt_id: attempt.id, p_provider_reference_no: outcome.detail?.referenceNo || outcome.referenceNo,
+    p_provider_status: outcome.detail ? mapGdcTransferStatus(outcome.detail.status) : "UNVERIFIED",
+    p_amount_rupiah: parseWholeRupiah(outcome.detail?.amount?.value),
   });
   if (reconcileError) throw new Error("Unable to persist service provider GDC reconciliation result");
   return { status: typeof data === "string" ? data : "NEEDS_REVIEW", payout_id: payoutId };
@@ -612,7 +619,8 @@ async function recordResult(
   });
   if (error) throw new Error("Unable to persist GDC transfer outcome");
 }
-async function findHistoryReference(attempt: Attempt, inquiryAccountType: string): Promise<string | null> {
+type HistoryAttempt = { partner_reference_no: string; provider_reference_no: string | null; created_at: string };
+async function findHistoryReference(attempt: HistoryAttempt, inquiryAccountType: string): Promise<string | null> {
   if (attempt.provider_reference_no) return attempt.provider_reference_no;
   const account = sourceAccountConfig();
   const created = new Date(attempt.created_at);
@@ -644,6 +652,22 @@ async function findHistoryReference(attempt: Attempt, inquiryAccountType: string
   }
   return null;
 }
+async function loadHistoryDetail(partnerReferenceNo: string, referenceNo: string, accountType: string): Promise<GdcPayoutResponse | null> {
+  const account = sourceAccountConfig();
+  const detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
+    originalPartnerReferenceNo: partnerReferenceNo,
+    originalReferenceNo: referenceNo,
+    additionalInfo: { accountNumber: account.customerNumber, accountType, type: "WITHDRAWAL" },
+  }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
+  if (detail.responseCode !== "2001300" || detail.partnerReferenceNo !== partnerReferenceNo
+      || detail.referenceNo !== referenceNo || detail.type !== "WITHDRAWAL" || detail.amount?.currency !== "IDR") return null;
+  return detail;
+}
+async function resolveHistoryOutcome(attempt: HistoryAttempt, accountType: string): Promise<{ detail: GdcPayoutResponse | null; referenceNo: string | null }> {
+  const referenceNo = attempt.provider_reference_no || await findHistoryReference(attempt, accountType);
+  if (!referenceNo) return { detail: null, referenceNo: null };
+  return { detail: await loadHistoryDetail(attempt.partner_reference_no, referenceNo, accountType), referenceNo };
+}
 async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<string> {
   if (["SUCCEEDED", "FAILED"].includes(attempt.status)) return attempt.status;
   const withdrawal = await loadWithdrawal(admin, attempt.withdrawal_id);
@@ -653,32 +677,9 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   // here can obscure an existing provider outcome when inquiry is temporarily down.
   const configuredTransferAccountType = configuredAccountType();
   if (!configuredTransferAccountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is missing");
-  const account = sourceAccountConfig();
-  let referenceNo: string | null = null;
-  let detail: GdcPayoutResponse | null = null;
-  if (attempt.provider_reference_no) {
-    referenceNo = attempt.provider_reference_no;
-  } else {
-    referenceNo = await findHistoryReference(attempt, configuredTransferAccountType);
-  }
-  if (referenceNo) {
-    detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
-      originalPartnerReferenceNo: attempt.partner_reference_no,
-      originalReferenceNo: referenceNo,
-      additionalInfo: {
-        accountNumber: account.customerNumber,
-        accountType: configuredTransferAccountType,
-        type: "WITHDRAWAL",
-      },
-    }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
-    if (detail.responseCode !== "2001300"
-        || detail.partnerReferenceNo !== attempt.partner_reference_no
-        || detail.referenceNo !== referenceNo
-        || detail.type !== "WITHDRAWAL"
-        || detail.amount?.currency !== "IDR") {
-      detail = null;
-    }
-  }
+  const outcome = await resolveHistoryOutcome(attempt, configuredTransferAccountType);
+  const referenceNo = outcome.referenceNo;
+  const detail = outcome.detail;
   const providerStatus = detail ? mapGdcTransferStatus(detail.status) : (referenceNo ? "UNVERIFIED" : "PENDING");
   const amount = parseWholeRupiah(detail?.amount?.value);
   const resolvedReference = detail?.referenceNo || referenceNo;
