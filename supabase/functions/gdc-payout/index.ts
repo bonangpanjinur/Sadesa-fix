@@ -30,6 +30,25 @@ type Withdrawal = {
   destination_name: string;
   transfer_amount_rupiah: number;
 };
+type ServicePayout = {
+  id: string;
+  request_id: string;
+  payout_status: string;
+  status: string;
+  net_amount: number;
+  payout_method_snapshot: Record<string, unknown> | null;
+  external_transfer_reference: string | null;
+};
+type ServiceAttempt = {
+  id: string;
+  payout_id: string;
+  request_id: string;
+  partner_reference_no: string;
+  provider_reference_no: string | null;
+  status: string;
+  expected_amount_rupiah: number;
+  created_at: string;
+};
 type Attempt = {
   id: string;
   withdrawal_id: string;
@@ -464,6 +483,78 @@ async function serviceProviderBankAccountInquiry(
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
+async function loadServicePayout(admin: AdminClient, payoutId: string): Promise<ServicePayout | null> {
+  const { data, error } = await admin.from("service_payouts")
+    .select("id,request_id,payout_status,status,net_amount,payout_method_snapshot,external_transfer_reference")
+    .eq("id", payoutId).maybeSingle();
+  if (error) throw new Error("Unable to load service provider payout");
+  return data as ServicePayout | null;
+}
+
+async function submitServiceProviderPayout(admin: AdminClient, payoutId: string): Promise<Record<string, unknown>> {
+  const payout = await loadServicePayout(admin, payoutId);
+  if (!payout || payout.payout_status !== "PROCESSING" || payout.status === "FAILED") {
+    throw new Error("Service payout harus berada pada status PROCESSING.");
+  }
+  const snapshot = payout.payout_method_snapshot;
+  const account = typeof snapshot?.account_reference === "string" ? snapshot.account_reference.trim() : "";
+  const name = typeof snapshot?.account_holder_name === "string" ? snapshot.account_holder_name.trim() : "";
+  const bankCode = typeof snapshot?.gdc_bank_code === "string" ? snapshot.gdc_bank_code.trim() : "";
+  if (!/^\d{1,50}$/.test(account) || !name || !/^\d{3}$/.test(bankCode)) {
+    throw new Error("Snapshot rekening provider jasa atau kode bank GDC tidak valid.");
+  }
+  if (!Number.isSafeInteger(payout.net_amount) || payout.net_amount <= 0) {
+    throw new Error("Nominal payout provider jasa harus rupiah bulat positif.");
+  }
+  if (!(await hasPayoutGate(admin))) throw new Error("Transfer B2B belum diaktifkan.");
+  const { data: claimRows, error: claimError } = await admin.rpc("service_gdc_payout_claim_transfer", { p_payout_id: payout.id });
+  if (claimError || !Array.isArray(claimRows) || !claimRows[0]) throw new Error("Attempt payout provider jasa tidak dapat dikunci.");
+  const claim = claimRows[0] as { claimed: boolean; attempt_id: string; partner_reference_no: string; attempt_status: string };
+  if (!claim.claimed) return { status: claim.attempt_status, message: "Attempt provider jasa sudah ada; lakukan rekonsiliasi tanpa submit ulang." };
+  const transferAccountType = configuredAccountType();
+  if (!transferAccountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for provider payout submission.");
+  const credentials = getGdcCredentials();
+  const source = sourceAccountConfig();
+  let providerResponse: GdcPayoutResponse | null = null;
+  const submission = await submitGdcTransferOnce(
+    claim.partner_reference_no,
+    () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({
+      partnerReferenceNo: claim.partner_reference_no, customerNumber: source.customerNumber,
+      accountType: transferAccountType, beneficiaryAccountNumber: account,
+      beneficiaryBankCode: bankCode, amountValue: rupiah(payout.net_amount),
+      remarks: `Service provider payout ${payout.id}`, deviceId: credentials.deviceId,
+    }), claim.partner_reference_no, 12_000).then((response) => { providerResponse = response as GdcPayoutResponse; return response as GdcPayoutResponse; }),
+    async (status, referenceNo, code, safeErrorCode) => {
+      const { error } = await admin.rpc("service_gdc_payout_record_transfer_result", { p_attempt_id: claim.attempt_id, p_status: status, p_provider_reference_no: referenceNo, p_provider_response_code: code, p_safe_error_code: safeErrorCode });
+      if (error) throw new Error("Unable to persist service provider GDC transfer outcome");
+    },
+  );
+  if (providerResponse) {
+    const evidence = redactGdcEvidence(providerResponse) as Record<string, unknown>;
+    const { error } = await admin.from("service_gdc_payout_transfer_attempts").update({
+      provider_reference_no: providerResponse.referenceNo || submission.referenceNo,
+      provider_reference_number: providerResponse.referenceNumber || null,
+      transaction_date: providerResponse.transactionDate || null,
+      evidence_hash: await sha256Hex(JSON.stringify(evidence)), redacted_evidence: evidence, updated_at: new Date().toISOString(),
+    }).eq("id", claim.attempt_id);
+    if (error) return { status: "NEEDS_REVIEW", message: "Transfer tercatat tetapi evidence provider belum tersimpan." };
+  }
+  return { status: submission.status, partner_reference_no: claim.partner_reference_no, provider_reference_no: submission.referenceNo };
+}
+
+async function reconcileServiceProviderPayout(admin: AdminClient, payoutId: string): Promise<Record<string, unknown>> {
+  const { data: attempt, error } = await admin.from("service_gdc_payout_transfer_attempts")
+    .select("id,payout_id,request_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
+    .eq("payout_id", payoutId).maybeSingle();
+  if (error || !attempt) throw new Error("No service provider GDC transfer attempt exists for this payout.");
+  const reference = attempt.provider_reference_no as string | null;
+  const { data, error: reconcileError } = await admin.rpc("service_gdc_payout_reconcile_transfer", {
+    p_attempt_id: attempt.id, p_provider_reference_no: reference, p_provider_status: reference ? "PENDING" : "UNKNOWN", p_amount_rupiah: attempt.expected_amount_rupiah,
+  });
+  if (reconcileError) throw new Error("Unable to persist service provider GDC reconciliation result");
+  return { status: typeof data === "string" ? data : "NEEDS_REVIEW", payout_id: payoutId };
+}
+
 async function hasPayoutGate(admin: AdminClient): Promise<boolean> {
   const { data, error } = await admin.from("payout_operations_settings")
     .select("gdc_payout_enabled").eq("id", true).maybeSingle();
@@ -743,20 +834,22 @@ async function handle(req: Request): Promise<Response> {
     return json(req, { error: "Permintaan payout dari staging hanya diizinkan ke endpoint GDC sandbox." }, 409);
   }
   const input = await req.json().catch(() => null) as {
-    action?: string; withdrawal_id?: string; request_id?: string; merchant_id?: string; method_id?: string; bank_code?: string; account_number?: string; account_name?: string;
+    action?: string; withdrawal_id?: string; payout_id?: string; request_id?: string; merchant_id?: string; method_id?: string; bank_code?: string; account_number?: string; account_name?: string;
     from_date?: string; to_date?: string; type?: string; page_number?: number; requested_limit?: number;
     original_partner_reference_no?: string; original_reference_no?: string;
   } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile", "staging_simulate_callback"].includes(action);
+  const serviceProviderPayoutAction = ["service_provider_submit", "service_provider_reconcile"].includes(action);
   const preflightAction = action === "preflight";
   const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const serviceProviderInquiry = action === "service_provider_method_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "service_provider_submit", "service_provider_reconcile", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
+      || (serviceProviderPayoutAction && !validUuid(input.payout_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
         || !/^\d{3}$/.test(input.bank_code || "")
@@ -801,6 +894,16 @@ async function handle(req: Request): Promise<Response> {
       account_type_configured: Boolean(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim()),
       live_host: host !== GDC_SANDBOX_HOST,
     });
+  }
+  if (action === "service_provider_submit" || action === "service_provider_reconcile") {
+    try {
+      const result = action === "service_provider_submit"
+        ? await submitServiceProviderPayout(admin, input.payout_id!)
+        : await reconcileServiceProviderPayout(admin, input.payout_id!);
+      return json(req, result, result.status === "NEEDS_REVIEW" ? 202 : 200);
+    } catch (error) {
+      return json(req, { error: error instanceof Error ? error.message : "Provider payout jasa gagal diproses." }, 409);
+    }
   }
   if (action === "staging_simulate_callback") {
     if (req.headers.get("origin") !== SADESA_STAGING_ORIGIN || new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST) {

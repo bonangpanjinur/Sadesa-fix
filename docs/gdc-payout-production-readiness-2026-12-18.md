@@ -98,3 +98,11 @@ Payout live **belum boleh diaktifkan**. Source code sudah menyediakan fondasi se
 
 [1]: https://neo-docs.gdc.co.id/documentation%23snap-callback-withdraw "GDC SNAP documentation: Transfer Bank and Callback Withdraw"
 [2]: https://neo-docs.gdc.co.id/documentation#terminologies "Neo GDC documentation: Terminologies and B2B Transfer Bank contract"
+
+## Addendum 22 Desember 2026 — provider jasa
+
+Migration `289_20261222180000_service_provider_gdc_payout_adapter.sql` menambahkan adapter GDC SNAP khusus provider jasa. `service_payouts` tetap menjadi canonical payout; `service_gdc_payout_transfer_attempts` hanya mengikat `service_payouts`/`service_requests` dan tidak memakai `payout_withdrawals` atau `payout_ledger`. Metode BANK menyimpan `gdc_bank_code` tiga digit dan kode tersebut ikut dibekukan ke snapshot payout.
+
+Submit provider jasa memakai gate `payout_operations_settings.gdc_payout_enabled`, claim unik per payout, validasi status `PROCESSING`, snapshot tujuan, nominal rupiah bulat, dan `submitGdcTransferOnce`; timeout/response ambigu masuk `NEEDS_REVIEW` tanpa retry. Callback signed dapat menemukan attempt provider jasa melalui partner reference, memeriksa sumber, beneficiary, kode bank, nama, dan nominal, lalu mencatat event/evidence dan memanggil RPC reconcile khusus provider. Callback tidak mengubah jalur merchant/courier.
+
+Status source tetap **NO-GO untuk runtime/live**: migration, Edge Function, secret, callback signing, scheduler, dan target RLS belum divalidasi pada database/GDC runtime. Gate tidak dibuka oleh migration ini. Contract test baru bersifat static.

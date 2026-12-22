@@ -32,6 +32,7 @@ type FormState = {
   id: string | null;
   methodType: 'BANK' | 'QRIS';
   providerName: string;
+  gdcBankCode: string;
   accountHolderName: string;
   accountReference: string;
 };
@@ -42,6 +43,7 @@ const blankForm = (): FormState => ({
   id: null,
   methodType: 'BANK',
   providerName: '',
+  gdcBankCode: '',
   accountHolderName: '',
   accountReference: '',
 });
@@ -96,6 +98,7 @@ function ServiceProviderPayoutContent() {
       id: method.id,
       methodType: method.method_type,
       providerName: method.provider_name,
+      gdcBankCode: banks.find((bank) => bank.name === method.provider_name)?.code || '',
       accountHolderName: method.account_holder_name,
       accountReference: '',
     });
@@ -109,7 +112,7 @@ function ServiceProviderPayoutContent() {
       toast.error('Nomor rekening atau referensi payout harus berisi 4–100 karakter.');
       return;
     }
-    if (form.methodType === 'BANK' && !banks.some((bank) => bank.name === form.providerName)) {
+    if (form.methodType === 'BANK' && (!/^\d{3}$/.test(form.gdcBankCode) || !banks.some((bank) => bank.name === form.providerName && bank.code === form.gdcBankCode))) {
       toast.error('Pilih nama bank dari katalog resmi.');
       return;
     }
@@ -121,6 +124,7 @@ function ServiceProviderPayoutContent() {
       p_account_reference: reference,
       p_is_default: true,
       p_method_id: form.id,
+      p_gdc_bank_code: form.methodType === 'BANK' ? form.gdcBankCode : null,
     } as never);
     setSaving(false);
     if (error) {
@@ -185,7 +189,7 @@ function ServiceProviderPayoutContent() {
                 </select>
               </label>
               {form.methodType === 'BANK' ? <label className="space-y-1 text-sm font-medium">Nama bank
-                <Select value={form.providerName} onValueChange={(value) => setForm((current) => ({ ...current, providerName: value }))} disabled={banksLoading || banks.length === 0}>
+                <Select value={form.providerName} onValueChange={(value) => { const bank = banks.find((candidate) => candidate.name === value); setForm((current) => ({ ...current, providerName: value, gdcBankCode: bank?.code || '' })); }} disabled={banksLoading || banks.length === 0}>
                   <SelectTrigger aria-label="Pilih bank"><SelectValue placeholder={banksLoading ? 'Memuat katalog bank…' : 'Pilih bank…'} /></SelectTrigger>
                   <SelectContent>{banks.map((bank) => <SelectItem key={bank.code} value={bank.name}>{bank.name}</SelectItem>)}</SelectContent>
                 </Select>
