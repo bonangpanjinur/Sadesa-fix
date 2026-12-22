@@ -3685,10 +3685,10 @@ DO $bootstrap_do_f6f9d6ced1d3$
 BEGIN
   EXECUTE $bootstrap_sql_f6f9d6ced1d3$-- Insert default packages based on classification
 INSERT INTO public.transaction_packages (name, classification_price, price_per_transaction, kas_fee, transaction_quota, validity_days, description) VALUES
-('Paket UMKM Mikro', 'UNDER_5K', 500, 1000, 50, 30, 'Untuk produk harga dibawah Rp 5.000'),
-('Paket UMKM Kecil', 'FROM_5K_TO_10K', 750, 1500, 75, 30, 'Untuk produk harga Rp 5.000 - 10.000'),
-('Paket UMKM Menengah', 'FROM_10K_TO_20K', 1000, 2000, 100, 30, 'Untuk produk harga Rp 10.000 - 20.000'),
-('Paket UMKM Premium', 'ABOVE_20K', 1500, 2500, 150, 30, 'Untuk produk harga diatas Rp 20.000')
+('Paket UMKM Mikro', 'UNDER_5K', 500, 1.00, 50, 30, 'Untuk produk harga dibawah Rp 5.000'),
+('Paket UMKM Kecil', 'FROM_5K_TO_10K', 750, 1.50, 75, 30, 'Untuk produk harga Rp 5.000 - 10.000'),
+('Paket UMKM Menengah', 'FROM_10K_TO_20K', 1000, 2.00, 100, 30, 'Untuk produk harga Rp 10.000 - 20.000'),
+('Paket UMKM Premium', 'ABOVE_20K', 1500, 2.50, 150, 30, 'Untuk produk harga diatas Rp 20.000')
 ON CONFLICT DO NOTHING$bootstrap_sql_f6f9d6ced1d3$;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;

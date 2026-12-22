@@ -16,9 +16,9 @@ describe('unified payout B2B contract', () => {
   });
 
   it('maps each entity to its dedicated server-side GDC action', () => {
-    expect(page).toContain("action: 'submit'");
-    expect(page).toContain("action: 'service_provider_submit'");
-    expect(page).toContain("action: 'bumdes_submit'");
+    expect(page).toContain("action: reconcile ? 'reconcile' : 'submit'");
+    expect(page).toContain("action: reconcile ? 'service_provider_reconcile' : 'service_provider_submit'");
+    expect(page).toContain("action: reconcile ? 'bumdes_reconcile' : 'bumdes_submit'");
     expect(edge).toContain('/v1.0/emoney/transfer-bank');
     expect(edge).toContain('Transfer B2B');
   });
@@ -27,7 +27,7 @@ describe('unified payout B2B contract', () => {
     expect(migration).toContain('admin_list_unified_payout_requests');
     expect(migration).toContain('public.is_admin()');
     expect(migration).toContain('REVOKE ALL ON FUNCTION');
-    expect(migration).toContain('payout_ledger');
+    expect(migration).toContain('payout_withdrawals');
     expect(migration).toContain('bumdes_payout_requests');
     expect(migration).toContain('service_payouts');
   });
