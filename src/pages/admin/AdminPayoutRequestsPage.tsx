@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AdminLayout } from '@/components/admin/AdminLayout';
+import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
+import { supabase } from '@/integrations/supabase/client';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { RefreshCw, Play, Check, SearchCheck } from 'lucide-react';
+import { toast } from 'sonner';
+
+const db = supabase as unknown as { rpc: typeof supabase.rpc; functions: typeof supabase.functions };
+type EntityType = 'MERCHANT' | 'COURIER' | 'SERVICE_PROVIDER' | 'BUMDES';
+type Row = { request_id: string; entity_type: EntityType; owner_id: string; owner_name: string | null; bank_name: string | null; account_number: string | null; account_name: string | null; principal_amount_rupiah: number; fee_amount_rupiah: number; transfer_amount_rupiah: number; status: string; created_at: string; transfer_reference: string | null };
+const tabs: Array<{ value: EntityType; label: string }> = [
+  { value: 'MERCHANT', label: 'Merchant' },
+  { value: 'COURIER', label: 'Ojek / Courier' },
+  { value: 'SERVICE_PROVIDER', label: 'Penyedia Jasa' },
+  { value: 'BUMDES', label: 'BUMDes / Desa' },
+];
+const money = (value: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(value || 0));
+const statusLabel: Record<string, string> = { PENDING: 'Menunggu approval', APPROVED: 'Disetujui · menunggu checker', PROCESSING: 'Diproses B2B GDC', SUBMITTED: 'Menunggu callback GDC', TRANSFERRED: 'Transfer terkirim', RECONCILED: 'Terekonsiliasi', PAID: 'Dibayar', FAILED: 'Gagal / review', NEEDS_REVIEW: 'Perlu review' };
+
+export default function AdminPayoutRequestsPage() {
+  const [tab, setTab] = useState<EntityType>('MERCHANT');
+  const [rows, setRows] = useState<Row[]>([]);
+  const [search, setSearch] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    const { data, error } = await db.rpc('admin_list_unified_payout_requests' as never, { p_entity_type: tab, p_status: null } as never);
+    if (error) toast.error(error.message || 'Antrean payout gagal dimuat.');
+    setRows((data || []) as Row[]);
+    setLoading(false);
+  }, [tab]);
+  useEffect(() => { void load(); }, [load]);
+
+  const filtered = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    return rows.filter((row) => !needle || [row.owner_name, row.bank_name, row.account_name, row.status].some((value) => String(value || '').toLowerCase().includes(needle)));
+  }, [rows, search]);
+
+  async function advance(row: Row, action: 'approve' | 'start') {
+    setWorking(`${action}:${row.request_id}`);
+    const fn = action === 'approve' ? 'admin_approve_unified_payout' : 'admin_start_unified_payout';
+    const { error } = await db.rpc(fn as never, { p_entity_type: row.entity_type, p_request_id: row.request_id, p_note: null } as never);
+    setWorking(null);
+    if (error) return toast.error(error.message || 'Payout belum dapat diproses.');
+    toast.success(action === 'approve' ? 'Pengajuan payout disetujui.' : 'Pengajuan masuk tahap transfer B2B GDC.');
+    await load();
+  }
+
+  async function transfer(row: Row) {
+    setWorking(`transfer:${row.request_id}`);
+    const body = row.entity_type === 'BUMDES'
+      ? { action: 'bumdes_submit', bumdes_request_id: row.request_id }
+      : row.entity_type === 'SERVICE_PROVIDER'
+        ? { action: 'service_provider_submit', payout_id: row.request_id }
+        : { action: 'submit', withdrawal_id: row.request_id };
+    const { data, error } = await db.functions.invoke('gdc-payout', { body });
+    setWorking(null);
+    if (error || !data || ['NEEDS_REVIEW', 'FAILED'].includes(data.status)) return toast.error(data?.message || error?.message || 'Transfer B2B GDC belum dapat dipastikan. Jangan kirim ulang; lakukan rekonsiliasi.');
+    toast.success('Request transfer dikirim ke server GDC B2B; menunggu callback/rekonsiliasi.');
+    await load();
+  }
+
+  return <AdminLayout title="Pengajuan Payout B2B GDC" subtitle="Satu antrean admin untuk merchant, ojek/courier, penyedia jasa, dan BUMDes/Desa. Saldo tetap authoritative di ledger masing-masing.">
+    <Card className="mb-5 border-primary/20 bg-primary/5"><CardContent className="p-4 text-sm">Transfer memakai akun GDC B2B milik Sadesa.id. Approval hanya menahan dan mengubah state internal; dana belum dianggap berpindah sebelum callback GDC dan rekonsiliasi berhasil.</CardContent></Card>
+    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Tabs value={tab} onValueChange={(value) => { setTab(value as EntityType); setSearch(''); }}><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="MERCHANT">Merchant</TabsTrigger><TabsTrigger value="COURIER">Ojek / Courier</TabsTrigger><TabsTrigger value="SERVICE_PROVIDER">Penyedia Jasa</TabsTrigger><TabsTrigger value="BUMDES">BUMDes / Desa</TabsTrigger></TabsList></Tabs><div className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama, bank, status..." className="w-56" /><Button variant="outline" size="icon" onClick={() => void load()} disabled={loading} aria-label="Segarkan"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /></Button></div></div>
+    {loading ? <AdminStatePanel type="loading" title="Memuat pengajuan payout" description="Mengambil data dari kontrak saldo authoritative." /> : filtered.length === 0 ? <AdminStatePanel type="empty" title="Belum ada pengajuan" description="Tidak ada pengajuan pada tab atau filter ini." /> : <div className="space-y-3">{filtered.map((row) => <Card key={`${row.entity_type}:${row.request_id}`}><CardHeader className="pb-3"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle className="text-base">{row.owner_name || 'Nama belum tersedia'}</CardTitle><p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString('id-ID')} · ID {row.request_id.slice(0, 8).toUpperCase()}</p></div><Badge variant={['FAILED', 'NEEDS_REVIEW'].includes(row.status) ? 'destructive' : row.status === 'PAID' || row.status === 'RECONCILED' ? 'success' : 'secondary'}>{statusLabel[row.status] || row.status}</Badge></div></CardHeader><CardContent className="grid gap-4 text-sm lg:grid-cols-[1fr_auto]"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Bank</p><p className="font-medium">{row.bank_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nomor rekening</p><p className="font-medium">{row.account_number || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nama pemilik</p><p className="font-medium">{row.account_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Jumlah payout</p><p className="font-semibold text-primary">{money(row.transfer_amount_rupiah)}</p></div></div><div className="flex flex-wrap items-center justify-end gap-2">{row.status === 'PENDING' && <Button size="sm" onClick={() => void advance(row, 'approve')} disabled={working === `approve:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Setujui</Button>}{row.status === 'APPROVED' && <Button size="sm" onClick={() => void advance(row, 'start')} disabled={working === `start:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Mulai sebagai checker</Button>}{row.status === 'PROCESSING' && <Button size="sm" variant="outline" onClick={() => void transfer(row)} disabled={working === `transfer:${row.request_id}`}><Play className="mr-1 h-4 w-4" />Transfer B2B GDC</Button>}{['SUBMITTED', 'TRANSFERRED', 'NEEDS_REVIEW'].includes(row.status) && <Button size="sm" variant="outline" onClick={() => void transfer(row)} disabled={working === `transfer:${row.request_id}`}><SearchCheck className="mr-1 h-4 w-4" />Rekonsiliasi</Button>}</div></CardContent></Card>)}</div>}
+  </AdminLayout>;
+}

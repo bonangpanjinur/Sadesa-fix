@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const root = resolve(__dirname, '../..');
+const page = readFileSync(resolve(root, 'src/pages/admin/AdminPayoutRequestsPage.tsx'), 'utf8');
+const migration = readFileSync(resolve(root, 'supabase/bootstrap/291_20261222182000_unified_admin_payout_queue.sql'), 'utf8');
+const edge = readFileSync(resolve(root, 'supabase/functions/gdc-payout/index.ts'), 'utf8');
+
+describe('unified payout B2B contract', () => {
+  it('exposes exactly four admin entity tabs', () => {
+    expect(page).toContain("value=\"MERCHANT\"");
+    expect(page).toContain("value=\"COURIER\"");
+    expect(page).toContain("value=\"SERVICE_PROVIDER\"");
+    expect(page).toContain("value=\"BUMDES\"");
+  });
+
+  it('maps each entity to its dedicated server-side GDC action', () => {
+    expect(page).toContain("action: 'submit'");
+    expect(page).toContain("action: 'service_provider_submit'");
+    expect(page).toContain("action: 'bumdes_submit'");
+    expect(edge).toContain('/v1.0/emoney/transfer-bank');
+    expect(edge).toContain('Transfer B2B');
+  });
+
+  it('keeps the projection separate from authoritative ledgers and restricts admin RPCs', () => {
+    expect(migration).toContain('admin_list_unified_payout_requests');
+    expect(migration).toContain('public.is_admin()');
+    expect(migration).toContain('REVOKE ALL ON FUNCTION');
+    expect(migration).toContain('payout_ledger');
+    expect(migration).toContain('bumdes_payout_requests');
+    expect(migration).toContain('service_payouts');
+  });
+});
