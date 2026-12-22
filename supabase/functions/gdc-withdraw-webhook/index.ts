@@ -137,6 +137,25 @@ async function processServiceProviderCallback(
   return reply(SUCCESS_CODE, "Successful");
 }
 
+async function processBumdesCallback(admin: ReturnType<typeof createClient>, callback: NonNullable<ReturnType<typeof parseGdcWithdrawCallback>>, externalId: string, bodyBytes: Uint8Array, sourceAccountNo: string): Promise<Response> {
+  const { data: attempt, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id,request_id,expected_amount_rupiah,status").eq("partner_reference_no", callback.partnerReferenceNo).maybeSingle();
+  if (error) return reply("5000000", "Attempt BUMDes belum dapat dimuat.", 503);
+  if (!attempt) return reply("4040000", "Reference BUMDes tidak ditemukan.", 404);
+  const { data: request } = await admin.from("bumdes_payout_requests").select("id,status,destination_snapshot,transfer_amount_rupiah").eq("id", attempt.request_id).maybeSingle();
+  const snapshot=(request?.destination_snapshot||{}) as Record<string,unknown>; const amount=amountRupiah(callback.amount.value);
+  const matches=typeof snapshot.account_number === "string" && typeof snapshot.account_name === "string" && typeof snapshot.gdc_bank_code === "string" && snapshot.account_number===callback.beneficiaryAccountNo && snapshot.gdc_bank_code===callback.beneficiaryBankCode && normalize(String(snapshot.account_name))===normalize(callback.beneficiaryAccountName);
+  if (!request || !matches || callback.sourceAccountNo!==sourceAccountNo || amount!==attempt.expected_amount_rupiah) return reply("4000000", "Identitas callback BUMDes tidak cocok.", 400);
+  const eventHash=await sha256Hex(bodyBytes); const providerReferenceNo=callback.additionalInfo.transactionId?.trim()||callback.referenceNo?.trim()||"";
+  const evidence={ partnerReferenceNo:callback.partnerReferenceNo,providerReferenceNo,amount:callback.amount,beneficiaryAccountNo:`${callback.beneficiaryAccountNo.slice(0,2)}••••${callback.beneficiaryAccountNo.slice(-3)}`,beneficiaryAccountName:callback.beneficiaryAccountName,beneficiaryBankCode:callback.beneficiaryBankCode,sourceAccountNo:`${sourceAccountNo.slice(0,2)}••••${sourceAccountNo.slice(-3)}`,transactionDate:callback.transactionDate,additionalInfo:callback.additionalInfo };
+  const { data: events, error:eventError }=await admin.rpc("gdc_payout_record_provider_event", { p_event_hash:eventHash,p_event_id:externalId,p_partner_reference_no:callback.partnerReferenceNo,p_provider_reference_no:providerReferenceNo,p_event_type:"TRANSFER_BANK",p_signature_status:"VERIFIED",p_redacted_payload:evidence });
+  if(eventError||!Array.isArray(events)||!events[0]?.event_record_id) return reply("5000000", "Event callback BUMDes belum dapat dicatat.", 503);
+  const update=await admin.from("bumdes_gdc_payout_transfer_attempts").update({ provider_reference_no:providerReferenceNo,evidence_hash:eventHash,redacted_evidence:evidence,transaction_date:callback.transactionDate,updated_at:new Date().toISOString() }).eq("id",attempt.id);
+  if(update.error) return reply("5000000", "Evidence callback BUMDes belum dapat dicatat.", 503);
+  const reconciled=await admin.rpc("bumdes_payout_reconcile", { p_attempt_id:attempt.id,p_provider_reference_no:providerReferenceNo,p_provider_status:providerStatus(callback.additionalInfo.latestTransactionStatus),p_amount_rupiah:amount });
+  if(reconciled.error) return reply("5000000", "Callback BUMDes belum dapat direkonsiliasi.", 503);
+  await admin.from("payout_provider_events").update({ processing_result:"PROCESSED",processed_at:new Date().toISOString() }).eq("id",events[0].event_record_id); return reply(SUCCESS_CODE,"Successful");
+}
+
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
   const expectedPartnerId = Deno.env.get("GDC_PARTNER_ID") || "";
@@ -184,7 +203,12 @@ async function handle(req: Request): Promise<Response> {
     .eq("partner_reference_no", callback.partnerReferenceNo)
     .maybeSingle();
   if (attemptError) return reply("5000000", "Attempt payout belum dapat dimuat.", 503);
-  if (!attemptRow) return await processServiceProviderCallback(admin, callback, externalId, bodyBytes, sourceAccountNo);
+  if (!attemptRow) {
+    const { data: bumdesAttempt, error: bumdesLookupError } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id").eq("partner_reference_no", callback.partnerReferenceNo).maybeSingle();
+    if (bumdesLookupError) return reply("5000000", "Attempt BUMDes belum dapat dimuat.", 503);
+    if (bumdesAttempt) return await processBumdesCallback(admin, callback, externalId, bodyBytes, sourceAccountNo);
+    return await processServiceProviderCallback(admin, callback, externalId, bodyBytes, sourceAccountNo);
+  }
   const attempt = attemptRow as Attempt;
 
   const { data: withdrawalRow, error: withdrawalError } = await admin.from("payout_withdrawals")

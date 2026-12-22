@@ -1,7 +1,7 @@
 {
   "source": "supabase/bootstrap embedded source archive",
-  "migration_count": 507,
-  "bundle_count": 298,
+  "migration_count": 508,
+  "bundle_count": 299,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2595,6 +2595,14 @@
       ],
       "sha256": "b9a884191c40e44de25402837712e2f93b3d8f0fb3d20d6d2e446978c4e4b16d",
       "bytes": 3432
+    },
+    {
+      "file": "290_20261222200000_bumdes_payout_gdc_adapter.sql",
+      "source_files": [
+        "290_20261222200000_bumdes_payout_gdc_adapter.sql"
+      ],
+      "sha256": "2b44b9d2d8466cf7169211798fa159a534cae8496bbb2556db75bf657f348da5",
+      "bytes": 17039
     }
   ]
 }

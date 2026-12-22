@@ -483,6 +483,40 @@ async function serviceProviderBankAccountInquiry(
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
+
+async function loadBumdesRequest(admin: AdminClient, requestId: string) {
+  const { data, error } = await admin.from("bumdes_payout_requests").select("id,status,transfer_amount_rupiah,destination_snapshot").eq("id", requestId).maybeSingle();
+  if (error) throw new Error("Unable to load BUMDes payout request");
+  return data as { id:string; status:string; transfer_amount_rupiah:number; destination_snapshot:Record<string,unknown> } | null;
+}
+async function submitBumdesPayout(admin: AdminClient, requestId: string): Promise<Record<string,unknown>> {
+  const request = await loadBumdesRequest(admin, requestId);
+  if (!request || request.status !== "PROCESSING") throw new Error("Request BUMDes harus berada pada status PROCESSING.");
+  if (!(await hasPayoutGate(admin))) throw new Error("Transfer B2B belum diaktifkan.");
+  const snapshot = request.destination_snapshot || {};
+  const account = typeof snapshot.account_number === "string" ? snapshot.account_number.trim() : "";
+  const name = typeof snapshot.account_name === "string" ? snapshot.account_name.trim() : "";
+  const bankCode = typeof snapshot.gdc_bank_code === "string" ? snapshot.gdc_bank_code.trim() : "";
+  if (!/^\d{1,50}$/.test(account) || !name || !/^\d{3}$/.test(bankCode)) throw new Error("Snapshot rekening BUMDes atau kode bank GDC tidak valid.");
+  if (!Number.isSafeInteger(request.transfer_amount_rupiah) || request.transfer_amount_rupiah <= 0) throw new Error("Nominal payout BUMDes tidak valid.");
+  const accountType = configuredAccountType(); if (!accountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required.");
+  const banks = await bankList(); if (!banks.some((bank) => bank.code === bankCode)) throw new Error("Kode bank BUMDes tidak ada di katalog GDC.");
+  const { data: rows, error } = await admin.rpc("bumdes_payout_claim_attempt", { p_request_id: request.id });
+  if (error || !Array.isArray(rows) || !rows[0]) throw new Error("Attempt payout BUMDes tidak dapat dikunci.");
+  const claim = rows[0] as { claimed:boolean; attempt_id:string; partner_reference_no:string; attempt_status:string };
+  if (!claim.claimed) return { status: claim.attempt_status, message: "Attempt BUMDes sudah ada; lakukan rekonsiliasi tanpa submit ulang." };
+  const credentials = getGdcCredentials(); const source = sourceAccountConfig(); let providerResponse: GdcPayoutResponse|null = null;
+  const submission = await submitGdcTransferOnce(claim.partner_reference_no, () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({ partnerReferenceNo:claim.partner_reference_no, customerNumber:source.customerNumber, accountType, beneficiaryAccountNumber:account, beneficiaryBankCode:bankCode, amountValue:rupiah(request.transfer_amount_rupiah), remarks:`BUMDes payout ${request.id}`, deviceId:credentials.deviceId }), claim.partner_reference_no, 12000).then((response) => { providerResponse=response as GdcPayoutResponse; return response as GdcPayoutResponse; }), async (status, referenceNo, code, safeErrorCode) => { const result=await admin.rpc("bumdes_payout_record_transfer_result", { p_attempt_id:claim.attempt_id,p_status:status,p_provider_reference_no:referenceNo,p_provider_response_code:code,p_safe_error_code:safeErrorCode }); if(result.error) throw new Error("Unable to persist BUMDes transfer outcome"); });
+  if (providerResponse) { const evidence=redactGdcEvidence(providerResponse) as Record<string,unknown>; await admin.from("bumdes_gdc_payout_transfer_attempts").update({ provider_reference_no:providerResponse.referenceNo||submission.referenceNo,provider_reference_number:providerResponse.referenceNumber||null,transaction_date:providerResponse.transactionDate||null,evidence_hash:await sha256Hex(JSON.stringify(evidence)),redacted_evidence:evidence,updated_at:new Date().toISOString() }).eq("id",claim.attempt_id); }
+  return { status:submission.status, request_id:request.id, partner_reference_no:claim.partner_reference_no, provider_reference_no:submission.referenceNo };
+}
+async function reconcileBumdesPayout(admin: AdminClient, requestId: string): Promise<Record<string,unknown>> {
+  const { data: attempt, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id,request_id,provider_reference_no,expected_amount_rupiah,status").eq("request_id",requestId).maybeSingle();
+  if (error || !attempt) throw new Error("No BUMDes GDC transfer attempt exists.");
+  const result=await admin.rpc("bumdes_payout_reconcile", { p_attempt_id:attempt.id,p_provider_reference_no:attempt.provider_reference_no,p_provider_status:attempt.provider_reference_no?"PENDING":"UNKNOWN",p_amount_rupiah:attempt.expected_amount_rupiah });
+  if(result.error) throw new Error("Unable to persist BUMDes reconciliation.");
+  return { status:typeof result.data === "string" ? result.data : "NEEDS_REVIEW", request_id:requestId };
+}
 async function loadServicePayout(admin: AdminClient, payoutId: string): Promise<ServicePayout | null> {
   const { data, error } = await admin.from("service_payouts")
     .select("id,request_id,payout_status,status,net_amount,payout_method_snapshot,external_transfer_reference")
@@ -834,22 +868,24 @@ async function handle(req: Request): Promise<Response> {
     return json(req, { error: "Permintaan payout dari staging hanya diizinkan ke endpoint GDC sandbox." }, 409);
   }
   const input = await req.json().catch(() => null) as {
-    action?: string; withdrawal_id?: string; payout_id?: string; request_id?: string; merchant_id?: string; method_id?: string; bank_code?: string; account_number?: string; account_name?: string;
+    action?: string; withdrawal_id?: string; payout_id?: string; bumdes_request_id?: string; request_id?: string; merchant_id?: string; method_id?: string; bank_code?: string; account_number?: string; account_name?: string;
     from_date?: string; to_date?: string; type?: string; page_number?: number; requested_limit?: number;
     original_partner_reference_no?: string; original_reference_no?: string;
   } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile", "staging_simulate_callback"].includes(action);
   const serviceProviderPayoutAction = ["service_provider_submit", "service_provider_reconcile"].includes(action);
+  const bumdesPayoutAction = ["bumdes_submit", "bumdes_reconcile"].includes(action);
   const preflightAction = action === "preflight";
   const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const serviceProviderInquiry = action === "service_provider_method_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "service_provider_submit", "service_provider_reconcile", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "service_provider_submit", "service_provider_reconcile", "bumdes_submit", "bumdes_reconcile", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (serviceProviderPayoutAction && !validUuid(input.payout_id))
+      || (bumdesPayoutAction && !validUuid(input.bumdes_request_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
         || !/^\d{3}$/.test(input.bank_code || "")
@@ -894,6 +930,14 @@ async function handle(req: Request): Promise<Response> {
       account_type_configured: Boolean(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim()),
       live_host: host !== GDC_SANDBOX_HOST,
     });
+  }
+  if (action === "bumdes_submit" || action === "bumdes_reconcile") {
+    try {
+      const result = action === "bumdes_submit" ? await submitBumdesPayout(admin, input.bumdes_request_id!) : await reconcileBumdesPayout(admin, input.bumdes_request_id!);
+      return json(req, result, result.status === "NEEDS_REVIEW" ? 202 : 200);
+    } catch (error) {
+      return json(req, { error: error instanceof Error ? error.message : "Payout BUMDes gagal diproses." }, 409);
+    }
   }
   if (action === "service_provider_submit" || action === "service_provider_reconcile") {
     try {
