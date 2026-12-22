@@ -20,6 +20,9 @@ describe('GDC bank-code selection for staging manual transfers', () => {
 
   it('keeps an in-progress manual transaction draft open through outside interaction and Escape', () => {
     expect(page).toContain('const hasManualFormInput = Object.values(manualForm).some');
+    expect(page).toContain('const handleManualFormOpenChange = (open: boolean) =>');
+    expect(page).toContain('if (hasManualFormInput || manualSaving) return;');
+    expect(page).toContain('onOpenChange={handleManualFormOpenChange}');
     expect(page).toContain('onInteractOutside={(event) => { if (hasManualFormInput) event.preventDefault(); }}');
     expect(page).toContain('onEscapeKeyDown={(event) => { if (hasManualFormInput) event.preventDefault(); }}');
     expect(page).toContain('onClick={() => setShowManualForm(false)}>Batal</Button>');
