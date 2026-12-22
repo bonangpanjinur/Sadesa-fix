@@ -18,6 +18,13 @@ describe('GDC bank-code selection for staging manual transfers', () => {
     expect(page).not.toContain('id="manual-bank-name"');
   });
 
+  it('keeps an in-progress manual transaction draft open through outside interaction and Escape', () => {
+    expect(page).toContain('const hasManualFormInput = Object.values(manualForm).some');
+    expect(page).toContain('onInteractOutside={(event) => { if (hasManualFormInput) event.preventDefault(); }}');
+    expect(page).toContain('onEscapeKeyDown={(event) => { if (hasManualFormInput) event.preventDefault(); }}');
+    expect(page).toContain('onClick={() => setShowManualForm(false)}>Batal</Button>');
+  });
+
   it('persists the selected provider code and requires it to be a three-digit value', () => {
     expect(migration).toContain('p_gdc_bank_code text');
     expect(migration).toContain("COALESCE(btrim(p_gdc_bank_code), '') !~ '^[0-9]{3}$'");
