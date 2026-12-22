@@ -536,7 +536,7 @@ export default function AdminWithdrawalsPage() {
     return error instanceof Error ? error.message : fallback;
   };
 
-  const invokeGdcPayout = async (action: 'inquire' | 'submit' | 'reconcile', withdrawal: PayoutWithdrawal) => {
+  const invokeGdcPayout = async (action: 'inquire' | 'submit' | 'reconcile' | 'staging_simulate_callback', withdrawal: PayoutWithdrawal) => {
     const { data, error } = await supabase.functions.invoke<{
       status?: string;
       message?: string;
@@ -546,6 +546,7 @@ export default function AdminWithdrawalsPage() {
       bank_code?: string;
       account_number_masked?: string;
       provider_reference_no?: string | null;
+      simulated?: boolean;
     }>('gdc-payout', { body: { action, withdrawal_id: withdrawal.id } });
     if (error) {
       throw new Error(await extractFunctionError(error, `GDC ${action} gagal diproses.`));
@@ -637,6 +638,19 @@ export default function AdminWithdrawalsPage() {
       await fetchWithdrawals();
     } catch (error) {
       toast({ title: 'Rekonsiliasi belum selesai', description: error instanceof Error ? error.message : 'Status provider belum dapat dikonfirmasi.', variant: 'destructive' });
+    } finally {
+      setInquiringId(null);
+    }
+  };
+
+  const simulateStagingCallback = async (withdrawal: PayoutWithdrawal) => {
+    setInquiringId(withdrawal.id);
+    try {
+      const data = await invokeGdcPayout('staging_simulate_callback', withdrawal);
+      toast({ title: 'Callback staging tercatat', description: `Status provider: ${data.status}. Tidak ada dana yang dikirim; saldo tetap ditahan melalui ledger.` });
+      await fetchWithdrawals();
+    } catch (error) {
+      toast({ title: 'Callback staging gagal', description: error instanceof Error ? error.message : 'Callback staging belum dapat dicatat.', variant: 'destructive' });
     } finally {
       setInquiringId(null);
     }
@@ -757,6 +771,7 @@ export default function AdminWithdrawalsPage() {
                 {withdrawal.status === 'APPROVED' && <Button variant="outline" size="sm" className="text-primary" onClick={() => void prepareGdcTransfer(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className={inquiringId === withdrawal.id ? 'mr-1 h-3 w-3 animate-pulse' : 'mr-1 h-3 w-3'} />Transfer via GDC</Button>}
                 {withdrawal.status === 'PROCESSING' && !withdrawal.gdc_attempt_status && <Button variant="outline" size="sm" className="text-primary" onClick={() => void submitToGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><Play className={inquiringId === withdrawal.id ? 'mr-1 h-3 w-3 animate-pulse' : 'mr-1 h-3 w-3'} />Transfer via GDC</Button>}
                 {withdrawal.status === 'PROCESSING' && withdrawal.gdc_attempt_status && withdrawal.gdc_attempt_status !== 'SUCCEEDED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi</Button>}
+                {withdrawal.status === 'PROCESSING' && typeof window !== 'undefined' && window.location.origin === 'https://staging.sadesa.id' && <Button variant="outline" size="sm" className="text-warning" onClick={() => void simulateStagingCallback(withdrawal)} disabled={inquiringId === withdrawal.id}>Callback staging</Button>}
                 {withdrawal.status === 'CUSTOMER_ACTION_REQUIRED' && <Button variant="outline" size="sm" className="text-success" onClick={() => void reconcileWithGdc(withdrawal)} disabled={inquiringId === withdrawal.id}><SearchCheck className="mr-1 h-3 w-3" />Rekonsiliasi status lama</Button>}
               </div></TableCell>
             </TableRow>)}</TableBody>

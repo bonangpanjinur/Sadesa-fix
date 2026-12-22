@@ -1,6 +1,15 @@
 const SENSITIVE_KEY = /(token|secret|signature|private.?key|authorization|account.?number|customer.?number|password|credential)/i;
 export const GDC_PAYOUT_SANDBOX_API_HOST = "neo-sandbox-api.gdc.co.id";
 
+/** A no-money-movement callback harness is valid only on the Sadesa staging origin and GDC Sandbox. */
+export function isStagingCallbackSimulationEnabled(flag: unknown, origin: unknown, apiHostname: unknown): boolean {
+  return flag === "true"
+    && typeof origin === "string"
+    && origin.trim().toLowerCase() === "https://staging.sadesa.id"
+    && typeof apiHostname === "string"
+    && apiHostname.trim().toLowerCase() === GDC_PAYOUT_SANDBOX_API_HOST;
+}
+
 /** Allow the manual inquiry bypass only when explicitly enabled on the exact GDC Sandbox host. */
 export function isSandboxManualInquiryBypassEnabled(flag: unknown, hostname: unknown): boolean {
   return flag === "true" && typeof hostname === "string"

@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isSandboxManualInquiryBypassEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isSandboxManualInquiryBypassEnabled, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -628,6 +628,79 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   if (error) throw new Error("Unable to persist GDC reconciliation result");
   return typeof data === "string" ? data : "NEEDS_REVIEW";
 }
+async function simulateStagingPendingCallback(admin: AdminClient, withdrawalId: string, origin: string): Promise<Record<string, unknown>> {
+  let apiHostname = "";
+  try { apiHostname = new URL(GDC_API_BASE).hostname; } catch { /* guarded below */ }
+  if (!isStagingCallbackSimulationEnabled(
+    Deno.env.get("GDC_PAYOUT_STAGING_CALLBACK_SIMULATION_ENABLED"),
+    origin,
+    apiHostname,
+  )) {
+    throw new Error("Callback simulasi hanya diizinkan pada staging dengan flag eksplisit dan GDC Sandbox.");
+  }
+  if (!(await hasPayoutGate(admin))) throw new Error("Transfer B2B belum diaktifkan.");
+  const withdrawal = await loadWithdrawal(admin, withdrawalId);
+  if (!withdrawal || withdrawal.status !== "PROCESSING" || withdrawal.destination_type !== "BANK") {
+    throw new Error("Withdrawal harus berstatus PROCESSING dan bertujuan BANK.");
+  }
+  const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawalId });
+  if (claimError || !Array.isArray(claimRows) || !claimRows[0]) throw new Error("Attempt payout staging tidak dapat dikunci.");
+  const claim = claimRows[0] as { claimed: boolean; attempt_id: string; partner_reference_no: string; attempt_status: string };
+  if (!claim.claimed && claim.attempt_status !== "SUBMITTED") {
+    throw new Error("Attempt payout sudah berada pada status yang tidak dapat menerima callback staging.");
+  }
+  const providerReferenceNo = `STAGING-PENDING-${claim.partner_reference_no}`;
+  if (claim.claimed) {
+    await recordResult(admin, claim.attempt_id, "SUBMITTED", providerReferenceNo, "STAGING_PENDING", null);
+  }
+  const callbackPayload = {
+    simulation: true,
+    callbackStatus: "PENDING",
+    partnerReferenceNo: claim.partner_reference_no,
+    providerReferenceNo,
+    amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" },
+    beneficiaryAccountNo: withdrawal.destination_account,
+    beneficiaryBankCode: withdrawal.destination_provider,
+    beneficiaryAccountName: withdrawal.destination_name,
+    receivedAt: new Date().toISOString(),
+  };
+  const callbackJson = JSON.stringify(callbackPayload);
+  // Keep the inbox key stable across retries; receipt time is evidence metadata,
+  // not part of the callback identity.
+  const callbackHash = await sha256Hex(JSON.stringify({ ...callbackPayload, receivedAt: null }));
+  const { data: eventRows, error: eventError } = await admin.rpc("gdc_payout_record_provider_event", {
+    p_event_hash: callbackHash,
+    p_event_id: `staging-callback-${claim.partner_reference_no}`,
+    p_partner_reference_no: claim.partner_reference_no,
+    p_provider_reference_no: providerReferenceNo,
+    p_event_type: "TRANSFER_BANK",
+    p_signature_status: "SIMULATED",
+    p_redacted_payload: callbackPayload,
+  });
+  if (eventError || !Array.isArray(eventRows) || !eventRows[0]?.event_record_id) throw new Error("Event callback staging belum dapat dicatat.");
+  const { error: evidenceError } = await admin.rpc("gdc_payout_record_transfer_evidence", {
+    p_attempt_id: claim.attempt_id,
+    p_provider_reference_no: providerReferenceNo,
+    p_provider_reference_number: providerReferenceNo,
+    p_transaction_date: callbackPayload.receivedAt,
+    p_evidence_hash: callbackHash,
+    p_redacted_evidence: callbackPayload,
+  });
+  if (evidenceError) throw new Error("Evidence callback staging belum dapat dicatat.");
+  const { data: reconciliation, error: reconciliationError } = await admin.rpc("gdc_payout_reconcile_transfer", {
+    p_attempt_id: claim.attempt_id,
+    p_provider_reference_no: providerReferenceNo,
+    p_provider_status: "PENDING",
+    p_amount_rupiah: withdrawal.transfer_amount_rupiah,
+  });
+  if (reconciliationError) throw new Error("Callback staging belum dapat direkonsiliasi.");
+  const eventId = eventRows[0].event_record_id as string;
+  const { error: markProcessedError } = await admin.from("payout_provider_events")
+    .update({ processing_result: "PROCESSED", processed_at: new Date().toISOString() })
+    .eq("id", eventId);
+  if (markProcessedError) throw new Error("Status event callback staging belum dapat diperbarui.");
+  return { status: typeof reconciliation === "string" ? reconciliation : "SUBMITTED", simulated: true, no_money_movement: true, provider_reference_no: providerReferenceNo, event_id: eventId };
+}
 const HISTORY_TYPES = new Set(["WITHDRAWAL", "RECEIVE_MONEY"]);
 const HISTORY_INFO_FIELDS = new Set([
   "partnerReferenceNo", "referenceNo", "accountType", "channel", "feeAmount", "totalAmount",
@@ -737,7 +810,7 @@ async function handle(req: Request): Promise<Response> {
     original_partner_reference_no?: string; original_reference_no?: string;
   } | null;
   const action = input?.action || "";
-  const withdrawalAction = ["inquire", "submit", "reconcile"].includes(action);
+  const withdrawalAction = ["inquire", "submit", "reconcile", "staging_simulate_callback"].includes(action);
   const manualAction = ["manual_inquire", "manual_submit"].includes(action);
   const preflightAction = action === "preflight";
   const batchReconcile = action === "reconcile_queue";
@@ -745,7 +818,7 @@ async function handle(req: Request): Promise<Response> {
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const serviceProviderInquiry = action === "service_provider_method_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "reconcile_queue", "manual_inquire", "manual_submit", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "manual_inquire", "manual_submit", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (manualAction && !validUuid(input.request_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
@@ -874,6 +947,16 @@ async function handle(req: Request): Promise<Response> {
           provider_reason: error.rejectionReason,
         } : {}),
       }, 502);
+    }
+  }
+  if (action === "staging_simulate_callback") {
+    if (req.headers.get("origin") !== SADESA_STAGING_ORIGIN || new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST) {
+      return json(req, { error: "Callback simulasi payout hanya diizinkan dari staging dan GDC Sandbox." }, 409);
+    }
+    try {
+      return json(req, await simulateStagingPendingCallback(admin, input.withdrawal_id!, req.headers.get("origin") || ""));
+    } catch (error) {
+      return json(req, { error: error instanceof Error ? error.message : "Callback staging gagal diproses." }, 409);
     }
   }
   if (action === "merchant_account_inquiry") {

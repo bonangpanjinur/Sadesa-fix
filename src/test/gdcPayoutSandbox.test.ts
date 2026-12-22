@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, submitGdcTransferOnce } from '../../supabase/functions/gdc-payout/sandbox';
+import { boundedReadRetry, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, submitGdcTransferOnce } from '../../supabase/functions/gdc-payout/sandbox';
 import { gdcPayoutSandboxFixtures as fixtures } from './fixtures/gdcPayoutSandboxFixtures';
 
 describe('GDC payout sandbox helpers (mocked only)', () => {
+  it.each([
+    ['wrong flag', 'false', 'https://staging.sadesa.id', 'neo-sandbox-api.gdc.co.id'],
+    ['live origin', 'true', 'https://sadesa.id', 'neo-sandbox-api.gdc.co.id'],
+    ['live host', 'true', 'https://staging.sadesa.id', 'neo-api.gdc.co.id'],
+  ])('blocks staging callback simulation for %s', (_scenario, flag, origin, host) => {
+    expect(isStagingCallbackSimulationEnabled(flag, origin, host)).toBe(false);
+  });
+
+  it('allows staging callback simulation only with the explicit Sandbox flag', () => {
+    expect(isStagingCallbackSimulationEnabled('true', 'https://staging.sadesa.id', 'neo-sandbox-api.gdc.co.id')).toBe(true);
+  });
+
   it.each([undefined, null])('normalizes a successful empty history response (%s) to no rows', (value) => {
     expect(normalizeHistoryDetailData(value)).toEqual([]);
   });
