@@ -1,7 +1,7 @@
 {
   "source": "supabase/bootstrap embedded source archive",
   "migration_count": 508,
-  "bundle_count": 300,
+  "bundle_count": 301,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2611,6 +2611,14 @@
       ],
       "sha256": "2e52f7d878bfa828bed1ecb0cfb519b4fc6fdc4a2a86efae64b449b73feaae5b",
       "bytes": 6327
+    },
+    {
+      "file": "292_20261222190000_bumdes_payout_owner_request.sql",
+      "source_files": [
+        "292_20261222190000_bumdes_payout_owner_request.sql"
+      ],
+      "sha256": "fb2d7eff9b5f068d2e5fe9116ebd4df283da0b25b706249c21387071b4d40b1e",
+      "bytes": 7858
     }
   ]
 }

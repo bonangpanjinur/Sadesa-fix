@@ -309,6 +309,7 @@ const DesaChatPage = lazy(() => import("./pages/desa/DesaChatPage"));
 const DesaMerchantPage = lazy(() => import("./pages/desa/DesaMerchantPage"));
 const DesaBumdesPage = lazy(() => import("./pages/desa/DesaBumdesPage"));
 const DesaBumdesFinancialPage = lazy(() => import("./pages/desa/DesaBumdesFinancialPage"));
+const DesaBumdesPayoutPage = lazy(() => import("./pages/desa/DesaBumdesPayoutPage"));
 const DesaTourismPage = lazy(() => import("./pages/desa/DesaTourismPage"));
 const DesaTourismAdsPage = lazy(() => import("./pages/desa/DesaTourismAdsPage"));
 const DesaEkonomiPage = lazy(() => import("./pages/desa/DesaEkonomiPage"));
@@ -1571,6 +1572,11 @@ const App = () => (
               <Route path="/desa/bumdes/reports" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaBumdesFinancialPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/payout" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPayoutPage />
                 </ProtectedRoute>
               } />
               {/* P1.4: Verifikasi merchant oleh admin desa */}

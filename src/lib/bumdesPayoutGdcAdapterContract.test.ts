@@ -3,6 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const migration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/290_20261222200000_bumdes_payout_gdc_adapter.sql'), 'utf8');
+const ownerMigration = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/292_20261222190000_bumdes_payout_owner_request.sql'), 'utf8');
+const ownerPage = readFileSync(resolve(process.cwd(), 'src/pages/desa/DesaBumdesPayoutPage.tsx'), 'utf8');
+const app = readFileSync(resolve(process.cwd(), 'src/App.tsx'), 'utf8');
 const payout = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-payout/index.ts'), 'utf8');
 const webhook = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-withdraw-webhook/index.ts'), 'utf8');
 
@@ -33,5 +36,17 @@ describe('BUMDes payout GDC adapter contract', () => {
     expect(webhook).toContain('sourceAccountNo');
     expect(webhook).toContain('redacted_evidence');
     expect(webhook).toContain('bumdes_payout_reconcile');
+  });
+  it('exposes only owner RPCs and never accepts a raw destination account in the browser', () => {
+    expect(ownerMigration).toContain('bumdes_payout_create_request_for_user');
+    expect(ownerMigration).toContain('bumdes_payout_list_my_requests');
+    expect(ownerMigration).toContain('GRANT EXECUTE ON FUNCTION public.bumdes_payout_create_request_for_user');
+    expect(ownerMigration).toContain('dearmor(v_account.destination_account_ciphertext)');
+    expect(ownerPage).toContain("supabase.rpc('bumdes_payout_create_request_for_user'");
+    expect(ownerPage).toContain("supabase.rpc('bumdes_payout_list_my_requests'");
+    expect(ownerPage).toContain('destination tersimpan dan didekripsi hanya di server');
+    expect(ownerPage).not.toContain('destination_account_ciphertext');
+    expect(ownerPage).not.toContain('account_number');
+    expect(app).toContain('path="/desa/bumdes/payout"');
   });
 });
