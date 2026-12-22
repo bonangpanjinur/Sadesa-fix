@@ -1,6 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { isValidGdcTimestamp, parseGdcQrisCallback, parseGdcWithdrawCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
 import { verifySnapCallbackSignature } from '../../supabase/functions/_shared/gdcCallbackAuth';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -19,6 +19,25 @@ const payload = {
   paidAmount: { value: '25000.000000', currency: 'IDR' },
   feeAmount: { value: '2500.000000', currency: 'IDR' },
   additionalInfo: { paymentDate: '2026-08-03T05:05:55.514Z', paymentMethod: 'qris', transactionType: 'deposit', remarks: 'notes payment' },
+};
+
+const withdrawPayload = {
+  partnerReferenceNo: 'bd37f8d5-35cd-4ce2-87ad-e660d547c742',
+  referenceNo: 'gdc-ref-123',
+  amount: { value: '25000.00', currency: 'IDR' },
+  beneficiaryAccountNo: '0541112145',
+  beneficiaryAccountName: 'BONANG PANJI NUR',
+  beneficiaryBankCode: '014',
+  sourceAccountNo: '1234567890',
+  transactionDate: '2026-12-22T02:50:00Z',
+  additionalInfo: {
+    paymentDate: '2026-12-22T02:50:00Z',
+    paymentMethod: 'bank_transfer',
+    transactionType: 'disbursement',
+    latestTransactionStatus: '00',
+    transactionStatusDesc: 'SUCCESS',
+    transactionId: 'gdc-tx-123',
+  },
 };
 
 function sign(body: string, secret: string): string {
@@ -131,6 +150,22 @@ describe('GDC QRIS MPM callback contract', () => {
 
   it('accepts the sandbox qrisac alias and normalizes it to qris', () => {
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { ...payload.additionalInfo, paymentMethod: 'qrisac' } }))?.additionalInfo.paymentMethod).toBe('qris');
+  });
+
+  it('parses SNAP withdraw callbacks for both success and failed statuses', () => {
+    expect(parseGdcWithdrawCallback(JSON.stringify(withdrawPayload))?.additionalInfo.transactionId).toBe('gdc-tx-123');
+    expect(parseGdcWithdrawCallback(JSON.stringify({
+      ...withdrawPayload,
+      additionalInfo: { ...withdrawPayload.additionalInfo, latestTransactionStatus: '06', transactionStatusDesc: 'FAILED' },
+    }))?.additionalInfo.latestTransactionStatus).toBe('06');
+  });
+
+  it('requires the documented transactionId in withdraw additionalInfo', () => {
+    const withoutTransactionId = {
+      ...withdrawPayload,
+      additionalInfo: { ...withdrawPayload.additionalInfo, transactionId: undefined },
+    };
+    expect(parseGdcWithdrawCallback(JSON.stringify(withoutTransactionId))).toBeNull();
   });
 
   it('converts provider decimal amounts to exact minor units without rounding', () => {

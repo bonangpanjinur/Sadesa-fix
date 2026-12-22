@@ -31,7 +31,7 @@ export interface GdcWithdrawCallback {
     transactionType: string;
     latestTransactionStatus: string;
     transactionStatusDesc: string;
-    transactionId?: string;
+    transactionId: string;
   };
 }
 
@@ -121,7 +121,7 @@ export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback |
   if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value.amount.value as string)) return null;
   const referenceNo = typeof value.referenceNo === 'string' ? value.referenceNo.trim() : '';
   const transactionId = typeof additionalInfo.transactionId === 'string' ? additionalInfo.transactionId.trim() : '';
-  if (!referenceNo && !transactionId) return null;
+  if (!transactionId) return null;
   return {
     partnerReferenceNo: value.partnerReferenceNo as string,
     ...(referenceNo ? { referenceNo } : {}),
