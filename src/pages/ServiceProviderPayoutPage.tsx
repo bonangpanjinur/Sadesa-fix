@@ -172,7 +172,7 @@ function ServiceProviderPayoutContent() {
       <div className="mb-6">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Akun penyedia jasa</p>
         <h1 className="mt-1 font-heading text-3xl font-black">Metode payout</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Transfer payout tetap manual setelah admin memverifikasi metode dan menyelesaikan maker-checker. Untuk rekening bank, Anda dapat menjalankan pemeriksaan nama rekening; pemeriksaan tidak memulai transfer. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Setelah saldo payout tersedia, pengajuan diproses melalui approval admin dan transfer server-side GDC SNAP B2B. Untuk rekening bank, Anda dapat menjalankan pemeriksaan nama rekening; pemeriksaan tidak memulai transfer. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
       </div>
 
       <div role="note" className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"><p className="font-semibold">Status di halaman ini adalah status verifikasi metode.</p><p className="mt-1 text-blue-900/80">Metode terverifikasi tidak berarti transfer tertentu sudah tersedia atau selesai. Status setiap payout mengikuti riwayat transaksi dan proses admin.</p></div>

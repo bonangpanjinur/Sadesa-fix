@@ -28,7 +28,7 @@ describe('BUMDes payout GDC adapter contract', () => {
   it('routes webhook callbacks with identity checks and redacted evidence', () => {
     expect(webhook).toContain('processBumdesCallback');
     expect(webhook).toContain('bumdes_gdc_payout_transfer_attempts');
-    expect(webhook).toContain('p_event_type:"TRANSFER_BANK"');
+    expect(webhook).toContain('p_event_type:"WITHDRAW"');
     expect(webhook).toContain('beneficiaryBankCode');
     expect(webhook).toContain('sourceAccountNo');
     expect(webhook).toContain('redacted_evidence');

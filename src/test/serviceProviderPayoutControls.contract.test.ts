@@ -48,16 +48,16 @@ describe('service provider payout controls contract', () => {
     expect(migration).toContain("IF v_payout.payout_status <> 'PENDING'");
     expect(migration).toContain('v_payout.approved_by = auth.uid()');
     expect(migration).toContain('v_payout.transferred_by = auth.uid()');
-    expect(adminControls).toContain('service_admin_approve_payout');
-    expect(adminControls).toContain('service_admin_start_payout');
-    expect(adminControls).toContain('service_admin_reconcile_payout');
+    expect(adminControls).toContain('/admin/payout-requests');
+    expect(adminControls).toContain('Transfer B2B GDC');
+    expect(adminControls).not.toContain('service_admin_reconcile_payout');
   });
 
   it('never returns a private payout snapshot from the composite transfer RPC', () => {
     expect(migration.match(/v_payout\.payout_method_snapshot := NULL;/g)).toHaveLength(2);
     expect(migration).toContain("COMMENT ON FUNCTION public.service_admin_release_payout(uuid,text,text)");
     expect(migration).toContain("'RECONCILED', 'FAILED'");
-    expect(adminControls).toContain("service_admin_release_payout");
+    expect(adminControls).not.toContain("service_admin_release_payout");
   });
 
   it('provides status and ageing filters plus a timeline limited to event type and timestamp', () => {
@@ -84,7 +84,7 @@ describe('service provider payout controls contract', () => {
     expect(inquiry).toContain('transfer_initiated: false');
     expect(inquiry).not.toContain('API.transferBank');
     expect(providerPage).toContain('service_provider_method_inquiry');
-    expect(providerPage).toContain('Transfer payout tetap manual');
+    expect(providerPage).toContain('GDC SNAP B2B');
   });
 
   it('refreshes the active inbox through realtime, visibility, and polling without creating a cache key per tick', () => {

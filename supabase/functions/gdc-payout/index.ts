@@ -737,7 +737,7 @@ async function simulateStagingPendingCallback(admin: AdminClient, withdrawalId: 
     p_event_id: `staging-callback-${claim.partner_reference_no}`,
     p_partner_reference_no: claim.partner_reference_no,
     p_provider_reference_no: providerReferenceNo,
-    p_event_type: "TRANSFER_BANK",
+    p_event_type: "WITHDRAW",
     p_signature_status: "SIMULATED",
     p_redacted_payload: callbackPayload,
   });
