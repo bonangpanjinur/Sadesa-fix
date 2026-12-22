@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 
 const db = supabase as unknown as { rpc: typeof supabase.rpc; functions: typeof supabase.functions };
 type EntityType = 'MERCHANT' | 'COURIER' | 'SERVICE_PROVIDER' | 'BUMDES';
-type Row = { request_id: string; entity_type: EntityType; owner_id: string; owner_name: string | null; bank_name: string | null; account_number: string | null; account_name: string | null; principal_amount_rupiah: number; fee_amount_rupiah: number; transfer_amount_rupiah: number; status: string; created_at: string; transfer_reference: string | null };
+type Row = { request_id: string; entity_type: EntityType; owner_id: string; owner_name: string | null; bank_name: string | null; account_number: string | null; account_name: string | null; principal_amount_rupiah: number; fee_amount_rupiah: number; transfer_amount_rupiah: number; status: string; created_at: string; transfer_reference: string | null; gdc_attempt_status?: string | null };
 const tabs: Array<{ value: EntityType; label: string }> = [
   { value: 'MERCHANT', label: 'Merchant' },
   { value: 'COURIER', label: 'Ojek / Courier' },
@@ -31,9 +31,31 @@ export default function AdminPayoutRequestsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const { data, error } = await db.rpc('admin_list_unified_payout_requests' as never, { p_entity_type: tab, p_status: null } as never);
-    if (error) toast.error(error.message || 'Antrean payout gagal dimuat.');
-    setRows((data || []) as Row[]);
+    try {
+      const { data, error } = await db.rpc('admin_list_unified_payout_requests' as never, { p_entity_type: tab, p_status: null } as never);
+      if (error) throw error;
+      const loadedRows = (data || []) as Row[];
+      const requestIds = loadedRows.map((row) => row.request_id);
+      let attempts: Array<{ request_id: string; status: string }> = [];
+      if (requestIds.length > 0 && (tab === 'MERCHANT' || tab === 'COURIER')) {
+        const result = await supabase.from('gdc_payout_transfer_attempts').select('withdrawal_id,status').in('withdrawal_id', requestIds);
+        if (result.error) throw result.error;
+        attempts = (result.data || []).map((attempt) => ({ request_id: attempt.withdrawal_id, status: attempt.status }));
+      } else if (requestIds.length > 0 && tab === 'SERVICE_PROVIDER') {
+        const result = await supabase.from('service_gdc_payout_transfer_attempts').select('payout_id,status').in('payout_id', requestIds);
+        if (result.error) throw result.error;
+        attempts = (result.data || []).map((attempt) => ({ request_id: attempt.payout_id, status: attempt.status }));
+      } else if (requestIds.length > 0 && tab === 'BUMDES') {
+        const result = await supabase.from('bumdes_gdc_payout_transfer_attempts').select('request_id,status').in('request_id', requestIds);
+        if (result.error) throw result.error;
+        attempts = (result.data || []).map((attempt) => ({ request_id: attempt.request_id, status: attempt.status }));
+      }
+      const statusByRequest = new Map(attempts.map((attempt) => [attempt.request_id, attempt.status]));
+      setRows(loadedRows.map((row) => ({ ...row, gdc_attempt_status: statusByRequest.get(row.request_id) ?? null })));
+    } catch (error) {
+      setRows([]);
+      toast.error(error instanceof Error ? error.message : 'Antrean payout gagal dimuat.');
+    }
     setLoading(false);
   }, [tab]);
   useEffect(() => { void load(); }, [load]);
@@ -62,7 +84,14 @@ export default function AdminPayoutRequestsPage() {
         : { action: reconcile ? 'reconcile' : 'submit', withdrawal_id: row.request_id };
     const { data, error } = await db.functions.invoke('gdc-payout', { body });
     setWorking(null);
-    if (error || !data || ['NEEDS_REVIEW', 'FAILED'].includes(data.status)) return toast.error(data?.message || error?.message || 'Transfer B2B GDC belum dapat dipastikan. Jangan kirim ulang; lakukan rekonsiliasi.');
+    if (error || !data || ['NEEDS_REVIEW', 'FAILED'].includes(data.status)) {
+      const context = (error as { context?: { clone?: () => Response } } | null)?.context;
+      const payload = context?.clone ? await context.clone().json().catch(() => null) as { error?: string; message?: string } | null : null;
+      const message = payload?.message || payload?.error || data?.message || error?.message || 'Transfer B2B GDC belum dapat dipastikan.';
+      toast.error(`${message} Jangan kirim ulang; lakukan rekonsiliasi.`);
+      await load();
+      return;
+    }
     toast.success(reconcile ? 'Rekonsiliasi B2B GDC dijalankan.' : 'Request transfer dikirim ke server GDC B2B; menunggu callback/rekonsiliasi.');
     await load();
   }
@@ -70,6 +99,6 @@ export default function AdminPayoutRequestsPage() {
   return <AdminLayout title="Pengajuan Payout B2B GDC" subtitle="Satu antrean admin untuk merchant, ojek/courier, penyedia jasa, dan BUMDes/Desa. Saldo tetap authoritative di ledger masing-masing.">
     <Card className="mb-5 border-primary/20 bg-primary/5"><CardContent className="p-4 text-sm">Transfer memakai akun GDC B2B milik Sadesa.id. Approval hanya menahan dan mengubah state internal; dana belum dianggap berpindah sebelum callback GDC dan rekonsiliasi berhasil.</CardContent></Card>
     <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Tabs value={tab} onValueChange={(value) => { setTab(value as EntityType); setSearch(''); }}><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="MERCHANT">Merchant</TabsTrigger><TabsTrigger value="COURIER">Ojek / Courier</TabsTrigger><TabsTrigger value="SERVICE_PROVIDER">Penyedia Jasa</TabsTrigger><TabsTrigger value="BUMDES">BUMDes / Desa</TabsTrigger></TabsList></Tabs><div className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama, bank, status..." className="w-56" /><Button variant="outline" size="icon" onClick={() => void load()} disabled={loading} aria-label="Segarkan"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /></Button></div></div>
-    {loading ? <AdminStatePanel type="loading" title="Memuat pengajuan payout" description="Mengambil data dari kontrak saldo authoritative." /> : filtered.length === 0 ? <AdminStatePanel type="empty" title="Belum ada pengajuan" description="Tidak ada pengajuan pada tab atau filter ini." /> : <div className="space-y-3">{filtered.map((row) => <Card key={`${row.entity_type}:${row.request_id}`}><CardHeader className="pb-3"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle className="text-base">{row.owner_name || 'Nama belum tersedia'}</CardTitle><p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString('id-ID')} · ID {row.request_id.slice(0, 8).toUpperCase()}</p></div><Badge variant={['FAILED', 'NEEDS_REVIEW'].includes(row.status) ? 'destructive' : row.status === 'PAID' || row.status === 'RECONCILED' ? 'success' : 'secondary'}>{statusLabel[row.status] || row.status}</Badge></div></CardHeader><CardContent className="grid gap-4 text-sm lg:grid-cols-[1fr_auto]"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Bank</p><p className="font-medium">{row.bank_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nomor rekening</p><p className="font-medium">{row.account_number || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nama pemilik</p><p className="font-medium">{row.account_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Jumlah payout</p><p className="font-semibold text-primary">{money(row.transfer_amount_rupiah)}</p></div></div><div className="flex flex-wrap items-center justify-end gap-2">{row.status === 'PENDING' && <Button size="sm" onClick={() => void advance(row, 'approve')} disabled={working === `approve:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Setujui</Button>}{row.status === 'APPROVED' && <Button size="sm" onClick={() => void advance(row, 'start')} disabled={working === `start:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Mulai sebagai checker</Button>}{row.status === 'PROCESSING' && <Button size="sm" variant="outline" onClick={() => void transfer(row)} disabled={working === `transfer:${row.request_id}`}><Play className="mr-1 h-4 w-4" />Transfer B2B GDC</Button>}{['SUBMITTED', 'TRANSFERRED', 'NEEDS_REVIEW'].includes(row.status) && <Button size="sm" variant="outline" onClick={() => void transfer(row, true)} disabled={working === `transfer:${row.request_id}`}><SearchCheck className="mr-1 h-4 w-4" />Rekonsiliasi</Button>}</div></CardContent></Card>)}</div>}
+    {loading ? <AdminStatePanel type="loading" title="Memuat pengajuan payout" description="Mengambil data dari kontrak saldo authoritative." /> : filtered.length === 0 ? <AdminStatePanel type="empty" title="Belum ada pengajuan" description="Tidak ada pengajuan pada tab atau filter ini." /> : <div className="space-y-3">{filtered.map((row) => { const hasAttempt = Boolean(row.gdc_attempt_status); const needsReconciliation = hasAttempt && row.gdc_attempt_status !== 'SUCCEEDED'; return <Card key={`${row.entity_type}:${row.request_id}`}><CardHeader className="pb-3"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle className="text-base">{row.owner_name || 'Nama belum tersedia'}</CardTitle><p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString('id-ID')} · ID {row.request_id.slice(0, 8).toUpperCase()}</p></div><Badge variant={['FAILED', 'NEEDS_REVIEW'].includes(row.status) ? 'destructive' : row.status === 'PAID' || row.status === 'RECONCILED' ? 'success' : 'secondary'}>{statusLabel[row.status] || row.status}</Badge></div></CardHeader><CardContent className="grid gap-4 text-sm lg:grid-cols-[1fr_auto]"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Bank</p><p className="font-medium">{row.bank_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nomor rekening</p><p className="font-medium">{row.account_number || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nama pemilik</p><p className="font-medium">{row.account_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Jumlah payout</p><p className="font-semibold text-primary">{money(row.transfer_amount_rupiah)}</p></div></div><div className="flex flex-wrap items-center justify-end gap-2">{row.status === 'PENDING' && <Button size="sm" onClick={() => void advance(row, 'approve')} disabled={working === `approve:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Setujui</Button>}{row.status === 'APPROVED' && <Button size="sm" onClick={() => void advance(row, 'start')} disabled={working === `start:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Mulai sebagai checker</Button>}{row.status === 'PROCESSING' && !hasAttempt && <Button size="sm" variant="outline" onClick={() => void transfer(row)} disabled={working === `transfer:${row.request_id}`}><Play className="mr-1 h-4 w-4" />Transfer B2B GDC</Button>}{(needsReconciliation || ['SUBMITTED', 'TRANSFERRED', 'NEEDS_REVIEW'].includes(row.status)) && <Button size="sm" variant="outline" onClick={() => void transfer(row, true)} disabled={working === `transfer:${row.request_id}`}><SearchCheck className="mr-1 h-4 w-4" />Rekonsiliasi</Button>}</div></CardContent></Card>; })}</div>}
   </AdminLayout>;
 }
