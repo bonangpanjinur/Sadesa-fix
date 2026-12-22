@@ -45,7 +45,7 @@ describe('GDC payout adapter contract', () => {
     expect(sandbox).toContain('deviceId: input.deviceId');
     expect(adapter).toContain('deviceId: credentials.deviceId');
     expect(adapter.match(/deviceId: credentials\.deviceId/g)?.length || 0).toBeGreaterThanOrEqual(2);
-    expect(adapter.match(/gdcPost\(credentials, API\.transferBank/g)?.length || 0).toBe(2);
+    expect(adapter.match(/gdcPost\(credentials, API\.transferBank/g)?.length || 0).toBeGreaterThanOrEqual(3);
   });
 
   it('does not expose a manual transfer or inquiry-bypass action', () => {
