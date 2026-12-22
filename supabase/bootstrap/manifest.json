@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 495,
-  "bundle_count": 286,
+  "migration_count": 503,
+  "bundle_count": 294,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2419,6 +2419,22 @@
       "bytes": 2501
     },
     {
+      "file": "236_20261220130000_retire_gdc_b2b2c_payout.sql",
+      "source_files": [
+        "236_20261220130000_retire_gdc_b2b2c_payout.sql"
+      ],
+      "sha256": "dbb79e6062a657b352d3267f30dc655eb815f6536bb30043cf0d48333e46dce7",
+      "bytes": 3997
+    },
+    {
+      "file": "236_20261221103000_staging_manual_transfer_queue.sql",
+      "source_files": [
+        "236_20261221103000_staging_manual_transfer_queue.sql"
+      ],
+      "sha256": "f6f7b2f1fc84e14ff98289b1c636beb3f460d7295065803c1f0d7e64864cda60",
+      "bytes": 4907
+    },
+    {
       "file": "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql",
       "source_files": [
         "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql"
@@ -2427,12 +2443,28 @@
       "bytes": 10333
     },
     {
+      "file": "237_20261220133000_gdc_b2b_only_ledger_fee_contract.sql",
+      "source_files": [
+        "237_20261220133000_gdc_b2b_only_ledger_fee_contract.sql"
+      ],
+      "sha256": "86d10e6431a7713bdeb5a7c5573d857cb11fdca97dfe301d0ad009d9f3d87452",
+      "bytes": 1263
+    },
+    {
       "file": "238_20261219000000_gdc_b2b2c_refresh_lock.sql",
       "source_files": [
         "238_20261219000000_gdc_b2b2c_refresh_lock.sql"
       ],
       "sha256": "470a30d02ee1a019ee876f53bfaa7ba39fa46121da1de6faa42f7f672db293ef",
       "bytes": 1931
+    },
+    {
+      "file": "238_20261220120000_gdc_reconcile_cron_secret_vault_verify.sql",
+      "source_files": [
+        "238_20261220120000_gdc_reconcile_cron_secret_vault_verify.sql"
+      ],
+      "sha256": "6bacda0ed42ebdce25109f041f70b2e2180cde889895b765bb0a31ad5078d503",
+      "bytes": 908
     },
     {
       "file": "275_20261218190000_to_20261218233000.sql",
@@ -2500,6 +2532,38 @@
       ],
       "sha256": "2f767ce4785474250412c11fd74f3f694f47fdeefe674f83366bd8282a0c27d1",
       "bytes": 2645
+    },
+    {
+      "file": "283_20261221111500_staging_manual_gdc_transfer.sql",
+      "source_files": [
+        "283_20261221111500_staging_manual_gdc_transfer.sql"
+      ],
+      "sha256": "d8849b991d766e9828033bbf3eda9f5f4c70da949951a99424941d4d13639f68",
+      "bytes": 3795
+    },
+    {
+      "file": "284_20261221120500_staging_manual_transfer_bank_code.sql",
+      "source_files": [
+        "284_20261221120500_staging_manual_transfer_bank_code.sql"
+      ],
+      "sha256": "67d6fe1d03c0c5411d68cf9668d337f6dd9136461ccec2824c390cefbba6c580",
+      "bytes": 2199
+    },
+    {
+      "file": "285_20261221121000_staging_manual_transfer_bank_correction.sql",
+      "source_files": [
+        "285_20261221121000_staging_manual_transfer_bank_correction.sql"
+      ],
+      "sha256": "bcf053369f6eb08ffc36983a8d338a03660f00807e64274d7368cdeb40bc302c",
+      "bytes": 3943
+    },
+    {
+      "file": "286_20261222100000_staging_payout_callback_simulation.sql",
+      "source_files": [
+        "286_20261222100000_staging_payout_callback_simulation.sql"
+      ],
+      "sha256": "01b7cc6d5b0851a46d89b9cb205a9738a62680fee3aa4d97547b133b6fab2c4f",
+      "bytes": 2419
     }
   ]
 }
