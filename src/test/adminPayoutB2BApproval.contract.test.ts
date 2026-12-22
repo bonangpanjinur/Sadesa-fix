@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 const migration = readFileSync('supabase/bootstrap/280_20261220150000_process_payout_without_admin_pin.sql', 'utf8');
+const cleanupMigration = readFileSync('supabase/bootstrap/287_20261222100800_admin_payout_pin_cleanup.sql', 'utf8');
 const adminPage = readFileSync('src/pages/admin/AdminWithdrawalsPage.tsx', 'utf8');
 
 describe('admin payout B2B approval contract', () => {
-  it('restores a five-argument RPC without PIN validation while retaining the payout safeguards', () => {
+  it('keeps the five-argument staging RPC without PIN validation and retains payout safeguards', () => {
     expect(migration).toContain('CREATE FUNCTION public.process_payout_withdrawal(');
     expect(migration).toContain('p_proof_path text DEFAULT NULL');
     expect(migration).toContain('DROP FUNCTION IF EXISTS public.process_payout_withdrawal(uuid, text, text, text, text, text)');
@@ -18,6 +19,16 @@ describe('admin payout B2B approval contract', () => {
     expect(migration).toContain('GRANT EXECUTE ON FUNCTION public.process_payout_withdrawal(uuid, text, text, text, text) TO authenticated, service_role');
     expect(migration).not.toContain('p_pin');
     expect(migration).not.toMatch(/(?:FROM|UPDATE)\s+public\.admin_payout_security/);
+  });
+
+  it('retires PIN-only database helpers and storage while aligning owner-fee accounting', () => {
+    expect(cleanupMigration).toContain('DROP FUNCTION IF EXISTS public.set_my_admin_payout_pin(text)');
+    expect(cleanupMigration).toContain('DROP FUNCTION IF EXISTS public.has_my_admin_payout_pin()');
+    expect(cleanupMigration).toContain('DROP TABLE IF EXISTS public.admin_payout_security');
+    expect(cleanupMigration).toContain("EXECUTE replace(v_definition, '''PROVIDER_FEE''', '''OWNER_FEE''')");
+    expect(cleanupMigration).toContain('public.process_payout_withdrawal(uuid, text, text, text, text)');
+    expect(cleanupMigration).toContain('NOTIFY pgrst');
+    expect(cleanupMigration).not.toMatch(/p_pin|crypt\(/i);
   });
 
   it('does not expose PIN setup, validation, or a PIN parameter in the admin page', () => {

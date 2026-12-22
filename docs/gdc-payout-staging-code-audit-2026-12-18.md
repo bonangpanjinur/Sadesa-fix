@@ -4,6 +4,8 @@
 **Branch:** `staging`  
 **Scope:** kode, migration, UI admin/merchant, dan regression contract test. Tidak ada transfer GDC atau perubahan gate yang dilakukan.
 
+> **Pembaruan kebijakan (22 Desember 2026):** payout B2B tidak memakai PIN internal admin Sadesa. Migration 280 sudah mengembalikan RPC tanpa PIN; migration 287 di branch ini menghapus helper dan tabel hash PIN. Migration 287 belum diterapkan ke database. Temuan berikutnya tentang PIN merekam kondisi saat audit 18 Desember, bukan prasyarat aktif.
+
 ## Status staging
 
 Branch `staging` memiliki pemisahan yang benar antara simulasi dan payout live. Migration `236_20261218100000_disable_staging_live_withdrawal_requests.sql` memaksa `withdrawal_requests_enabled=false` dan `gdc_payout_enabled=false`. Script `deploy-supabase-staging.sh` hanya mengaktifkan `staging_simulation_requests_enabled=true` dan tidak membuka live withdrawal.
@@ -43,9 +45,9 @@ RPC simulasi hanya menyimpan empat digit terakhir rekening. RLS mengizinkan merc
 
 `AdminWithdrawalsPage.tsx` tetap memuat tabel `payout_withdrawals` dan menyediakan action live `APPROVE`, `PROCESS`, inquiry, submit, dan reconciliation. Di staging, database gate mencegah proses live. UI simulasi memakai RPC yang berbeda dan ditampilkan pada kartu antrean terpisah.
 
-### 4. Maker-checker dan PIN tersedia di source
+### 4. Maker-checker dan kontrol PIN lama (temuan historis)
 
-Migration `228_20261216180000_admin_payout_pin_security.sql` mengharuskan PIN enam digit untuk `APPROVE` dan `PROCESS`, menyimpan bcrypt hash, dan mengunci PIN setelah lima kegagalan selama 15 menit. Migration `225_20261208090000_merchant_gdc_payout_safety_contract.sql` mencatat maker approval dan menolak checker yang sama.
+Pada saat audit 18 Desember, migration `228_20261216180000_admin_payout_pin_security.sql` mengharuskan PIN enam digit untuk `APPROVE` dan `PROCESS`, menyimpan bcrypt hash, dan mengunci PIN setelah lima kegagalan selama 15 menit. Ketentuan tersebut disupersesi oleh migration `280_20261220150000_process_payout_without_admin_pin.sql`; migration `287_20261222100800_admin_payout_pin_cleanup.sql` menghapus helper dan tabel hash PIN. Cleanup masih berupa perubahan repository dan belum diterapkan ke database. Maker-checker tetap dicatat oleh migration `225_20261208090000_merchant_gdc_payout_safety_contract.sql` dan guard trigger terkait.
 
 ### 5. `PAID` tetap dibatasi evidence provider
 
