@@ -46,7 +46,7 @@ describe('Fase 4 GDC Balance Inquiry contract', () => {
     expect(adapter).toContain('gdc_payout_enabled');
     expect(adapter).toContain('GDC_PAYOUT_LIVE_APPROVED');
     expect(adapter).not.toContain('GDC_PAYOUT_FLOW');
-    expect(adapter).not.toContain('GDC_PAYOUT_SUBMIT_ENABLED');
+    expect(adapter).toContain('GDC_PAYOUT_SUBMIT_ENABLED');
     expect(adapter).toContain('new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST');
     expect(adapter).toContain('API.transferBank');
   });

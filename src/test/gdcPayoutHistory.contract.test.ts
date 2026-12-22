@@ -20,8 +20,8 @@ describe('GDC payout transaction history reconciliation contract', () => {
   });
 
   it('requires strict reference, type, currency, amount, and provider status before settlement', () => {
-    const reconciliation = adapter.slice(adapter.indexOf('async function reconcileAttempt'), adapter.indexOf('async function handle'));
-    expect(reconciliation).toContain('detail.partnerReferenceNo !== attempt.partner_reference_no');
+    const reconciliation = adapter.slice(adapter.indexOf('async function loadHistoryDetail'), adapter.indexOf('async function simulateStagingPendingCallback'));
+    expect(reconciliation).toContain('detail.partnerReferenceNo !== partnerReferenceNo');
     expect(reconciliation).toContain('detail.referenceNo !== referenceNo');
     expect(reconciliation).toContain('detail.type !== "WITHDRAWAL"');
     expect(reconciliation).toContain('detail.amount?.currency !== "IDR"');
@@ -32,11 +32,11 @@ describe('GDC payout transaction history reconciliation contract', () => {
   });
 
   it('keeps history read-only and never resubmits or creates QRIS credit', () => {
-    const reconciliation = adapter.slice(adapter.indexOf('async function reconcileAttempt'), adapter.indexOf('async function handle'));
+    const reconciliation = adapter.slice(adapter.indexOf('async function loadHistoryDetail'), adapter.indexOf('async function simulateStagingPendingCallback'));
     expect(reconciliation).not.toContain('API.transferBank');
     expect(reconciliation).not.toContain('await inquiry(withdrawal)');
     expect(reconciliation).toContain('const configuredTransferAccountType = configuredAccountType()');
-    expect(reconciliation).toContain('findHistoryReference(attempt, configuredTransferAccountType)');
+    expect(reconciliation).toContain('resolveHistoryOutcome(attempt, configuredTransferAccountType)');
     expect(adapter).not.toContain('post_qris_merchant_credit');
     expect(adapter).not.toContain('financial_transaction_events');
     expect(migration).not.toContain('post_qris_merchant_credit');

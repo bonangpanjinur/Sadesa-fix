@@ -80,7 +80,7 @@ describe('GDC dynamic bank list contract', () => {
   });
 
   it('verifies service-provider payout accounts with the partner source account and no customer token', () => {
-    const providerInquiry = adapter.split('async function serviceProviderBankAccountInquiry')[1]?.split('async function hasPayoutGate')[0] || '';
+    const providerInquiry = adapter.split('async function serviceProviderBankAccountInquiry')[1]?.split('async function loadBumdesRequest')[0] || '';
     expect(adapter).toContain('action === "service_provider_method_inquiry"');
     expect(providerInquiry).toContain('API.accountInquiry');
     expect(providerInquiry).toContain('customerNumber: sourceAccount.customerNumber');

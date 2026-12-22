@@ -22,8 +22,8 @@ describe('GDC payout account type', () => {
     expect(resolveGdcAccountType('account', 'active_account')).toBeNull();
     expect(edgeFunction).toContain('GDC_PAYOUT_ACCOUNT_TYPE');
     expect(edgeFunction).toContain('accountType: inquiryAccountType');
-    expect(edgeFunction).toContain('resolveAccountType(confirmed.accountType)');
-    expect(edgeFunction).toContain('findHistoryReference(attempt, inquiryAccountType)');
+    expect(edgeFunction).toContain('accountTypeFromInquiry(result.accountType)');
+    expect(edgeFunction).toContain('findHistoryReference(attempt, accountType)');
   });
 
   it('allows only the trusted Sadesa Vercel preview domain for CORS', () => {

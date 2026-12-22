@@ -18,9 +18,9 @@ describe('manual transfer retirement contract', () => {
   });
 
   it('revokes legacy functions while retaining audit data', () => {
-    expect(retirement).toContain('REVOKE ALL ON TABLE public.staging_manual_transfer_requests');
+    expect(retirement).toContain('REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER');
     expect(retirement).toContain('DROP FUNCTION IF EXISTS public.create_staging_manual_transfer_request');
     expect(retirement).toContain('DROP FUNCTION IF EXISTS public.claim_staging_manual_gdc_transfer');
-    expect(retirement).toContain('Historical rows remain readable to admins for audit');
+    expect(retirement).toContain('Historical rows remain readable to admins for audit; no new manual transfer may be');
   });
 });

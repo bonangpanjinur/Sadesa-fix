@@ -24,10 +24,10 @@ describe('courier financial flow contract', () => {
     expect(10000 * 5 / 100).toBe(500);
   });
 
-  it('keeps legacy courier payment support but limits the Ojek ride UI to cash', () => {
+  it('keeps legacy courier payment support and exposes the supported Ojek ride methods', () => {
     expect(ridePage).toContain("create_ride_request_with_payment");
-    expect(ridePage).toContain("const paymentMethod = 'CASH' as const");
-    expect(ridePage).not.toContain('QRIS_DYNAMIC');
+    expect(ridePage).toContain("useState<'CASH' | 'QRIS_DYNAMIC'>('CASH')");
+    expect(ridePage).toContain('QRIS_DYNAMIC');
     expect(courierPage).toContain("create_courier_order_with_payment");
     expect(courierPage).toContain('payment_method: paymentMethod');
     expect(migration).toContain("payment_method IN ('CASH','QRIS_DYNAMIC')");

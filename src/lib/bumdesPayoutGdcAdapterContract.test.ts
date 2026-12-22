@@ -17,7 +17,7 @@ describe('BUMDes payout GDC adapter contract', () => {
     expect(migration).toContain('bumdes_payout_ledger_append_only_guard');
     expect(migration).toContain('no historical/order settlement backfill');
     expect(migration).not.toContain('payout_withdrawals');
-    expect(migration).not.toContain('payout_ledger');
+    expect(migration).not.toContain('public.payout_ledger');
   });
   it('has private tables, server-only mutations, maker-checker and closed gate', () => {
     expect(migration).toContain('REVOKE ALL ON public.bumdes_payout_accounts');
@@ -44,7 +44,7 @@ describe('BUMDes payout GDC adapter contract', () => {
     expect(ownerMigration).toContain('dearmor(v_account.destination_account_ciphertext)');
     expect(ownerPage).toContain("supabase.rpc('bumdes_payout_create_request_for_user'");
     expect(ownerPage).toContain("supabase.rpc('bumdes_payout_list_my_requests'");
-    expect(ownerPage).toContain('destination tersimpan dan didekripsi hanya di server');
+    expect(ownerPage).toContain('Rekening tujuan tersimpan dan didekripsi hanya di server');
     expect(ownerPage).not.toContain('destination_account_ciphertext');
     expect(ownerPage).not.toContain('account_number');
     expect(app).toContain('path="/desa/bumdes/payout"');

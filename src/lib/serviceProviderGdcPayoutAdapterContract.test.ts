@@ -27,7 +27,7 @@ describe('service provider GDC payout adapter contracts', () => {
     expect(migration).toContain('p_amount_rupiah=v_attempt.expected_amount_rupiah');
     expect(payout).toContain('service_gdc_payout_claim_transfer');
     expect(payout).toContain('submitGdcTransferOnce');
-    expect(payout).toContain('no submit ulang');
+    expect(payout).toContain('tanpa submit ulang');
   });
 
   it('routes signed callbacks to provider attempts without touching withdrawal attempts', () => {

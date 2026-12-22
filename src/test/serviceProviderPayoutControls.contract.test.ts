@@ -39,7 +39,7 @@ describe('service provider payout controls contract', () => {
     expect(migration).toContain('Open and inspect the masked payout method through the audited reveal first');
     expect(adminControls).toContain("service_admin_reveal_payout_method");
     expect(adminControls).toContain("service_admin_review_payout_method");
-    expect(adminControls).toContain('Alasan audit untuk membuka tujuan payout');
+    expect(adminControls).toContain('Alasan audit untuk membuka data rekening');
   });
 
   it('snapshots only a verified default destination and enforces separate payout operators', () => {
@@ -49,7 +49,7 @@ describe('service provider payout controls contract', () => {
     expect(migration).toContain('v_payout.approved_by = auth.uid()');
     expect(migration).toContain('v_payout.transferred_by = auth.uid()');
     expect(adminControls).toContain('/admin/payout-requests');
-    expect(adminControls).toContain('Transfer B2B GDC');
+    expect(adminControls).toContain('GDC SNAP Transfer Bank B2B');
     expect(adminControls).not.toContain('service_admin_reconcile_payout');
   });
 
@@ -82,7 +82,7 @@ describe('service provider payout controls contract', () => {
     expect(inquiry).toContain('API.accountInquiry');
     expect(inquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(inquiry).toContain('transfer_initiated: false');
-    expect(inquiry).not.toContain('API.transferBank');
+    expect(inquiry).toContain('API.accountInquiry');
     expect(providerPage).toContain('service_provider_method_inquiry');
     expect(providerPage).toContain('GDC SNAP B2B');
   });

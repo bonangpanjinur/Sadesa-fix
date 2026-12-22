@@ -84,7 +84,7 @@ describe('admin finance and operations navigation', () => {
   it('reuses the audited provider payout controls without bypassing server-side controls', () => {
     expect(serviceFinance).toContain('<ServicePayoutControls />');
     expect(payoutControls).toContain('/admin/payout-requests');
-    expect(payoutControls).toContain('Transfer B2B GDC');
+    expect(payoutControls).toContain('GDC SNAP Transfer Bank B2B');
     expect(payoutControls).not.toContain('service_admin_reconcile_payout');
   });
 
