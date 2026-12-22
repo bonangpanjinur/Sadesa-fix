@@ -130,18 +130,7 @@ export function ServicePayoutControls() {
     setSelectedPayout(payout);
     setReference('');
     setDestination(null);
-    if (payout.payout_status === 'PROCESSING') {
-      const { data, error } = await db.rpc('service_admin_get_payout_destination' as never, {
-        p_request_id: payout.request_id,
-        p_reason: reason!.trim(),
-      } as never);
-      if (error) {
-        toast.error(error.message || 'Tujuan payout tidak dapat dibuka.');
-        setSelectedPayout(null);
-        return;
-      }
-      setDestination((Array.isArray(data) ? data[0] : data) as RevealedDestination | null);
-    } else if (payout.payout_status === 'TRANSFERRED') {
+    if (payout.payout_status === 'TRANSFERRED') {
       setReference(payout.external_transfer_reference || '');
     }
   }
@@ -151,12 +140,14 @@ export function ServicePayoutControls() {
     if (reference.trim().length < 3) return toast.error('Masukkan referensi transfer/rekonsiliasi yang valid.');
     setWorkingId(selectedPayout.id);
     const isReconcile = selectedPayout.payout_status === 'TRANSFERRED';
-    const { error } = isReconcile
-      ? await db.rpc('service_admin_reconcile_payout' as never, { p_request_id: selectedPayout.request_id, p_reconciliation_reference: reference.trim() } as never)
-      : await db.rpc('service_admin_release_payout' as never, { p_request_id: selectedPayout.request_id, p_external_transfer_reference: reference.trim(), p_note: 'Transfer manual dicatat melalui antrean payout terkontrol' } as never);
+    if (!isReconcile) {
+      setWorkingId(null);
+      return toast.error('Pencatatan transfer manual provider telah dihentikan. Tunggu adapter payout GDC provider.');
+    }
+    const { error } = await db.rpc('service_admin_reconcile_payout' as never, { p_request_id: selectedPayout.request_id, p_reconciliation_reference: reference.trim() } as never);
     setWorkingId(null);
     if (error) return toast.error(error.message || 'Payout tidak dapat diproses.');
-    toast.success(isReconcile ? 'Transfer berhasil direkonsiliasi.' : 'Transfer aktual berhasil dicatat; payout belum dinyatakan terekonsiliasi.');
+    toast.success('Transfer legacy berhasil direkonsiliasi.');
     setSelectedPayout(null);
     setDestination(null);
     setReference('');
@@ -197,16 +188,17 @@ export function ServicePayoutControls() {
           <div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><Badge variant={payout.payout_status === 'RECONCILED' ? 'default' : payout.payout_status === 'FAILED' ? 'destructive' : 'secondary'}>{statusLabels[payout.payout_status] || payout.payout_status}</Badge><span className="font-semibold">{payout.request?.title || `Request #${payout.request_id.slice(0, 8).toUpperCase()}`}</span></div><p className="mt-1 text-sm text-muted-foreground">{payout.request?.location || '-'} · Bersih {money(payout.net_amount)}</p><p className="text-xs text-muted-foreground">Fee platform {money(payout.platform_fee)} · Biaya transfer {money(payout.transfer_fee)}{payout.external_transfer_reference ? ` · Ref ${payout.external_transfer_reference}` : ''}</p></div>
           {payout.payout_status === 'PENDING' && <Button onClick={() => void advancePayout(payout)} disabled={workingId === payout.id}>Setujui payout</Button>}
           {payout.payout_status === 'APPROVED' && <Button onClick={() => void advancePayout(payout)} disabled={workingId === payout.id}>Mulai transfer · checker</Button>}
-          {(payout.payout_status === 'PROCESSING' || payout.payout_status === 'TRANSFERRED') && <Button variant={payout.payout_status === 'PROCESSING' ? 'default' : 'outline'} onClick={() => void openPayout(payout)} disabled={workingId === payout.id}>{payout.payout_status === 'PROCESSING' ? 'Buka tujuan & catat transfer' : 'Rekonsiliasi transfer'}</Button>}
+          {payout.payout_status === 'PROCESSING' && <span className="text-xs text-muted-foreground">Menunggu adapter GDC provider</span>}
+          {payout.payout_status === 'TRANSFERRED' && <Button variant="outline" onClick={() => void openPayout(payout)} disabled={workingId === payout.id}>Rekonsiliasi transfer legacy</Button>}
         </div>)}
-        <p className="text-xs text-muted-foreground">Status TRANSFERRED hanya menyatakan operator mencatat transfer aktual. Status RECONCILED baru diberikan setelah admin berbeda mencocokkan referensi transfer.</p>
+        <p className="text-xs text-muted-foreground">Payout provider baru berhenti di PROCESSING sampai adapter GDC provider tersedia. Record TRANSFERRED lama hanya dapat direkonsiliasi oleh admin berbeda.</p>
       </CardContent>
     </Card>
 
-    {selectedPayout && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true"><Card className="w-full max-w-xl"><CardHeader><CardTitle>{selectedPayout.payout_status === 'PROCESSING' ? 'Catat transfer payout manual' : 'Rekonsiliasi payout'}</CardTitle></CardHeader><CardContent className="space-y-4">
-      {selectedPayout.payout_status === 'PROCESSING' ? <><div className="rounded-xl bg-emerald-50 p-4"><p className="font-semibold">{selectedPayout.request?.title || `Request #${selectedPayout.request_id.slice(0, 8)}`}</p><p className="mt-1 text-sm">Nominal transfer aktual: <b>{money(selectedPayout.net_amount)}</b></p><p className="mt-1 text-xs text-emerald-900">Selesaikan transfer di kanal bank/gateway terlebih dahulu; aplikasi hanya mencatat hasilnya.</p></div>{destination ? <div className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm"><p className="font-semibold">Tujuan payout (akses tercatat)</p><p>{destination.method_type} · {destination.provider_name}</p><p>{destination.account_holder_name}</p><p className="break-all font-mono">{destination.account_reference}</p></div> : <p className="text-sm text-muted-foreground">Memuat tujuan payout terverifikasi...</p>}</> : <div className="rounded-xl bg-muted/50 p-4 text-sm"><p>Bandingkan referensi payout dengan rekening koran/rekap transaksi. Pencocokan harus dilakukan oleh admin yang berbeda dari pencatat transfer.</p><p className="mt-2 font-semibold">Referensi transfer tercatat: {selectedPayout.external_transfer_reference || '-'}</p></div>}
-      <label className="block space-y-1 text-sm font-medium">{selectedPayout.payout_status === 'PROCESSING' ? 'Referensi transfer aktual' : 'Referensi pada bukti rekonsiliasi'}<Input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={200} minLength={3} /></label>
-      <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => { setSelectedPayout(null); setDestination(null); }} disabled={workingId === selectedPayout.id}>Batal</Button><Button onClick={() => void submitTransferAction()} disabled={workingId === selectedPayout.id || reference.trim().length < 3 || (selectedPayout.payout_status === 'PROCESSING' && !destination)}>{workingId === selectedPayout.id ? 'Memproses...' : selectedPayout.payout_status === 'PROCESSING' ? 'Transfer sudah dilakukan' : 'Konfirmasi rekonsiliasi'}</Button></div>
+    {selectedPayout && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4" role="dialog" aria-modal="true"><Card className="w-full max-w-xl"><CardHeader><CardTitle>Rekonsiliasi payout legacy</CardTitle></CardHeader><CardContent className="space-y-4">
+      <div className="rounded-xl bg-muted/50 p-4 text-sm"><p>Bandingkan referensi payout legacy dengan rekening koran/rekap transaksi. Pencocokan harus dilakukan oleh admin yang berbeda dari pencatat transfer.</p><p className="mt-2 font-semibold">Referensi transfer tercatat: {selectedPayout.external_transfer_reference || '-'}</p></div>
+      <label className="block space-y-1 text-sm font-medium">Referensi pada bukti rekonsiliasi<Input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={200} minLength={3} /></label>
+      <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => { setSelectedPayout(null); setDestination(null); }} disabled={workingId === selectedPayout.id}>Batal</Button><Button onClick={() => void submitTransferAction()} disabled={workingId === selectedPayout.id || reference.trim().length < 3}>{workingId === selectedPayout.id ? 'Memproses...' : 'Konfirmasi rekonsiliasi'}</Button></div>
     </CardContent></Card></div>}
   </div>;
 }

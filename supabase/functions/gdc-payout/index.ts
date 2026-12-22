@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isSandboxManualInquiryBypassEnabled, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -29,19 +29,6 @@ type Withdrawal = {
   destination_account: string;
   destination_name: string;
   transfer_amount_rupiah: number;
-};
-type ManualTransfer = {
-  id: string;
-  amount_rupiah: number;
-  bank_name: string;
-  account_number: string;
-  beneficiary_name: string;
-  status: string;
-  gdc_bank_code: string | null;
-  gdc_inquiry_started_at: string | null;
-  gdc_partner_reference_no: string | null;
-  gdc_provider_status: string | null;
-  transfer_reference: string | null;
 };
 type Attempt = {
   id: string;
@@ -124,12 +111,6 @@ function sourceAccountConfig() {
 function configuredAccountType(): string | null {
   const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || "";
   return value || null;
-}
-function sandboxManualInquiryBypassEnabled(): boolean {
-  return isSandboxManualInquiryBypassEnabled(
-    Deno.env.get("GDC_PAYOUT_SANDBOX_BYPASS_INQUIRY"),
-    new URL(GDC_API_BASE).hostname,
-  );
 }
 function resolveAccountType(inquiryValue: unknown): string {
   const accountType = resolveGdcAccountType(inquiryValue, configuredAccountType());
@@ -221,49 +202,6 @@ async function loadWithdrawal(admin: AdminClient, id: string): Promise<Withdrawa
     .eq("id", id).maybeSingle();
   if (error) throw new Error("Unable to load payout withdrawal");
   return data as Withdrawal | null;
-}
-async function loadManualTransfer(admin: AdminClient, id: string): Promise<ManualTransfer | null> {
-  const { data, error } = await admin.from("staging_manual_transfer_requests")
-    .select("id,amount_rupiah,bank_name,account_number,beneficiary_name,status,gdc_bank_code,gdc_inquiry_started_at,gdc_partner_reference_no,gdc_provider_status,transfer_reference")
-    .eq("id", id).maybeSingle();
-  if (error) throw new Error("Unable to load staging manual transfer");
-  return data as ManualTransfer | null;
-}
-async function manualInquiry(admin: AdminClient, manual: ManualTransfer): Promise<{ result: GdcPayoutResponse; bank: GdcBankOption }> {
-  const bankCode = manual.gdc_bank_code?.trim() || "";
-  if (!/^\d{3}$/.test(bankCode)) throw new Error("Kode bank GDC belum tersimpan pada transaksi ini. Buat ulang atau koreksi pilihan bank sebelum inquiry.");
-  const bank = (await bankList()).find((item) => item.code === bankCode);
-  if (!bank) throw new Error("Kode bank pada transaksi tidak tersedia di katalog GDC saat ini. Pilih ulang bank dari katalog.");
-  const credentials = getGdcCredentials();
-  const sourceAccount = sourceAccountConfig();
-  const inquiryStartedAt = new Date().toISOString();
-  const { data: inquiryLock, error: inquiryLockError } = await admin.from("staging_manual_transfer_requests")
-    .update({ gdc_inquiry_started_at: inquiryStartedAt, updated_at: inquiryStartedAt })
-    .eq("id", manual.id)
-    .eq("status", "NEEDS_REVIEW")
-    .eq("gdc_bank_code", bank.code)
-    .is("gdc_partner_reference_no", null)
-    .is("gdc_provider_status", null)
-    .is("transfer_reference", null)
-    .select("id")
-    .maybeSingle();
-  if (inquiryLockError || !inquiryLock) throw new Error("Pilihan bank berubah atau inquiry/transfer sudah dimulai. Segarkan transaksi sebelum melanjutkan.");
-  const partnerReferenceNo = crypto.randomUUID();
-  const result = await gdcPost(credentials, API.accountInquiry, {
-    partnerReferenceNo,
-    customerNumber: sourceAccount.customerNumber,
-    amount: { value: rupiah(manual.amount_rupiah), currency: "IDR" },
-    beneficiaryAccountNumber: manual.account_number,
-    additionalInfo: { beneficiaryBankCode: bank.code, ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}), remarks: `Staging manual transfer inquiry ${manual.id}` },
-  }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
-  if (result.responseCode !== "2004200" || result.partnerReferenceNo !== partnerReferenceNo
-      || result.beneficiaryAccountNumber !== manual.account_number || result.beneficiaryBankCode !== bank.code
-      || result.amount?.value !== rupiah(manual.amount_rupiah) || result.amount?.currency !== "IDR"
-      || !result.beneficiaryAccountName?.trim()) throw new Error("GDC belum dapat mengonfirmasi rekening manual.");
-  if (normalizeName(result.beneficiaryAccountName) !== normalizeName(manual.beneficiary_name)) {
-    throw new Error("Nama penerima berbeda dengan hasil inquiry GDC.");
-  }
-  return { result, bank };
 }
 async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
   const credentials = getGdcCredentials();
@@ -811,16 +749,14 @@ async function handle(req: Request): Promise<Response> {
   } | null;
   const action = input?.action || "";
   const withdrawalAction = ["inquire", "submit", "reconcile", "staging_simulate_callback"].includes(action);
-  const manualAction = ["manual_inquire", "manual_submit"].includes(action);
   const preflightAction = action === "preflight";
   const batchReconcile = action === "reconcile_queue";
   const merchantInquiry = action === "merchant_account_inquiry";
   const merchantPayoutInquiry = action === "merchant_payout_destination_inquiry";
   const serviceProviderInquiry = action === "service_provider_method_inquiry";
   const historyAction = action === "history_list" || action === "history_detail";
-  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "manual_inquire", "manual_submit", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "history_list", "history_detail"].includes(action)
+  if (!input || !["bank_list", "balance", "preflight", "inquire", "submit", "reconcile", "staging_simulate_callback", "reconcile_queue", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry", "history_list", "history_detail"].includes(action)
       || (withdrawalAction && !validUuid(input.withdrawal_id))
-      || (manualAction && !validUuid(input.request_id))
       || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
         || !/^\d{3}$/.test(input.bank_code || "")
@@ -863,91 +799,8 @@ async function handle(req: Request): Promise<Response> {
       database_gate_enabled: databaseGate,
       source_account_configured: Boolean(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER")?.trim()),
       account_type_configured: Boolean(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim()),
-      sandbox_manual_inquiry_bypass: sandboxManualInquiryBypassEnabled(),
       live_host: host !== GDC_SANDBOX_HOST,
     });
-  }
-  if (manualAction) {
-    if (req.headers.get("origin") !== SADESA_STAGING_ORIGIN || new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST) {
-      return json(req, { error: "Transfer manual GDC hanya diizinkan dari staging dan Sandbox." }, 409);
-    }
-    const manual = await loadManualTransfer(admin, input.request_id!);
-    if (!manual) return json(req, { error: "Transaksi manual staging tidak ditemukan." }, 404);
-    if (manual.status !== "NEEDS_REVIEW") return json(req, { error: "Transaksi manual sudah dikirim atau sudah selesai. Jangan kirim ulang." }, 409);
-    try {
-      const inquiryBypassed = sandboxManualInquiryBypassEnabled();
-      let result: GdcPayoutResponse;
-      let bank: GdcBankOption;
-      let transferAccountType: string;
-      if (inquiryBypassed) {
-        bank = (await bankList()).find((item) => item.code === manual.gdc_bank_code);
-        if (!bank) return json(req, { error: "Kode bank manual tidak tersedia di katalog GDC Sandbox." }, 409);
-        transferAccountType = configuredAccountType() || "";
-        if (!transferAccountType) return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE diperlukan untuk bypass inquiry Sandbox." }, 503);
-        result = {
-          accountType: transferAccountType,
-          beneficiaryAccountName: manual.beneficiary_name,
-          beneficiaryAccountNumber: manual.account_number,
-          beneficiaryBankCode: bank.code,
-          beneficiaryBankName: bank.name,
-        };
-      } else {
-        const inquiry = await manualInquiry(admin, manual);
-        result = inquiry.result;
-        bank = inquiry.bank;
-        transferAccountType = resolveAccountType(result.accountType);
-      }
-      if (action === "manual_inquire") {
-        return json(req, {
-          status: "MANUAL_INQUIRY_CONFIRMED",
-          beneficiary_name: result.beneficiaryAccountName,
-          bank_name: result.beneficiaryBankName || bank.name,
-          bank_code: bank.code,
-          account_number_masked: `${manual.account_number.slice(0, 2)}••••${manual.account_number.slice(-3)}`,
-          inquiry_bypassed: inquiryBypassed,
-        });
-      }
-      const { data: claims, error: claimError } = await admin.rpc("claim_staging_manual_gdc_transfer", { p_request_id: manual.id });
-      if (claimError || !Array.isArray(claims) || !claims[0]) return json(req, { error: "Transaksi manual sudah diambil admin lain atau tidak dapat dikunci." }, 409);
-      const claim = claims[0] as ManualTransfer;
-      const credentials = getGdcCredentials();
-      const sourceAccount = sourceAccountConfig();
-      const submission = await submitGdcTransferOnce(
-        claim.gdc_partner_reference_no!,
-        () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({
-          partnerReferenceNo: claim.gdc_partner_reference_no!,
-          customerNumber: sourceAccount.customerNumber,
-          accountType: transferAccountType,
-          beneficiaryAccountNumber: claim.account_number,
-          beneficiaryBankCode: bank.code,
-          amountValue: rupiah(claim.amount_rupiah),
-          remarks: `Staging manual transfer ${claim.id}${inquiryBypassed ? " (Sandbox inquiry bypass)" : ""}`,
-          deviceId: credentials.deviceId,
-        }), claim.gdc_partner_reference_no!, 12_000).then((response) => response as GdcPayoutResponse),
-        async (status, referenceNo, code) => {
-          const { error } = await admin.rpc("record_staging_manual_transfer_result", {
-            p_request_id: claim.id,
-            p_status: "SUBMITTED",
-            p_transfer_reference: referenceNo,
-            p_note: status === "NEEDS_REVIEW" ? "Hasil submit GDC belum dapat dipastikan; rekonsiliasi manual diperlukan." : null,
-            p_gdc_bank_code: bank.code,
-            p_gdc_partner_reference_no: claim.gdc_partner_reference_no,
-            p_gdc_provider_status: code,
-          });
-          if (error) throw error;
-        },
-      );
-      return json(req, { status: submission.status, provider_reference_no: submission.referenceNo, partner_reference_no: claim.gdc_partner_reference_no });
-    } catch (error) {
-      console.warn("GDC manual staging transfer failed", error instanceof Error ? error.name : "unknown");
-      return json(req, {
-        error: error instanceof Error ? error.message : "Transfer manual GDC gagal diproses.",
-        ...(error instanceof GdcSnapApiError ? {
-          provider_code: error.responseCode,
-          provider_reason: error.rejectionReason,
-        } : {}),
-      }, 502);
-    }
   }
   if (action === "staging_simulate_callback") {
     if (req.headers.get("origin") !== SADESA_STAGING_ORIGIN || new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST) {

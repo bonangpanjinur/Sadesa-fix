@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { AdminFilterBar, AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { supabase, SUPABASE_PROJECT_ID } from '@/integrations/supabase/client';
-import { normalizeGdcBankOptions, type GdcBankOption } from '@/lib/gdcBankCatalog';
 import { useToast } from '@/hooks/use-toast';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -12,16 +11,13 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, Plus, ClipboardCheck, Pencil } from 'lucide-react';
+import { Check, X, Eye, Loader2, Building, RefreshCw, Play, SearchCheck, ClipboardCheck } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
 
 type PayoutStatus = 'PENDING' | 'APPROVED' | 'PROCESSING' | 'CUSTOMER_ACTION_REQUIRED' | 'PAID' | 'REJECTED' | 'CANCELLED' | 'FAILED';
 type PayoutAction = 'APPROVE' | 'PROCESS' | 'REJECT' | 'CANCEL' | 'FAIL';
 type Filter = 'all' | PayoutStatus;
-type ManualTransferStatus = 'NEEDS_REVIEW' | 'SUBMITTED' | 'SUCCEEDED' | 'FAILED';
-interface StagingManualTransferRequest { id: string; withdrawal_id: string | null; amount_rupiah: number; bank_name: string; account_number: string; beneficiary_name: string; status: ManualTransferStatus; transfer_reference: string | null; admin_note: string | null; gdc_bank_code?: string | null; gdc_inquiry_started_at?: string | null; gdc_provider_status?: string | null; created_at: string; }
-
 interface PayoutWithdrawal {
   id: string;
   owner_type: string;
@@ -65,15 +61,6 @@ interface GdcTransferConfirmation {
   account_number_masked: string;
 }
 
-interface ManualGdcTransferConfirmation {
-  request: StagingManualTransferRequest;
-  beneficiary_name: string;
-  bank_name: string | null;
-  bank_code: string;
-  account_number_masked: string;
-  inquiry_bypassed: boolean;
-}
-
 interface GdcPayoutAttempt {
   status: string;
   provider_status: string | null;
@@ -98,7 +85,6 @@ interface GdcPayoutPreflight {
   database_gate_enabled: boolean;
   source_account_configured: boolean;
   account_type_configured: boolean;
-  sandbox_manual_inquiry_bypass?: boolean;
   live_host: boolean;
 }
 
@@ -128,25 +114,6 @@ function formatCurrency(amount: number) {
 }
 
 const MASKED_DESTINATION = 'Nomor rekening disembunyikan';
-const MANUAL_STATUS_LABELS: Record<ManualTransferStatus, string> = { NEEDS_REVIEW: 'Perlu review', SUBMITTED: 'Sudah dicatat', SUCCEEDED: 'Berhasil', FAILED: 'Gagal' };
-
-async function getManualGdcErrorMessage(error: unknown): Promise<string> {
-  const context = error && typeof error === 'object' && 'context' in error
-    ? (error as { context?: unknown }).context
-    : null;
-  if (context instanceof Response) {
-    const body = await context.clone().json().catch(() => null) as { error?: unknown; provider_code?: unknown; provider_reason?: unknown } | null;
-    if (typeof body?.provider_code === 'string' && /^[A-Z0-9-]{1,32}$/i.test(body.provider_code)) {
-      const reason = typeof body.provider_reason === 'string' && /^[a-z_]{1,40}$/.test(body.provider_reason)
-        ? ` (${body.provider_reason})`
-        : '';
-      return `GDC menolak inquiry: kode ${body.provider_code}${reason}. Verifikasi rekening sumber dan gunakan fixture rekening Sandbox yang dikonfirmasi GDC.`;
-    }
-    if (typeof body?.error === 'string') return body.error;
-  }
-  return error instanceof Error ? error.message : 'Rekening manual belum dapat dikonfirmasi GDC.';
-}
-
 function getStatusBadge(status: PayoutStatus) {
   if (status === 'PAID') return <Badge variant="success">{STATUS_LABELS[status]}</Badge>;
   if (status === 'REJECTED' || status === 'CANCELLED') return <Badge variant="destructive">{STATUS_LABELS[status]}</Badge>;
@@ -181,36 +148,7 @@ export default function AdminWithdrawalsPage() {
   const [attemptSummaryLoading, setAttemptSummaryLoading] = useState(false);
   const [attemptSummaryError, setAttemptSummaryError] = useState(false);
   const [attemptSummaryUpdatedAt, setAttemptSummaryUpdatedAt] = useState<Date | null>(null);
-  const [manualRequests, setManualRequests] = useState<StagingManualTransferRequest[]>([]);
-  const [manualLoading, setManualLoading] = useState(false);
-  const [manualBankEditRequest, setManualBankEditRequest] = useState<StagingManualTransferRequest | null>(null);
-  const [manualBankEditForm, setManualBankEditForm] = useState({ bankCode: '', reason: '' });
-  const [manualBanks, setManualBanks] = useState<GdcBankOption[]>([]);
-  const [manualBanksLoading, setManualBanksLoading] = useState(false);
-  const [manualBanksError, setManualBanksError] = useState<string | null>(null);
-  const [showManualForm, setShowManualForm] = useState(false);
-  const [manualSaving, setManualSaving] = useState(false);
-  const [manualResultRequest, setManualResultRequest] = useState<StagingManualTransferRequest | null>(null);
-  const [manualResultStatus, setManualResultStatus] = useState<'SUBMITTED' | 'SUCCEEDED' | 'FAILED'>('SUBMITTED');
-  const [manualReference, setManualReference] = useState('');
-  const [manualNote, setManualNote] = useState('');
-  const [manualForm, setManualForm] = useState({ withdrawalId: '', amount: '', bankCode: '', accountNumber: '', beneficiaryName: '', note: '' });
-  const selectedManualBank = manualBanks.find((bank) => bank.code === manualForm.bankCode) ?? null;
-  const selectedCorrectionBank = manualBanks.find((bank) => bank.code === manualBankEditForm.bankCode) ?? null;
-  const hasManualFormInput = Object.values(manualForm).some((value) => value.trim().length > 0);
-  const handleManualFormOpenChange = (open: boolean) => {
-    if (open) {
-      setShowManualForm(true);
-      return;
-    }
-    // Radix may emit a close event when dialog content is recreated during an
-    // admin-data refresh. Do not discard an in-progress fixture form on that
-    // lifecycle event; explicit Cancel still closes it below.
-    if (hasManualFormInput || manualSaving) return;
-    setShowManualForm(false);
-  };
   const [transferConfirmation, setTransferConfirmation] = useState<GdcTransferConfirmation | null>(null);
-  const [manualTransferConfirmation, setManualTransferConfirmation] = useState<ManualGdcTransferConfirmation | null>(null);
   const detailRequestId = useRef(0);
   const detailScrollRef = useRef<HTMLDivElement>(null);
 
@@ -293,95 +231,6 @@ export default function AdminWithdrawalsPage() {
       setAttemptSummaryLoading(false);
     }
   }, []);
-
-  const fetchManualRequests = useCallback(async () => {
-    if (!isStaging) return; setManualLoading(true);
-    try { const { data, error } = await supabase.from('staging_manual_transfer_requests' as never).select('id,withdrawal_id,amount_rupiah,bank_name,account_number,beneficiary_name,status,transfer_reference,admin_note,gdc_bank_code,gdc_inquiry_started_at,gdc_provider_status,created_at').order('created_at', { ascending: false }).limit(50); if (error) throw error; setManualRequests((data ?? []) as unknown as StagingManualTransferRequest[]); }
-    catch (error) { toast({ title: 'Gagal memuat transaksi manual', description: error instanceof Error ? error.message : 'Antrean staging tidak dapat dimuat.', variant: 'destructive' }); }
-    finally { setManualLoading(false); }
-  }, [isStaging, toast]);
-
-  const fetchManualBanks = useCallback(async () => {
-    if (!isStaging) return;
-    setManualBanksLoading(true);
-    setManualBanksError(null);
-    try {
-      const { data, error } = await supabase.functions.invoke<{ status?: string; banks?: unknown; error?: string }>('gdc-payout', { body: { action: 'bank_list' } });
-      if (error || data?.status !== 'BANK_LIST_CONFIRMED') throw new Error(data?.error || error?.message || 'Katalog bank GDC belum dapat dimuat.');
-      const banks = normalizeGdcBankOptions(data.banks);
-      if (banks.length === 0) throw new Error('Katalog bank GDC kosong atau tidak valid.');
-      setManualBanks(banks);
-    } catch (error) {
-      setManualBanks([]);
-      setManualBanksError(error instanceof Error ? error.message : 'Katalog bank GDC belum dapat dimuat.');
-    } finally {
-      setManualBanksLoading(false);
-    }
-  }, [isStaging]);
-
-  useEffect(() => { void fetchPayoutPreflight(); void fetchManualRequests(); void fetchUnresolvedAttempts(); void fetchManualBanks(); }, [fetchPayoutPreflight, fetchManualRequests, fetchUnresolvedAttempts, fetchManualBanks]);
-
-  const createManualTransfer = async () => {
-    const amount = Number(manualForm.amount);
-    if (!Number.isInteger(amount) || amount <= 0 || !selectedManualBank || !/^[0-9]{1,50}$/.test(manualForm.accountNumber.trim()) || !manualForm.beneficiaryName.trim()) { toast({ title: 'Data belum lengkap', description: 'Isi nominal, pilih bank dari katalog GDC, masukkan nomor rekening angka, dan nama penerima.', variant: 'destructive' }); return; }
-    setManualSaving(true); try { const { error } = await supabase.rpc('create_staging_manual_transfer_request' as never, { p_withdrawal_id: manualForm.withdrawalId.trim() || null, p_amount_rupiah: amount, p_gdc_bank_code: selectedManualBank.code, p_bank_name: selectedManualBank.name, p_account_number: manualForm.accountNumber.trim(), p_beneficiary_name: manualForm.beneficiaryName.trim(), p_note: manualForm.note.trim() || null } as never); if (error) throw error; toast({ title: 'Transaksi manual dibuat', description: 'Status awal NEEDS_REVIEW. Data belum dikirim ke GDC.' }); setManualForm({ withdrawalId: '', amount: '', bankCode: '', accountNumber: '', beneficiaryName: '', note: '' }); setShowManualForm(false); await fetchManualRequests(); }
-    catch (error) { toast({ title: 'Transaksi manual gagal dibuat', description: error instanceof Error ? error.message : 'Periksa gate staging dan data rekening.', variant: 'destructive' }); } finally { setManualSaving(false); }
-  };
-  const openManualBankCorrection = (request: StagingManualTransferRequest) => {
-    setManualBankEditRequest(request);
-    setManualBankEditForm({ bankCode: request.gdc_bank_code || '', reason: '' });
-  };
-  const saveManualBankCorrection = async () => {
-    if (!manualBankEditRequest || !selectedCorrectionBank || manualBankEditForm.reason.trim().length < 5) {
-      toast({ title: 'Koreksi belum lengkap', description: 'Pilih bank dari katalog GDC dan isi alasan minimal 5 karakter.', variant: 'destructive' });
-      return;
-    }
-    setManualSaving(true);
-    try {
-      const { error } = await supabase.rpc('correct_staging_manual_transfer_bank' as never, {
-        p_request_id: manualBankEditRequest.id,
-        p_gdc_bank_code: selectedCorrectionBank.code,
-        p_bank_name: selectedCorrectionBank.name,
-        p_reason: manualBankEditForm.reason.trim(),
-      } as never);
-      if (error) throw error;
-      toast({ title: 'Bank transaksi diperbaiki', description: `${selectedCorrectionBank.name} (${selectedCorrectionBank.code}) disimpan dan dicatat.` });
-      setManualBankEditRequest(null);
-      await fetchManualRequests();
-    } catch (error) {
-      toast({ title: 'Koreksi bank gagal', description: error instanceof Error ? error.message : 'Permintaan mungkin sudah mulai inquiry atau diklaim.', variant: 'destructive' });
-    } finally {
-      setManualSaving(false);
-    }
-  };
-  const prepareManualGdcTransfer = async (request: StagingManualTransferRequest) => {
-    setInquiringId(request.id);
-    try {
-      const { data, error } = await supabase.functions.invoke<{ status?: string; beneficiary_name?: string; bank_name?: string | null; bank_code?: string; account_number_masked?: string; inquiry_bypassed?: boolean; error?: string }>('gdc-payout', { body: { action: 'manual_inquire', request_id: request.id } });
-      if (error) throw new Error(await getManualGdcErrorMessage(error));
-      if (data?.status !== 'MANUAL_INQUIRY_CONFIRMED' || !data.beneficiary_name || !data.bank_code || !data.account_number_masked) throw new Error(data?.error || 'Rekening manual belum dapat dikonfirmasi GDC.');
-      setManualTransferConfirmation({ request, beneficiary_name: data.beneficiary_name, bank_name: data.bank_name || null, bank_code: data.bank_code, account_number_masked: data.account_number_masked, inquiry_bypassed: data.inquiry_bypassed === true });
-    } catch (error) { toast({ title: 'Inquiry GDC gagal', description: error instanceof Error ? error.message : 'Rekening manual belum dapat dikonfirmasi.', variant: 'destructive' }); }
-    finally { setInquiringId(null); }
-  };
-  const confirmManualGdcTransfer = async () => {
-    if (!manualTransferConfirmation) return;
-    setManualSaving(true);
-    try {
-      const { data, error } = await supabase.functions.invoke<{ status?: string; provider_reference_no?: string | null; error?: string }>('gdc-payout', { body: { action: 'manual_submit', request_id: manualTransferConfirmation.request.id } });
-      if (error) throw error;
-      if (!['SUBMITTED', 'NEEDS_REVIEW'].includes(data?.status || '')) throw new Error(data?.error || 'Transfer manual belum dapat dikirim ke GDC.');
-      toast({ title: data.status === 'SUBMITTED' ? 'Transfer manual dikirim ke GDC' : 'Transfer manual perlu rekonsiliasi', description: data.provider_reference_no ? `Reference GDC: ${data.provider_reference_no}` : 'Jangan kirim ulang sebelum statusnya jelas.' });
-      setManualTransferConfirmation(null);
-      await fetchManualRequests();
-    } catch (error) { toast({ title: 'Transfer manual gagal', description: error instanceof Error ? error.message : 'Transfer belum dapat dikirim ke GDC.', variant: 'destructive' }); }
-    finally { setManualSaving(false); }
-  };
-  const recordManualTransferResult = async () => {
-    if (!manualResultRequest) return; if (manualResultStatus === 'SUCCEEDED' && !manualReference.trim()) { toast({ title: 'Referensi wajib', description: 'Masukkan reference transfer saat menandai berhasil.', variant: 'destructive' }); return; }
-    setManualSaving(true); try { const { error } = await supabase.rpc('record_staging_manual_transfer_result' as never, { p_request_id: manualResultRequest.id, p_status: manualResultStatus, p_transfer_reference: manualReference.trim() || null, p_note: manualNote.trim() || null } as never); if (error) throw error; toast({ title: 'Hasil transfer tersimpan', description: `Status manual: ${MANUAL_STATUS_LABELS[manualResultStatus]}.` }); setManualResultRequest(null); setManualReference(''); setManualNote(''); await fetchManualRequests(); }
-    catch (error) { toast({ title: 'Hasil transfer gagal disimpan', description: error instanceof Error ? error.message : 'Coba lagi.', variant: 'destructive' }); } finally { setManualSaving(false); }
-  };
 
   const runAction = async () => {
     if (!selectedWithdrawal || !dialogAction) return;
@@ -708,14 +557,14 @@ export default function AdminWithdrawalsPage() {
   const dialogTitle = dialogAction === 'APPROVE' ? 'Setujui payout' : dialogAction === 'PROCESS' ? 'Mulai proses transfer GDC' : 'Tolak payout';
 
   return (
-    <AdminLayout title="Manajemen Payout" subtitle="Kelola antrean payout merchant dari payout_ledger dan payout_withdrawals">
+    <AdminLayout title="Manajemen Payout" subtitle="Kelola pengajuan payout dari ledger dan antrean payout resmi">
       {isStaging && <p role="status" className="mb-4 rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm font-medium text-primary">Staging menggunakan API GDC Sandbox, bukan antrean simulasi lokal. Server menolak permintaan dari staging jika host GDC bukan sandbox.</p>}
       <div className="mb-4 rounded-xl border border-border bg-card p-4" role="status" aria-label="Kesiapan transfer B2B GDC">
         <div className="flex items-start justify-between gap-3">
           <div><p className="font-semibold">Kesiapan transfer bank Neo/GDC B2B</p><p className="text-sm text-muted-foreground">Preflight hanya menampilkan status konfigurasi aman; rahasia dan nomor rekening tidak ditampilkan.</p></div>
           <Button variant="outline" size="sm" onClick={() => void fetchPayoutPreflight()} disabled={preflightLoading}>{preflightLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Periksa lagi'}</Button>
         </div>
-        {payoutPreflight && <><div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><span>Metode: <strong>{payoutPreflight.transfer_method}</strong></span><span>Host: <strong>{payoutPreflight.provider_host}</strong></span><span>Submit: <strong>{payoutPreflight.submit_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Database gate: <strong>{payoutPreflight.database_gate_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Source account: <strong>{payoutPreflight.source_account_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span><span>Account type: <strong>{payoutPreflight.account_type_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span>{payoutPreflight.sandbox_manual_inquiry_bypass !== undefined && <span>Inquiry bypass Sandbox: <strong>{payoutPreflight.sandbox_manual_inquiry_bypass ? 'aktif' : 'nonaktif'}</strong></span>}<span>Live approval: <strong>{payoutPreflight.live_host ? payoutPreflight.live_approved ? 'aktif' : 'belum disetujui' : 'tidak berlaku (sandbox)'}</strong></span></div><p className="mt-2 text-xs text-muted-foreground">Status ini hanya konfigurasi; bukan bukti uji settlement, persetujuan operasional, atau kesiapan produksi.</p></>}
+        {payoutPreflight && <><div className="mt-3 grid gap-2 text-sm sm:grid-cols-2"><span>Metode: <strong>{payoutPreflight.transfer_method}</strong></span><span>Host: <strong>{payoutPreflight.provider_host}</strong></span><span>Submit: <strong>{payoutPreflight.submit_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Database gate: <strong>{payoutPreflight.database_gate_enabled ? 'aktif' : 'nonaktif'}</strong></span><span>Source account: <strong>{payoutPreflight.source_account_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span><span>Account type: <strong>{payoutPreflight.account_type_configured ? 'terkonfigurasi' : 'belum lengkap'}</strong></span><span>Live approval: <strong>{payoutPreflight.live_host ? payoutPreflight.live_approved ? 'aktif' : 'belum disetujui' : 'tidak berlaku (sandbox)'}</strong></span></div><p className="mt-2 text-xs text-muted-foreground">Status ini hanya konfigurasi; bukan bukti uji settlement, persetujuan operasional, atau kesiapan produksi.</p></>}
         {!preflightLoading && !payoutPreflight && <p className="mt-3 text-sm text-destructive">Preflight belum dapat dibaca. Transfer tetap dijaga oleh server dan tidak dikirim tanpa konfigurasi valid.</p>}
       </div>
 
@@ -739,11 +588,6 @@ export default function AdminWithdrawalsPage() {
         </CardContent>
       </Card>
 
-      {isStaging && <Card className="mb-6 border-sky-300 bg-sky-50/40"><CardHeader className="pb-3"><div className="flex flex-wrap items-start justify-between gap-3"><div><CardTitle>Transaksi Manual Staging</CardTitle><CardDescription>Transfer manual memakai inquiry dan GDC Sandbox. Tidak mengubah saldo atau payout live.</CardDescription></div><Button onClick={() => setShowManualForm(true)} className="gap-2"><Plus className="h-4 w-4" />Tambah transaksi</Button></div></CardHeader><CardContent>{manualLoading ? <div className="flex items-center gap-2 text-sm"><Loader2 className="h-4 w-4 animate-spin" />Memuat transaksi manual…</div> : manualRequests.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada transaksi manual staging.</p> : <div className="space-y-3">{manualRequests.map((request) => <div key={request.id} className="rounded-lg border bg-background p-4"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="font-medium">{request.beneficiary_name}</p><p className="text-sm text-muted-foreground">{formatCurrency(Number(request.amount_rupiah))} · {request.bank_name} ({request.gdc_bank_code || 'kode belum tercatat'}) · {request.account_number}</p><p className="text-xs text-muted-foreground">{request.withdrawal_id ? `Withdrawal ${request.withdrawal_id}` : 'Tanpa withdrawal ID'} · {format(new Date(request.created_at), 'dd MMM yyyy, HH:mm', { locale: id })}</p></div><Badge variant={request.status === 'SUCCEEDED' ? 'success' : request.status === 'FAILED' ? 'destructive' : request.status === 'NEEDS_REVIEW' ? 'pending' : 'info'}>{MANUAL_STATUS_LABELS[request.status]}</Badge></div>{request.transfer_reference && <p className="mt-2 text-xs text-muted-foreground">Reference GDC: {request.transfer_reference}</p>}{request.gdc_provider_status && <p className="mt-1 text-xs text-muted-foreground">Status provider: {request.gdc_provider_status}</p>}{request.status === 'NEEDS_REVIEW' && <div className="mt-3 flex flex-wrap gap-2"><Button size="sm" variant="outline" className="gap-2" onClick={() => void prepareManualGdcTransfer(request)} disabled={inquiringId === request.id}><Play className={inquiringId === request.id ? 'h-4 w-4 animate-pulse' : 'h-4 w-4'} />Transfer via GDC</Button>{!request.gdc_inquiry_started_at && !request.gdc_provider_status && !request.transfer_reference && <Button size="sm" variant="outline" className="gap-2" onClick={() => openManualBankCorrection(request)} disabled={manualBanksLoading || manualBanks.length === 0}><Pencil className="h-4 w-4" />Perbaiki bank</Button>}</div>}{request.gdc_inquiry_started_at && <p className="mt-2 text-xs text-muted-foreground">Pilihan bank terkunci sejak inquiry dimulai pada {format(new Date(request.gdc_inquiry_started_at), 'dd MMM yyyy, HH:mm', { locale: id })}.</p>}</div>)}</div>}</CardContent></Card>}
-      <Dialog open={showManualForm} onOpenChange={handleManualFormOpenChange}><DialogContent onInteractOutside={(event) => { if (hasManualFormInput) event.preventDefault(); }} onEscapeKeyDown={(event) => { if (hasManualFormInput) event.preventDefault(); }}><DialogHeader><DialogTitle>Tambah transaksi manual staging</DialogTitle><DialogDescription>Gunakan untuk uji input transfer. Status dibuat NEEDS_REVIEW dan tidak ada request ke provider.</DialogDescription></DialogHeader><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-amount">Nominal (IDR) *</label><Input id="manual-amount" type="number" min="1" value={manualForm.amount} onChange={(e) => setManualForm({ ...manualForm, amount: e.target.value })} placeholder="50000" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-withdrawal-id">Withdrawal ID (opsional)</label><Input id="manual-withdrawal-id" value={manualForm.withdrawalId} onChange={(e) => setManualForm({ ...manualForm, withdrawalId: e.target.value })} placeholder="UUID withdrawal" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-bank-code">Bank dari katalog GDC *</label><select id="manual-bank-code" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={manualForm.bankCode} onChange={(e) => setManualForm({ ...manualForm, bankCode: e.target.value })} disabled={manualBanksLoading || manualBanks.length === 0}><option value="">{manualBanksLoading ? 'Memuat katalog bank…' : 'Pilih bank'}</option>{manualBanks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name} ({bank.code})</option>)}</select>{manualBanksError && <div className="flex items-center justify-between gap-2 text-xs text-destructive"><span>{manualBanksError}</span><Button type="button" variant="outline" size="sm" onClick={() => void fetchManualBanks()} disabled={manualBanksLoading}>Coba lagi</Button></div>}</div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-account-number">Nomor rekening *</label><Input id="manual-account-number" inputMode="numeric" value={manualForm.accountNumber} onChange={(e) => setManualForm({ ...manualForm, accountNumber: e.target.value.replace(/\D/g, '') })} placeholder="1234567890" /></div><div className="space-y-2 sm:col-span-2"><label className="text-sm font-medium" htmlFor="manual-beneficiary-name">Nama penerima *</label><Input id="manual-beneficiary-name" value={manualForm.beneficiaryName} onChange={(e) => setManualForm({ ...manualForm, beneficiaryName: e.target.value })} placeholder="Nama sesuai rekening" /></div><div className="space-y-2 sm:col-span-2"><label className="text-sm font-medium" htmlFor="manual-note">Catatan</label><Textarea id="manual-note" maxLength={500} value={manualForm.note} onChange={(e) => setManualForm({ ...manualForm, note: e.target.value })} placeholder="Catatan pengujian…" /></div></div><DialogFooter><Button variant="outline" onClick={() => setShowManualForm(false)}>Batal</Button><Button onClick={() => void createManualTransfer()} disabled={manualSaving || !selectedManualBank || manualBanksLoading}>{manualSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Buat transaksi</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(manualBankEditRequest)} onOpenChange={(open) => { if (!open && !manualSaving) setManualBankEditRequest(null); }}><DialogContent><DialogHeader><DialogTitle>Perbaiki bank transaksi manual</DialogTitle><DialogDescription>Pilih kembali bank resmi katalog GDC untuk transaksi lama. Koreksi dicatat dengan alasan dan tidak dapat dilakukan setelah inquiry dimulai atau transfer diklaim.</DialogDescription></DialogHeader>{manualBankEditRequest && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-3 text-sm"><p className="font-medium">Bank tersimpan</p><p>{manualBankEditRequest.bank_name} ({manualBankEditRequest.gdc_bank_code || 'kode belum tercatat'})</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-correction-bank-code">Bank resmi GDC *</label><select id="manual-correction-bank-code" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={manualBankEditForm.bankCode} onChange={(e) => setManualBankEditForm({ ...manualBankEditForm, bankCode: e.target.value })} disabled={manualBanksLoading || manualBanks.length === 0}><option value="">Pilih bank</option>{manualBanks.map((bank) => <option key={bank.code} value={bank.code}>{bank.name} ({bank.code})</option>)}</select>{manualBanksError && <p className="text-xs text-destructive">Katalog gagal dimuat: {manualBanksError}</p>}</div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-correction-reason">Alasan koreksi *</label><Textarea id="manual-correction-reason" maxLength={500} value={manualBankEditForm.reason} onChange={(e) => setManualBankEditForm({ ...manualBankEditForm, reason: e.target.value })} placeholder="Contoh: kode bank belum tersimpan pada transaksi lama" /></div></div>}<DialogFooter><Button variant="outline" onClick={() => setManualBankEditRequest(null)} disabled={manualSaving}>Batal</Button><Button onClick={() => void saveManualBankCorrection()} disabled={manualSaving || !selectedCorrectionBank || manualBankEditForm.reason.trim().length < 5}>{manualSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Simpan koreksi</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(manualTransferConfirmation)} onOpenChange={(open) => { if (!open && !manualSaving) setManualTransferConfirmation(null); }}><DialogContent><DialogHeader><DialogTitle>Konfirmasi transfer manual via GDC</DialogTitle><DialogDescription>{manualTransferConfirmation?.inquiry_bypassed ? 'PENTING: inquiry rekening dilewati pada Sandbox. Nama dan nomor rekening berasal dari input admin, belum diverifikasi GDC.' : 'Inquiry GDC berhasil. Setelah dikonfirmasi, satu transfer akan dikirim ke GDC Sandbox.'}</DialogDescription></DialogHeader>{manualTransferConfirmation && <div className="space-y-3 rounded-xl border bg-muted/30 p-4 text-sm"><div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Nominal</span><strong>{formatCurrency(Number(manualTransferConfirmation.request.amount_rupiah))}</strong></div><div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Nama penerima{manualTransferConfirmation.inquiry_bypassed ? ' (input admin)' : ' GDC'}</span><strong className="text-right">{manualTransferConfirmation.beneficiary_name}</strong></div><div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Bank</span><strong>{manualTransferConfirmation.bank_name || manualTransferConfirmation.bank_code} ({manualTransferConfirmation.bank_code})</strong></div><div className="flex items-center justify-between gap-4"><span className="text-muted-foreground">Nomor rekening</span><strong>{manualTransferConfirmation.account_number_masked}</strong></div></div>}<DialogFooter><Button variant="outline" onClick={() => setManualTransferConfirmation(null)} disabled={manualSaving}>Batal</Button><Button onClick={() => void confirmManualGdcTransfer()} disabled={manualSaving}>{manualSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Konfirmasi dan kirim</Button></DialogFooter></DialogContent></Dialog>
-      <Dialog open={Boolean(manualResultRequest)} onOpenChange={(open) => { if (!open) setManualResultRequest(null); }}><DialogContent><DialogHeader><DialogTitle>Catat hasil transfer manual</DialogTitle><DialogDescription>Gunakan hanya untuk pencatatan hasil di luar alur GDC.</DialogDescription></DialogHeader>{manualResultRequest && <div className="space-y-4"><div className="rounded-lg border bg-muted/50 p-4 text-sm"><p className="font-semibold">{manualResultRequest.beneficiary_name}</p><p>{formatCurrency(Number(manualResultRequest.amount_rupiah))} · {manualResultRequest.bank_name} · {manualResultRequest.account_number}</p></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-result-status">Status hasil</label><select id="manual-result-status" className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" value={manualResultStatus} onChange={(e) => setManualResultStatus(e.target.value as 'SUBMITTED' | 'SUCCEEDED' | 'FAILED')}><option value="SUBMITTED">Sudah ditransfer / menunggu konfirmasi</option><option value="SUCCEEDED">Berhasil</option><option value="FAILED">Gagal</option></select></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-reference">Reference transfer {manualResultStatus === 'SUCCEEDED' ? '*' : ''}</label><Input id="manual-reference" value={manualReference} onChange={(e) => setManualReference(e.target.value)} placeholder="Nomor referensi bank" /></div><div className="space-y-2"><label className="text-sm font-medium" htmlFor="manual-result-note">Catatan</label><Textarea id="manual-result-note" maxLength={500} value={manualNote} onChange={(e) => setManualNote(e.target.value)} /></div></div>}<DialogFooter><Button variant="outline" onClick={() => setManualResultRequest(null)}>Batal</Button><Button onClick={() => void recordManualTransferResult()} disabled={manualSaving}>{manualSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Simpan hasil</Button></DialogFooter></DialogContent></Dialog>
       <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
         <div className="mb-4 overflow-x-auto"><TabsList>
           <TabsTrigger value="all">Semua</TabsTrigger>
