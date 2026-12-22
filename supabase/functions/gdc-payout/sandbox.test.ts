@@ -1,12 +1,20 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildB2bTransferPayload,
+  isSandboxManualInquiryBypassEnabled,
   mapGdcTransferStatus,
   resolveGdcAccountType,
   submitGdcTransferOnce,
 } from "./sandbox.ts";
 
 describe("GDC payout contract helpers", () => {
+  it("allows manual inquiry bypass only with the explicit flag on the exact Sandbox host", () => {
+    expect(isSandboxManualInquiryBypassEnabled("true", "neo-sandbox-api.gdc.co.id")).toBe(true);
+    expect(isSandboxManualInquiryBypassEnabled("false", "neo-sandbox-api.gdc.co.id")).toBe(false);
+    expect(isSandboxManualInquiryBypassEnabled("true", "api.gdc.co.id")).toBe(false);
+    expect(isSandboxManualInquiryBypassEnabled("true", "neo-sandbox-api.gdc.co.id.attacker.test")).toBe(false);
+  });
+
   it("builds the B2B transfer contract without sessionId", () => {
     const payload = buildB2bTransferPayload({
       partnerReferenceNo: "partner-1",

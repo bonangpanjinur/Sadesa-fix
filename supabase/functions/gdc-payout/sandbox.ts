@@ -1,6 +1,12 @@
 const SENSITIVE_KEY = /(token|secret|signature|private.?key|authorization|account.?number|customer.?number|password|credential)/i;
 export const GDC_PAYOUT_SANDBOX_API_HOST = "neo-sandbox-api.gdc.co.id";
 
+/** Allow the manual inquiry bypass only when explicitly enabled on the exact GDC Sandbox host. */
+export function isSandboxManualInquiryBypassEnabled(flag: unknown, hostname: unknown): boolean {
+  return flag === "true" && typeof hostname === "string"
+    && hostname.trim().toLowerCase() === GDC_PAYOUT_SANDBOX_API_HOST;
+}
+
 /** Accept the exact GDC SNAP path on Sandbox, or an explicitly approved exact live host. */
 export function isAllowedGdcPayoutBaseUrl(apiBase: string, liveApproved: unknown, liveAllowedHost: unknown): boolean {
   let url: URL;

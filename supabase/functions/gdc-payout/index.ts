@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isSandboxManualInquiryBypassEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -126,8 +126,10 @@ function configuredAccountType(): string | null {
   return value || null;
 }
 function sandboxManualInquiryBypassEnabled(): boolean {
-  return Deno.env.get("GDC_PAYOUT_SANDBOX_BYPASS_INQUIRY") === "true"
-    && new URL(GDC_API_BASE).hostname === GDC_SANDBOX_HOST;
+  return isSandboxManualInquiryBypassEnabled(
+    Deno.env.get("GDC_PAYOUT_SANDBOX_BYPASS_INQUIRY"),
+    new URL(GDC_API_BASE).hostname,
+  );
 }
 function resolveAccountType(inquiryValue: unknown): string {
   const accountType = resolveGdcAccountType(inquiryValue, configuredAccountType());
@@ -800,7 +802,7 @@ async function handle(req: Request): Promise<Response> {
     if (!manual) return json(req, { error: "Transaksi manual staging tidak ditemukan." }, 404);
     if (manual.status !== "NEEDS_REVIEW") return json(req, { error: "Transaksi manual sudah dikirim atau sudah selesai. Jangan kirim ulang." }, 409);
     try {
-      const inquiryBypassed = action === "manual_submit" && sandboxManualInquiryBypassEnabled();
+      const inquiryBypassed = sandboxManualInquiryBypassEnabled();
       let result: GdcPayoutResponse;
       let bank: GdcBankOption;
       let transferAccountType: string;
@@ -829,6 +831,7 @@ async function handle(req: Request): Promise<Response> {
           bank_name: result.beneficiaryBankName || bank.name,
           bank_code: bank.code,
           account_number_masked: `${manual.account_number.slice(0, 2)}••••${manual.account_number.slice(-3)}`,
+          inquiry_bypassed: inquiryBypassed,
         });
       }
       const { data: claims, error: claimError } = await admin.rpc("claim_staging_manual_gdc_transfer", { p_request_id: manual.id });
@@ -864,7 +867,13 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { status: submission.status, provider_reference_no: submission.referenceNo, partner_reference_no: claim.gdc_partner_reference_no });
     } catch (error) {
       console.warn("GDC manual staging transfer failed", error instanceof Error ? error.name : "unknown");
-      return json(req, { error: error instanceof Error ? error.message : "Transfer manual GDC gagal diproses." }, 502);
+      return json(req, {
+        error: error instanceof Error ? error.message : "Transfer manual GDC gagal diproses.",
+        ...(error instanceof GdcSnapApiError ? {
+          provider_code: error.responseCode,
+          provider_reason: error.rejectionReason,
+        } : {}),
+      }, 502);
     }
   }
   if (action === "merchant_account_inquiry") {
