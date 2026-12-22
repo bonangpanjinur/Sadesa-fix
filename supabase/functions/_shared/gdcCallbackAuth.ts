@@ -1,5 +1,11 @@
 const encoder = new TextEncoder();
 
+declare const Deno: { env: { get(name: string): string | undefined } };
+
+function arrayBuffer(bytes: Uint8Array): ArrayBuffer {
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+}
+
 type JwtPayload = {
   iss: string;
   aud: string;
@@ -36,7 +42,7 @@ function pemBytes(pem: string, kind: "PUBLIC" | "PRIVATE"): Uint8Array {
 async function importGdcPublicKey(publicKeyPem: string): Promise<CryptoKey> {
   return crypto.subtle.importKey(
     "spki",
-    pemBytes(publicKeyPem, "PUBLIC"),
+    arrayBuffer(pemBytes(publicKeyPem, "PUBLIC")),
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["verify"],
@@ -53,7 +59,7 @@ async function verifyRsa(
     return crypto.subtle.verify(
       "RSASSA-PKCS1-v1_5",
       key,
-      decodeBase64(signatureBase64),
+      arrayBuffer(decodeBase64(signatureBase64)),
       encoder.encode(value),
     );
   } catch {

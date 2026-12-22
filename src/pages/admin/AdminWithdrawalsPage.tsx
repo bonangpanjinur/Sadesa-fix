@@ -202,8 +202,10 @@ export default function AdminWithdrawalsPage() {
     try {
       const { data, error } = await supabase.functions.invoke<GdcPayoutPreflight | { error?: string }>('gdc-payout', { body: { action: 'preflight' } });
       if (error) throw error;
-      if (!data || data.status !== 'PAYOUT_PREFLIGHT') throw new Error(('error' in (data || {}) && data.error) || 'Preflight payout belum tersedia.');
-      setPayoutPreflight(data as GdcPayoutPreflight);
+      if (!data || !('status' in data) || data.status !== 'PAYOUT_PREFLIGHT') {
+        throw new Error((data && 'error' in data ? data.error : undefined) || 'Preflight payout belum tersedia.');
+      }
+      setPayoutPreflight(data);
     } catch (error) {
       console.warn('GDC payout preflight failed:', error);
       setPayoutPreflight(null);
@@ -261,57 +263,6 @@ export default function AdminWithdrawalsPage() {
       toast({ title: 'Error', description: error instanceof Error ? error.message : 'Gagal memproses payout', variant: 'destructive' });
     } finally {
       setProcessing(false);
-    }
-  };
-
-  const reviewSimulation = async () => {
-    if (!selectedSimulation || !simulationDecision) return;
-
-    const note = simulationNote.trim();
-    if (simulationDecision === 'REJECT' && (note.length < 5 || note.length > 300)) {
-      toast({
-        title: 'Catatan wajib',
-        description: 'Alasan penolakan harus 5–300 karakter.',
-        variant: 'destructive',
-      });
-      return;
-    }
-    if (note.length > 300) {
-      toast({
-        title: 'Catatan terlalu panjang',
-        description: 'Catatan maksimum 300 karakter.',
-        variant: 'destructive',
-      });
-      return;
-    }
-
-    setSimulationProcessing(true);
-    try {
-      const { error } = await supabase.rpc('review_staging_payout_simulation_request', {
-        p_request_id: selectedSimulation.id,
-        p_decision: simulationDecision,
-        p_note: note || null,
-      });
-      if (error) throw error;
-
-      toast({
-        title: 'Review simulasi berhasil',
-        description: simulationDecision === 'APPROVE'
-          ? 'Request menjadi APPROVED_SIMULATED.'
-          : 'Request simulasi ditolak.',
-      });
-      setSelectedSimulation(null);
-      setSimulationDecision(null);
-      setSimulationNote('');
-      await fetchSimulationRequests();
-    } catch (error) {
-      toast({
-        title: 'Review simulasi gagal',
-        description: error instanceof Error ? error.message : 'Request simulasi belum dapat diproses.',
-        variant: 'destructive',
-      });
-    } finally {
-      setSimulationProcessing(false);
     }
   };
 

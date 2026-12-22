@@ -137,7 +137,7 @@ export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback |
       transactionType: additionalInfo.transactionType as string,
       latestTransactionStatus: additionalInfo.latestTransactionStatus as string,
       transactionStatusDesc: additionalInfo.transactionStatusDesc as string,
-      ...(transactionId ? { transactionId } : {}),
+      transactionId,
       ...(typeof additionalInfo.remarks === 'string' ? { remarks: additionalInfo.remarks } : {}),
     },
   };
