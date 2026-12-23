@@ -176,16 +176,9 @@ jobs:
           relocatable = false
           EOF
           cat > /tmp/pg_net--1.0.sql <<'EOF'
-          CREATE SCHEMA IF NOT EXISTS net;
-          CREATE OR REPLACE FUNCTION net.http_post(
-            url text,
-            body jsonb DEFAULT '{}'::jsonb,
-            params jsonb DEFAULT '{}'::jsonb,
-            headers jsonb DEFAULT '{}'::jsonb,
-            timeout_milliseconds integer DEFAULT 5000
-          ) RETURNS bigint
-          LANGUAGE sql
-          AS $fn$ SELECT 1::bigint $fn$;
+          -- net.http_post is created as a CI-only stub before extension install.
+          -- Keep this fixture empty to avoid claiming the existing net schema as
+          -- part of the pg_net extension when Supabase installs it in extensions.
           EOF
           docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
           docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"

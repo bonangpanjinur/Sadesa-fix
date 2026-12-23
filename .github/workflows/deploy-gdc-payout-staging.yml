@@ -56,4 +56,4 @@ jobs:
         run: |
           set -euo pipefail
           # Supabase CLI verifies JWT by default; do not pass --no-verify-jwt.
-          supabase functions deploy gdc-payout --project-ref "$SUPABASE_PROJECT_REF"
+          supabase functions deploy gdc-payout --project-ref "$SUPABASE_PROJECT_REF" --yes
