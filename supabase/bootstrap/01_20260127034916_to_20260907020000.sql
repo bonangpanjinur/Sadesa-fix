@@ -3696,7 +3696,8 @@ END $bootstrap_do_a7888febd129$;
 
 DO $bootstrap_do_f6f9d6ced1d3$
 BEGIN
-  EXECUTE $bootstrap_sql_f6f9d6ced1d3$-- Insert default packages based on classification
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_f6f9d6ced1d3$-- Insert default packages based on classification
 INSERT INTO public.transaction_packages (name, classification_price, price_per_transaction, kas_fee, transaction_quota, validity_days, description)
 SELECT seed.name, seed.classification_price, seed.price_per_transaction, seed.kas_fee, seed.transaction_quota, seed.validity_days, seed.description
 FROM (VALUES
@@ -3710,6 +3711,7 @@ WHERE NOT EXISTS (
   WHERE existing.classification_price = seed.classification_price
 )
 ON CONFLICT DO NOTHING$bootstrap_sql_f6f9d6ced1d3$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_f6f9d6ced1d3$;
