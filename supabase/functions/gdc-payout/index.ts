@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, isAllowedGdcPayoutBaseUrl, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, extractGdcHistoryReferences, gdcHistoryDateWindow, isAllowedGdcPayoutBaseUrl, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -623,14 +623,11 @@ type HistoryAttempt = { partner_reference_no: string; provider_reference_no: str
 async function findHistoryReference(attempt: HistoryAttempt, inquiryAccountType: string): Promise<string | null> {
   if (attempt.provider_reference_no) return attempt.provider_reference_no;
   const account = sourceAccountConfig();
-  const created = new Date(attempt.created_at);
-  if (!Number.isFinite(created.getTime()) || Date.now() - created.getTime() > 30 * 24 * 60 * 60 * 1000) return null;
-  const start = new Date(Date.UTC(created.getUTCFullYear(), created.getUTCMonth(), created.getUTCDate()));
-  const end = new Date(start.getTime() + 24 * 60 * 60 * 1000 - 1);
+  const dateWindow = gdcHistoryDateWindow(attempt.created_at);
+  if (!dateWindow) return null;
   for (let pageNumber = 1; pageNumber <= 20; pageNumber += 1) {
     const listing = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyList, {
-      fromDateTime: start.toISOString(),
-      toDateTime: end.toISOString(),
+      ...dateWindow,
         pageSize: 25,
         pageNumber,
         additionalInfo: {
@@ -642,11 +639,11 @@ async function findHistoryReference(attempt: HistoryAttempt, inquiryAccountType:
     }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
     if (!( ["2001200", "2001300"].includes(listing.responseCode || "")) || !Array.isArray(listing.detailData)) return null;
     const match = listing.detailData.find((row) => {
-      const info = row.additionalInfo as Record<string, unknown> | undefined;
-      return info?.partnerReferenceNo === attempt.partner_reference_no && row.type === "WITHDRAWAL";
+      const references = extractGdcHistoryReferences(row);
+      return references.partnerReferenceNo === attempt.partner_reference_no && row.type === "WITHDRAWAL";
     });
-    const info = match?.additionalInfo as Record<string, unknown> | undefined;
-    if (typeof info?.referenceNo === "string" && info.referenceNo.trim()) return info.referenceNo.trim();
+    const referenceNo = match ? extractGdcHistoryReferences(match).referenceNo : null;
+    if (referenceNo) return referenceNo;
     const pageTotal = Number(listing.additionalInfo?.pageTotal || 1);
     if (!Number.isSafeInteger(pageTotal) || pageNumber >= Math.min(pageTotal, 20)) return null;
   }
@@ -780,13 +777,19 @@ function safeHistoryInfo(value: unknown): Record<string, unknown> {
 }
 function historyItem(row: Record<string, unknown>) {
   const amount = row.amount && typeof row.amount === "object" ? row.amount as Record<string, unknown> : {};
+  const references = extractGdcHistoryReferences(row);
+  const additionalInfo = safeHistoryInfo(row.additionalInfo);
+  if (references.partnerReferenceNo) additionalInfo.partnerReferenceNo = references.partnerReferenceNo;
+  if (references.referenceNo) additionalInfo.referenceNo = references.referenceNo;
   return {
     dateTime: typeof row.dateTime === "string" ? row.dateTime : null,
     amount: { value: typeof amount.value === "string" ? amount.value : null, currency: typeof amount.currency === "string" ? amount.currency : null },
     remark: typeof row.remark === "string" ? row.remark : null,
     status: typeof row.status === "string" ? row.status : null,
     type: typeof row.type === "string" ? row.type : null,
-    additionalInfo: safeHistoryInfo(row.additionalInfo),
+    partnerReferenceNo: references.partnerReferenceNo,
+    referenceNo: references.referenceNo,
+    additionalInfo,
   };
 }
 function historyCredentials() {

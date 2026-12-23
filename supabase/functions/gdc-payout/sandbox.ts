@@ -86,6 +86,42 @@ export function normalizeHistoryDetailData(value: unknown): Array<Record<string,
   return value.filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object" && !Array.isArray(item)));
 }
 
+export type GdcHistoryReferences = { partnerReferenceNo: string | null; referenceNo: string | null };
+
+/** Read transaction references from either documented root fields or additionalInfo. */
+export function extractGdcHistoryReferences(value: unknown): GdcHistoryReferences {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { partnerReferenceNo: null, referenceNo: null };
+  }
+  const row = value as Record<string, unknown>;
+  const info = row.additionalInfo && typeof row.additionalInfo === "object" && !Array.isArray(row.additionalInfo)
+    ? row.additionalInfo as Record<string, unknown>
+    : {};
+  const uniqueString = (values: unknown[]): string | null => {
+    const strings = values.filter((item): item is string => typeof item === "string")
+      .map((item) => item.trim()).filter(Boolean);
+    const unique = [...new Set(strings)];
+    return unique.length === 1 ? unique[0] : null;
+  };
+  return {
+    partnerReferenceNo: uniqueString([row.partnerReferenceNo, info.partnerReferenceNo]),
+    referenceNo: uniqueString([row.referenceNo, row.referenceNumber, info.referenceNo, info.referenceNumber]),
+  };
+}
+
+/** GDC history accepts a WIB calendar day; use the attempt's local date, not its UTC date. */
+export function gdcHistoryDateWindow(createdAt: string, nowMs = Date.now()): { fromDateTime: string; toDateTime: string } | null {
+  const created = new Date(createdAt);
+  const createdMs = created.getTime();
+  const maxAgeMs = 30 * 24 * 60 * 60 * 1000;
+  if (!Number.isFinite(createdMs) || createdMs > nowMs || nowMs - createdMs > maxAgeMs) return null;
+  const wibDay = new Date(createdMs + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return {
+    fromDateTime: `${wibDay}T00:00:00+07:00`,
+    toDateTime: `${wibDay}T23:59:59+07:00`,
+  };
+}
+
 /** Only safe, read-only lookups may use this retry helper. Never wrap transfer submission. */
 export async function boundedReadRetry<T>(operation: () => Promise<T>, maxAttempts = 3, delay: (ms: number) => Promise<void> = sleep): Promise<T> {
   const attempts = Math.max(1, Math.min(3, Math.floor(maxAttempts) || 1));

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   buildB2bTransferPayload,
+  extractGdcHistoryReferences,
+  gdcHistoryDateWindow,
   isSandboxManualInquiryBypassEnabled,
   mapGdcTransferStatus,
   resolveGdcAccountType,
@@ -8,6 +10,40 @@ import {
 } from "./sandbox.ts";
 
 describe("GDC payout contract helpers", () => {
+  it("extracts withdrawal references from the documented top-level history shape", () => {
+    expect(extractGdcHistoryReferences({
+      type: "WITHDRAWAL",
+      partnerReferenceNo: "partner-1",
+      referenceNo: "gdc-1",
+    })).toEqual({ partnerReferenceNo: "partner-1", referenceNo: "gdc-1" });
+  });
+
+  it("continues to support references nested under additionalInfo", () => {
+    expect(extractGdcHistoryReferences({
+      type: "WITHDRAWAL",
+      additionalInfo: { partnerReferenceNo: "partner-2", referenceNo: "gdc-2" },
+    })).toEqual({ partnerReferenceNo: "partner-2", referenceNo: "gdc-2" });
+  });
+
+  it("fails closed when root and nested history references conflict", () => {
+    expect(extractGdcHistoryReferences({
+      partnerReferenceNo: "partner-1",
+      referenceNo: "gdc-1",
+      additionalInfo: { partnerReferenceNo: "partner-other", referenceNo: "gdc-other" },
+    })).toEqual({ partnerReferenceNo: null, referenceNo: null });
+  });
+
+  it("queries the attempt's WIB calendar day, including dates near UTC midnight", () => {
+    expect(gdcHistoryDateWindow("2026-12-22T18:20:00.000Z", Date.parse("2026-12-23T04:00:00.000Z"))).toEqual({
+      fromDateTime: "2026-12-23T00:00:00+07:00",
+      toDateTime: "2026-12-23T23:59:59+07:00",
+    });
+    expect(gdcHistoryDateWindow("2026-12-22T16:59:00.000Z", Date.parse("2026-12-23T04:00:00.000Z"))).toEqual({
+      fromDateTime: "2026-12-22T00:00:00+07:00",
+      toDateTime: "2026-12-22T23:59:59+07:00",
+    });
+  });
+
   it("allows manual inquiry bypass only with the explicit flag on the exact Sandbox host", () => {
     expect(isSandboxManualInquiryBypassEnabled("true", "neo-sandbox-api.gdc.co.id")).toBe(true);
     expect(isSandboxManualInquiryBypassEnabled("false", "neo-sandbox-api.gdc.co.id")).toBe(false);
