@@ -174,8 +174,9 @@ jobs:
           docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
           docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"
 
-          # Empty Vault stand-in: migration CI must never receive or expose
-          # project secrets; consumers see no rows and therefore skip dispatch.
+          # Vault stand-in: migration CI must never receive or expose project
+          # secrets. These explicitly fake values satisfy legacy migration guards;
+          # the CI cron fixture stores jobs but never executes HTTP requests.
           cat > /tmp/supabase_vault.control <<'EOF'
           comment = 'CI-only empty Supabase Vault compatibility fixture (contains no secrets)'
           default_version = '1.0'
@@ -184,8 +185,9 @@ jobs:
           EOF
           cat > /tmp/supabase_vault--1.0.sql <<'EOF'
           CREATE OR REPLACE VIEW decrypted_secrets AS
-          SELECT NULL::text AS name, NULL::text AS decrypted_secret
-          WHERE false;
+          SELECT 'SUPABASE_URL'::text AS name, 'https://ci-placeholder.supabase.co'::text AS decrypted_secret
+          UNION ALL
+          SELECT 'GDC_RECONCILE_CRON_SECRET'::text, 'ci-only-not-a-secret';
           EOF
           docker cp /tmp/supabase_vault.control "$container:/usr/share/postgresql/15/extension/supabase_vault.control"
           docker cp /tmp/supabase_vault--1.0.sql "$container:/usr/share/postgresql/15/extension/supabase_vault--1.0.sql"
