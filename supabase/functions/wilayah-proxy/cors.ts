@@ -1,6 +1,7 @@
 const DEFAULT_ORIGINS = new Set([
   'https://sadesa.id',
   'https://www.sadesa.id',
+  'https://staging.sadesa.id',
 ]);
 
 // Restrict preview access to this project's Vercel team hostname pattern.

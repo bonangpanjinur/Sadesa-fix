@@ -23,6 +23,13 @@ describe('unified payout B2B contract', () => {
     expect(edge).toContain('Transfer B2B');
   });
 
+  it('shows safe attempt diagnostics and keeps ambiguous attempts reconciliation-only', () => {
+    expect(page).toContain('provider_status,provider_response_code,safe_error_code');
+    expect(page).toContain('Partner reference:');
+    expect(page).toContain('Jangan kirim ulang. Cocokkan partner reference dengan riwayat GDC');
+    expect(page).toContain("row.status === 'PROCESSING' && !hasAttempt");
+  });
+
   it('keeps the projection separate from authoritative ledgers and restricts admin RPCs', () => {
     expect(migration).toContain('admin_list_unified_payout_requests');
     expect(migration).toContain('public.is_admin()');
