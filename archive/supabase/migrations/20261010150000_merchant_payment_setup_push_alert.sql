@@ -172,4 +172,4 @@ $$;
   $bootstrap_sql_merchant_payment_setup_alert$;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR unique_violation THEN NULL;
-END $bootstrap_do_merchant_payment_setup_alert$;
+  END $bootstrap_do_merchant_payment_setup_push_alert$;
