@@ -14187,7 +14187,8 @@ END $bootstrap_do_6a74df26800a$;
 
 DO $bootstrap_do_ea28dfa05bd3$
 BEGIN
-  EXECUTE $bootstrap_sql_ea28dfa05bd3$-- Helper function: cek apakah user adalah kurir pada order tertentu
+  IF to_regprocedure('public.is_chat_participant(uuid,uuid,text)') IS NULL THEN
+    EXECUTE $bootstrap_sql_ea28dfa05bd3$-- Helper function: cek apakah user adalah kurir pada order tertentu
 CREATE OR REPLACE FUNCTION public.is_chat_participant(
   _user_id uuid,
   _order_id uuid,
@@ -14225,6 +14226,7 @@ AS $$
     ELSE false
   END
 $$$bootstrap_sql_ea28dfa05bd3$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_ea28dfa05bd3$;
