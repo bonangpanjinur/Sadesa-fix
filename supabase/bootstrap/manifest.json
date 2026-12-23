@@ -202,8 +202,8 @@
         "20260829160000_pos_workflow_transition_hardening.sql",
         "20260904090000_pos_unified_transaction_history.sql"
       ],
-      "sha256": "9d27d1f1314ab9dc12f92cc975b52c903f17be34dfffa70b7f9590e03a851bc2",
-      "bytes": 1734599
+      "sha256": "8a8be1f42143361d8c1fc02902140bee9a86d9b4227f17469c6a23022723eaa7",
+      "bytes": 1735059
     },
     {
       "file": "02_20260907030000_to_20260908180000.sql",

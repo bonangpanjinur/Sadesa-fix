@@ -8194,12 +8194,14 @@ END $bootstrap_do_b0cb45b1ae14$;
 
 DO $bootstrap_do_238be24ed44b$
 BEGIN
-  EXECUTE $bootstrap_sql_238be24ed44b$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_238be24ed44b$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (0, 3000, 1),
 (3001, 5000, 1), -- Contoh user: > 3000 dan < 5000 menghabiskan 1 kuota
 (5001, 10000, 2), -- Contoh user: > 5000 dan < 10000 menghabiskan 2 kuota
 (10001, NULL, 3)
 ON CONFLICT DO NOTHING$bootstrap_sql_238be24ed44b$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_238be24ed44b$;
@@ -9546,7 +9548,8 @@ END $bootstrap_do_b95b435a8b67$;
 
 DO $bootstrap_do_081ffa8086ea$
 BEGIN
-  EXECUTE $bootstrap_sql_081ffa8086ea$-- Insert default tiers
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_081ffa8086ea$-- Insert default tiers
 INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order) VALUES
 (0, 3000, 1, 'Produk harga rendah (Rp 0 - Rp 3.000)', 1),
 (3001, 5000, 2, 'Produk harga menengah bawah (Rp 3.001 - Rp 5.000)', 2),
@@ -9554,6 +9557,7 @@ INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, 
 (8001, 15000, 4, 'Produk harga menengah atas (Rp 8.001 - Rp 15.000)', 4),
 (15001, NULL, 5, 'Produk harga tinggi (Rp 15.001+)', 5)
 ON CONFLICT DO NOTHING$bootstrap_sql_081ffa8086ea$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_081ffa8086ea$;
@@ -11745,31 +11749,37 @@ END $bootstrap_do_e37d2b09e35c$;
 
 DO $bootstrap_do_db9ad818904b$
 BEGIN
-  EXECUTE $bootstrap_sql_db9ad818904b$-- 6. Seed data awal untuk quota_tiers jika kosong
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_db9ad818904b$-- 6. Seed data awal untuk quota_tiers jika kosong
 INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
 SELECT 0, 50000, 1, 'Produk Murah', 1
 WHERE NOT EXISTS (SELECT 1 FROM public.quota_tiers)
 ON CONFLICT DO NOTHING$bootstrap_sql_db9ad818904b$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_db9ad818904b$;
 
 DO $bootstrap_do_7df2518ee488$
 BEGIN
-  EXECUTE $bootstrap_sql_7df2518ee488$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_7df2518ee488$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
 SELECT 50001, 200000, 2, 'Produk Menengah', 2
 WHERE NOT EXISTS (SELECT 1 FROM public.quota_tiers WHERE min_price = 50001)
 ON CONFLICT DO NOTHING$bootstrap_sql_7df2518ee488$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_7df2518ee488$;
 
 DO $bootstrap_do_041439a8b95a$
 BEGIN
-  EXECUTE $bootstrap_sql_041439a8b95a$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_041439a8b95a$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
 SELECT 200001, NULL, 5, 'Produk Mahal', 3
 WHERE NOT EXISTS (SELECT 1 FROM public.quota_tiers WHERE min_price = 200001)
 ON CONFLICT DO NOTHING$bootstrap_sql_041439a8b95a$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_041439a8b95a$;
