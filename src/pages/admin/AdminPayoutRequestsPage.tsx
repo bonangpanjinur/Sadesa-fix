@@ -7,6 +7,8 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Textarea } from '@/components/ui/textarea';
 import { RefreshCw, Play, Check, SearchCheck } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -35,6 +37,8 @@ export default function AdminPayoutRequestsPage() {
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<string | null>(null);
+  const [advanceDialog, setAdvanceDialog] = useState<{ row: Row; action: 'approve' | 'start' } | null>(null);
+  const [advanceNote, setAdvanceNote] = useState('');
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -75,14 +79,47 @@ export default function AdminPayoutRequestsPage() {
     return rows.filter((row) => !needle || [row.owner_name, row.bank_name, row.account_name, row.status].some((value) => String(value || '').toLowerCase().includes(needle)));
   }, [rows, search]);
 
-  async function advance(row: Row, action: 'approve' | 'start') {
+  function requestAdvance(row: Row, action: 'approve' | 'start') {
+    if (row.entity_type === 'MERCHANT') {
+      setAdvanceNote('');
+      setAdvanceDialog({ row, action });
+      return;
+    }
+    void advance(row, action, null);
+  }
+
+  async function advance(row: Row, action: 'approve' | 'start', note: string | null): Promise<boolean> {
     setWorking(`${action}:${row.request_id}`);
     const fn = action === 'approve' ? 'admin_approve_unified_payout' : 'admin_start_unified_payout';
-    const { error } = await db.rpc(fn as never, { p_entity_type: row.entity_type, p_request_id: row.request_id, p_note: null } as never);
-    setWorking(null);
-    if (error) return toast.error(error.message || 'Payout belum dapat diproses.');
-    toast.success(action === 'approve' ? 'Pengajuan payout disetujui.' : 'Pengajuan masuk tahap transfer B2B GDC.');
-    await load();
+    try {
+      const { error } = await db.rpc(fn as never, { p_entity_type: row.entity_type, p_request_id: row.request_id, p_note: note } as never);
+      if (error) {
+        toast.error(error.message || 'Payout belum dapat diproses.');
+        return false;
+      }
+      toast.success(action === 'approve' ? 'Pengajuan payout disetujui.' : 'Pengajuan masuk tahap transfer B2B GDC.');
+      await load();
+      return true;
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Payout belum dapat diproses.');
+      return false;
+    } finally {
+      setWorking(null);
+    }
+  }
+
+  async function submitAdvanceWithReason() {
+    if (!advanceDialog) return;
+    const note = advanceNote.trim();
+    if (note.length < 5 || note.length > 300) {
+      toast.error('Alasan payout harus terdiri dari 5–300 karakter.');
+      return;
+    }
+    const completed = await advance(advanceDialog.row, advanceDialog.action, note);
+    if (completed) {
+      setAdvanceDialog(null);
+      setAdvanceNote('');
+    }
   }
 
   async function transfer(row: Row, reconcile = false) {
@@ -124,9 +161,54 @@ export default function AdminPayoutRequestsPage() {
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Bank</p><p className="font-medium">{row.bank_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nomor rekening</p><p className="font-medium">{row.account_number || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nama pemilik</p><p className="font-medium">{row.account_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Jumlah payout</p><p className="font-semibold text-primary">{money(row.transfer_amount_rupiah)}</p></div></div>
             {hasAttempt && <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="note"><p className="font-medium">Diagnostik attempt GDC</p><div className="mt-2 grid gap-2 sm:grid-cols-2"><p><span className="text-muted-foreground">Status provider:</span> {row.provider_status || 'Belum tersedia'}</p><p><span className="text-muted-foreground">Kode respons:</span> {row.provider_response_code || 'Belum tersedia'}</p><p className="break-all"><span className="text-muted-foreground">Partner reference:</span> {row.partner_reference_no || 'Belum tersedia'}</p><p className="break-all"><span className="text-muted-foreground">Provider reference:</span> {row.provider_reference_no || 'Belum tersedia'}</p></div>{row.safe_error_code && <p className="mt-2"><span className="text-muted-foreground">Diagnosis:</span> {safeErrorLabel[row.safe_error_code] || 'Perlu pemeriksaan admin melalui rekonsiliasi GDC.'} <span className="text-xs text-muted-foreground">({row.safe_error_code})</span></p>}{row.gdc_attempt_status === 'NEEDS_REVIEW' && <p className="mt-2 font-medium text-amber-800 dark:text-amber-300">Jangan kirim ulang. Cocokkan partner reference dengan riwayat GDC, lalu gunakan Rekonsiliasi.</p>}</div>}
           </div>
-          <div className="flex flex-wrap items-center justify-end gap-2">{row.status === 'PENDING' && <Button size="sm" onClick={() => void advance(row, 'approve')} disabled={working === `approve:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Setujui</Button>}{row.status === 'APPROVED' && <Button size="sm" onClick={() => void advance(row, 'start')} disabled={working === `start:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Mulai sebagai checker</Button>}{row.status === 'PROCESSING' && !hasAttempt && <Button size="sm" variant="outline" onClick={() => void transfer(row)} disabled={working === `transfer:${row.request_id}`}><Play className="mr-1 h-4 w-4" />Transfer B2B GDC</Button>}{(needsReconciliation || ['SUBMITTED', 'TRANSFERRED', 'NEEDS_REVIEW'].includes(row.status)) && <Button size="sm" variant="outline" onClick={() => void transfer(row, true)} disabled={working === `transfer:${row.request_id}`}><SearchCheck className="mr-1 h-4 w-4" />Rekonsiliasi</Button>}</div>
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {row.status === 'PENDING' && <Button size="sm" onClick={() => requestAdvance(row, 'approve')} disabled={working === `approve:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Setujui</Button>}
+            {row.status === 'APPROVED' && <Button size="sm" onClick={() => requestAdvance(row, 'start')} disabled={working === `start:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Mulai sebagai checker</Button>}
+            {row.status === 'PROCESSING' && !hasAttempt && <Button size="sm" variant="outline" onClick={() => void transfer(row)} disabled={working === `transfer:${row.request_id}`}><Play className="mr-1 h-4 w-4" />Transfer B2B GDC</Button>}
+            {(needsReconciliation || ['SUBMITTED', 'TRANSFERRED', 'NEEDS_REVIEW'].includes(row.status)) && <Button size="sm" variant="outline" onClick={() => void transfer(row, true)} disabled={working === `transfer:${row.request_id}`}><SearchCheck className="mr-1 h-4 w-4" />Rekonsiliasi</Button>}
+          </div>
         </CardContent>
       </Card>;
     })}</div>}
+    <Dialog open={Boolean(advanceDialog)} onOpenChange={(open) => {
+      if (!open && working === null) {
+        setAdvanceDialog(null);
+        setAdvanceNote('');
+      }
+    }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{advanceDialog?.action === 'approve' ? 'Alasan persetujuan payout' : 'Alasan pemeriksaan checker'}</DialogTitle>
+          <DialogDescription>
+            Alasan wajib 5–300 karakter dan akan dicatat pada riwayat payout. Persetujuan ini hanya mengubah status internal; tidak mengirim transfer ke GDC.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <label htmlFor="merchant-payout-transition-note" className="text-sm font-medium">Alasan perubahan status</label>
+          <Textarea
+            id="merchant-payout-transition-note"
+            value={advanceNote}
+            onChange={(event) => setAdvanceNote(event.target.value)}
+            placeholder={advanceDialog?.action === 'approve' ? 'Contoh: Saldo dan rekening terverifikasi; payout disetujui.' : 'Contoh: Detail penerima dan nominal telah diperiksa oleh checker.'}
+            maxLength={300}
+            rows={4}
+            aria-describedby="merchant-payout-transition-note-count"
+          />
+          <p id="merchant-payout-transition-note-count" className="text-right text-xs text-muted-foreground">
+            {advanceNote.trim().length}/300 karakter (minimal 5)
+          </p>
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => setAdvanceDialog(null)} disabled={working !== null}>Batal</Button>
+          <Button
+            type="button"
+            onClick={() => void submitAdvanceWithReason()}
+            disabled={!advanceDialog || advanceNote.trim().length < 5 || advanceNote.trim().length > 300 || working === `${advanceDialog?.action}:${advanceDialog?.row.request_id}`}
+          >
+            {working === `${advanceDialog?.action}:${advanceDialog?.row.request_id}` ? 'Menyimpan…' : advanceDialog?.action === 'approve' ? 'Catat alasan & setujui' : 'Catat alasan & mulai checker'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   </AdminLayout>;
 }
