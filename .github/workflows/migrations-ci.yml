@@ -153,17 +153,6 @@ jobs:
             body jsonb DEFAULT '{}'::jsonb,
             timeout_milliseconds integer DEFAULT 1000
           ) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
-          CREATE TABLE IF NOT EXISTS vault.decrypted_secrets (
-            name text PRIMARY KEY,
-            decrypted_secret text
-          );
-          INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES
-            ('SUPABASE_URL', 'https://ci-placeholder.supabase.co'),
-            ('GDC_RECONCILE_CRON_SECRET', 'ci-cron-secret'),
-            ('sadesa_project_url', 'https://ci-placeholder.supabase.co'),
-            ('sadesa_publishable_key', 'ci-publishable-key'),
-            ('sadesa_notification_worker_secret', 'ci-worker-secret')
-          ON CONFLICT (name) DO NOTHING;
           SQL
 
           # CI validates SQL structure and policy behavior; it must never make
