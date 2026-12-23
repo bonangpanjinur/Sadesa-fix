@@ -5130,7 +5130,8 @@ END $bootstrap_do_a3a1e884c3d1$;
 
 DO $bootstrap_do_feb22500d4b0$
 BEGIN
-  EXECUTE $bootstrap_sql_feb22500d4b0$-- Create a secure view for public merchant listing (limited columns)
+  IF to_regclass('public.public_merchants') IS NULL THEN
+    EXECUTE $bootstrap_sql_feb22500d4b0$-- Create a secure view for public merchant listing (limited columns)
 CREATE OR REPLACE VIEW public.public_merchants AS
 SELECT
   id,
@@ -5151,6 +5152,7 @@ SELECT
   province
 FROM public.merchants
 WHERE status = 'ACTIVE' AND registration_status = 'APPROVED'$bootstrap_sql_feb22500d4b0$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_feb22500d4b0$;
@@ -5172,7 +5174,8 @@ END $bootstrap_do_a6938ff1a85b$;
 
 DO $bootstrap_do_7c99ca486e64$
 BEGIN
-  EXECUTE $bootstrap_sql_7c99ca486e64$-- =============================================
+  IF to_regclass('public.public_couriers') IS NULL THEN
+    EXECUTE $bootstrap_sql_7c99ca486e64$-- =============================================
 -- Create a secure view for public courier info (for order tracking)
 -- =============================================
 CREATE OR REPLACE VIEW public.public_couriers AS
@@ -5190,6 +5193,7 @@ SELECT
   last_location_update
 FROM public.couriers
 WHERE status = 'ACTIVE' AND registration_status = 'APPROVED'$bootstrap_sql_7c99ca486e64$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_7c99ca486e64$;
