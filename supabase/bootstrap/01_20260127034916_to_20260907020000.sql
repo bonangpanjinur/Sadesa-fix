@@ -8542,7 +8542,8 @@ END $bootstrap_do_604e77bddf47$;
 
 DO $bootstrap_do_bcd497aec266$
 BEGIN
-  EXECUTE $bootstrap_sql_bcd497aec266$-- Insert default tiers based on user request
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_bcd497aec266$-- Insert default tiers based on user request
 INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (0, 3000, 1),
 (3001, 4999, 2),
@@ -8550,6 +8551,7 @@ INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (10000, 14999, 5),
 (15000, NULL, 10)
 ON CONFLICT DO NOTHING$bootstrap_sql_bcd497aec266$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_bcd497aec266$;
@@ -8841,12 +8843,14 @@ END $bootstrap_do_d0e0bbeef887$;
 
 DO $bootstrap_do_2c6f4c061cb4$
 BEGIN
-  EXECUTE $bootstrap_sql_2c6f4c061cb4$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_2c6f4c061cb4$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (0, 3000, 1),
 (3001, 5000, 1), -- Contoh user: > 3000 dan < 5000 menghabiskan 1 kuota
 (5001, 10000, 2), -- Contoh user: > 5000 dan < 10000 menghabiskan 2 kuota
 (10001, NULL, 3)
 ON CONFLICT DO NOTHING$bootstrap_sql_2c6f4c061cb4$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_2c6f4c061cb4$;
