@@ -751,7 +751,19 @@ END $bootstrap_do_e070c01aad08$;
 
 DO $bootstrap_do_a37e39a845e0$
 BEGIN
-  EXECUTE $bootstrap_sql_a37e39a845e0$-- Seed legacy sample-product category slugs before validation trigger runs.
+  EXECUTE $bootstrap_sql_a37e39a845e0$-- This legacy sample seed runs before the later category-table migration.
+CREATE TABLE IF NOT EXISTS public.categories (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  name text NOT NULL,
+  slug text NOT NULL UNIQUE,
+  description text,
+  icon text,
+  is_active boolean DEFAULT true,
+  sort_order integer DEFAULT 0,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
 INSERT INTO public.categories (slug, name, icon, sort_order, is_active)
 VALUES
   ('kuliner', 'Kuliner', '🍽️', 10, true),
