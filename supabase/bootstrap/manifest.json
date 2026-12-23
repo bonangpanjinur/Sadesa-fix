@@ -501,8 +501,8 @@
       "source_files": [
         "36_20260925010000_service_marketplace.sql"
       ],
-      "sha256": "bbed64ce7954562ae89d42b3e5296bd2dcca91d45a1daf20d0da5e9a668b4f2c",
-      "bytes": 12594
+      "sha256": "3f8d2996f6620b6acd41cf5e9c369b1d52d97fd902757d74c8ce5e13fa361e3b",
+      "bytes": 12692
     },
     {
       "file": "37_20260925011000_service_disputes.sql",
