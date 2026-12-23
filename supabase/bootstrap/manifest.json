@@ -1943,8 +1943,8 @@
       "source_files": [
         "197_20261127170000_retire_marketplace_manual_payment_proof.sql"
       ],
-      "sha256": "b7dd59731fbaaf4364556f5f037c666dc5d62db7c9728cb10711367779e2cd54",
-      "bytes": 4200
+      "sha256": "6c5d268d95b465ba9c01f06caa820aa88efc302f2ed5cbbb4dcc4c723fdd1342",
+      "bytes": 4358
     },
     {
       "file": "198_20261127193000_payment_notification_safety.sql",
