@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { GDC_API_BASE, gdcGet, gdcPost, getGdcCredentials, GdcSnapApiError, type GdcBalanceInfo, type GdcResponse } from "../_shared/gdcSnap.ts";
-import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, extractGdcHistoryReferences, gdcHistoryDateWindow, isAllowedGdcPayoutBaseUrl, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
+import { accountTypeFromInquiry, boundedReadRetry, buildB2bTransferPayload, extractGdcHistoryReferences, gdcHistoryDateWindow, isAllowedGdcPayoutBaseUrl, isGdcPayoutSubmissionReady, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, persistGdcEvidenceSafely, resolveGdcAccountType, submitGdcTransferOnce } from "./sandbox.ts";
 
 const API = {
   balanceInquiry: "/v1.0/balance-inquiry",
@@ -492,7 +492,7 @@ async function loadBumdesRequest(admin: AdminClient, requestId: string) {
 async function submitBumdesPayout(admin: AdminClient, requestId: string): Promise<Record<string,unknown>> {
   const request = await loadBumdesRequest(admin, requestId);
   if (!request || request.status !== "PROCESSING") throw new Error("Request BUMDes harus berada pada status PROCESSING.");
-  if (!(await hasPayoutGate(admin))) throw new Error("Transfer B2B belum diaktifkan.");
+  if (!isSubmissionReadyForProvider(await hasPayoutGate(admin))) throw new Error("Transfer B2B ditahan sampai gate limit GDC dikonfirmasi.");
   const snapshot = request.destination_snapshot || {};
   const account = typeof snapshot.account_number === "string" ? snapshot.account_number.trim() : "";
   const name = typeof snapshot.account_name === "string" ? snapshot.account_name.trim() : "";
@@ -507,7 +507,13 @@ async function submitBumdesPayout(admin: AdminClient, requestId: string): Promis
   if (!claim.claimed) return { status: claim.attempt_status, message: "Attempt BUMDes sudah ada; lakukan rekonsiliasi tanpa submit ulang." };
   const credentials = getGdcCredentials(); const source = sourceAccountConfig(); let providerResponse: GdcPayoutResponse|null = null;
   const submission = await submitGdcTransferOnce(claim.partner_reference_no, () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({ partnerReferenceNo:claim.partner_reference_no, customerNumber:source.customerNumber, accountType, beneficiaryAccountNumber:account, beneficiaryBankCode:bankCode, amountValue:rupiah(request.transfer_amount_rupiah), remarks:`BUMDes payout ${request.id}`, deviceId:credentials.deviceId }), claim.partner_reference_no, 12000).then((response) => { providerResponse=response as GdcPayoutResponse; return response as GdcPayoutResponse; }), async (status, referenceNo, code, safeErrorCode) => { const result=await admin.rpc("bumdes_payout_record_transfer_result", { p_attempt_id:claim.attempt_id,p_status:status,p_provider_reference_no:referenceNo,p_provider_response_code:code,p_safe_error_code:safeErrorCode }); if(result.error) throw new Error("Unable to persist BUMDes transfer outcome"); });
-  if (providerResponse) { const evidence=redactGdcEvidence(providerResponse) as Record<string,unknown>; await admin.from("bumdes_gdc_payout_transfer_attempts").update({ provider_reference_no:providerResponse.referenceNo||submission.referenceNo,provider_reference_number:providerResponse.referenceNumber||null,transaction_date:providerResponse.transactionDate||null,evidence_hash:await sha256Hex(JSON.stringify(evidence)),redacted_evidence:evidence,updated_at:new Date().toISOString() }).eq("id",claim.attempt_id); }
+  if (providerResponse) {
+    const evidenceSaved = await persistGdcEvidenceSafely(providerResponse, async (evidence) => {
+      const { data, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").update({ provider_reference_no:providerResponse!.referenceNo||submission.referenceNo,provider_reference_number:providerResponse!.referenceNumber||null,transaction_date:providerResponse!.transactionDate||null,evidence_hash:await sha256Hex(JSON.stringify(evidence)),redacted_evidence:evidence,updated_at:new Date().toISOString() }).eq("id",claim.attempt_id).select("id").maybeSingle();
+      if (error || !data) throw new Error("BUMDes transfer evidence was not persisted");
+    });
+    if (!evidenceSaved) return { status:"NEEDS_REVIEW", request_id:request.id, message:"Transfer tercatat atau mungkin diterima; evidence belum terkonfirmasi. Rekonsiliasi sebelum tindakan lain." };
+  }
   return { status:submission.status, request_id:request.id, partner_reference_no:claim.partner_reference_no, provider_reference_no:submission.referenceNo };
 }
 async function reconcileBumdesPayout(admin: AdminClient, requestId: string): Promise<Record<string,unknown>> {
@@ -543,7 +549,7 @@ async function submitServiceProviderPayout(admin: AdminClient, payoutId: string)
   if (!Number.isSafeInteger(payout.net_amount) || payout.net_amount <= 0) {
     throw new Error("Nominal payout provider jasa harus rupiah bulat positif.");
   }
-  if (!(await hasPayoutGate(admin))) throw new Error("Transfer B2B belum diaktifkan.");
+  if (!isSubmissionReadyForProvider(await hasPayoutGate(admin))) throw new Error("Transfer B2B ditahan sampai gate limit GDC dikonfirmasi.");
   const { data: claimRows, error: claimError } = await admin.rpc("service_gdc_payout_claim_transfer", { p_payout_id: payout.id });
   if (claimError || !Array.isArray(claimRows) || !claimRows[0]) throw new Error("Attempt payout provider jasa tidak dapat dikunci.");
   const claim = claimRows[0] as { claimed: boolean; attempt_id: string; partner_reference_no: string; attempt_status: string };
@@ -567,14 +573,16 @@ async function submitServiceProviderPayout(admin: AdminClient, payoutId: string)
     },
   );
   if (providerResponse) {
-    const evidence = redactGdcEvidence(providerResponse) as Record<string, unknown>;
-    const { error } = await admin.from("service_gdc_payout_transfer_attempts").update({
-      provider_reference_no: providerResponse.referenceNo || submission.referenceNo,
-      provider_reference_number: providerResponse.referenceNumber || null,
-      transaction_date: providerResponse.transactionDate || null,
-      evidence_hash: await sha256Hex(JSON.stringify(evidence)), redacted_evidence: evidence, updated_at: new Date().toISOString(),
-    }).eq("id", claim.attempt_id);
-    if (error) return { status: "NEEDS_REVIEW", message: "Transfer tercatat tetapi evidence provider belum tersimpan." };
+    const evidenceSaved = await persistGdcEvidenceSafely(providerResponse, async (evidence) => {
+      const { data, error } = await admin.from("service_gdc_payout_transfer_attempts").update({
+        provider_reference_no: providerResponse!.referenceNo || submission.referenceNo,
+        provider_reference_number: providerResponse!.referenceNumber || null,
+        transaction_date: providerResponse!.transactionDate || null,
+        evidence_hash: await sha256Hex(JSON.stringify(evidence)), redacted_evidence: evidence, updated_at: new Date().toISOString(),
+      }).eq("id", claim.attempt_id).select("id").maybeSingle();
+      if (error || !data) throw new Error("Service provider transfer evidence was not persisted");
+    });
+    if (!evidenceSaved) return { status: "NEEDS_REVIEW", message: "Transfer tercatat atau mungkin diterima; evidence belum terkonfirmasi. Rekonsiliasi sebelum tindakan lain." };
   }
   return { status: submission.status, partner_reference_no: claim.partner_reference_no, provider_reference_no: submission.referenceNo };
 }
@@ -601,6 +609,17 @@ async function hasPayoutGate(admin: AdminClient): Promise<boolean> {
     .select("gdc_payout_enabled").eq("id", true).maybeSingle();
   if (error) throw new Error("GDC payout database gate is unavailable");
   return data?.gdc_payout_enabled === true;
+}
+function isSubmissionReadyForProvider(databaseGateEnabled: boolean): boolean {
+  let providerHost = "";
+  try { providerHost = new URL(GDC_API_BASE).hostname; } catch { return false; }
+  return isGdcPayoutSubmissionReady(
+    Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED"),
+    Deno.env.get("GDC_PAYOUT_LIMITS_CONFIRMED"),
+    databaseGateEnabled,
+    providerHost,
+    Deno.env.get("GDC_PAYOUT_LIVE_APPROVED"),
+  );
 }
 async function recordResult(
   admin: AdminClient,
@@ -927,7 +946,14 @@ async function handle(req: Request): Promise<Response> {
       status: "PAYOUT_PREFLIGHT",
       transfer_method: "B2B",
       provider_host: host,
-      submit_enabled: Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") === "true",
+      submit_enabled: isSubmissionReadyForProvider(databaseGate),
+      edge_submit_enabled: Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") === "true",
+      transfer_limits_confirmed: Deno.env.get("GDC_PAYOUT_LIMITS_CONFIRMED") === "true",
+      missing_controls: [
+        ...(Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") === "true" ? [] : ["GDC_PAYOUT_SUBMIT_ENABLED=true"]),
+        ...(Deno.env.get("GDC_PAYOUT_LIMITS_CONFIRMED") === "true" ? [] : ["GDC_PAYOUT_LIMITS_CONFIRMED=true"]),
+        ...(databaseGate ? [] : ["payout_operations_settings.gdc_payout_enabled=true"]),
+      ],
       live_approved: Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") === "true",
       database_gate_enabled: databaseGate,
       source_account_configured: Boolean(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER")?.trim()),
@@ -1055,8 +1081,13 @@ async function handle(req: Request): Promise<Response> {
     if (!configuredAccountType()) {
       return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE is required for B2B payout submission." }, 503);
     }
-    if (!(await hasPayoutGate(admin))) {
-      return json(req, { error: "Transfer B2B belum diaktifkan.", missing_controls: ["payout_operations_settings.gdc_payout_enabled=true"] }, 409);
+    const databaseGate = await hasPayoutGate(admin);
+    if (!isSubmissionReadyForProvider(databaseGate)) {
+      return json(req, { error: "Transfer B2B ditahan sampai gate submit, konfirmasi batas, dan database aktif.", missing_controls: [
+        ...(Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") === "true" ? [] : ["GDC_PAYOUT_SUBMIT_ENABLED=true"]),
+        ...(Deno.env.get("GDC_PAYOUT_LIMITS_CONFIRMED") === "true" ? [] : ["GDC_PAYOUT_LIMITS_CONFIRMED=true"]),
+        ...(databaseGate ? [] : ["payout_operations_settings.gdc_payout_enabled=true"]),
+      ] }, 409);
     }
     const host = new URL(GDC_API_BASE).hostname;
     if (host !== GDC_SANDBOX_HOST && Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true") {
@@ -1089,7 +1120,9 @@ async function handle(req: Request): Promise<Response> {
     const credentials = getGdcCredentials();
     const account = sourceAccountConfig();
     let providerResponse: GdcPayoutResponse | null = null;
-    const submission = await submitGdcTransferOnce(
+    let submission: { status: "SUBMITTED" | "NEEDS_REVIEW"; referenceNo: string | null };
+    try {
+    submission = await submitGdcTransferOnce(
       claim.partner_reference_no,
       () => gdcPost(credentials, API.transferBank, buildB2bTransferPayload({
         partnerReferenceNo: claim.partner_reference_no,
@@ -1108,20 +1141,25 @@ async function handle(req: Request): Promise<Response> {
     );
     const confirmedProviderResponse = providerResponse as GdcPayoutResponse | null;
     if (confirmedProviderResponse) {
-      const redactedEvidence = redactGdcEvidence(confirmedProviderResponse) as Record<string, unknown>;
-      const evidenceJson = JSON.stringify(redactedEvidence);
-      const { error: evidenceError } = await admin.rpc("gdc_payout_record_transfer_evidence", {
-        p_attempt_id: claim.attempt_id,
-        p_provider_reference_no: confirmedProviderResponse.referenceNo || submission.referenceNo,
-        p_provider_reference_number: confirmedProviderResponse.referenceNumber || null,
-        p_transaction_date: confirmedProviderResponse.transactionDate || null,
-        p_evidence_hash: await sha256Hex(evidenceJson),
-        p_redacted_evidence: redactedEvidence,
+      const evidenceSaved = await persistGdcEvidenceSafely(confirmedProviderResponse, async (redactedEvidence) => {
+        const { error: evidenceError } = await admin.rpc("gdc_payout_record_transfer_evidence", {
+          p_attempt_id: claim.attempt_id,
+          p_provider_reference_no: confirmedProviderResponse.referenceNo || submission.referenceNo,
+          p_provider_reference_number: confirmedProviderResponse.referenceNumber || null,
+          p_transaction_date: confirmedProviderResponse.transactionDate || null,
+          p_evidence_hash: await sha256Hex(JSON.stringify(redactedEvidence)),
+          p_redacted_evidence: redactedEvidence,
+        });
+        if (evidenceError) throw new Error("GDC payout evidence was not persisted");
       });
-      if (evidenceError) {
+      if (!evidenceSaved) {
         console.warn("GDC payout evidence could not be persisted", { attemptId: claim.attempt_id });
-        return json(req, { status: "NEEDS_REVIEW", message: "Transfer tercatat tetapi evidence belum tersimpan; rekonsiliasi diperlukan." }, 202);
+        return json(req, { status: "NEEDS_REVIEW", message: "Transfer tercatat atau mungkin diterima tetapi evidence belum terkonfirmasi; rekonsiliasi diperlukan." }, 202);
       }
+    }
+    } catch {
+      console.warn("GDC payout post-submit outcome needs review", { attemptId: claim.attempt_id });
+      return json(req, { status: "NEEDS_REVIEW", message: "Hasil transfer belum dapat dipastikan. Rekonsiliasi sebelum tindakan lain; jangan kirim ulang." }, 202);
     }
     if (submission.status === "NEEDS_REVIEW") {
       return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown or unconfirmed. Reconcile before any further action; automatic retry is blocked." }, 202);

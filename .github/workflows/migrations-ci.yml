@@ -10,6 +10,7 @@ on:
       - "scripts/build-bootstrap-bundles.py"
       - "scripts/validate-bootstrap-bundles.py"
       - "scripts/tourism-ads-security-smoke.sql"
+      - "scripts/gdc-payout-daily-policy-smoke.sql"
       - ".github/workflows/migrations-ci.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "scripts/build-bootstrap-bundles.py"
       - "scripts/validate-bootstrap-bundles.py"
       - "scripts/tourism-ads-security-smoke.sql"
+      - "scripts/gdc-payout-daily-policy-smoke.sql"
       - ".github/workflows/migrations-ci.yml"
   workflow_dispatch:
 
@@ -269,6 +271,9 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$f"
             echo "::endgroup::"
           done
+
+      - name: Smoke test — GDC daily payout policy (no transfers)
+        run: psql -v ON_ERROR_STOP=1 -f scripts/gdc-payout-daily-policy-smoke.sql
 
       - name: Security smoke test — tourism ads gate, RLS, and expiry
         run: psql -v ON_ERROR_STOP=1 -f scripts/tourism-ads-security-smoke.sql

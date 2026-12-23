@@ -22,7 +22,9 @@ describe('GDC payout phase 6-8 evidence contract', () => {
   });
 
   it('redacts evidence before persistence and never stores provider secrets', () => {
-    expect(adapter).toContain('redactGdcEvidence(confirmedProviderResponse)');
+    expect(adapter).toContain('persistGdcEvidenceSafely(confirmedProviderResponse');
+    expect(sandbox).toContain('export async function persistGdcEvidenceSafely');
+    expect(sandbox).toContain('const redactedEvidence = redactGdcEvidence(providerResponse)');
     expect(sandbox).toContain('token|secret');
     expect(sandbox).toContain('[REDACTED]');
     expect(migration).toContain('redacted_evidence jsonb NOT NULL');
