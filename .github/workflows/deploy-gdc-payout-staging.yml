@@ -1,6 +1,12 @@
 name: Deploy GDC payout function to staging
 
 on:
+  push:
+    branches:
+      - staging
+    paths:
+      - "supabase/functions/gdc-payout/**"
+      - ".github/workflows/deploy-gdc-payout-staging.yml"
   workflow_dispatch:
     inputs:
       confirm:
@@ -19,7 +25,7 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/staging' && inputs.confirm == 'deploy-staging'
+    if: github.ref == 'refs/heads/staging' && (github.event_name == 'push' || inputs.confirm == 'deploy-staging')
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 10
