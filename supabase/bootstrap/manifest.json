@@ -1351,8 +1351,8 @@
       "source_files": [
         "137_20261118184500_checkout_rpc_and_qris_runtime_repair.sql"
       ],
-      "sha256": "3dd8a647eb0c66a07af61dcb3263083b2e004133301d55a62f5b337bc4d01e34",
-      "bytes": 1008
+      "sha256": "64d221c5f074c7881ff34513a5561b2f82a2f74e70d2a4544cf5b85de621da42",
+      "bytes": 1189
     },
     {
       "file": "138_20261101193000_qris_legacy_import_assistant.sql",
