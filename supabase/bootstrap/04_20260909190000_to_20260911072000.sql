@@ -496,7 +496,9 @@ END $bootstrap_do_5ce276badefd$;
 
 DO $bootstrap_do_8d4a8e06a239$
 BEGIN
-  EXECUTE $bootstrap_sql_8d4a8e06a239$CREATE OR REPLACE FUNCTION public.merchant_transition_order(p_order_id uuid, p_to_status text, p_reason text DEFAULT NULL)
+  IF to_regprocedure('public.merchant_transition_order(uuid,text,text)') IS NULL
+     OR pg_get_function_result(to_regprocedure('public.merchant_transition_order(uuid,text,text)')) = 'jsonb' THEN
+    EXECUTE $bootstrap_sql_8d4a8e06a239$CREATE OR REPLACE FUNCTION public.merchant_transition_order(p_order_id uuid, p_to_status text, p_reason text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE v_order public.orders%ROWTYPE; v_allowed boolean := false; v_fee_percent numeric := 10; v_attempt integer;
 BEGIN
@@ -529,6 +531,7 @@ BEGIN
   INSERT INTO public.order_status_history(order_id,from_status,to_status,actor_id,reason) VALUES(p_order_id,v_order.status,p_to_status,auth.uid(),NULLIF(trim(p_reason),''));
   RETURN jsonb_build_object('order_id',p_order_id,'from_status',v_order.status,'to_status',p_to_status);
 END; $$$bootstrap_sql_8d4a8e06a239$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_8d4a8e06a239$;
@@ -1024,7 +1027,9 @@ END $bootstrap_do_ef7e22584c07$;
 
 DO $bootstrap_do_af925b970898$
 BEGIN
-  EXECUTE $bootstrap_sql_af925b970898$CREATE OR REPLACE FUNCTION public.merchant_transition_order(p_order_id uuid, p_to_status text, p_reason text DEFAULT NULL)
+  IF to_regprocedure('public.merchant_transition_order(uuid,text,text)') IS NULL
+     OR pg_get_function_result(to_regprocedure('public.merchant_transition_order(uuid,text,text)')) = 'jsonb' THEN
+    EXECUTE $bootstrap_sql_af925b970898$CREATE OR REPLACE FUNCTION public.merchant_transition_order(p_order_id uuid, p_to_status text, p_reason text DEFAULT NULL)
 RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
@@ -1084,6 +1089,7 @@ BEGIN
   VALUES (p_order_id, v_order.status, p_to_status, auth.uid(), NULLIF(trim(p_reason), ''));
   RETURN jsonb_build_object('order_id', p_order_id, 'from_status', v_order.status, 'to_status', p_to_status);
 END; $$$bootstrap_sql_af925b970898$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_af925b970898$;
