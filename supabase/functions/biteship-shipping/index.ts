@@ -1,0 +1,319 @@
+import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2'
+import { isAllowedSadesaOrigin } from '../_shared/cors.ts'
+
+type Point = { lat: number; lng: number }
+type CartLine = { product_id: string; quantity: number }
+type ProductRow = {
+  id: string
+  merchant_id: string
+  name: string
+  price: number
+  shipping_weight_kg: number
+  is_active: boolean
+}
+type CourierService = {
+  courier_company: string
+  courier_type: string
+  courier_name: string
+  service_name: string
+  is_active: boolean
+}
+
+const RATE_CACHE_TTL_MS = 45_000
+const RATE_CACHE_LIMIT = 128
+const rateCache = new Map<string, { expiresAt: number; value: Record<string, unknown>[] }>()
+
+function cors(req: Request): Record<string, string> {
+  const origin = req.headers.get('Origin') ?? ''
+  return {
+    'Access-Control-Allow-Origin': isAllowedSadesaOrigin(origin, Deno.env.get('ALLOWED_ORIGINS') ?? '') ? origin : 'https://sadesa.id',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, accept, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Max-Age': '86400',
+    Vary: 'Origin',
+  }
+}
+
+function reply(req: Request, body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...cors(req), 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  })
+}
+
+function isPoint(value: unknown): value is Point {
+  if (!value || typeof value !== 'object') return false
+  const point = value as Record<string, unknown>
+  return typeof point.lat === 'number' && Number.isFinite(point.lat) && point.lat >= -11 && point.lat <= 6
+    && typeof point.lng === 'number' && Number.isFinite(point.lng) && point.lng >= 95 && point.lng <= 141
+}
+
+function getClients(req: Request): { service: SupabaseClient; user?: SupabaseClient } {
+  const url = Deno.env.get('SUPABASE_URL')
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
+  const anonKey = Deno.env.get('SUPABASE_ANON_KEY')
+  if (!url || !serviceKey || !anonKey) throw new Error('Fungsi pengiriman belum dikonfigurasi.')
+  const service = createClient(url, serviceKey, { auth: { persistSession: false, autoRefreshToken: false } })
+  const bearer = req.headers.get('Authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]
+  const user = bearer
+    ? createClient(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: `Bearer ${bearer}` } },
+    })
+    : undefined
+  return { service, user }
+}
+
+async function requireAdmin(user: SupabaseClient | undefined): Promise<void> {
+  if (!user) throw new Error('Sesi admin diperlukan.')
+  const { data, error } = await user.rpc('is_admin' as never)
+  if (error || data !== true) throw new Error('Hanya admin yang dapat mengelola katalog kurir.')
+}
+
+async function hmacBucket(value: string, secret: string): Promise<string> {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(value))
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+async function allowRateRequest(req: Request, service: SupabaseClient): Promise<boolean> {
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
+  if (!serviceKey) return false
+  const ip = req.headers.get('cf-connecting-ip')
+    ?? req.headers.get('x-real-ip')
+    ?? req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
+    ?? 'unknown'
+  const clientBucket = await hmacBucket(`client:${ip}`, serviceKey)
+  const globalBucket = await hmacBucket('global:biteship-rates', serviceKey)
+  const [client, global] = await Promise.all([
+    service.rpc('consume_biteship_rate_limit' as never, { p_bucket_key: clientBucket, p_limit: 20, p_window_seconds: 60 } as never),
+    service.rpc('consume_biteship_rate_limit' as never, { p_bucket_key: globalBucket, p_limit: 120, p_window_seconds: 60 } as never),
+  ])
+  return !client.error && client.data === true && !global.error && global.data === true
+}
+
+function pointKey(origin: Point, destination: Point, itemKey: string, services: CourierService[]): string {
+  const serviceKey = services.map((service) => `${service.courier_company}:${service.courier_type}`).sort().join(',')
+  return JSON.stringify({ origin, destination, itemKey, serviceKey })
+}
+
+function readRateCache(key: string): Record<string, unknown>[] | null {
+  const cached = rateCache.get(key)
+  if (!cached) return null
+  if (cached.expiresAt <= Date.now()) {
+    rateCache.delete(key)
+    return null
+  }
+  return cached.value
+}
+
+function writeRateCache(key: string, value: Record<string, unknown>[]): void {
+  if (rateCache.size >= RATE_CACHE_LIMIT) {
+    const firstKey = rateCache.keys().next().value
+    if (firstKey) rateCache.delete(firstKey)
+  }
+  rateCache.set(key, { value, expiresAt: Date.now() + RATE_CACHE_TTL_MS })
+}
+
+function parseCourierRow(value: unknown): Omit<CourierService, 'is_active'> | null {
+  if (!value || typeof value !== 'object') return null
+  const row = value as Record<string, unknown>
+  const company = String(row.courier_code ?? row.courier_company ?? row.company_code ?? '').trim().toLowerCase()
+  const type = String(row.courier_service_code ?? row.courier_type ?? row.service_code ?? '').trim().toLowerCase()
+  const courierName = String(row.courier_name ?? row.company_name ?? row.name ?? company).trim()
+  const serviceName = String(row.courier_service_name ?? row.service_name ?? row.type ?? type).trim()
+  if (!company || !type || !courierName || !serviceName) return null
+  return {
+    courier_company: company,
+    courier_type: type,
+    courier_name: courierName.slice(0, 120),
+    service_name: serviceName.slice(0, 160),
+    raw_payload: row,
+  } as Omit<CourierService, 'is_active'>
+}
+
+async function syncCouriers(req: Request, service: SupabaseClient, user: SupabaseClient | undefined): Promise<Response> {
+  await requireAdmin(user)
+  const apiKey = Deno.env.get('BITESHIP_API_KEY')?.trim()
+  if (!apiKey) return reply(req, { error: 'Secret BITESHIP_API_KEY belum disetel di server.' }, 503)
+  const base = (Deno.env.get('BITESHIP_API_BASE_URL') || 'https://api.biteship.com').replace(/\/+$/, '')
+  const response = await fetch(`${base}/v1/couriers`, {
+    headers: { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' },
+    signal: AbortSignal.timeout(12_000),
+  })
+  const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+  if (!response.ok) {
+    console.error('Biteship courier catalog sync failed', { status: response.status })
+    return reply(req, { error: 'Katalog kurir Biteship gagal dimuat.' }, response.status === 401 ? 502 : 503)
+  }
+  const rawRows = Array.isArray(payload?.couriers) ? payload.couriers : Array.isArray(payload?.data) ? payload.data : []
+  const rows = rawRows.map(parseCourierRow).filter((row): row is NonNullable<typeof row> => Boolean(row))
+  if (!rows.length) return reply(req, { error: 'Respons katalog Biteship tidak berisi kode layanan yang dikenali.' }, 502)
+  const syncedAt = new Date().toISOString()
+  const { error } = await service.from('biteship_courier_services').upsert(
+    rows.map((row) => ({ ...row, synced_at: syncedAt })),
+    { onConflict: 'courier_company,courier_type' },
+  )
+  if (error) {
+    console.error('Biteship courier catalog database write failed', { code: error.code })
+    return reply(req, { error: 'Katalog diterima tetapi gagal disimpan.' }, 500)
+  }
+  return reply(req, { synced: rows.length, synced_at: syncedAt })
+}
+
+async function listCouriers(req: Request, service: SupabaseClient, user: SupabaseClient | undefined): Promise<Response> {
+  await requireAdmin(user)
+  const { data, error } = await service.from('biteship_courier_services')
+    .select('courier_company,courier_type,courier_name,service_name,is_active,synced_at')
+    .order('courier_name').order('service_name')
+  if (error) return reply(req, { error: 'Gagal membaca katalog kurir.' }, 500)
+  return reply(req, { services: data ?? [] })
+}
+
+async function quoteRates(req: Request, body: Record<string, unknown>, service: SupabaseClient): Promise<Response> {
+  if (Deno.env.get('BITESHIP_RATES_ENABLED') !== 'true') {
+    return reply(req, { error: 'Quote ekspedisi Biteship belum diaktifkan oleh admin.' }, 503)
+  }
+  const apiKey = Deno.env.get('BITESHIP_API_KEY')?.trim()
+  if (!apiKey) return reply(req, { error: 'Integrasi Biteship belum dikonfigurasi.' }, 503)
+  if (!await allowRateRequest(req, service)) return reply(req, { error: 'Batas permintaan ongkir tercapai. Coba lagi sebentar.' }, 429)
+
+  const merchantId = typeof body.merchant_id === 'string' ? body.merchant_id : ''
+  const destination = body.destination
+  const lines = body.items
+  if (!/^[0-9a-f-]{36}$/i.test(merchantId) || !isPoint(destination)
+      || !Array.isArray(lines) || lines.length < 1 || lines.length > 50) {
+    return reply(req, { error: 'Data keranjang atau tujuan pengiriman tidak valid.' }, 400)
+  }
+  const normalized = new Map<string, number>()
+  for (const line of lines as CartLine[]) {
+    if (!line || typeof line.product_id !== 'string' || !/^[0-9a-f-]{36}$/i.test(line.product_id)
+      || !Number.isInteger(line.quantity) || line.quantity < 1 || line.quantity > 1000) {
+      return reply(req, { error: 'Jumlah atau produk pada keranjang tidak valid.' }, 400)
+    }
+    normalized.set(line.product_id, (normalized.get(line.product_id) ?? 0) + line.quantity)
+  }
+  const cartItems = [...normalized.entries()].map(([product_id, quantity]) => ({ product_id, quantity }))
+    .sort((a, b) => a.product_id.localeCompare(b.product_id))
+  const productIds = cartItems.map((item) => item.product_id)
+  const [{ data: products, error: productError }, { data: merchant, error: merchantError }, { data: enabledServices, error: serviceError }] = await Promise.all([
+    service.from('products').select('id,merchant_id,name,price,shipping_weight_kg,is_active').in('id', productIds),
+    service.from('merchants').select('id,name,phone,address,location_lat,location_lng,city,district').eq('id', merchantId).maybeSingle(),
+    service.from('merchant_biteship_services').select('courier_company,courier_type').eq('merchant_id', merchantId).eq('is_enabled', true),
+  ])
+  if (productError || merchantError || serviceError || !merchant) return reply(req, { error: 'Data toko atau produk tidak dapat divalidasi.' }, 500)
+  const productRows = (products ?? []) as ProductRow[]
+  if (productRows.length !== productIds.length
+    || productRows.some((product) => product.merchant_id !== merchantId || product.is_active !== true
+      || !Number.isFinite(Number(product.shipping_weight_kg)) || Number(product.shipping_weight_kg) <= 0)) {
+    return reply(req, { error: 'Keranjang hanya dapat berisi produk aktif dari satu toko dengan berat valid.' }, 400)
+  }
+  const origin: Point = { lat: Number(merchant.location_lat), lng: Number(merchant.location_lng) }
+  if (!isPoint(origin)) return reply(req, { error: 'Lokasi asal toko belum lengkap.' }, 400)
+  if (!enabledServices?.length) return reply(req, { error: 'Merchant belum mengaktifkan layanan ekspedisi.' }, 422)
+  const allowlist = new Set(enabledServices.map((row) => `${row.courier_company}:${row.courier_type}`))
+  const { data: catalog, error: catalogError } = await service.from('biteship_courier_services')
+    .select('courier_company,courier_type,courier_name,service_name,is_active')
+    .eq('is_active', true)
+  if (catalogError) return reply(req, { error: 'Katalog layanan kurir tidak dapat dibaca.' }, 500)
+  const services = ((catalog ?? []) as CourierService[]).filter((row) => allowlist.has(`${row.courier_company}:${row.courier_type}`))
+  const companies = [...new Set(services.map((row) => row.courier_company))]
+  if (!services.length || !companies.length) return reply(req, { error: 'Layanan kurir merchant sedang tidak aktif.' }, 422)
+
+  const productById = new Map(productRows.map((product) => [product.id, product]))
+  const rateItems = cartItems.map((line) => {
+    const product = productById.get(line.product_id)!
+    const unitWeight = Math.ceil(Number(product.shipping_weight_kg) * 1000)
+    return {
+      name: product.name.slice(0, 120),
+      value: Math.max(0, Math.round(Number(product.price))),
+      quantity: line.quantity,
+      weight: unitWeight,
+    }
+  })
+  const totalWeightGrams = rateItems.reduce((total, item) => total + item.weight * item.quantity, 0)
+  const cacheKey = pointKey(origin, destination, JSON.stringify({ cartItems, rateItems }), services)
+  let rawRates = readRateCache(cacheKey)
+  if (!rawRates) {
+    const base = (Deno.env.get('BITESHIP_API_BASE_URL') || 'https://api.biteship.com').replace(/\/+$/, '')
+    const response = await fetch(`${base}/v1/rates/couriers`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({
+        origin_latitude: origin.lat,
+        origin_longitude: origin.lng,
+        destination_latitude: destination.lat,
+        destination_longitude: destination.lng,
+        couriers: companies.join(','),
+        items: rateItems,
+      }),
+      signal: AbortSignal.timeout(12_000),
+    })
+    const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+    if (!response.ok) {
+      console.error('Biteship rate request failed', { status: response.status })
+      return reply(req, { error: 'Biteship tidak dapat menghitung tarif untuk alamat dan paket ini.' }, response.status === 429 ? 429 : 502)
+    }
+    const rows = Array.isArray(payload?.pricing) ? payload.pricing : Array.isArray(payload?.rates) ? payload.rates : []
+    rawRates = rows.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
+    writeRateCache(cacheKey, rawRates)
+  }
+
+  const catalogByKey = new Map(services.map((row) => [`${row.courier_company}:${row.courier_type}`, row]))
+  const rates = rawRates.flatMap((rate) => {
+    const company = String(rate.courier_code ?? rate.courier_company ?? rate.company_code ?? '').trim().toLowerCase()
+    const type = String(rate.courier_service_code ?? rate.courier_type ?? rate.service_code ?? '').trim().toLowerCase()
+    const catalogRow = catalogByKey.get(`${company}:${type}`)
+    const price = Number(rate.price ?? rate.shipping_fee)
+    if (!catalogRow || !Number.isSafeInteger(price) || price < 0) return []
+    return [{
+      courier_company: company,
+      courier_type: type,
+      courier_name: String(rate.courier_name ?? catalogRow.courier_name),
+      service_name: String(rate.courier_service_name ?? rate.service_name ?? catalogRow.service_name),
+      shipping_cost: price,
+      currency: 'IDR',
+      eta: String(rate.duration ?? rate.estimated_delivery ?? rate.etd ?? '') || null,
+    }]
+  })
+  if (!rates.length) return reply(req, { error: 'Tidak ada layanan kurir aktif yang tersedia untuk rute dan paket ini.' }, 422)
+
+  await service.from('marketplace_biteship_quotes').delete().lt('expires_at', new Date().toISOString()).is('consumed_order_id', null)
+  const quoteRows = rates.map((rate) => ({
+    ...rate,
+    merchant_id: merchantId,
+    quote_token: crypto.randomUUID(),
+    origin_lat: origin.lat,
+    origin_lng: origin.lng,
+    destination_lat: destination.lat,
+    destination_lng: destination.lng,
+    cart_items: cartItems,
+    total_weight_grams: totalWeightGrams,
+    expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
+  }))
+  const { data: storedQuotes, error: quoteError } = await service.from('marketplace_biteship_quotes')
+    .insert(quoteRows).select('id,quote_token,courier_company,courier_type,courier_name,service_name,shipping_cost,currency,eta,expires_at')
+  if (quoteError || !storedQuotes) {
+    console.error('Biteship quote persistence failed', { code: quoteError?.code })
+    return reply(req, { error: 'Quote tarif tidak dapat diamankan untuk checkout.' }, 500)
+  }
+  return reply(req, { rates: storedQuotes })
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req) })
+  if (req.method !== 'POST') return reply(req, { error: 'Method not allowed' }, 405)
+  try {
+    const { service, user } = getClients(req)
+    const body = await req.json() as Record<string, unknown>
+    if (body.action === 'admin_sync_couriers') return await syncCouriers(req, service, user)
+    if (body.action === 'admin_list_couriers') return await listCouriers(req, service, user)
+    if (body.action === 'rates') return await quoteRates(req, body, service)
+    return reply(req, { error: 'Aksi Biteship tidak dikenali.' }, 400)
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Permintaan Biteship gagal.'
+    const status = /sesi|admin|autentikasi|izin/i.test(message) ? 403 : 500
+    console.error('Biteship request failed', { message })
+    return reply(req, { error: status === 403 ? message : 'Layanan pengiriman sedang tidak tersedia.' }, status)
+  }
+})

@@ -21,6 +21,7 @@ import { AddressDropdowns } from '@/components/admin/AddressDropdowns';
 import { MerchantLocationPicker } from '@/components/merchant/MerchantLocationPicker';
 import { fetchDistricts, fetchProvinces, fetchRegencies, fetchVillages } from '@/lib/addressApi';
 import { MerchantOperatingHoursCard } from '@/components/merchant/MerchantOperatingHoursCard';
+import { MerchantBiteshipServicesCard } from '@/components/merchant/MerchantBiteshipServicesCard';
 import { OrderAlarmSettingsControl } from '@/components/notifications/OrderAlarmSettingsControl';
 import { MerchantQrisApplicationCard } from '@/components/merchant/MerchantQrisApplicationCard';
 import { useMerchantQrisApplicationAccess } from '@/components/merchant/MerchantQrisApplicationAccessGate';
@@ -544,6 +545,8 @@ export default function MerchantSettingsPage() {
         )}
 
         <MerchantOperatingHoursCard merchantId={merchant.id} />
+
+        <MerchantBiteshipServicesCard />
 
         <Card>
           <CardHeader>

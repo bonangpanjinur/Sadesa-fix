@@ -55,6 +55,19 @@ interface ShippingZoneEstimate {
   fee: number;
 }
 
+interface BiteshipRateOption {
+  id: string;
+  quote_token: string;
+  courier_company: string;
+  courier_type: string;
+  courier_name: string;
+  service_name: string;
+  shipping_cost: number;
+  currency: string;
+  eta: string | null;
+  expires_at: string;
+}
+
 interface MarketplaceCheckoutQuote {
   subtotal: number;
   shipping_cost: number;
@@ -86,6 +99,7 @@ interface MarketplaceCheckoutQuote {
     eta_max_minutes?: number;
     provider_name?: string;
     service_name?: string;
+    eta?: string | null;
     weight_kg?: number;
     eta_min_days?: number;
     eta_max_days?: number;
@@ -157,6 +171,10 @@ export default function CheckoutPage() {
   const [checkoutQuoteError, setCheckoutQuoteError] = useState<string | null>(null);
   const [quoteRetryNonce, setQuoteRetryNonce] = useState(0);
   const [quoteClock, setQuoteClock] = useState(() => Date.now());
+  const [biteshipRates, setBiteshipRates] = useState<BiteshipRateOption[]>([]);
+  const [selectedBiteshipRateId, setSelectedBiteshipRateId] = useState<string | null>(null);
+  const [biteshipRatesLoading, setBiteshipRatesLoading] = useState(false);
+  const [biteshipRatesError, setBiteshipRatesError] = useState<string | null>(null);
 
   useEffect(() => {
     const timer = window.setInterval(() => setQuoteClock(Date.now()), 15_000);
@@ -251,12 +269,12 @@ export default function CheckoutPage() {
 
     return Math.min(maxFee, Math.max(minFee, baseFee + zoneSurcharge));
   }, [deliveryType, distanceKm, shippingSettings, shippingZones, subtotal]);
-  const routeCalculationPending = deliveryType !== 'PICKUP'
+  const routeCalculationPending = deliveryType === 'INTERNAL'
     && Boolean(merchantLocation && addressData.location)
     && distanceSource === 'calculating';
   // Route distance remains useful for local-delivery eligibility and ETA.
   // The server quote and order pricing independently derive distance from coordinates.
-  const distanceCalculationRequired = deliveryType !== 'PICKUP'
+  const distanceCalculationRequired = deliveryType === 'INTERNAL'
     && Boolean(merchantLocation && addressData.location);
   const distanceReady = !distanceCalculationRequired
     || (distanceKm !== null && Number.isFinite(distanceKm) && distanceKm > 0 && distanceSource !== 'calculating');
@@ -280,9 +298,10 @@ export default function CheckoutPage() {
     cityId: deliveryCityId,
     districtId: deliveryDistrictId,
     villageId: deliveryVillageId,
+    biteshipQuoteId: selectedBiteshipRateId,
     voucherId: user ? appliedVoucher?.id ?? null : null,
     merchantId: items[0]?.product.merchantId ?? null,
-  }), [addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, items, quoteItems, user]);
+  }), [addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, items, quoteItems, selectedBiteshipRateId, user]);
   const serverQuote = checkoutQuoteResult?.key === checkoutQuoteKey ? checkoutQuoteResult.quote : null;
   const quoteExpiresAt = serverQuote ? Date.parse(serverQuote.quoted_at) + SHIPPING_QUOTE_TTL_MS : Number.NaN;
   const quoteExpired = Boolean(serverQuote) && (!Number.isFinite(quoteExpiresAt) || quoteClock >= quoteExpiresAt);
@@ -320,10 +339,8 @@ export default function CheckoutPage() {
   );
 
   useEffect(() => {
-    // Expedition remains supported server-side for a later rollout, but is
-    // intentionally hidden from buyer checkout for now.
-    if (deliveryType === 'EXPEDITION' || (deliveryRestriction.requiresExpedition && deliveryType === 'INTERNAL')) {
-      setDeliveryType('PICKUP');
+    if (deliveryRestriction.requiresExpedition && deliveryType === 'INTERNAL') {
+      setDeliveryType('EXPEDITION');
     }
   }, [deliveryRestriction.requiresExpedition, deliveryType]);
 
@@ -345,6 +362,41 @@ export default function CheckoutPage() {
   const merchantIdsKey = useMemo(() => merchantIds.join(','), [merchantIds]);
   const hasMultipleMerchants = hasMultipleCheckoutMerchants(merchantIds);
   const firstMerchantId = merchantIds[0];
+
+  useEffect(() => {
+    let cancelled = false;
+    if (deliveryType !== 'EXPEDITION' || !firstMerchantId || hasMultipleMerchants || !quoteItems.length || !addressData.location) {
+      setBiteshipRates([]);
+      setSelectedBiteshipRateId(null);
+      setBiteshipRatesLoading(false);
+      setBiteshipRatesError(null);
+      return () => { cancelled = true; };
+    }
+    setBiteshipRates([]);
+    setSelectedBiteshipRateId(null);
+    setBiteshipRatesLoading(true);
+    setBiteshipRatesError(null);
+    void (async () => {
+      try {
+        const { data, error } = await supabase.functions.invoke<{ rates?: BiteshipRateOption[]; error?: string }>('biteship-shipping', {
+          body: { action: 'rates', merchant_id: firstMerchantId, items: quoteItems, destination: addressData.location },
+        });
+        if (cancelled) return;
+        if (error || !Array.isArray(data?.rates) || data.rates.length === 0) {
+          throw new Error(data?.error || error?.message || 'Tidak ada layanan kurir yang tersedia untuk alamat ini.');
+        }
+        setBiteshipRates(data.rates);
+      } catch (rateError) {
+        if (cancelled) return;
+        setBiteshipRatesError(rateError instanceof Error ? rateError.message : 'Tarif ekspedisi tidak dapat dimuat.');
+      } finally {
+        if (!cancelled) setBiteshipRatesLoading(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [addressData.location, addressData.location?.lat, addressData.location?.lng, deliveryType, firstMerchantId, hasMultipleMerchants, quoteItems, quoteRetryNonce]);
+
+  const selectedBiteshipRate = biteshipRates.find((rate) => rate.id === selectedBiteshipRateId) ?? null;
 
   // GDC readiness is exposed through a SECURITY DEFINER RPC. The underlying
   // profile table is intentionally service-role-only, so querying it from the
@@ -368,6 +420,7 @@ export default function CheckoutPage() {
   useEffect(() => {
     let cancelled = false;
     if (!quoteItems.length || !firstMerchantId || hasMultipleMerchants
+      || (deliveryType === 'EXPEDITION' && !selectedBiteshipRate)
       || (deliveryType !== 'PICKUP' && !addressData.location)
       || (deliveryType !== 'PICKUP' && !merchantLocation)) {
       setCheckoutQuoteResult(null);
@@ -397,6 +450,10 @@ export default function CheckoutPage() {
             city_id: deliveryCityId,
             district_id: deliveryDistrictId,
             village_id: deliveryVillageId,
+            ...(deliveryType === 'EXPEDITION' && selectedBiteshipRate ? {
+              biteship_quote_id: selectedBiteshipRate.id,
+              biteship_quote_token: selectedBiteshipRate.quote_token,
+            } : {}),
           },
           p_delivery_type: deliveryType,
           p_voucher_id: user ? appliedVoucher?.id ?? null : null,
@@ -423,7 +480,7 @@ export default function CheckoutPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [addressData.location, addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, checkoutQuoteKey, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, firstMerchantId, hasMultipleMerchants, merchantLocation, merchantLocation?.lat, merchantLocation?.lng, paymentSettingsLoadState.status, quoteItems, quoteRetryNonce, user]);
+  }, [addressData.address.province, addressData.location, addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, checkoutQuoteKey, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, firstMerchantId, hasMultipleMerchants, merchantLocation, merchantLocation?.lat, merchantLocation?.lng, paymentSettingsLoadState.status, quoteItems, quoteRetryNonce, selectedBiteshipRate, user]);
 
   // Check merchant operating hours
   const [merchantOperatingInfo, setMerchantOperatingInfo] = useState<Record<string, MerchantOperatingInfo>>({});
@@ -828,6 +885,10 @@ export default function CheckoutPage() {
           village_id: addressData.address.village || null,
           village_name: addressData.address.villageName || null,
           notes: notes || null,
+          ...(deliveryType === 'EXPEDITION' && selectedBiteshipRate ? {
+            biteship_quote_id: selectedBiteshipRate.id,
+            biteship_quote_token: selectedBiteshipRate.quote_token,
+          } : {}),
         },
         p_delivery_type: deliveryType,
         // The database keeps the historical TRANSFER enum for compatibility,
@@ -1266,7 +1327,7 @@ export default function CheckoutPage() {
               <div className="text-sm">
                 <p className="font-semibold text-amber-900">Kurir lokal tidak tersedia untuk alamat ini</p>
                 <p className="text-xs text-amber-800 mt-1">
-                  Ojek/kurir lokal hanya tersedia sampai {MAX_LOCAL_DELIVERY_DISTANCE_KM} km dan dalam kecamatan serta kabupaten/kota yang sama. Untuk sementara, pilih Ambil Sendiri.
+                  Ojek/kurir lokal hanya tersedia sampai {MAX_LOCAL_DELIVERY_DISTANCE_KM} km dan dalam kecamatan serta kabupaten/kota yang sama. Pilih kurir ekspedisi atau Ambil Sendiri.
                 </p>
                 <p className="text-xs text-amber-800 mt-1">
                   Alasan: {deliveryRestriction.reasons.join(' dan ')}.
@@ -1314,6 +1375,19 @@ export default function CheckoutPage() {
             </label>
 
             <label className={`flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition ${
+              deliveryType === 'EXPEDITION' ? 'border-primary bg-primary/5' : 'border-border'
+            }`}>
+              <RadioGroupItem value="EXPEDITION" id="expedition" />
+              <div className="flex-1">
+                <p className="font-bold text-sm">Kurir ekspedisi</p>
+                <p className="text-xs text-muted-foreground">Pilih layanan yang tersedia untuk alamat dan paket Anda.</p>
+              </div>
+              <span className="text-sm font-bold text-primary">
+                {selectedBiteshipRate ? formatCurrency(selectedBiteshipRate.shipping_cost) : biteshipRatesLoading ? 'Memuat…' : '—'}
+              </span>
+            </label>
+
+            <label className={`flex items-center gap-3 p-3 border rounded-lg cursor-pointer transition ${
               deliveryType === 'PICKUP' ? 'border-primary bg-primary/5' : 'border-border'
             }`}>
               <RadioGroupItem value="PICKUP" id="pickup" />
@@ -1324,6 +1398,24 @@ export default function CheckoutPage() {
               <span className="text-sm font-bold text-primary">{t('shipping.freeLabel')}</span>
             </label>
           </RadioGroup>
+          {deliveryType === 'EXPEDITION' && (
+            <div className="mt-3 space-y-2" aria-live="polite">
+              {biteshipRatesLoading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Menghitung tarif kurir untuk alamat dan paket Anda…</p>}
+              {biteshipRatesError && !biteshipRatesLoading && <p role="alert" className="text-sm text-destructive">{biteshipRatesError}</p>}
+              {!biteshipRatesLoading && !biteshipRatesError && biteshipRates.map((rate) => (
+                <button
+                  key={rate.id}
+                  type="button"
+                  aria-pressed={selectedBiteshipRateId === rate.id}
+                  onClick={() => setSelectedBiteshipRateId(rate.id)}
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg border p-3 text-left transition ${selectedBiteshipRateId === rate.id ? 'border-primary bg-primary/5 ring-1 ring-primary' : 'border-border hover:border-primary/50'}`}
+                >
+                  <span className="min-w-0"><span className="block truncate text-sm font-semibold">{rate.courier_name} · {rate.service_name}</span><span className="block text-xs text-muted-foreground">{rate.eta ? `Estimasi ${rate.eta}` : 'Estimasi dikonfirmasi setelah pengiriman diproses'}</span></span>
+                  <span className="shrink-0 text-sm font-bold">{formatCurrency(rate.shipping_cost)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           {errors.delivery && (
             <p className="text-xs text-destructive mt-2" role="alert">{errors.delivery}</p>
           )}
@@ -1464,6 +1556,9 @@ export default function CheckoutPage() {
             )}
             {(serverQuote.shipping_contract.eta_min_minutes !== undefined || serverQuote.shipping_contract.eta_max_minutes !== undefined) && (
               <p className="mt-1">Estimasi pengiriman: {serverQuote.shipping_contract.eta_min_minutes ?? '—'}–{serverQuote.shipping_contract.eta_max_minutes ?? '—'} menit</p>
+            )}
+            {serverQuote.shipping_contract.contract === 'BITESHIP_RATE_V1' && (
+              <p className="font-medium text-foreground">Layanan: {serverQuote.shipping_contract.provider_name} · {serverQuote.shipping_contract.service_name}{serverQuote.shipping_contract.eta ? ` · ${serverQuote.shipping_contract.eta}` : ''}</p>
             )}
             {Number.isFinite(quoteExpiresAt) && <p className="mt-1">Quote berlaku sampai {new Date(quoteExpiresAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}. Ongkir akan diverifikasi ulang saat pesanan dibuat.</p>}
           </div>

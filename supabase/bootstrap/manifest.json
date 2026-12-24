@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 514,
-  "bundle_count": 305,
+  "migration_count": 518,
+  "bundle_count": 309,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2652,6 +2652,38 @@
       ],
       "sha256": "77d743e55b5f4dc78de79a219229c90e3b2ff906e652bc70d92028385c30fddb",
       "bytes": 13270
+    },
+    {
+      "file": "297_20261224230000_biteship_marketplace_rate_quotes.sql",
+      "source_files": [
+        "297_20261224230000_biteship_marketplace_rate_quotes.sql"
+      ],
+      "sha256": "7eaa2a0c7a996918c256905024520686edd7b1524d27a81ef7e1ce030c33bdf6",
+      "bytes": 10670
+    },
+    {
+      "file": "298_20261224231000_biteship_rate_controls.sql",
+      "source_files": [
+        "298_20261224231000_biteship_rate_controls.sql"
+      ],
+      "sha256": "7ea4cf0716085dd470245a866c819382c68a9b969bf17a760b5d2b4a756edff7",
+      "bytes": 7617
+    },
+    {
+      "file": "299_20261224232000_biteship_quote_checkout_guard.sql",
+      "source_files": [
+        "299_20261224232000_biteship_quote_checkout_guard.sql"
+      ],
+      "sha256": "5f3120dc564525c676a657b078f44be4ef244b39a834f5042a66c8b679324b45",
+      "bytes": 4074
+    },
+    {
+      "file": "300_20261224233000_biteship_admin_catalog_control.sql",
+      "source_files": [
+        "300_20261224233000_biteship_admin_catalog_control.sql"
+      ],
+      "sha256": "03f5ccae8cde978067cb81585e39dac1526a0a98c3b745378f98c30f3a3fd032",
+      "bytes": 1201
     }
   ]
 }
