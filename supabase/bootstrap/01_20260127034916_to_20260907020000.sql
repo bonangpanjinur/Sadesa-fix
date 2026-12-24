@@ -3696,13 +3696,22 @@ END $bootstrap_do_a7888febd129$;
 
 DO $bootstrap_do_f6f9d6ced1d3$
 BEGIN
-  EXECUTE $bootstrap_sql_f6f9d6ced1d3$-- Insert default packages based on classification
-INSERT INTO public.transaction_packages (name, classification_price, price_per_transaction, kas_fee, transaction_quota, validity_days, description) VALUES
-('Paket UMKM Mikro', 'UNDER_5K', 500, 1.00, 50, 30, 'Untuk produk harga dibawah Rp 5.000'),
-('Paket UMKM Kecil', 'FROM_5K_TO_10K', 750, 1.50, 75, 30, 'Untuk produk harga Rp 5.000 - 10.000'),
-('Paket UMKM Menengah', 'FROM_10K_TO_20K', 1000, 2.00, 100, 30, 'Untuk produk harga Rp 10.000 - 20.000'),
-('Paket UMKM Premium', 'ABOVE_20K', 1500, 2.50, 150, 30, 'Untuk produk harga diatas Rp 20.000')
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_f6f9d6ced1d3$-- Insert default packages based on classification
+INSERT INTO public.transaction_packages (name, classification_price, price_per_transaction, kas_fee, transaction_quota, validity_days, description)
+SELECT seed.name, seed.classification_price, seed.price_per_transaction, seed.kas_fee, seed.transaction_quota, seed.validity_days, seed.description
+FROM (VALUES
+  ('Paket UMKM Mikro', 'UNDER_5K', 500, 1.00, 50, 30, 'Untuk produk harga dibawah Rp 5.000'),
+  ('Paket UMKM Kecil', 'FROM_5K_TO_10K', 750, 1.50, 75, 30, 'Untuk produk harga Rp 5.000 - 10.000'),
+  ('Paket UMKM Menengah', 'FROM_10K_TO_20K', 1000, 2.00, 100, 30, 'Untuk produk harga Rp 10.000 - 20.000'),
+  ('Paket UMKM Premium', 'ABOVE_20K', 1500, 2.50, 150, 30, 'Untuk produk harga diatas Rp 20.000')
+) AS seed(name, classification_price, price_per_transaction, kas_fee, transaction_quota, validity_days, description)
+WHERE NOT EXISTS (
+  SELECT 1 FROM public.transaction_packages existing
+  WHERE existing.classification_price = seed.classification_price
+)
 ON CONFLICT DO NOTHING$bootstrap_sql_f6f9d6ced1d3$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_f6f9d6ced1d3$;
@@ -5121,7 +5130,8 @@ END $bootstrap_do_a3a1e884c3d1$;
 
 DO $bootstrap_do_feb22500d4b0$
 BEGIN
-  EXECUTE $bootstrap_sql_feb22500d4b0$-- Create a secure view for public merchant listing (limited columns)
+  IF to_regclass('public.public_merchants') IS NULL THEN
+    EXECUTE $bootstrap_sql_feb22500d4b0$-- Create a secure view for public merchant listing (limited columns)
 CREATE OR REPLACE VIEW public.public_merchants AS
 SELECT
   id,
@@ -5142,6 +5152,7 @@ SELECT
   province
 FROM public.merchants
 WHERE status = 'ACTIVE' AND registration_status = 'APPROVED'$bootstrap_sql_feb22500d4b0$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_feb22500d4b0$;
@@ -5163,7 +5174,8 @@ END $bootstrap_do_a6938ff1a85b$;
 
 DO $bootstrap_do_7c99ca486e64$
 BEGIN
-  EXECUTE $bootstrap_sql_7c99ca486e64$-- =============================================
+  IF to_regclass('public.public_couriers') IS NULL THEN
+    EXECUTE $bootstrap_sql_7c99ca486e64$-- =============================================
 -- Create a secure view for public courier info (for order tracking)
 -- =============================================
 CREATE OR REPLACE VIEW public.public_couriers AS
@@ -5181,6 +5193,7 @@ SELECT
   last_location_update
 FROM public.couriers
 WHERE status = 'ACTIVE' AND registration_status = 'APPROVED'$bootstrap_sql_7c99ca486e64$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_7c99ca486e64$;
@@ -8158,11 +8171,13 @@ END $bootstrap_do_1d86e760013c$;
 
 DO $bootstrap_do_432a8cef4696$
 BEGIN
-  EXECUTE $bootstrap_sql_432a8cef4696$INSERT INTO public.transaction_packages (name, price_per_transaction, kas_fee, transaction_quota, validity_days, description, is_active) VALUES
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_432a8cef4696$INSERT INTO public.transaction_packages (name, price_per_transaction, kas_fee, transaction_quota, validity_days, description, is_active) VALUES
 ('Paket Hemat', 500, 200, 50, 0, 'Paket dasar untuk pemula tanpa masa aktif', true),
 ('Paket Reguler', 450, 150, 100, 0, 'Paket standar untuk usaha menengah tanpa masa aktif', true),
 ('Paket Premium', 400, 100, 250, 0, 'Paket terbaik dengan biaya transaksi termurah tanpa masa aktif', true)
 ON CONFLICT DO NOTHING$bootstrap_sql_432a8cef4696$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_432a8cef4696$;
@@ -8179,12 +8194,14 @@ END $bootstrap_do_b0cb45b1ae14$;
 
 DO $bootstrap_do_238be24ed44b$
 BEGIN
-  EXECUTE $bootstrap_sql_238be24ed44b$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_238be24ed44b$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (0, 3000, 1),
 (3001, 5000, 1), -- Contoh user: > 3000 dan < 5000 menghabiskan 1 kuota
 (5001, 10000, 2), -- Contoh user: > 5000 dan < 10000 menghabiskan 2 kuota
 (10001, NULL, 3)
 ON CONFLICT DO NOTHING$bootstrap_sql_238be24ed44b$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_238be24ed44b$;
@@ -8525,7 +8542,8 @@ END $bootstrap_do_604e77bddf47$;
 
 DO $bootstrap_do_bcd497aec266$
 BEGIN
-  EXECUTE $bootstrap_sql_bcd497aec266$-- Insert default tiers based on user request
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_bcd497aec266$-- Insert default tiers based on user request
 INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (0, 3000, 1),
 (3001, 4999, 2),
@@ -8533,6 +8551,7 @@ INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (10000, 14999, 5),
 (15000, NULL, 10)
 ON CONFLICT DO NOTHING$bootstrap_sql_bcd497aec266$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_bcd497aec266$;
@@ -8801,11 +8820,13 @@ END $bootstrap_do_7c4b78207b38$;
 
 DO $bootstrap_do_0c6383f39b45$
 BEGIN
-  EXECUTE $bootstrap_sql_0c6383f39b45$INSERT INTO public.transaction_packages (name, price_per_transaction, kas_fee, transaction_quota, validity_days, description, is_active) VALUES
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_0c6383f39b45$INSERT INTO public.transaction_packages (name, price_per_transaction, kas_fee, transaction_quota, validity_days, description, is_active) VALUES
 ('Paket Hemat', 500, 200, 50, 0, 'Paket dasar untuk pemula tanpa masa aktif', true),
 ('Paket Reguler', 450, 150, 100, 0, 'Paket standar untuk usaha menengah tanpa masa aktif', true),
 ('Paket Premium', 400, 100, 250, 0, 'Paket terbaik dengan biaya transaksi termurah tanpa masa aktif', true)
 ON CONFLICT DO NOTHING$bootstrap_sql_0c6383f39b45$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_0c6383f39b45$;
@@ -8822,12 +8843,14 @@ END $bootstrap_do_d0e0bbeef887$;
 
 DO $bootstrap_do_2c6f4c061cb4$
 BEGIN
-  EXECUTE $bootstrap_sql_2c6f4c061cb4$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_2c6f4c061cb4$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost) VALUES
 (0, 3000, 1),
 (3001, 5000, 1), -- Contoh user: > 3000 dan < 5000 menghabiskan 1 kuota
 (5001, 10000, 2), -- Contoh user: > 5000 dan < 10000 menghabiskan 2 kuota
 (10001, NULL, 3)
 ON CONFLICT DO NOTHING$bootstrap_sql_2c6f4c061cb4$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_2c6f4c061cb4$;
@@ -8997,13 +9020,15 @@ END $bootstrap_do_4f0ec55dfaf8$;
 
 DO $bootstrap_do_bbfc5e6a72a3$
 BEGIN
-  EXECUTE $bootstrap_sql_bbfc5e6a72a3$-- Masukkan data paket dengan harga total dan komisi persen
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_bbfc5e6a72a3$-- Masukkan data paket dengan harga total dan komisi persen
 -- Kita asumsikan harga total adalah (price_per_transaction * quota) dari data sebelumnya
 INSERT INTO public.transaction_packages (name, total_price, kas_fee, transaction_quota, validity_days, description, is_active) VALUES
 ('Paket Hemat', 25000, 10.00, 50, 30, 'Paket dasar untuk pemula dengan masa aktif 30 hari', true),
 ('Paket Reguler', 45000, 7.50, 100, 30, 'Paket standar untuk usaha menengah dengan masa aktif 30 hari', true),
 ('Paket Premium', 100000, 5.00, 250, 30, 'Paket terbaik dengan biaya transaksi termurah dengan masa aktif 30 hari', true)
 ON CONFLICT DO NOTHING$bootstrap_sql_bbfc5e6a72a3$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_bbfc5e6a72a3$;
@@ -9527,7 +9552,8 @@ END $bootstrap_do_b95b435a8b67$;
 
 DO $bootstrap_do_081ffa8086ea$
 BEGIN
-  EXECUTE $bootstrap_sql_081ffa8086ea$-- Insert default tiers
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_081ffa8086ea$-- Insert default tiers
 INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order) VALUES
 (0, 3000, 1, 'Produk harga rendah (Rp 0 - Rp 3.000)', 1),
 (3001, 5000, 2, 'Produk harga menengah bawah (Rp 3.001 - Rp 5.000)', 2),
@@ -9535,6 +9561,7 @@ INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, 
 (8001, 15000, 4, 'Produk harga menengah atas (Rp 8.001 - Rp 15.000)', 4),
 (15001, NULL, 5, 'Produk harga tinggi (Rp 15.001+)', 5)
 ON CONFLICT DO NOTHING$bootstrap_sql_081ffa8086ea$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_081ffa8086ea$;
@@ -11726,31 +11753,37 @@ END $bootstrap_do_e37d2b09e35c$;
 
 DO $bootstrap_do_db9ad818904b$
 BEGIN
-  EXECUTE $bootstrap_sql_db9ad818904b$-- 6. Seed data awal untuk quota_tiers jika kosong
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_db9ad818904b$-- 6. Seed data awal untuk quota_tiers jika kosong
 INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
 SELECT 0, 50000, 1, 'Produk Murah', 1
 WHERE NOT EXISTS (SELECT 1 FROM public.quota_tiers)
 ON CONFLICT DO NOTHING$bootstrap_sql_db9ad818904b$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_db9ad818904b$;
 
 DO $bootstrap_do_7df2518ee488$
 BEGIN
-  EXECUTE $bootstrap_sql_7df2518ee488$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_7df2518ee488$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
 SELECT 50001, 200000, 2, 'Produk Menengah', 2
 WHERE NOT EXISTS (SELECT 1 FROM public.quota_tiers WHERE min_price = 50001)
 ON CONFLICT DO NOTHING$bootstrap_sql_7df2518ee488$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_7df2518ee488$;
 
 DO $bootstrap_do_041439a8b95a$
 BEGIN
-  EXECUTE $bootstrap_sql_041439a8b95a$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_041439a8b95a$INSERT INTO public.quota_tiers (min_price, max_price, credit_cost, description, sort_order)
 SELECT 200001, NULL, 5, 'Produk Mahal', 3
 WHERE NOT EXISTS (SELECT 1 FROM public.quota_tiers WHERE min_price = 200001)
 ON CONFLICT DO NOTHING$bootstrap_sql_041439a8b95a$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_041439a8b95a$;
@@ -14154,7 +14187,8 @@ END $bootstrap_do_6a74df26800a$;
 
 DO $bootstrap_do_ea28dfa05bd3$
 BEGIN
-  EXECUTE $bootstrap_sql_ea28dfa05bd3$-- Helper function: cek apakah user adalah kurir pada order tertentu
+  IF to_regprocedure('public.is_chat_participant(uuid,uuid,text)') IS NULL THEN
+    EXECUTE $bootstrap_sql_ea28dfa05bd3$-- Helper function: cek apakah user adalah kurir pada order tertentu
 CREATE OR REPLACE FUNCTION public.is_chat_participant(
   _user_id uuid,
   _order_id uuid,
@@ -14192,6 +14226,7 @@ AS $$
     ELSE false
   END
 $$$bootstrap_sql_ea28dfa05bd3$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_ea28dfa05bd3$;
@@ -24774,12 +24809,14 @@ END $bootstrap_do_c08c518e2202$;
 
 DO $bootstrap_do_d4d7198b499e$
 BEGIN
-  EXECUTE $bootstrap_sql_d4d7198b499e$-- Seed: transaction packages
+  IF to_regprocedure('public.prevent_legacy_package_activation()') IS NULL THEN
+    EXECUTE $bootstrap_sql_d4d7198b499e$-- Seed: transaction packages
 INSERT INTO public.transaction_packages (name, description, classification_price, price_per_transaction, transaction_quota, validity_days, total_credits, group_commission_percent, is_active) VALUES
   ('Paket Starter','100 transaksi selama 30 hari','UNDER_5K',250,100,30,100,5,true),
   ('Paket Bisnis','500 transaksi selama 30 hari','FROM_5K_TO_10K',200,500,30,500,5,true),
   ('Paket Premium','2000 transaksi selama 30 hari','ABOVE_20K',175,2000,30,2000,5,true)
 ON CONFLICT DO NOTHING$bootstrap_sql_d4d7198b499e$;
+  END IF;
 EXCEPTION
   WHEN duplicate_object OR duplicate_table OR duplicate_column OR duplicate_schema OR duplicate_function OR unique_violation THEN NULL;
 END $bootstrap_do_d4d7198b499e$;

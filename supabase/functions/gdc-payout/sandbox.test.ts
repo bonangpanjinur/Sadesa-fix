@@ -3,8 +3,10 @@ import {
   buildB2bTransferPayload,
   extractGdcHistoryReferences,
   gdcHistoryDateWindow,
+  isGdcPayoutSubmissionReady,
   isSandboxManualInquiryBypassEnabled,
   mapGdcTransferStatus,
+  persistGdcEvidenceSafely,
   resolveGdcAccountType,
   submitGdcTransferOnce,
 } from "./sandbox.ts";
@@ -49,6 +51,22 @@ describe("GDC payout contract helpers", () => {
     expect(isSandboxManualInquiryBypassEnabled("false", "neo-sandbox-api.gdc.co.id")).toBe(false);
     expect(isSandboxManualInquiryBypassEnabled("true", "api.gdc.co.id")).toBe(false);
     expect(isSandboxManualInquiryBypassEnabled("true", "neo-sandbox-api.gdc.co.id.attacker.test")).toBe(false);
+  });
+
+  it("keeps submission closed unless edge, limits, database, and host gates pass", () => {
+    const sandboxHost = "neo-sandbox-api.gdc.co.id";
+    expect(isGdcPayoutSubmissionReady("true", "true", true, sandboxHost, "false")).toBe(true);
+    expect(isGdcPayoutSubmissionReady("false", "true", true, sandboxHost, "false")).toBe(false);
+    expect(isGdcPayoutSubmissionReady("true", undefined, true, sandboxHost, "false")).toBe(false);
+    expect(isGdcPayoutSubmissionReady("true", "true", false, sandboxHost, "false")).toBe(false);
+    expect(isGdcPayoutSubmissionReady("true", "true", true, "api.gdc.co.id", "false")).toBe(false);
+  });
+
+  it("returns a safe failure when post-submit evidence persistence rejects", async () => {
+    const persist = vi.fn().mockRejectedValue(new Error("database unavailable"));
+    await expect(persistGdcEvidenceSafely({ token: "test-only" }, persist)).resolves.toBe(false);
+    expect(persist).toHaveBeenCalledOnce();
+    expect(persist).toHaveBeenCalledWith({ token: "[REDACTED]" });
   });
 
   it("builds the B2B transfer contract without sessionId", () => {
@@ -135,5 +153,22 @@ describe("GDC payout contract helpers", () => {
     expect(result).toEqual({ status: "NEEDS_REVIEW", referenceNo: null });
     expect(submit).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledWith("NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
+  });
+
+  it("keeps an accepted transfer in review when both result-persistence attempts fail", async () => {
+    const submit = vi.fn().mockResolvedValue({
+      responseCode: "2004300",
+      partnerReferenceNo: "attempt-accepted",
+      referenceNo: "provider-accepted",
+    });
+    const record = vi.fn().mockRejectedValue(new Error("database unavailable"));
+
+    const result = await submitGdcTransferOnce("attempt-accepted", submit, record);
+
+    expect(result).toEqual({ status: "NEEDS_REVIEW", referenceNo: null });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledTimes(2);
+    expect(record).toHaveBeenNthCalledWith(1, "SUBMITTED", "provider-accepted", "2004300", null);
+    expect(record).toHaveBeenNthCalledWith(2, "NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
   });
 });

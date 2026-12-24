@@ -9,13 +9,14 @@ const migration = read('supabase/bootstrap/162_20261124080000_gdc_payout_transfe
 describe('GDC payout transaction history reconciliation contract', () => {
   it('uses bounded, date-scoped withdrawal history lookup', () => {
     const lookup = adapter.slice(adapter.indexOf('async function findHistoryReference'), adapter.indexOf('async function reconcileAttempt'));
-    expect(lookup).toContain('fromDateTime: start.toISOString()');
-    expect(lookup).toContain('toDateTime: end.toISOString()');
+    expect(lookup).toContain('const dateWindow = gdcHistoryDateWindow(attempt.created_at)');
+    expect(lookup).toContain('...dateWindow');
+    expect(lookup).not.toContain('fromDateTime: start.toISOString()');
     expect(lookup).toContain('pageSize: 25');
     expect(lookup).toContain('pageNumber');
     expect(lookup).toContain('pageNumber <= 20');
     expect(lookup).toContain('type: "WITHDRAWAL"');
-    expect(lookup).toContain('info?.partnerReferenceNo === attempt.partner_reference_no');
+    expect(lookup).toContain('references.partnerReferenceNo === attempt.partner_reference_no');
     expect(lookup).toContain('row.type === "WITHDRAWAL"');
   });
 

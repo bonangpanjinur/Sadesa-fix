@@ -45,6 +45,24 @@ export function isAllowedGdcPayoutBaseUrl(apiBase: string, liveApproved: unknown
   return url.hostname.toLowerCase() === configuredHost;
 }
 
+/**
+ * Submission stays closed until the edge, database, and provider-limit gates
+ * are all explicitly enabled. TODO(gdc-verify): obtain written GDC limits and
+ * operating-window confirmation before setting limitsConfirmed to true.
+ */
+export function isGdcPayoutSubmissionReady(
+  edgeSubmitEnabled: unknown,
+  limitsConfirmed: unknown,
+  databaseGateEnabled: unknown,
+  providerHost: unknown,
+  liveApproved: unknown,
+): boolean {
+  if (edgeSubmitEnabled !== "true" || limitsConfirmed !== "true" || databaseGateEnabled !== true) return false;
+  if (typeof providerHost !== "string") return false;
+  if (providerHost.trim().toLowerCase() === GDC_PAYOUT_SANDBOX_API_HOST) return true;
+  return liveApproved === "true";
+}
+
 /** Redact values before retaining provider data as operational evidence. */
 export function redactGdcEvidence(value: unknown, key = ""): unknown {
   if (SENSITIVE_KEY.test(key)) return "[REDACTED]";
@@ -58,6 +76,20 @@ export function redactGdcEvidence(value: unknown, key = ""): unknown {
       .replace(/-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
   }
   return value;
+}
+
+/** Evidence serialization and persistence are best-effort after a provider call. */
+export async function persistGdcEvidenceSafely(
+  providerResponse: unknown,
+  persist: (redactedEvidence: Record<string, unknown>) => Promise<void>,
+): Promise<boolean> {
+  try {
+    const redactedEvidence = redactGdcEvidence(providerResponse) as Record<string, unknown>;
+    await persist(redactedEvidence);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Return only a non-empty account type explicitly supplied by GDC inquiry. */
@@ -181,7 +213,12 @@ export async function submitGdcTransferOnce<T extends GdcTransferSubmitResponse>
     await record("NEEDS_REVIEW", null, response.responseCode || null, "provider_response_unconfirmed");
     return { status: "NEEDS_REVIEW", referenceNo: null };
   } catch {
-    await record("NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
+    try {
+      await record("NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
+    } catch {
+      // Preserve one-shot semantics even if the review marker cannot be stored.
+      // The durable attempt remains eligible for reconciliation.
+    }
     return { status: "NEEDS_REVIEW", referenceNo: null };
   }
 }

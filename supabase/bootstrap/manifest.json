@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 510,
-  "bundle_count": 301,
+  "migration_count": 512,
+  "bundle_count": 303,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -202,8 +202,8 @@
         "20260829160000_pos_workflow_transition_hardening.sql",
         "20260904090000_pos_unified_transaction_history.sql"
       ],
-      "sha256": "e482e716044e5c90814faa35d10ed2f830719a2a0420be1b0996255701fdbb1b",
-      "bytes": 1733583
+      "sha256": "60748d1b5d816bab7ed4674c6aa0b4848a554b1868f4067967c53c008b95ac29",
+      "bytes": 1735335
     },
     {
       "file": "02_20260907030000_to_20260908180000.sql",
@@ -226,8 +226,8 @@
       "source_files": [
         "04_20260909190000_to_20260911072000.sql"
       ],
-      "sha256": "8a1a7ba7aa5e9228dbcc91c3a7e27306f9edf04b1d887df76f3a39efad65a672",
-      "bytes": 144650
+      "sha256": "92d3085e29d06dbb736b23aba03d45aa682d8a49df902f67f77346f4bf3d2af8",
+      "bytes": 145066
     },
     {
       "file": "05_20260911110000_to_20260914150000.sql",
@@ -501,8 +501,8 @@
       "source_files": [
         "36_20260925010000_service_marketplace.sql"
       ],
-      "sha256": "bbed64ce7954562ae89d42b3e5296bd2dcca91d45a1daf20d0da5e9a668b4f2c",
-      "bytes": 12594
+      "sha256": "3f8d2996f6620b6acd41cf5e9c369b1d52d97fd902757d74c8ce5e13fa361e3b",
+      "bytes": 12692
     },
     {
       "file": "37_20260925011000_service_disputes.sql",
@@ -1295,8 +1295,8 @@
       "source_files": [
         "134_20261031220000_gdc_qris_dynamic_payment.sql"
       ],
-      "sha256": "7e64450ff7fac90fcd4e4c348ab0e127d828b704fcc932e351f5d84d26668871",
-      "bytes": 15448
+      "sha256": "0ccfe8d00cc45aaad2ffee73e07ed715d7b0c006ef461847aa05ea09627bc5a2",
+      "bytes": 15472
     },
     {
       "file": "134_20261101143000_gdc_qris_mpm_checkout.sql",
@@ -1943,8 +1943,8 @@
       "source_files": [
         "197_20261127170000_retire_marketplace_manual_payment_proof.sql"
       ],
-      "sha256": "b7dd59731fbaaf4364556f5f037c666dc5d62db7c9728cb10711367779e2cd54",
-      "bytes": 4200
+      "sha256": "6c5d268d95b465ba9c01f06caa820aa88efc302f2ed5cbbb4dcc4c723fdd1342",
+      "bytes": 4358
     },
     {
       "file": "198_20261127193000_payment_notification_safety.sql",
@@ -2620,6 +2620,22 @@
       ],
       "sha256": "fb2d7eff9b5f068d2e5fe9116ebd4df283da0b25b706249c21387071b4d40b1e",
       "bytes": 7858
+    },
+    {
+      "file": "293_20261223132500_gdc_b2b_block_manual_paid.sql",
+      "source_files": [
+        "293_20261223132500_gdc_b2b_block_manual_paid.sql"
+      ],
+      "sha256": "a72faf81e2de438e49f639743363450cd843fe16dd226bdd00da9f18c2229423",
+      "bytes": 7528
+    },
+    {
+      "file": "294_20261223143000_gdc_payout_daily_policy.sql",
+      "source_files": [
+        "294_20261223143000_gdc_payout_daily_policy.sql"
+      ],
+      "sha256": "bb49a4baba4c9fae668c55e81e466bb28082a5dbb9475480b547979dccf19e7f",
+      "bytes": 5396
     }
   ]
 }
