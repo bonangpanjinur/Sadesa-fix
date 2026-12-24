@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 518,
-  "bundle_count": 309,
+  "migration_count": 519,
+  "bundle_count": 310,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2684,6 +2684,14 @@
       ],
       "sha256": "03f5ccae8cde978067cb81585e39dac1526a0a98c3b745378f98c30f3a3fd032",
       "bytes": 1201
+    },
+    {
+      "file": "301_20261224234000_biteship_orders_webhooks_finance.sql",
+      "source_files": [
+        "20261224234000_biteship_orders_webhooks_finance.sql"
+      ],
+      "sha256": "442f9ee3bcc0abab8bd9935cabbec11c371b2d7c3a54c2d42d80514ffbd77ce1",
+      "bytes": 35400
     }
   ]
 }

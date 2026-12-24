@@ -62,7 +62,7 @@ describe('buyer referral page and database contract', () => {
     const bundle = manifest.bundles.find((entry) => entry.file === migrationName);
     expect(bundle).toBeDefined();
     expect(bundle?.source_files).toEqual([migrationName]);
-    expect(manifest.migration_count).toBe(514);
-    expect(manifest.bundle_count).toBe(305);
+    expect(manifest.migration_count).toBe(519);
+    expect(manifest.bundle_count).toBe(310);
   });
 });

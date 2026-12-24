@@ -34,11 +34,13 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(checkout).toContain('Pengaturan pembayaran gagal dimuat');
   });
 
-  it('keeps expedition hidden until the supported rollout is enabled', () => {
-    expect(checkout).toContain('Expedition remains supported server-side for a later rollout');
+  it('offers Biteship expedition rates and disables local delivery outside its supported area', () => {
     expect(checkout).toContain("deliveryType === 'EXPEDITION'");
-    expect(checkout).not.toContain('value="EXPEDITION" id="expedition"');
+    expect(checkout).toContain('RadioGroupItem value="EXPEDITION" id="expedition"');
     expect(checkout).toContain('deliveryRestriction.requiresExpedition');
+    expect(checkout).toContain('disabled={deliveryRestriction.requiresExpedition}');
+    expect(checkout).toContain('selectedBiteshipRate.shipping_cost');
+    expect(checkout).toContain('biteship_quote_id: selectedBiteshipRate.id');
   });
 
   it('renders the server quote total before submission and the persisted order total on payment page', () => {

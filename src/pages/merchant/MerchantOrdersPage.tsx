@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Receipt, Check, X, Package, MoreHorizontal, User, MapPin, Phone, Truck, CreditCard, MessageSquare, Printer, RefreshCw, Wifi, Search, Download, Clock, CheckCircle2, ImageIcon, Navigation, Eye, CalendarDays } from 'lucide-react';
+import { Receipt, Check, X, Package, MoreHorizontal, User, MapPin, Phone, Truck, CreditCard, MessageSquare, Printer, RefreshCw, Wifi, Search, Download, Clock, CheckCircle2, ImageIcon, Navigation, Eye, CalendarDays, ExternalLink, TriangleAlert } from 'lucide-react';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { DataTable } from '@/components/admin/DataTable';
 import { Badge } from '@/components/ui/badge';
@@ -53,6 +53,24 @@ interface OrderItem {
 import type { OrderRow as HookOrderRow } from '@/hooks/useRealtimeOrders';
 type OrderRow = HookOrderRow;
 
+interface BiteshipShipmentView {
+  id: string;
+  status: string;
+  courier_name: string;
+  service_name: string;
+  provider_reference_id: string;
+  provider_order_id: string | null;
+  waybill_id: string | null;
+  tracking_id: string | null;
+  tracking_url: string | null;
+  estimated_carrier_cost_rupiah: number | null;
+  actual_carrier_cost_rupiah: number | null;
+  merchant_reserve_rupiah: number;
+  merchant_net_settlement_rupiah: number;
+  settled_at: string | null;
+  updated_at: string;
+}
+
 interface MerchantOrdersWorkspaceProps {
   embedded?: boolean;
   merchantIdOverride?: string;
@@ -82,6 +100,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   const [dateTo, setDateTo] = useState('');
   const [dateFilterOpen, setDateFilterOpen] = useState(false);
   const [recentlyPaidOrderIds, setRecentlyPaidOrderIds] = useState<Set<string>>(() => new Set());
+  const [creatingBiteshipShipment, setCreatingBiteshipShipment] = useState(false);
   const recentlyPaidTimers = useRef<Map<string, number>>(new Map());
   const invoiceRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -131,6 +150,39 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     merchantId,
     onNewOrder: handleNewOrder,
     onOrderUpdate: handleOrderUpdate,
+  });
+
+  const biteshipContractQuery = useQuery<Record<string, unknown> | null>({
+    queryKey: ['merchant-order-shipping-contract', selectedOrder?.id],
+    queryFn: async () => {
+      if (!selectedOrder?.id) return null;
+      const { data, error } = await supabase.from('orders')
+        .select('shipping_pricing_contract' as never)
+        .eq('id', selectedOrder.id)
+        .maybeSingle();
+      if (error) throw error;
+      return (data as unknown as { shipping_pricing_contract?: Record<string, unknown> | null } | null)?.shipping_pricing_contract ?? null;
+    },
+    enabled: !!selectedOrder?.id && detailDialogOpen && selectedOrder.delivery_type === 'EXPEDITION',
+    staleTime: 60_000,
+    retry: false,
+  });
+  const isBiteshipOrder = biteshipContractQuery.data?.contract === 'BITESHIP_RATE_V1';
+
+  const biteshipShipmentQuery = useQuery<BiteshipShipmentView | null>({
+    queryKey: ['merchant-order-biteship-shipment', selectedOrder?.id],
+    queryFn: async () => {
+      if (!selectedOrder?.id) return null;
+      const { data, error } = await supabase.from('marketplace_biteship_shipments' as never)
+        .select('id,status,courier_name,service_name,provider_reference_id,provider_order_id,waybill_id,tracking_id,tracking_url,estimated_carrier_cost_rupiah,actual_carrier_cost_rupiah,merchant_reserve_rupiah,merchant_net_settlement_rupiah,settled_at,updated_at' as never)
+        .eq('order_id' as never, selectedOrder.id as never)
+        .maybeSingle();
+      if (error) throw error;
+      return (data ?? null) as unknown as BiteshipShipmentView | null;
+    },
+    enabled: !!selectedOrder?.id && detailDialogOpen && selectedOrder.delivery_type === 'EXPEDITION',
+    staleTime: 15_000,
+    retry: false,
   });
 
   const orderItemsQuery = useQuery<OrderItem[]>({
@@ -221,6 +273,31 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     toast.success('Pesanan diserahkan ke ekspedisi');
     setDetailDialogOpen(false);
     await refetch();
+  };
+
+  const handleCreateBiteshipShipment = async () => {
+    if (!selectedOrder || creatingBiteshipShipment) return;
+    setCreatingBiteshipShipment(true);
+    try {
+      const { data, error } = await supabase.functions.invoke('biteship-shipment', {
+        body: { order_id: selectedOrder.id },
+      });
+      if (error) throw error;
+      if (data?.manual_review_required || data?.state === 'UNKNOWN' || data?.state === 'NEEDS_REVIEW') {
+        toast.error(data.error || 'Hasil shipment belum pasti. Jangan ulangi; minta admin mencocokkan reference ID.');
+      } else if (data?.created) {
+        toast.success(data.existing ? 'Shipment Biteship sudah tercatat.' : 'Shipment Biteship berhasil dibuat.');
+      } else {
+        toast.error(data?.error || 'Shipment Biteship belum dapat dibuat.');
+      }
+      await Promise.all([biteshipShipmentQuery.refetch(), refetch()]);
+    } catch (error) {
+      console.error('Biteship shipment request failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Gagal meminta shipment Biteship.');
+      await biteshipShipmentQuery.refetch();
+    } finally {
+      setCreatingBiteshipShipment(false);
+    }
   };
 
   // Handle orderId query parameter from notification click
@@ -830,6 +907,39 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                 </div>
               </div>
 
+              {selectedOrder.delivery_type === 'EXPEDITION' && biteshipShipmentQuery.data && (
+                <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold">{biteshipShipmentQuery.data.courier_name} · {biteshipShipmentQuery.data.service_name}</p>
+                    <Badge variant={['CREATED', 'DELIVERED'].includes(biteshipShipmentQuery.data.status) ? 'info' : biteshipShipmentQuery.data.status === 'FAILED' || biteshipShipmentQuery.data.status === 'NEEDS_REVIEW' ? 'destructive' : 'warning'}>
+                      {biteshipShipmentQuery.data.status}
+                    </Badge>
+                  </div>
+                  {(biteshipShipmentQuery.data.waybill_id || biteshipShipmentQuery.data.tracking_id) && (
+                    <p className="font-mono text-sm">Resi: {biteshipShipmentQuery.data.waybill_id || biteshipShipmentQuery.data.tracking_id}</p>
+                  )}
+                  {biteshipShipmentQuery.data.tracking_url?.startsWith('https://') && (
+                    <a href={biteshipShipmentQuery.data.tracking_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline">
+                      Buka tracking <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                  <div className="grid grid-cols-2 gap-2 border-t pt-2 text-xs">
+                    <span>Ongkir pembeli: {formatPrice(selectedOrder.shipping_cost)}</span>
+                    <span>Estimasi carrier: {biteshipShipmentQuery.data.estimated_carrier_cost_rupiah == null ? 'belum ada' : formatPrice(Number(biteshipShipmentQuery.data.estimated_carrier_cost_rupiah))}</span>
+                    <span>Biaya aktual: {biteshipShipmentQuery.data.actual_carrier_cost_rupiah == null ? 'menunggu provider' : formatPrice(Number(biteshipShipmentQuery.data.actual_carrier_cost_rupiah))}</span>
+                    <span>Perubahan saldo: {formatPrice(Number(biteshipShipmentQuery.data.merchant_net_settlement_rupiah))}</span>
+                  </div>
+                  {biteshipShipmentQuery.data.merchant_reserve_rupiah > 0 && !biteshipShipmentQuery.data.settled_at && (
+                    <p className="text-xs text-amber-800">Cadangan selisih sementara: {formatPrice(Number(biteshipShipmentQuery.data.merchant_reserve_rupiah))}. Cadangan hanya sebesar estimasi biaya yang melebihi ongkir pembeli.</p>
+                  )}
+                  {['UNKNOWN', 'NEEDS_REVIEW'].includes(biteshipShipmentQuery.data.status) && (
+                    <p role="alert" className="flex items-start gap-1 text-xs text-amber-900"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />Jangan ulangi permintaan shipment. Hubungi admin untuk mencocokkan reference ID pada dashboard Biteship.</p>
+                  )}
+                </div>
+              )}
+              {selectedOrder.delivery_type === 'EXPEDITION' && biteshipShipmentQuery.isError && (
+                <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Status Biteship belum dapat dimuat. Jangan buat shipment baru sebelum admin memastikan statusnya.</p>
+              )}
               {/* Actions */}
               {/* Payment confirmation is provider-controlled; proofs are read-only history. */}
               {selectedOrder.status === 'PENDING_PAYMENT' && (
@@ -883,15 +993,30 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                     Siap Diambil
                   </Button>
                 ) : selectedOrder.delivery_type === 'EXPEDITION' ? (
-                  <div className="w-full space-y-3 rounded-lg border border-border bg-muted/20 p-3">
-                    <p className="text-sm font-semibold">Data Ekspedisi</p>
-                    <Input value={expeditionName} onChange={(event) => setExpeditionName(event.target.value)} placeholder="Nama ekspedisi, contoh JNE" maxLength={100} />
-                    <Input value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="Nomor resi" maxLength={120} />
-                    <Button className="w-full" onClick={handleExpeditionHandoff} disabled={!expeditionName.trim() || !trackingNumber.trim()}>
-                      <Package className="h-4 w-4 mr-2" />
-                      Tandai Diserahkan ke Ekspedisi
-                    </Button>
-                  </div>
+                  biteshipContractQuery.isLoading ? (
+                    <p role="status" className="rounded-lg border p-3 text-sm text-muted-foreground">Memverifikasi layanan ekspedisi pesanan…</p>
+                  ) : biteshipContractQuery.isError ? (
+                    <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Kontrak layanan tidak dapat diverifikasi. Muat ulang data sebelum membuat shipment atau melakukan handoff.</p>
+                  ) : isBiteshipOrder ? (
+                    <div className="w-full space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
+                      <p className="text-sm font-semibold">Buat shipment dengan layanan yang dipilih pembeli</p>
+                      <p className="text-xs text-muted-foreground">Biteship akan membuat order carrier. Ongkir pembeli masuk clearing; hanya estimasi kekurangan yang mungkin ditahan dari saldo merchant.</p>
+                      <Button className="w-full" onClick={handleCreateBiteshipShipment} disabled={creatingBiteshipShipment || biteshipShipmentQuery.isLoading || biteshipShipmentQuery.isError || !!biteshipShipmentQuery.data}>
+                        <Package className="mr-2 h-4 w-4" />
+                        {creatingBiteshipShipment ? 'Membuat shipment…' : biteshipShipmentQuery.data ? 'Shipment sudah tercatat' : 'Buat Shipment Biteship'}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="w-full space-y-3 rounded-lg border border-border bg-muted/20 p-3">
+                      <p className="text-sm font-semibold">Handoff ekspedisi manual (pesanan lama)</p>
+                      <Input value={expeditionName} onChange={(event) => setExpeditionName(event.target.value)} placeholder="Nama ekspedisi, contoh JNE" maxLength={100} />
+                      <Input value={trackingNumber} onChange={(event) => setTrackingNumber(event.target.value)} placeholder="Nomor resi" maxLength={120} />
+                      <Button className="w-full" onClick={handleExpeditionHandoff} disabled={!expeditionName.trim() || !trackingNumber.trim()}>
+                        <Package className="h-4 w-4 mr-2" />
+                        Tandai Diserahkan ke Ekspedisi
+                      </Button>
+                    </div>
+                  )
                 ) : (
                   <div className="space-y-3">
                     <p className="text-sm font-semibold">Pilih Metode Pengiriman:</p>
@@ -1082,3 +1207,4 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
 export default function MerchantOrdersPage() {
   return <MerchantOrdersWorkspace />;
 }
+              {/* Actions for NEW / PENDING_CONFIRMATION */}
