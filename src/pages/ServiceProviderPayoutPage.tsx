@@ -30,7 +30,7 @@ type PayoutMethod = {
 
 type FormState = {
   id: string | null;
-  methodType: 'BANK' | 'QRIS';
+  methodType: 'BANK';
   providerName: string;
   gdcBankCode: string;
   accountHolderName: string;
@@ -94,9 +94,13 @@ function ServiceProviderPayoutContent() {
   }, []);
 
   function editMethod(method: PayoutMethod) {
+    if (method.method_type !== 'BANK') {
+      toast.error('Metode QRIS lama tidak didukung adapter pencairan. Tambahkan rekening BANK untuk payout berikutnya.');
+      return;
+    }
     setForm({
       id: method.id,
-      methodType: method.method_type,
+      methodType: 'BANK',
       providerName: method.provider_name,
       gdcBankCode: banks.find((bank) => bank.name === method.provider_name)?.code || '',
       accountHolderName: method.account_holder_name,
@@ -112,7 +116,7 @@ function ServiceProviderPayoutContent() {
       toast.error('Nomor rekening atau referensi payout harus berisi 4–100 karakter.');
       return;
     }
-    if (form.methodType === 'BANK' && (!/^\d{3}$/.test(form.gdcBankCode) || !banks.some((bank) => bank.name === form.providerName && bank.code === form.gdcBankCode))) {
+    if (!/^\d{3}$/.test(form.gdcBankCode) || !banks.some((bank) => bank.name === form.providerName && bank.code === form.gdcBankCode)) {
       toast.error('Pilih nama bank dari katalog resmi.');
       return;
     }
@@ -124,7 +128,7 @@ function ServiceProviderPayoutContent() {
       p_account_reference: reference,
       p_is_default: true,
       p_method_id: form.id,
-      p_gdc_bank_code: form.methodType === 'BANK' ? form.gdcBankCode : null,
+      p_gdc_bank_code: form.gdcBankCode,
     } as never);
     setSaving(false);
     if (error) {
@@ -154,7 +158,7 @@ function ServiceProviderPayoutContent() {
     }
     const message = `Nama rekening cocok dengan hasil pemeriksaan: ${data.beneficiary_name || method.account_holder_name}`;
     setInquiryResults((current) => ({ ...current, [method.id]: { status: 'confirmed', message, verifiedAt: data.verified_at } }));
-    toast.success('Nama rekening dikonfirmasi. Transfer tetap menunggu review dan proses manual admin.');
+    toast.success('Nama rekening dikonfirmasi. Pemeriksaan ini tidak memulai transfer; payout tetap melalui approval dan proses server-side GDC.');
   }
 
   const statusBadge = (status: PayoutMethod['verification_status']) => {
@@ -172,7 +176,7 @@ function ServiceProviderPayoutContent() {
       <div className="mb-6">
         <p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Akun penyedia jasa</p>
         <h1 className="mt-1 font-heading text-3xl font-black">Metode payout</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Setelah saldo payout tersedia, pengajuan diproses melalui approval admin dan transfer server-side GDC SNAP B2B. Untuk rekening bank, Anda dapat menjalankan pemeriksaan nama rekening; pemeriksaan tidak memulai transfer. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Adapter pencairan provider saat ini hanya mendukung rekening BANK terverifikasi dengan kode bank GDC. Pemeriksaan nama rekening tidak memulai transfer. Data rekening disimpan privat; halaman ini hanya menampilkan empat karakter terakhir.</p>
       </div>
 
       <div role="note" className="mb-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950"><p className="font-semibold">Status di halaman ini adalah status verifikasi metode.</p><p className="mt-1 text-blue-900/80">Metode terverifikasi tidak berarti transfer tertentu sudah tersedia atau selesai. Status setiap payout mengikuti riwayat transaksi dan proses admin.</p></div>
@@ -182,26 +186,21 @@ function ServiceProviderPayoutContent() {
         <CardContent>
           <form onSubmit={(event) => void saveMethod(event)} className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2">
-              <label className="space-y-1 text-sm font-medium">Jenis metode
-                <select className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm" value={form.methodType} onChange={(event) => setForm((current) => ({ ...current, methodType: event.target.value as FormState['methodType'] }))}>
-                  <option value="BANK">Rekening bank</option>
-                  <option value="QRIS">QRIS / penyedia pembayaran</option>
-                </select>
-              </label>
-              {form.methodType === 'BANK' ? <label className="space-y-1 text-sm font-medium">Nama bank
+              <div className="space-y-1 text-sm font-medium">Jenis metode
+                <div className="flex h-10 items-center rounded-md border border-input bg-muted/40 px-3 text-sm">Rekening BANK</div>
+              </div>
+              <label className="space-y-1 text-sm font-medium">Nama bank
                 <Select value={form.providerName} onValueChange={(value) => { const bank = banks.find((candidate) => candidate.name === value); setForm((current) => ({ ...current, providerName: value, gdcBankCode: bank?.code || '' })); }} disabled={banksLoading || banks.length === 0}>
                   <SelectTrigger aria-label="Pilih bank"><SelectValue placeholder={banksLoading ? 'Memuat katalog bank…' : 'Pilih bank…'} /></SelectTrigger>
                   <SelectContent>{banks.map((bank) => <SelectItem key={bank.code} value={bank.name}>{bank.name}</SelectItem>)}</SelectContent>
                 </Select>
                 {banksError && <span className="block text-xs text-destructive">{banksError}</span>}
-              </label> : <label className="space-y-1 text-sm font-medium">Nama penyedia QRIS
-                <Input required minLength={2} maxLength={80} aria-label="Nama penyedia pembayaran" value={form.providerName} onChange={(event) => setForm((current) => ({ ...current, providerName: event.target.value }))} placeholder="Nama penyedia QRIS" />
-              </label>}
+              </label>
               <label className="space-y-1 text-sm font-medium">Nama pemilik
                 <Input required minLength={2} maxLength={120} aria-label="Nama pemilik rekening atau akun" value={form.accountHolderName} onChange={(event) => setForm((current) => ({ ...current, accountHolderName: event.target.value }))} autoComplete="name" />
               </label>
-              <label className="space-y-1 text-sm font-medium">Nomor rekening / referensi QRIS
-                <Input required minLength={4} maxLength={100} aria-label="Nomor rekening atau referensi QRIS" value={form.accountReference} onChange={(event) => setForm((current) => ({ ...current, accountReference: event.target.value }))} autoComplete="off" inputMode="text" placeholder={form.id ? 'Masukkan ulang nilai lengkap untuk mengganti' : 'Nomor hanya dikirim saat disimpan'} />
+              <label className="space-y-1 text-sm font-medium">Nomor rekening
+                <Input required minLength={4} maxLength={100} aria-label="Nomor rekening" value={form.accountReference} onChange={(event) => setForm((current) => ({ ...current, accountReference: event.target.value }))} autoComplete="off" inputMode="numeric" placeholder={form.id ? 'Masukkan ulang nilai lengkap untuk mengganti' : 'Nomor hanya dikirim saat disimpan'} />
               </label>
             </div>
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-950">
@@ -217,10 +216,10 @@ function ServiceProviderPayoutContent() {
 
       <section aria-labelledby="payout-methods-heading">
         <h2 id="payout-methods-heading" className="mb-3 flex items-center gap-2 font-heading text-xl font-bold"><CheckCircle2 className="h-5 w-5 text-emerald-700" />Metode yang diajukan</h2>
-        {loading ? <Card><CardContent className="p-6 text-sm text-muted-foreground">Memuat metode payout...</CardContent></Card> : loadError ? <Card className="rounded-3xl border-destructive/40"><CardContent className="p-6"><p className="font-semibold text-destructive">Metode payout gagal dimuat</p><p className="mt-1 text-sm text-muted-foreground">Periksa koneksi dan status verifikasi profil, lalu coba lagi.</p><Button type="button" variant="outline" className="mt-3" onClick={() => void loadMethods()}>Coba lagi</Button></CardContent></Card> : methods.length === 0 ? <Card className="rounded-3xl border-dashed"><CardContent className="p-8 text-center text-sm text-muted-foreground">Belum ada metode. Ajukan rekening bank atau referensi QRIS di atas.</CardContent></Card> : <div className="space-y-3">
+        {loading ? <Card><CardContent className="p-6 text-sm text-muted-foreground">Memuat metode payout...</CardContent></Card> : loadError ? <Card className="rounded-3xl border-destructive/40"><CardContent className="p-6"><p className="font-semibold text-destructive">Metode payout gagal dimuat</p><p className="mt-1 text-sm text-muted-foreground">Periksa koneksi dan status verifikasi profil, lalu coba lagi.</p><Button type="button" variant="outline" className="mt-3" onClick={() => void loadMethods()}>Coba lagi</Button></CardContent></Card> : methods.length === 0 ? <Card className="rounded-3xl border-dashed"><CardContent className="p-8 text-center text-sm text-muted-foreground">Belum ada metode. Ajukan rekening BANK dari katalog resmi di atas.</CardContent></Card> : <div className="space-y-3">
           {methods.map((method) => <Card key={method.id} className="rounded-2xl"><CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">{statusBadge(method.verification_status)}{method.is_default && <Badge variant="outline">Default</Badge>}<span className="text-xs text-muted-foreground">{method.method_type === 'BANK' ? 'Bank' : 'QRIS'}</span></div>
+              <div className="flex flex-wrap items-center gap-2">{statusBadge(method.verification_status)}{method.is_default && <Badge variant="outline">Default</Badge>}<span className="text-xs text-muted-foreground">{method.method_type === 'BANK' ? 'Bank' : 'QRIS · legacy, tidak didukung untuk pencairan'}</span></div>
               <p className="mt-2 font-semibold">{method.provider_name} · {method.account_holder_name}</p>
               <p className="text-sm text-muted-foreground">Referensi {method.masked_account_reference}</p>
               {method.verification_note && <p className="mt-1 text-xs text-destructive">Catatan admin: {method.verification_note}</p>}
@@ -234,7 +233,7 @@ function ServiceProviderPayoutContent() {
                 </p>}
               </div>}
             </div>
-            <Button type="button" variant="outline" onClick={() => editMethod(method)}>Ubah detail</Button>
+            {method.method_type === 'BANK' && <Button type="button" variant="outline" onClick={() => editMethod(method)}>Ubah detail</Button>}
           </CardContent></Card>)}
         </div>}
       </section>

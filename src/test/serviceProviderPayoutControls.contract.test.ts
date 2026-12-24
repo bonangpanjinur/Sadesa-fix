@@ -84,7 +84,8 @@ describe('service provider payout controls contract', () => {
     expect(inquiry).toContain('transfer_initiated: false');
     expect(inquiry).toContain('API.accountInquiry');
     expect(providerPage).toContain('service_provider_method_inquiry');
-    expect(providerPage).toContain('GDC SNAP B2B');
+    expect(providerPage).toContain('Adapter pencairan provider saat ini hanya mendukung rekening BANK');
+    expect(providerPage).toContain('Pemeriksaan nama rekening tidak memulai transfer');
   });
 
   it('refreshes the active inbox through realtime, visibility, and polling without creating a cache key per tick', () => {
