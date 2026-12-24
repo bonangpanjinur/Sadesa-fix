@@ -34,6 +34,13 @@ describe('role, provider onboarding, and payout hardening contracts', () => {
     expect(adminRoles).toContain('UserRoleAssignmentFields');
   });
 
+  it('allows only the production and staging origins for admin user creation', () => {
+    expect(createUserFunction).toContain('"https://sadesa.id"');
+    expect(createUserFunction).toContain('"https://staging.sadesa.id"');
+    expect(createUserFunction).toContain('allowedOrigins.has(origin) ? origin : "https://sadesa.id"');
+    expect(createUserFunction).toContain('"Vary": "Origin"');
+  });
+
   it('restricts profile writes and keeps risk, eligibility, and block state server-controlled', () => {
     expect(hardening).toContain('REVOKE INSERT, UPDATE ON public.profiles FROM PUBLIC, anon, authenticated;');
     const profileGrants = hardening.slice(
