@@ -393,8 +393,10 @@ const queryClient = new QueryClient({
       staleTime: 60_000,
       gcTime: 300_000,
       retry: shouldRetryQuery,
-      refetchOnMount: true,
-      refetchOnReconnect: true,
+      // Keep route changes cache-first. Pages that need live data opt in
+      // explicitly with their own refetch settings or realtime subscriptions.
+      refetchOnMount: false,
+      refetchOnReconnect: false,
       refetchOnWindowFocus: false,
     },
   },
