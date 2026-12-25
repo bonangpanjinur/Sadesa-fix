@@ -115,6 +115,21 @@ function writeRateCache(key: string, value: Record<string, unknown>[]): void {
   rateCache.set(key, { value, expiresAt: Date.now() + RATE_CACHE_TTL_MS })
 }
 
+function providerErrorSummary(payload: Record<string, unknown> | null): string | null {
+  if (!payload) return null
+  const nested = payload.error && typeof payload.error === 'object'
+    ? payload.error as Record<string, unknown>
+    : null
+  const value = nested?.message ?? nested?.code ?? payload.message ?? payload.error ?? payload.code
+  return typeof value === 'string' || typeof value === 'number' ? String(value).slice(0, 240) : null
+}
+
+function providerFailureStatus(status: number): number {
+  if (status === 429) return 429
+  if (status >= 400 && status < 500) return 422
+  return 502
+}
+
 function parseCourierRow(value: unknown): Omit<CourierService, 'is_active'> | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
@@ -251,8 +266,15 @@ async function quoteRates(req: Request, body: Record<string, unknown>, service: 
     })
     const payload = await response.json().catch(() => null) as Record<string, unknown> | null
     if (!response.ok) {
-      console.error('Biteship rate request failed', { status: response.status })
-      return reply(req, { error: 'Biteship tidak dapat menghitung tarif untuk alamat dan paket ini.' }, response.status === 429 ? 429 : 502)
+      const providerError = providerErrorSummary(payload)
+      console.error('Biteship rate request failed', { status: response.status, providerError })
+      return reply(req, {
+        error: response.status >= 400 && response.status < 500
+          ? 'Biteship menolak alamat, titik pickup, kurir, atau paket untuk rute ini.'
+          : 'Biteship tidak dapat menghitung tarif untuk alamat dan paket ini.',
+        provider_status: response.status,
+        provider_error: providerError,
+      }, providerFailureStatus(response.status))
     }
     const rows = Array.isArray(payload?.pricing) ? payload.pricing : Array.isArray(payload?.rates) ? payload.rates : []
     rawRates = rows.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
