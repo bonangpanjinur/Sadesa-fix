@@ -100,7 +100,7 @@ describe('GDC payout adapter contract', () => {
     const submit = adapter.slice(adapter.indexOf('if (input.action === "submit")'));
     expect(submit).toContain('const transferAccountType = configuredAccountType()');
     expect(submit).toContain('buildB2bTransferPayload');
-    expect(submit).toContain('GDC_PAYOUT_ACCOUNT_TYPE');
+    expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || ""');
     expect(submit).not.toContain('await inquiry(withdrawal)');
     expect(submit).not.toContain('confirmed.beneficiaryAccountName');
     expect(submit).toContain('API.transferBank');
