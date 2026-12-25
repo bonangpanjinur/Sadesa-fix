@@ -49,7 +49,7 @@ export class GdcSnapApiError extends Error {
     public readonly responseCode: string | null,
     public readonly rejectionReason: string,
   ) {
-    super("Layanan QRIS belum dapat memproses pembayaran.");
+    super("Layanan GDC belum dapat memproses transfer bank.");
     this.name = "GdcSnapApiError";
   }
 }

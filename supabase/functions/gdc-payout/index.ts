@@ -127,13 +127,13 @@ function sourceAccountConfig() {
     customerNumber: requiredString(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER"), "GDC_PAYOUT_CUSTOMER_NUMBER"),
   };
 }
-function configuredAccountType(): string | null {
-  const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || "";
-  return value || null;
+function configuredAccountType(): string | undefined {
+  const value = Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE");
+  return value === undefined ? undefined : value.trim();
 }
 function resolveAccountType(inquiryValue: unknown): string {
   const accountType = resolveGdcAccountType(inquiryValue, configuredAccountType());
-  if (!accountType) throw new Error("GDC inquiry did not return account type and GDC_PAYOUT_ACCOUNT_TYPE is missing");
+  if (accountType === null) throw new Error("GDC inquiry did not return account type and GDC_PAYOUT_ACCOUNT_TYPE is missing");
   return accountType;
 }
 function rupiah(value: number): string {
@@ -499,7 +499,7 @@ async function submitBumdesPayout(admin: AdminClient, requestId: string): Promis
   const bankCode = typeof snapshot.gdc_bank_code === "string" ? snapshot.gdc_bank_code.trim() : "";
   if (!/^\d{1,50}$/.test(account) || !name || !/^\d{3}$/.test(bankCode)) throw new Error("Snapshot rekening BUMDes atau kode bank GDC tidak valid.");
   if (!Number.isSafeInteger(request.transfer_amount_rupiah) || request.transfer_amount_rupiah <= 0) throw new Error("Nominal payout BUMDes tidak valid.");
-  const accountType = configuredAccountType(); if (!accountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required.");
+  const accountType = configuredAccountType(); if (accountType === undefined) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required.");
   const banks = await bankList(); if (!banks.some((bank) => bank.code === bankCode)) throw new Error("Kode bank BUMDes tidak ada di katalog GDC.");
   const { data: rows, error } = await admin.rpc("bumdes_payout_claim_attempt", { p_request_id: request.id });
   if (error || !Array.isArray(rows) || !rows[0]) throw new Error("Attempt payout BUMDes tidak dapat dikunci.");
@@ -520,7 +520,7 @@ async function reconcileBumdesPayout(admin: AdminClient, requestId: string): Pro
   const { data: attempt, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id,request_id,partner_reference_no,provider_reference_no,expected_amount_rupiah,status,created_at").eq("request_id",requestId).maybeSingle();
   if (error || !attempt) throw new Error("No BUMDes GDC transfer attempt exists.");
   const accountType = configuredAccountType();
-  if (!accountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for reconciliation.");
+  if (accountType === undefined) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for reconciliation.");
   const outcome = await resolveHistoryOutcome(attempt as HistoryAttempt, accountType);
   const result=await admin.rpc("bumdes_payout_reconcile", { p_attempt_id:attempt.id,p_provider_reference_no:outcome.detail?.referenceNo || outcome.referenceNo,p_provider_status:outcome.detail ? mapGdcTransferStatus(outcome.detail.status) : "UNVERIFIED",p_amount_rupiah:parseWholeRupiah(outcome.detail?.amount?.value) });
   if(result.error) throw new Error("Unable to persist BUMDes reconciliation.");
@@ -555,7 +555,7 @@ async function submitServiceProviderPayout(admin: AdminClient, payoutId: string)
   const claim = claimRows[0] as { claimed: boolean; attempt_id: string; partner_reference_no: string; attempt_status: string };
   if (!claim.claimed) return { status: claim.attempt_status, message: "Attempt provider jasa sudah ada; lakukan rekonsiliasi tanpa submit ulang." };
   const transferAccountType = configuredAccountType();
-  if (!transferAccountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for provider payout submission.");
+  if (transferAccountType === undefined) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for provider payout submission.");
   const credentials = getGdcCredentials();
   const source = sourceAccountConfig();
   let providerResponse: GdcPayoutResponse | null = null;
@@ -593,7 +593,7 @@ async function reconcileServiceProviderPayout(admin: AdminClient, payoutId: stri
     .eq("payout_id", payoutId).maybeSingle();
   if (error || !attempt) throw new Error("No service provider GDC transfer attempt exists for this payout.");
   const accountType = configuredAccountType();
-  if (!accountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for reconciliation.");
+  if (accountType === undefined) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is required for reconciliation.");
   const outcome = await resolveHistoryOutcome(attempt as HistoryAttempt, accountType);
   const { data, error: reconcileError } = await admin.rpc("service_gdc_payout_reconcile_transfer", {
     p_attempt_id: attempt.id, p_provider_reference_no: outcome.detail?.referenceNo || outcome.referenceNo,
@@ -624,7 +624,7 @@ function isSubmissionReadyForProvider(databaseGateEnabled: boolean): boolean {
 async function recordResult(
   admin: AdminClient,
   attemptId: string,
-  status: "SUBMITTED" | "NEEDS_REVIEW",
+  status: "SUBMITTED" | "FAILED" | "NEEDS_REVIEW",
   referenceNo: string | null,
   code: string | null,
   safeErrorCode: string | null,
@@ -692,7 +692,7 @@ async function reconcileAttempt(admin: AdminClient, attempt: Attempt): Promise<s
   // already claimed its account type at submit time; re-running beneficiary inquiry
   // here can obscure an existing provider outcome when inquiry is temporarily down.
   const configuredTransferAccountType = configuredAccountType();
-  if (!configuredTransferAccountType) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is missing");
+  if (configuredTransferAccountType === undefined) throw new Error("GDC_PAYOUT_ACCOUNT_TYPE is missing");
   const outcome = await resolveHistoryOutcome(attempt, configuredTransferAccountType);
   const referenceNo = outcome.referenceNo;
   const detail = outcome.detail;
@@ -836,7 +836,7 @@ async function transactionHistoryList(input: { from_date?: unknown; to_date?: un
   }
   const account = sourceAccountConfig();
   const accountType = configuredAccountType();
-  if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
+  if (accountType === undefined) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
   const credentials = historyCredentials();
   const response = await boundedReadRetry(() => gdcPost(credentials, API.historyList, {
     ...window,
@@ -870,7 +870,7 @@ async function transactionHistoryDetail(input: { original_partner_reference_no?:
   }
   const account = sourceAccountConfig();
   const accountType = configuredAccountType();
-  if (!accountType) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
+  if (accountType === undefined) return { error: "Jenis akun sumber GDC belum dikonfigurasi." };
   const credentials = historyCredentials();
   const response = await boundedReadRetry(() => gdcPost(credentials, API.historyDetail, {
     originalPartnerReferenceNo: partnerReferenceNo,
@@ -957,7 +957,7 @@ async function handle(req: Request): Promise<Response> {
       live_approved: Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") === "true",
       database_gate_enabled: databaseGate,
       source_account_configured: Boolean(Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER")?.trim()),
-      account_type_configured: Boolean(Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim()),
+      account_type_configured: Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE") !== undefined,
       live_host: host !== GDC_SANDBOX_HOST,
     });
   }
@@ -1078,7 +1078,7 @@ async function handle(req: Request): Promise<Response> {
     }
   }
   if (input.action === "submit") {
-    if (!configuredAccountType()) {
+    if (configuredAccountType() === undefined) {
       return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE is required for B2B payout submission." }, 503);
     }
     const databaseGate = await hasPayoutGate(admin);
@@ -1106,7 +1106,7 @@ async function handle(req: Request): Promise<Response> {
       return json(req, { error: "Payout bank code is not in the current GDC bank catalog; no transfer was submitted." }, 422);
     }
     const transferAccountType = configuredAccountType();
-    if (!transferAccountType) {
+    if (transferAccountType === undefined) {
       return json(req, { error: "GDC_PAYOUT_ACCOUNT_TYPE is required for B2B payout submission." }, 503);
     }
     const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawal.id });
@@ -1120,7 +1120,7 @@ async function handle(req: Request): Promise<Response> {
     const credentials = getGdcCredentials();
     const account = sourceAccountConfig();
     let providerResponse: GdcPayoutResponse | null = null;
-    let submission: { status: "SUBMITTED" | "NEEDS_REVIEW"; referenceNo: string | null };
+    let submission: { status: "SUBMITTED" | "FAILED" | "NEEDS_REVIEW"; referenceNo: string | null };
     try {
     submission = await submitGdcTransferOnce(
       claim.partner_reference_no,
@@ -1138,6 +1138,7 @@ async function handle(req: Request): Promise<Response> {
         return response as GdcPayoutResponse;
       }),
       (status, referenceNo, code, safeErrorCode) => recordResult(admin, claim.attempt_id, status, referenceNo, code, safeErrorCode),
+      true,
     );
     const confirmedProviderResponse = providerResponse as GdcPayoutResponse | null;
     if (confirmedProviderResponse) {
@@ -1163,6 +1164,9 @@ async function handle(req: Request): Promise<Response> {
     }
     if (submission.status === "NEEDS_REVIEW") {
       return json(req, { status: "NEEDS_REVIEW", message: "Transfer outcome is unknown or unconfirmed. Reconcile before any further action; automatic retry is blocked." }, 202);
+    }
+    if (submission.status === "FAILED") {
+      return json(req, { status: "FAILED", message: "GDC menolak transfer bank secara deterministik. Periksa kode provider sebelum tindakan lanjutan." }, 422);
     }
     return json(req, { status: "SUBMITTED", partner_reference_no: claim.partner_reference_no, provider_reference_no: submission.referenceNo });
   }

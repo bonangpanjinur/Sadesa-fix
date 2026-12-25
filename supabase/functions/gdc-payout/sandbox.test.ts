@@ -92,8 +92,27 @@ describe("GDC payout contract helpers", () => {
     expect(payload).not.toHaveProperty("sessionId");
   });
 
+  it("preserves the documented empty B2B accountType string", () => {
+    const payload = buildB2bTransferPayload({
+      partnerReferenceNo: "partner-empty-account-type",
+      customerNumber: "000212582920",
+      accountType: "",
+      beneficiaryAccountNumber: "123123123",
+      beneficiaryBankCode: "014",
+      amountValue: "10000.00",
+      remarks: "GDC sample contract",
+    });
+
+    expect(payload.accountType).toBe("");
+    expect(payload).toHaveProperty("accountType");
+  });
+
   it("uses the configured account type when the sandbox inquiry omits it", () => {
     expect(resolveGdcAccountType("", "active_account")).toBe("active_account");
+  });
+
+  it("preserves an explicitly configured empty account type", () => {
+    expect(resolveGdcAccountType("", "")).toBe("");
   });
 
   it("rejects an inquiry account type that conflicts with configuration", () => {
@@ -153,6 +172,17 @@ describe("GDC payout contract helpers", () => {
     expect(result).toEqual({ status: "NEEDS_REVIEW", referenceNo: null });
     expect(submit).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledWith("NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
+  });
+
+  it("records a deterministic provider rejection as FAILED when enabled", async () => {
+    const submit = vi.fn().mockRejectedValue({ httpStatus: 404, responseCode: "4044311" });
+    const record = vi.fn().mockResolvedValue(undefined);
+
+    const result = await submitGdcTransferOnce("attempt-rejected", submit, record, true);
+
+    expect(result).toEqual({ status: "FAILED", referenceNo: null });
+    expect(submit).toHaveBeenCalledOnce();
+    expect(record).toHaveBeenCalledWith("FAILED", null, "4044311", "provider_rejected");
   });
 
   it("keeps an accepted transfer in review when both result-persistence attempts fail", async () => {

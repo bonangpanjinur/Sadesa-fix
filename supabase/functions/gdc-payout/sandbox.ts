@@ -102,7 +102,9 @@ export function accountTypeFromInquiry(value: unknown): string | null {
 /** Prefer the provider's value, but allow the documented configured fallback for sandbox responses that omit it. */
 export function resolveGdcAccountType(inquiryValue: unknown, configuredValue: unknown): string | null {
   const returned = accountTypeFromInquiry(inquiryValue);
-  const configured = accountTypeFromInquiry(configuredValue);
+  // The B2B contract requires a string, and GDC's official sample uses "".
+  // Preserve an explicitly configured empty string instead of treating it as missing.
+  const configured = typeof configuredValue === "string" ? configuredValue.trim() : null;
   if (returned && configured && returned !== configured) return null;
   return returned || configured;
 }
@@ -191,7 +193,7 @@ export type GdcTransferSubmitResponse = {
   referenceNo?: string;
   referenceNumber?: string;
 };
-export type GdcTransferSubmitStatus = "SUBMITTED" | "NEEDS_REVIEW";
+export type GdcTransferSubmitStatus = "SUBMITTED" | "FAILED" | "NEEDS_REVIEW";
 
 /**
  * Submit a single claimed transfer once. Any uncertain provider or persistence
@@ -201,6 +203,7 @@ export async function submitGdcTransferOnce<T extends GdcTransferSubmitResponse>
   expectedPartnerReferenceNo: string,
   submit: () => Promise<T>,
   record: (status: GdcTransferSubmitStatus, referenceNo: string | null, responseCode: string | null, safeErrorCode: string | null) => Promise<void>,
+  classifyDeterministicProviderErrors = false,
 ): Promise<{ status: GdcTransferSubmitStatus; referenceNo: string | null }> {
   try {
     const response = await submit();
@@ -212,7 +215,14 @@ export async function submitGdcTransferOnce<T extends GdcTransferSubmitResponse>
     }
     await record("NEEDS_REVIEW", null, response.responseCode || null, "provider_response_unconfirmed");
     return { status: "NEEDS_REVIEW", referenceNo: null };
-  } catch {
+  } catch (error) {
+    const providerError = error as { httpStatus?: unknown; responseCode?: unknown };
+    const responseCode = typeof providerError.responseCode === "string" ? providerError.responseCode : null;
+    const httpStatus = typeof providerError.httpStatus === "number" ? providerError.httpStatus : null;
+    if (classifyDeterministicProviderErrors && responseCode && httpStatus !== null && httpStatus >= 400) {
+      await record("FAILED", null, responseCode, "provider_rejected");
+      return { status: "FAILED", referenceNo: null };
+    }
     try {
       await record("NEEDS_REVIEW", null, null, "transport_or_storage_outcome_unknown");
     } catch {
