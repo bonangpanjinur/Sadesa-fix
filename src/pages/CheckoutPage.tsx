@@ -68,6 +68,13 @@ interface BiteshipRateOption {
   expires_at: string;
 }
 
+interface BiteshipRatesResponse {
+  rates?: BiteshipRateOption[];
+  error?: string;
+  provider_status?: number;
+  provider_error?: string | null;
+}
+
 interface MarketplaceCheckoutQuote {
   subtotal: number;
   shipping_cost: number;
@@ -378,12 +385,15 @@ export default function CheckoutPage() {
     setBiteshipRatesError(null);
     void (async () => {
       try {
-        const { data, error } = await supabase.functions.invoke<{ rates?: BiteshipRateOption[]; error?: string }>('biteship-shipping', {
+        const { data, error } = await supabase.functions.invoke<BiteshipRatesResponse>('biteship-shipping', {
           body: { action: 'rates', merchant_id: firstMerchantId, items: quoteItems, destination: addressData.location },
         });
         if (cancelled) return;
         if (error || !Array.isArray(data?.rates) || data.rates.length === 0) {
-          throw new Error(data?.error || error?.message || 'Tidak ada layanan kurir yang tersedia untuk alamat ini.');
+          const providerError = typeof data?.provider_error === 'string' && data.provider_error.trim()
+            ? `Biteship: ${data.provider_error.trim()}`
+            : null;
+          throw new Error(providerError || data?.error || error?.message || 'Tidak ada layanan kurir yang tersedia untuk alamat ini.');
         }
         setBiteshipRates(data.rates);
       } catch (rateError) {
@@ -429,9 +439,10 @@ export default function CheckoutPage() {
       // keyed by merchantLocation below, so it will retry automatically once
       // the merchant coordinates have loaded.
       setCheckoutQuoteError(
-        deliveryType !== 'PICKUP' && paymentSettingsLoadState.status !== 'loading'
+        biteshipRatesError
+        || (deliveryType !== 'PICKUP' && paymentSettingsLoadState.status !== 'loading'
           ? 'Lokasi toko belum tersedia untuk menghitung ongkir.'
-          : null,
+          : null),
       );
       return () => { cancelled = true; };
     }
@@ -480,7 +491,7 @@ export default function CheckoutPage() {
       }
     })();
     return () => { cancelled = true; };
-  }, [addressData.address.province, addressData.location, addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, checkoutQuoteKey, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, firstMerchantId, hasMultipleMerchants, merchantLocation, merchantLocation?.lat, merchantLocation?.lng, paymentSettingsLoadState.status, quoteItems, quoteRetryNonce, selectedBiteshipRate, user]);
+  }, [addressData.address.province, addressData.location, addressData.location?.lat, addressData.location?.lng, appliedVoucher?.id, biteshipRatesError, checkoutQuoteKey, deliveryCityId, deliveryDistrictId, deliveryType, deliveryVillageId, firstMerchantId, hasMultipleMerchants, merchantLocation, merchantLocation?.lat, merchantLocation?.lng, paymentSettingsLoadState.status, quoteItems, quoteRetryNonce, selectedBiteshipRate, user]);
 
   // Check merchant operating hours
   const [merchantOperatingInfo, setMerchantOperatingInfo] = useState<Record<string, MerchantOperatingInfo>>({});
