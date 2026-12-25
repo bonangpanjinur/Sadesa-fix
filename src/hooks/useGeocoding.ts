@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
-import { callGoogleMapsFunction, type GoogleMapsGeocodeResult } from '@/lib/maps/googleMapsApi';
 
 export interface GeocodingOptions {
+  /** Kept for call-site compatibility; geocoding currently uses OSM only. */
   provider?: 'nominatim' | 'google';
 }
 
@@ -117,7 +117,7 @@ export async function geocodeAddress(
   villageName: string,
   cityName?: string,
   provinceName?: string,
-  options: GeocodingOptions = {},
+  _options: GeocodingOptions = {},
 ): Promise<GeocodingResult | null> {
   try {
     // Build search query - prioritize more specific address parts
@@ -125,20 +125,6 @@ export async function geocodeAddress(
       .filter(Boolean);
     const query = queryParts.join(', ');
 
-    if (options.provider === 'google') {
-      try {
-        const result = await callGoogleMapsFunction<GoogleMapsGeocodeResult | null>({
-          action: 'geocode',
-          address: query,
-        });
-        if (result && Number.isFinite(result.lat) && Number.isFinite(result.lng)) {
-          return { lat: result.lat, lng: result.lng, displayName: result.displayName };
-        }
-      } catch {
-        // Keep address entry usable while the server proxy or Google is down.
-      }
-    }
-    
     const params = new URLSearchParams({
       q: query,
       format: 'json',
@@ -257,31 +243,9 @@ export async function searchAddressSuggestions(query: string): Promise<AddressSu
 export async function reverseGeocode(
   lat: number,
   lng: number,
-  options: GeocodingOptions = {},
+  _options: GeocodingOptions = {},
 ): Promise<ReverseGeocodingResult | null> {
   try {
-    if (options.provider === 'google') {
-      try {
-        const result = await callGoogleMapsFunction<GoogleMapsGeocodeResult | null>({
-          action: 'reverse-geocode',
-          point: { lat, lng },
-        });
-        if (result) {
-          return {
-            province: result.province,
-            city: result.city,
-            district: result.district,
-            village: result.village,
-            displayName: result.displayName,
-            fullAddress: result.fullAddress ?? result.displayName,
-            postcode: result.postcode,
-          };
-        }
-      } catch {
-        // Fall back to the existing provider; do not block checkout address entry.
-      }
-    }
-
     const params = new URLSearchParams({
       lat: lat.toString(),
       lon: lng.toString(),

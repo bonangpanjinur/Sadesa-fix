@@ -251,33 +251,51 @@ async function quoteRates(req: Request, body: Record<string, unknown>, service: 
   let rawRates = readRateCache(cacheKey)
   if (!rawRates) {
     const base = (Deno.env.get('BITESHIP_API_BASE_URL') || 'https://api.biteship.com').replace(/\/+$/, '')
-    const response = await fetch(`${base}/v1/rates/couriers`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({
-        origin_latitude: origin.lat,
-        origin_longitude: origin.lng,
-        destination_latitude: destination.lat,
-        destination_longitude: destination.lng,
-        couriers: companies.join(','),
-        items: rateItems,
-      }),
-      signal: AbortSignal.timeout(12_000),
+    const courierResults = await Promise.all(companies.map(async (company) => {
+      const response = await fetch(`${base}/v1/rates/couriers`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          origin_latitude: origin.lat,
+          origin_longitude: origin.lng,
+          destination_latitude: destination.lat,
+          destination_longitude: destination.lng,
+          couriers: company,
+          items: rateItems,
+        }),
+        signal: AbortSignal.timeout(12_000),
+      })
+      const payload = await response.json().catch(() => null) as Record<string, unknown> | null
+      if (!response.ok) {
+        return { company, status: response.status, providerError: providerErrorSummary(payload), rows: [] as Record<string, unknown>[] }
+      }
+      const rows = Array.isArray(payload?.pricing) ? payload.pricing : Array.isArray(payload?.rates) ? payload.rates : []
+      return {
+        company,
+        status: response.status,
+        providerError: null,
+        rows: rows.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object')),
+      }
+    }))
+    rawRates = courierResults.flatMap((result) => result.rows)
+    const failedCouriers = courierResults.filter((result) => result.rows.length === 0)
+    failedCouriers.forEach((result) => {
+      console.warn('Biteship courier rate request failed', {
+        company: result.company,
+        status: result.status,
+        providerError: result.providerError,
+      })
     })
-    const payload = await response.json().catch(() => null) as Record<string, unknown> | null
-    if (!response.ok) {
-      const providerError = providerErrorSummary(payload)
-      console.error('Biteship rate request failed', { status: response.status, providerError })
+    if (!rawRates.length) {
+      const failed = failedCouriers[0]
       return reply(req, {
-        error: response.status >= 400 && response.status < 500
+        error: failed?.status >= 400 && failed.status < 500
           ? 'Biteship menolak alamat, titik pickup, kurir, atau paket untuk rute ini.'
           : 'Biteship tidak dapat menghitung tarif untuk alamat dan paket ini.',
-        provider_status: response.status,
-        provider_error: providerError,
-      }, providerFailureStatus(response.status))
+        provider_status: failed?.status ?? 502,
+        provider_error: failed?.providerError ?? null,
+      }, providerFailureStatus(failed?.status ?? 502))
     }
-    const rows = Array.isArray(payload?.pricing) ? payload.pricing : Array.isArray(payload?.rates) ? payload.rates : []
-    rawRates = rows.filter((row): row is Record<string, unknown> => Boolean(row && typeof row === 'object'))
     writeRateCache(cacheKey, rawRates)
   }
 
