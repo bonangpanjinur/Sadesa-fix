@@ -35,6 +35,7 @@ import {
   PwaProtocolHandlerPage,
   PwaShareTargetPage,
 } from "./pages/PwaCapabilityPage";
+import MaintenancePage from "./pages/MaintenancePage";
 
 // Lazy-load semua halaman agar bundle awal kecil (P2-02)
 // Pages
@@ -567,7 +568,8 @@ const App = () => (
               <MerchantQrisApplicationAccessGate>
               <Routes>
               {/* Public routes */}
-              <Route path="/" element={<HomeRoute />} />
+              {/* Maintenance mode: keep registration routes available below. */}
+              <Route path="/" element={<MaintenancePage />} />
               <Route path="/products" element={<ProductsPage />} />
               <Route path="/product/:id" element={<ProductDetail />} />
               <Route path="/tourism" element={<TourismPage />} />
