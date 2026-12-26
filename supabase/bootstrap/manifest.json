@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 535,
-  "bundle_count": 326,
+  "migration_count": 537,
+  "bundle_count": 328,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2814,12 +2814,28 @@
       "bytes": 434
     },
     {
+      "file": "317_20261227010000_gdc_payout_generated_amount_before_trigger_fix.sql",
+      "source_files": [
+        "317_20261227010000_gdc_payout_generated_amount_before_trigger_fix.sql"
+      ],
+      "sha256": "befe1f72a95bc1178d081ecaa59128009d35906c5bcd0f3c07a719e4a143b0ef",
+      "bytes": 4521
+    },
+    {
       "file": "326_20261227010000_to_20261227010000.sql",
       "source_files": [
         "20261227010000_gdc_payout_generated_amount_before_trigger_fix.sql"
       ],
       "sha256": "cf579fe69c320f1b5691547c15cf750620d4c716ca683f99913e94a5a705d86a",
       "bytes": 5009
+    },
+    {
+      "file": "327_20261227020000_to_20261227020000.sql",
+      "source_files": [
+        "20261227020000_gdc_payout_skip_zero_owner_fee_ledger.sql"
+      ],
+      "sha256": "87eed975934c425ec342b807db425d299276b9866d190d056878b3480a1576f5",
+      "bytes": 6224
     }
   ]
 }
