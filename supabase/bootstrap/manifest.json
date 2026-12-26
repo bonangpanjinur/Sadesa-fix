@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 521,
-  "bundle_count": 313,
+  "migration_count": 527,
+  "bundle_count": 318,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2688,10 +2688,26 @@
     {
       "file": "301_20261224234000_biteship_orders_webhooks_finance.sql",
       "source_files": [
-        "20261224234000_biteship_orders_webhooks_finance.sql"
+        "301_20261224234000_biteship_orders_webhooks_finance.sql"
       ],
       "sha256": "442f9ee3bcc0abab8bd9935cabbec11c371b2d7c3a54c2d42d80514ffbd77ce1",
       "bytes": 35400
+    },
+    {
+      "file": "302_20261225190000_gdc_payout_record_provider_rejection.sql",
+      "source_files": [
+        "302_20261225190000_gdc_payout_record_provider_rejection.sql"
+      ],
+      "sha256": "2ed7f3e8617f328a6a1310bc780b496f3e857043fd2d483859710bcdf9af2738",
+      "bytes": 2137
+    },
+    {
+      "file": "303_20261226060000_fix_momtoast_staging_pickup_coordinates.sql",
+      "source_files": [
+        "303_20261226060000_fix_momtoast_staging_pickup_coordinates.sql"
+      ],
+      "sha256": "6c87a83490b5a08225864ded10283ad6732e2dba93e30b4609ac784d2b37c6ea",
+      "bytes": 567
     },
     {
       "file": "304_20261226150000_biteship_shipment_ux_operations.sql",
@@ -2716,6 +2732,30 @@
       ],
       "sha256": "ef9233216de6e75720e5eebb32ce0ad1cf3fad1b8efdd65dd6713405102314a6",
       "bytes": 2169
+    },
+    {
+      "file": "307_20261226193500_buyer_wallet_foundation.sql",
+      "source_files": [
+        "307_20261226193500_buyer_wallet_foundation.sql"
+      ],
+      "sha256": "0f2b1adcb886c0a0e217c4f63e46b94911334f228d1f4ad5117bf52ac78cebcd",
+      "bytes": 4206
+    },
+    {
+      "file": "308_20261226194000_buyer_wallet_rpcs.sql",
+      "source_files": [
+        "308_20261226194000_buyer_wallet_rpcs.sql"
+      ],
+      "sha256": "745b9e3fc9bae4ce2db5ff9a1c5bb4638fc131db382b7d391e0a27ddf61c511b",
+      "bytes": 4318
+    },
+    {
+      "file": "309_20261226202000_fix_provider_requirement_rls.sql",
+      "source_files": [
+        "309_20261226202000_fix_provider_requirement_rls.sql"
+      ],
+      "sha256": "b10c83f99ae643e19281e5fdce14354405c5e96ab7bcf480388e8ef72d19fa8d",
+      "bytes": 1568
     }
   ]
 }
