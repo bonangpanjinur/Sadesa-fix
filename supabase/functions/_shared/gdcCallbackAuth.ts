@@ -274,6 +274,7 @@ export async function verifySnapCallbackRequest(
     reason: "authorization" | "access_token" | "signature_missing" | "invalid_json" | "signature",
     diagnostics?: SnapCallbackSignatureDiagnostics,
   ) => void,
+  signaturePath?: string,
 ): Promise<boolean> {
   const authorization = req.headers.get("Authorization") || "";
   const token = authorization.replace(/^Bearer\s+/i, "");
@@ -296,7 +297,9 @@ export async function verifySnapCallbackRequest(
     onFailure?.("invalid_json");
     return false;
   }
-  const pathname = new URL(req.url).pathname;
+  // Supabase's Edge Runtime can expose the routed function path without its
+  // public /functions/v1 prefix. SNAP signs the full HTTP path configured at GDC.
+  const pathname = signaturePath || new URL(req.url).pathname;
   const timestamp = req.headers.get("X-TIMESTAMP") || "";
   const valid = await verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
   if (!valid) {

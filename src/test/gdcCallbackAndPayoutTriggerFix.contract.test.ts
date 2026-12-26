@@ -16,7 +16,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes));
 }
 
-async function signedRequest(rawBody: string, token: string, timestamp: string, secret: string): Promise<Request> {
+async function signedRequest(rawBody: string, token: string, timestamp: string, secret: string, requestPath = '/functions/v1/gdc-withdraw-webhook'): Promise<Request> {
   const compact = compactJsonPayload(rawBody);
   if (compact === null) throw new Error('test body must be JSON');
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(compact)));
@@ -27,7 +27,7 @@ async function signedRequest(rawBody: string, token: string, timestamp: string, 
     'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-512' }, false, ['sign'],
   );
   const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(stringToSign)));
-  return new Request(`https://staging.example${path}`, {
+  return new Request(`https://staging.example${requestPath}`, {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${token}`,
@@ -80,6 +80,25 @@ describe('GDC callback authentication and payout trigger regression', () => {
     expect(diagnostics).not.toHaveProperty('token');
     expect(diagnostics).not.toHaveProperty('signature');
     expect(diagnostics).not.toHaveProperty('secret');
+  });
+
+  it('verifies the public GDC callback path when Supabase exposes a rewritten internal route', async () => {
+    const secret = 'test-client-secret';
+    const tokenSecret = 'test-token-secret';
+    const token = await issueCallbackAccessToken('test-client', tokenSecret);
+    const timestamp = '2026-12-27T00:00:00+07:00';
+    const raw = '{"event":"withdraw"}';
+    const request = await signedRequest(raw, token, timestamp, secret, '/gdc-withdraw-webhook');
+
+    expect(await verifySnapCallbackRequest(
+      request,
+      new TextEncoder().encode(raw),
+      secret,
+      tokenSecret,
+      undefined,
+      '/functions/v1/gdc-withdraw-webhook',
+    )).toBe(true);
+    expect(await verifySnapCallbackRequest(request, new TextEncoder().encode(raw), secret, tokenSecret)).toBe(false);
   });
 
   it('rejects a token outside its validity window', async () => {

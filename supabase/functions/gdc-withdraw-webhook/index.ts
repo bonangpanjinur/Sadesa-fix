@@ -188,7 +188,7 @@ async function handle(req: Request): Promise<Response> {
   if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret, (reason, diagnostics) => {
     authFailure = reason;
     if (diagnostics) signatureDiagnostics = diagnostics;
-  })) {
+  }, "/functions/v1/gdc-withdraw-webhook")) {
     console.warn("GDC withdraw callback authentication rejected", {
       reason: authFailure || "unknown",
       ...(signatureDiagnostics || {}),

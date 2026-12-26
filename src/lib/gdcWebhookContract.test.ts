@@ -71,6 +71,7 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(withdrawHandler).toContain('callbackClientSecret()');
     expect(withdrawHandler).toContain('callbackTokenSecret()');
     expect(withdrawHandler).toContain('verifySnapCallbackRequest');
+    expect(withdrawHandler).toContain('"/functions/v1/gdc-withdraw-webhook"');
   });
 
   it('returns the documented HTTP 200 withdraw callback success response', () => {
