@@ -306,6 +306,12 @@ async function quoteRates(req: Request, body: Record<string, unknown>, service: 
     const catalogRow = catalogByKey.get(`${company}:${type}`)
     const price = Number(rate.price ?? rate.shipping_fee)
     if (!catalogRow || !Number.isSafeInteger(price) || price < 0) return []
+    // Provider collection method (pickup/drop_off) captured at quote time so
+    // shipment creation can send origin_collection_method correctly.
+    const collectionRaw = String(
+      rate.available_collection_method ?? rate.collection_method ?? catalogRow.collection_method ?? '',
+    ).trim().toLowerCase()
+    const collectionMethod = collectionRaw.includes('drop') ? 'drop_off' : 'pickup'
     return [{
       courier_company: company,
       courier_type: type,
@@ -314,6 +320,7 @@ async function quoteRates(req: Request, body: Record<string, unknown>, service: 
       shipping_cost: price,
       currency: 'IDR',
       eta: String(rate.duration ?? rate.estimated_delivery ?? rate.etd ?? '') || null,
+      collection_method: collectionMethod,
     }]
   })
   if (!rates.length) return reply(req, { error: 'Tidak ada layanan kurir aktif yang tersedia untuk rute dan paket ini.' }, 422)
@@ -332,12 +339,112 @@ async function quoteRates(req: Request, body: Record<string, unknown>, service: 
     expires_at: new Date(Date.now() + 5 * 60_000).toISOString(),
   }))
   const { data: storedQuotes, error: quoteError } = await service.from('marketplace_biteship_quotes')
-    .insert(quoteRows).select('id,quote_token,courier_company,courier_type,courier_name,service_name,shipping_cost,currency,eta,expires_at')
+    .insert(quoteRows).select('id,quote_token,courier_company,courier_type,courier_name,service_name,shipping_cost,currency,eta,collection_method,expires_at')
   if (quoteError || !storedQuotes) {
     console.error('Biteship quote persistence failed', { code: quoteError?.code })
     return reply(req, { error: 'Quote tarif tidak dapat diamankan untuk checkout.' }, 500)
   }
-  return reply(req, { rates: storedQuotes })
+  // Re-attach collection_method from the in-memory rates (quote rows may
+  // predate the column on older staging databases; bundle 305 adds it).
+  const collectionByKey = new Map(rates.map((rate) => [`${rate.courier_company}:${rate.courier_type}`, rate.collection_method]))
+  const ratesWithMethod = (storedQuotes as Array<Record<string, unknown>>).map((row) => ({
+    ...row,
+    collection_method: typeof row.collection_method === 'string' && row.collection_method
+      ? row.collection_method
+      : collectionByKey.get(`${row.courier_company}:${row.courier_type}`) ?? 'pickup',
+  }))
+  return reply(req, { rates: ratesWithMethod })
+}
+
+/**
+ * Admin reconciliation: fetch the provider order/tracking facts for an
+ * existing shipment and feed them through the SAME idempotent webhook RPC
+ * (synthetic delivery id). This never creates a second Biteship order.
+ */
+async function reconcileShipmentStatus(
+  req: Request,
+  body: Record<string, unknown>,
+  service: SupabaseClient,
+  user: SupabaseClient | undefined,
+): Promise<Response> {
+  await requireAdmin(user)
+  const shipmentId = typeof body.shipment_id === 'string' ? body.shipment_id : ''
+  if (!/^[0-9a-f-]{36}$/i.test(shipmentId)) return reply(req, { error: 'ID shipment tidak valid.' }, 400)
+  const apiKey = Deno.env.get('BITESHIP_API_KEY')?.trim()
+  if (!apiKey) return reply(req, { error: 'Integrasi Biteship belum dikonfigurasi.' }, 503)
+
+  const { data: shipment, error: shipmentError } = await service.from('marketplace_biteship_shipments')
+    .select('id,provider_order_id,tracking_id,status')
+    .eq('id', shipmentId)
+    .maybeSingle()
+  if (shipmentError || !shipment) return reply(req, { error: 'Shipment tidak ditemukan.' }, 404)
+  if (!shipment.provider_order_id && !shipment.tracking_id) {
+    return reply(req, {
+      error: 'Shipment belum memiliki ID provider atau tracking ID. Cocokkan reference_id di dashboard Biteship terlebih dahulu.',
+      shipment_id: shipmentId,
+      status: shipment.status,
+    }, 409)
+  }
+
+  const base = (Deno.env.get('BITESHIP_API_BASE_URL') || 'https://api.biteship.com').replace(/\/+$/, '')
+  const headers = { Authorization: `Bearer ${apiKey}`, Accept: 'application/json' }
+  let providerStatus: string | null = null
+  let trackingId: string | null = typeof shipment.tracking_id === 'string' ? shipment.tracking_id : null
+  let waybillId: string | null = null
+  let trackingUrl: string | null = null
+  let actualCost: number | null = null
+
+  if (shipment.provider_order_id) {
+    const orderRes = await fetch(`${base}/v1/orders/${encodeURIComponent(shipment.provider_order_id)}`, {
+      headers, signal: AbortSignal.timeout(12_000),
+    }).catch(() => null)
+    if (orderRes?.ok) {
+      const payload = await orderRes.json().catch(() => null) as Record<string, unknown> | null
+      const courier = (payload?.courier ?? {}) as Record<string, unknown>
+      providerStatus = typeof payload?.status === 'string' ? payload.status.slice(0, 100) : providerStatus
+      trackingId = String(courier.tracking_id ?? trackingId ?? '') || null
+      waybillId = String(courier.waybill_id ?? '') || null
+      const link = typeof courier.link === 'string' ? courier.link : null
+      try { trackingUrl = link && new URL(link).protocol === 'https:' ? link : null } catch { trackingUrl = null }
+      const price = Number(payload?.price)
+      actualCost = Number.isSafeInteger(price) && price >= 0 ? price : null
+    }
+  }
+  if (trackingId) {
+    const trackRes = await fetch(`${base}/v1/trackings/${encodeURIComponent(trackingId)}`, {
+      headers, signal: AbortSignal.timeout(12_000),
+    }).catch(() => null)
+    if (trackRes?.ok) {
+      const payload = await trackRes.json().catch(() => null) as Record<string, unknown> | null
+      const status = typeof payload?.status === 'string' ? payload.status : null
+      if (status) providerStatus = status.slice(0, 100)
+      const waybill = String(payload?.waybill_id ?? payload?.courier_waybill_id ?? '') || null
+      if (waybill) waybillId = waybill
+    }
+  }
+  if (!providerStatus && !waybillId && actualCost === null) {
+    return reply(req, { error: 'Status provider belum dapat diambil. Coba lagi beberapa saat atau periksa dashboard Biteship.' }, 502)
+  }
+
+  const syntheticDeliveryId = `reconcile:${shipmentId}:${Date.now()}`
+  const { data, error } = await service.rpc('process_marketplace_biteship_webhook' as never, {
+    p_delivery_id: syntheticDeliveryId,
+    p_delivery_attempt: 1,
+    p_event_type: 'order.status',
+    p_provider_order_id: shipment.provider_order_id,
+    p_provider_status: providerStatus,
+    p_tracking_id: trackingId,
+    p_waybill_id: waybillId,
+    p_tracking_url: trackingUrl,
+    p_provider_price_rupiah: actualCost,
+    p_actual_carrier_cost_rupiah: actualCost,
+    p_safe_payload: { event: 'order.status', source: 'admin_reconcile', order_id: shipment.provider_order_id, status: providerStatus },
+  } as never)
+  if (error) {
+    console.error('Biteship reconcile processing failed', { code: error.code })
+    return reply(req, { error: 'Status provider diterima tetapi gagal diterapkan. Coba lagi.' }, 503)
+  }
+  return reply(req, { reconciled: true, shipment_id: shipmentId, provider_status: providerStatus, result: data })
 }
 
 Deno.serve(async (req: Request) => {
@@ -348,6 +455,7 @@ Deno.serve(async (req: Request) => {
     const body = await req.json() as Record<string, unknown>
     if (body.action === 'admin_sync_couriers') return await syncCouriers(req, service, user)
     if (body.action === 'admin_list_couriers') return await listCouriers(req, service, user)
+    if (body.action === 'admin_reconcile_status') return await reconcileShipmentStatus(req, body, service, user)
     if (body.action === 'rates') return await quoteRates(req, body, service)
     return reply(req, { error: 'Aksi Biteship tidak dikenali.' }, 400)
   } catch (error) {

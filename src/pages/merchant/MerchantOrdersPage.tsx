@@ -40,6 +40,8 @@ import { MerchantCardError, MerchantCardLoading } from '@/components/merchant/Me
 import { downloadCsv } from '@/lib/csv';
 import { formatServerTimestamp, getPaymentStatusPresentation } from '@/lib/orderPaymentStatus';
 import { isPaymentNewlyPaid } from '@/lib/orderPaymentHighlight';
+import { BiteshipShipmentCard } from '@/components/order/BiteshipShipmentCard';
+import { getBiteshipShipmentPresentation, type BiteshipShipmentFacts } from '@/lib/biteshipShipmentStatus';
 
 interface OrderItem {
   id: string;
@@ -60,9 +62,17 @@ interface BiteshipShipmentView {
   service_name: string;
   provider_reference_id: string;
   provider_order_id: string | null;
+  provider_status: string | null;
   waybill_id: string | null;
   tracking_id: string | null;
   tracking_url: string | null;
+  label_url: string | null;
+  fulfillment_mode: string | null;
+  provider_handed_at: string | null;
+  provider_delivered_at: string | null;
+  merchant_marked_handed_at: string | null;
+  last_provider_event_at: string | null;
+  created_at: string | null;
   estimated_carrier_cost_rupiah: number | null;
   actual_carrier_cost_rupiah: number | null;
   merchant_reserve_rupiah: number;
@@ -101,6 +111,8 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
   const [dateFilterOpen, setDateFilterOpen] = useState(false);
   const [recentlyPaidOrderIds, setRecentlyPaidOrderIds] = useState<Set<string>>(() => new Set());
   const [creatingBiteshipShipment, setCreatingBiteshipShipment] = useState(false);
+  const [confirmingBiteshipReady, setConfirmingBiteshipReady] = useState(false);
+  const [markingBiteshipHanded, setMarkingBiteshipHanded] = useState(false);
   const recentlyPaidTimers = useRef<Map<string, number>>(new Map());
   const invoiceRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -174,7 +186,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     queryFn: async () => {
       if (!selectedOrder?.id) return null;
       const { data, error } = await supabase.from('marketplace_biteship_shipments' as never)
-        .select('id,status,courier_name,service_name,provider_reference_id,provider_order_id,waybill_id,tracking_id,tracking_url,estimated_carrier_cost_rupiah,actual_carrier_cost_rupiah,merchant_reserve_rupiah,merchant_net_settlement_rupiah,settled_at,updated_at' as never)
+        .select('id,status,courier_name,service_name,provider_reference_id,provider_order_id,provider_status,waybill_id,tracking_id,tracking_url,label_url,fulfillment_mode,provider_handed_at,provider_delivered_at,merchant_marked_handed_at,last_provider_event_at,created_at,estimated_carrier_cost_rupiah,actual_carrier_cost_rupiah,merchant_reserve_rupiah,merchant_net_settlement_rupiah,settled_at,updated_at' as never)
         .eq('order_id' as never, selectedOrder.id as never)
         .maybeSingle();
       if (error) throw error;
@@ -182,6 +194,20 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     },
     enabled: !!selectedOrder?.id && detailDialogOpen && selectedOrder.delivery_type === 'EXPEDITION',
     staleTime: 15_000,
+    retry: false,
+  });
+
+  // Merchant pickup profile for the shipment card instructions.
+  const merchantPickupQuery = useQuery<{ name: string | null; address: string | null; phone: string | null } | null>({
+    queryKey: ['merchant-order-pickup-profile', merchantId],
+    queryFn: async () => {
+      if (!merchantId) return null;
+      const { data, error } = await supabase.from('merchants').select('name,address,phone').eq('id', merchantId).maybeSingle();
+      if (error) throw error;
+      return data ?? null;
+    },
+    enabled: !!merchantId && detailDialogOpen && selectedOrder?.delivery_type === 'EXPEDITION',
+    staleTime: 60_000,
     retry: false,
   });
 
@@ -280,7 +306,7 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
     setCreatingBiteshipShipment(true);
     try {
       const { data, error } = await supabase.functions.invoke('biteship-shipment', {
-        body: { order_id: selectedOrder.id },
+        body: { action: 'create_shipment', order_id: selectedOrder.id },
       });
       if (error) throw error;
       if (data?.manual_review_required || data?.state === 'UNKNOWN' || data?.state === 'NEEDS_REVIEW') {
@@ -297,6 +323,52 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
       await biteshipShipmentQuery.refetch();
     } finally {
       setCreatingBiteshipShipment(false);
+    }
+  };
+
+  const handleConfirmBiteshipReady = async () => {
+    if (!selectedOrder || confirmingBiteshipReady) return;
+    setConfirmingBiteshipReady(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user?.id;
+      if (!userId) throw new Error('Sesi merchant tidak valid.');
+      const { error } = await supabase.rpc('merchant_confirm_biteship_ready' as never, {
+        p_order_id: selectedOrder.id,
+        p_user_id: userId,
+      } as never);
+      if (error) throw error;
+      toast.success('Pesanan dikonfirmasi siap dikirim. Kami sedang membuat shipment dan nomor resi.');
+      await refetch();
+      await handleCreateBiteshipShipment();
+    } catch (error) {
+      console.error('Biteship ready confirmation failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Konfirmasi kesiapan belum dapat disimpan.');
+      await refetch();
+    } finally {
+      setConfirmingBiteshipReady(false);
+    }
+  };
+
+  const handleMarkBiteshipHanded = async () => {
+    if (!selectedOrder || markingBiteshipHanded) return;
+    setMarkingBiteshipHanded(true);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const userId = sessionData.session?.user?.id;
+      if (!userId) throw new Error('Sesi merchant tidak valid.');
+      const { error } = await supabase.rpc('merchant_mark_biteship_handed' as never, {
+        p_order_id: selectedOrder.id,
+        p_user_id: userId,
+      } as never);
+      if (error) throw error;
+      toast.success('Tanda serah paket dicatat. Menunggu konfirmasi ekspedisi.');
+      await biteshipShipmentQuery.refetch();
+    } catch (error) {
+      console.error('Biteship handed marker failed:', error);
+      toast.error(error instanceof Error ? error.message : 'Tanda serah belum dapat disimpan.');
+    } finally {
+      setMarkingBiteshipHanded(false);
     }
   };
 
@@ -908,34 +980,36 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
               </div>
 
               {selectedOrder.delivery_type === 'EXPEDITION' && biteshipShipmentQuery.data && (
-                <div className="space-y-2 rounded-lg border border-border bg-muted/30 p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-semibold">{biteshipShipmentQuery.data.courier_name} · {biteshipShipmentQuery.data.service_name}</p>
-                    <Badge variant={['CREATED', 'DELIVERED'].includes(biteshipShipmentQuery.data.status) ? 'info' : biteshipShipmentQuery.data.status === 'FAILED' || biteshipShipmentQuery.data.status === 'NEEDS_REVIEW' ? 'destructive' : 'warning'}>
-                      {biteshipShipmentQuery.data.status}
-                    </Badge>
-                  </div>
-                  {(biteshipShipmentQuery.data.waybill_id || biteshipShipmentQuery.data.tracking_id) && (
-                    <p className="font-mono text-sm">Resi: {biteshipShipmentQuery.data.waybill_id || biteshipShipmentQuery.data.tracking_id}</p>
-                  )}
-                  {biteshipShipmentQuery.data.tracking_url?.startsWith('https://') && (
-                    <a href={biteshipShipmentQuery.data.tracking_url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-sm text-primary underline">
-                      Buka tracking <ExternalLink className="h-3.5 w-3.5" />
-                    </a>
-                  )}
-                  <div className="grid grid-cols-2 gap-2 border-t pt-2 text-xs">
-                    <span>Ongkir pembeli: {formatPrice(selectedOrder.shipping_cost)}</span>
-                    <span>Estimasi carrier: {biteshipShipmentQuery.data.estimated_carrier_cost_rupiah == null ? 'belum ada' : formatPrice(Number(biteshipShipmentQuery.data.estimated_carrier_cost_rupiah))}</span>
-                    <span>Biaya aktual: {biteshipShipmentQuery.data.actual_carrier_cost_rupiah == null ? 'menunggu provider' : formatPrice(Number(biteshipShipmentQuery.data.actual_carrier_cost_rupiah))}</span>
-                    <span>Perubahan saldo: {formatPrice(Number(biteshipShipmentQuery.data.merchant_net_settlement_rupiah))}</span>
-                  </div>
-                  {biteshipShipmentQuery.data.merchant_reserve_rupiah > 0 && !biteshipShipmentQuery.data.settled_at && (
-                    <p className="text-xs text-amber-800">Cadangan selisih sementara: {formatPrice(Number(biteshipShipmentQuery.data.merchant_reserve_rupiah))}. Cadangan hanya sebesar estimasi biaya yang melebihi ongkir pembeli.</p>
-                  )}
-                  {['UNKNOWN', 'NEEDS_REVIEW'].includes(biteshipShipmentQuery.data.status) && (
-                    <p role="alert" className="flex items-start gap-1 text-xs text-amber-900"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />Jangan ulangi permintaan shipment. Hubungi admin untuk mencocokkan reference ID pada dashboard Biteship.</p>
-                  )}
-                </div>
+                <BiteshipShipmentCard
+                  audience="merchant"
+                  order={selectedOrder}
+                  shipment={biteshipShipmentQuery.data as unknown as BiteshipShipmentFacts}
+                  merchantName={merchantPickupQuery.data?.name ?? merchantName ?? null}
+                  merchantAddress={merchantPickupQuery.data?.address ?? null}
+                  merchantPhone={merchantPickupQuery.data?.phone ?? null}
+                  onReload={() => void biteshipShipmentQuery.refetch()}
+                  isReloading={biteshipShipmentQuery.isFetching}
+                  onMarkHanded={handleMarkBiteshipHanded}
+                  isMarkingHanded={markingBiteshipHanded}
+                />
+              )}
+              {selectedOrder.delivery_type === 'EXPEDITION' && isBiteshipOrder && !biteshipShipmentQuery.data && !biteshipShipmentQuery.isLoading && !biteshipShipmentQuery.isError && (
+                <BiteshipShipmentCard
+                  audience="merchant"
+                  order={selectedOrder}
+                  shipment={null}
+                  merchantName={merchantPickupQuery.data?.name ?? merchantName ?? null}
+                  merchantAddress={merchantPickupQuery.data?.address ?? null}
+                  merchantPhone={merchantPickupQuery.data?.phone ?? null}
+                  onConfirmReady={selectedOrder.status === 'READY' ? handleConfirmBiteshipReady : undefined}
+                  isConfirmingReady={confirmingBiteshipReady}
+                  onReportProblem={() => {
+                    setDetailDialogOpen(false);
+                    openRejectDialog(selectedOrder);
+                  }}
+                  onReload={() => void biteshipShipmentQuery.refetch()}
+                  isReloading={biteshipShipmentQuery.isFetching}
+                />
               )}
               {selectedOrder.delivery_type === 'EXPEDITION' && biteshipShipmentQuery.isError && (
                 <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">Status Biteship belum dapat dimuat. Jangan buat shipment baru sebelum admin memastikan statusnya.</p>
@@ -1001,9 +1075,9 @@ export function MerchantOrdersWorkspace({ embedded = false, merchantIdOverride }
                     <div className="w-full space-y-3 rounded-lg border border-primary/20 bg-primary/5 p-3">
                       <p className="text-sm font-semibold">Buat shipment dengan layanan yang dipilih pembeli</p>
                       <p className="text-xs text-muted-foreground">Biteship akan membuat order carrier. Ongkir pembeli masuk clearing; hanya estimasi kekurangan yang mungkin ditahan dari saldo merchant.</p>
-                      <Button className="w-full" onClick={handleCreateBiteshipShipment} disabled={creatingBiteshipShipment || biteshipShipmentQuery.isLoading || biteshipShipmentQuery.isError || !!biteshipShipmentQuery.data}>
+                      <Button className="w-full" onClick={handleCreateBiteshipShipment} disabled={creatingBiteshipShipment || confirmingBiteshipReady || biteshipShipmentQuery.isLoading || biteshipShipmentQuery.isError || !!biteshipShipmentQuery.data || getBiteshipShipmentPresentation({ shipment: biteshipShipmentQuery.data as unknown as BiteshipShipmentFacts | null, orderStatus: selectedOrder.status, paymentStatus: selectedOrder.payment_status }).uncertain}>
                         <Package className="mr-2 h-4 w-4" />
-                        {creatingBiteshipShipment ? 'Membuat shipment…' : biteshipShipmentQuery.data ? 'Shipment sudah tercatat' : 'Buat Shipment Biteship'}
+                        {creatingBiteshipShipment || confirmingBiteshipReady ? 'Membuat shipment…' : biteshipShipmentQuery.data ? 'Shipment sudah tercatat' : 'Buat Shipment Biteship'}
                       </Button>
                     </div>
                   ) : (

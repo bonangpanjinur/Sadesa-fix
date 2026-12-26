@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 519,
-  "bundle_count": 310,
+  "migration_count": 521,
+  "bundle_count": 312,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -2692,6 +2692,22 @@
       ],
       "sha256": "442f9ee3bcc0abab8bd9935cabbec11c371b2d7c3a54c2d42d80514ffbd77ce1",
       "bytes": 35400
+    },
+    {
+      "file": "304_20261226150000_biteship_shipment_ux_operations.sql",
+      "source_files": [
+        "304_20261226150000_biteship_shipment_ux_operations.sql"
+      ],
+      "sha256": "ee7c6999f349b72d648d866eeef49ae5baa4bd3b0635e6bb706e242830f07ca1",
+      "bytes": 24466
+    },
+    {
+      "file": "305_20261226160000_biteship_shipment_ux_fixes.sql",
+      "source_files": [
+        "305_20261226160000_biteship_shipment_ux_fixes.sql"
+      ],
+      "sha256": "ae72d1acd40e54224d0c6565271514e46cd9173dd386921289b2392dac705993",
+      "bytes": 22030
     }
   ]
 }

@@ -25,7 +25,7 @@ import { formatPrice } from '@/lib/utils';
 import { calculateAdminFinancials, calculateOrderPlatformFee } from '@/lib/adminFinance';
 import { SalesAreaChart } from '@/components/admin/SalesChart';
 import { loadPdfExportLibraries } from '@/lib/loadPdfExport';
-import { BiteshipReconciliationPanel } from '@/components/admin/BiteshipReconciliationPanel';
+import { BiteshipOperationsPanel } from '@/components/admin/BiteshipOperationsPanel';
 
 const db = supabase as unknown as { from: typeof supabase.from };
 
@@ -267,7 +267,7 @@ export default function AdminFinancePage() {
       <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
         Angka fee dan pendapatan bersih di halaman ini dihitung dari tarif komisi saat ini, bukan ledger penyelesaian per pesanan atau bukti bahwa dana sudah dicairkan. Gunakan halaman Wallet & Komisi untuk memeriksa pencatatan saldo aktual.
       </div>
-      <BiteshipReconciliationPanel />
+      <BiteshipOperationsPanel />
       {/* Date Range & Export */}
       <div className="flex flex-col sm:flex-row justify-between gap-4 mb-6">
         <div className="flex items-center gap-2">

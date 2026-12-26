@@ -83,3 +83,18 @@ verify_jwt = true
 [functions.gdc-transaction-history]
 # The handler additionally checks the authenticated user and admin role.
 verify_jwt = true
+
+[functions.biteship-shipping]
+# Rates + admin courier sync/status reconciliation. The handler validates
+# the user token itself (merchant session for rates, admin for sync/reconcile).
+verify_jwt = false
+
+[functions.biteship-shipment]
+# Merchant shipment creation (action=create_shipment). The handler validates
+# the merchant session itself and uses the single-shipment claim RPC.
+verify_jwt = false
+
+[functions.biteship-webhook]
+# Biteship callbacks do not carry a Supabase user JWT. The handler validates
+# the configured shared-secret header and deduplicates delivery IDs in DB.
+verify_jwt = false

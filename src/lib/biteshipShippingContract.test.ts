@@ -18,7 +18,14 @@ describe('Biteship marketplace shipping contract', () => {
     expect(edgeFunction).toContain("Deno.env.get('BITESHIP_RATES_ENABLED') !== 'true'");
     expect(edgeFunction).toContain("Authorization: `Bearer ${apiKey}`");
     expect(edgeFunction).toContain("body.action === 'rates'");
-    expect(edgeFunction).not.toContain("${base}/v1/orders");
+    // Rates/sync/reconcile live here; shipment CREATION (POST /v1/orders)
+    // must stay in biteship-shipment only. Reconciliation may GET order
+    // facts but must never POST a new provider order from this function.
+    // The only POST in this function is the rates quote request; order
+    // creation must never appear here.
+    expect(edgeFunction).not.toContain('fetch(`${base}/v1/orders`,');
+    expect(edgeFunction).not.toContain('fetch(`${base}/v1/orders`');
+    expect(edgeFunction).toContain("body.action === 'admin_reconcile_status'");
     expect(checkout).toContain("'biteship-shipping'");
   });
 

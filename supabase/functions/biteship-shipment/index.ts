@@ -7,7 +7,15 @@ type ProviderOrder = {
   id?: string
   status?: string
   price?: number
-  courier?: { tracking_id?: string | null; waybill_id?: string | null; link?: string | null }
+  message?: string
+  courier?: {
+    tracking_id?: string | null
+    waybill_id?: string | null
+    link?: string | null
+    label_url?: string | null
+    waybill_label_url?: string | null
+  }
+  label_url?: string | null
 }
 
 function cors(req: Request): Record<string, string> {
@@ -76,6 +84,8 @@ Deno.serve(async (req: Request) => {
 
     let body: Record<string, unknown>
     try { body = await req.json() as Record<string, unknown> } catch { return reply(req, { error: 'JSON tidak valid.' }, 400) }
+    const action = typeof body.action === 'string' ? body.action : 'create_shipment'
+    if (action !== 'create_shipment') return reply(req, { error: 'Aksi tidak dikenali.' }, 400)
     const orderId = typeof body.order_id === 'string' ? body.order_id : ''
     if (!/^[0-9a-f-]{36}$/i.test(orderId)) return reply(req, { error: 'ID order tidak valid.' }, 400)
     orderIdForRecovery = orderId
@@ -172,6 +182,11 @@ Deno.serve(async (req: Request) => {
       return reply(req, { error: 'Kontrak layanan ekspedisi pada order tidak cocok.' }, 409)
     }
     const referenceId = String(claimData.provider_reference_id)
+    // Pickup vs drop-off comes from the provider collection method captured
+    // at quote time (Rates `available_collection_method`); default pickup.
+    const collectionMethod = String(pricing.collection_method ?? pricing.available_collection_method ?? 'pickup').toLowerCase()
+    const originCollectionMethod = collectionMethod === 'drop_off' ? 'drop_off' : 'pickup'
+    const requestStartedAt = new Date().toISOString()
     const requestBody = {
       shipper_contact_name: String(merchant.name).slice(0, 120),
       shipper_contact_phone: String(merchant.phone).slice(0, 40),
@@ -186,6 +201,7 @@ Deno.serve(async (req: Request) => {
       destination_coordinate: { latitude: Number(order.delivery_lat), longitude: Number(order.delivery_lng) },
       courier_company: String(claimData.courier_company),
       courier_type: String(claimData.courier_type),
+      origin_collection_method: originCollectionMethod,
       delivery_type: 'now',
       order_note: order.notes ? String(order.notes).slice(0, 500) : undefined,
       reference_id: referenceId,
@@ -194,6 +210,45 @@ Deno.serve(async (req: Request) => {
     }
     const base = (Deno.env.get('BITESHIP_API_BASE_URL') || 'https://api.biteship.com').replace(/\/+$/, '')
     let response: Response
+    let attemptId: string | null = null
+    let attemptNumber = 1
+    try {
+      const { data: shipmentRow } = await service.from('marketplace_biteship_shipments')
+        .select('id,attempts').eq('order_id', orderId).maybeSingle()
+      if (shipmentRow?.id) {
+        // Next audit number = max(claim attempts, last audit number + 1) so
+        // admin reconciliation audit rows can never collide with this insert.
+        const { data: lastAttempt } = await service.from('marketplace_biteship_shipment_attempts')
+          .select('attempt_number').eq('shipment_id', shipmentRow.id)
+          .order('attempt_number', { ascending: false }).limit(1).maybeSingle()
+        attemptNumber = Math.max(
+          1,
+          Number(shipmentRow.attempts) || 1,
+          (Number(lastAttempt?.attempt_number) || 0) + 1,
+        )
+        const { data: attempt } = await service.from('marketplace_biteship_shipment_attempts')
+          .insert({
+            shipment_id: shipmentRow.id,
+            order_id: orderId,
+            attempt_number: attemptNumber,
+            idempotency_key: referenceId,
+            request_started_at: requestStartedAt,
+            outcome: 'started',
+          }).select('id').maybeSingle()
+        attemptId = attempt?.id ?? null
+      }
+    } catch { /* audit is best-effort; claim row remains the guard */ }
+    const recordAttempt = async (outcome: string, httpStatus: number | null, safeCode: string | null) => {
+      if (!attemptId) return
+      try {
+        await service.from('marketplace_biteship_shipment_attempts').update({
+          response_received_at: new Date().toISOString(),
+          provider_http_status: httpStatus,
+          outcome,
+          safe_error_code: safeCode,
+        }).eq('id', attemptId)
+      } catch { /* best-effort */ }
+    }
     try {
       providerRequestStarted = true
       response = await fetch(`${base}/v1/orders`, {
@@ -203,29 +258,45 @@ Deno.serve(async (req: Request) => {
         signal: AbortSignal.timeout(20_000),
       })
     } catch (error) {
+      const timeout = error instanceof DOMException && error.name === 'TimeoutError'
+      await recordAttempt('unknown', null, timeout ? 'provider_timeout' : 'provider_network_error')
       await service.from('marketplace_biteship_shipments').update({ status: 'UNKNOWN', last_error_code: error instanceof DOMException && error.name === 'TimeoutError' ? 'provider_timeout' : 'provider_network_error', last_error_at: new Date().toISOString() }).eq('order_id', orderId).eq('status', 'CREATING')
       console.error('Biteship order result is ambiguous', { order_id: orderId })
-      return reply(req, { error: 'Respons Biteship tidak pasti. Shipment tidak akan dicoba ulang otomatis untuk mencegah pengiriman ganda.', state: 'UNKNOWN', reference_id: referenceId }, 202)
+      return reply(req, { status: 'ACTION_REQUIRED', safe_error_code: timeout ? 'provider_timeout' : 'provider_network_error', message: 'Status pengiriman sedang dikonfirmasi. Jangan membuat pengiriman ulang.', retry_allowed: false, state: 'UNKNOWN', reference_id: referenceId }, 202)
     }
     const payload = await response.json().catch(() => null) as ProviderOrder | null
     if (!response.ok) {
       const definiteFailure = response.status >= 400 && response.status < 500 && response.status !== 408
       const nextState = definiteFailure ? 'FAILED' : 'UNKNOWN'
+      const safeCode = response.status === 400 && payload?.message?.includes('40002070') ? 'courier_not_activated' : `provider_http_${response.status}`
+      await recordAttempt(definiteFailure ? 'definite_failure' : 'unknown', response.status, safeCode)
       await service.from('marketplace_biteship_shipments').update({ status: nextState, last_error_code: `provider_http_${response.status}`, last_error_at: new Date().toISOString() }).eq('order_id', orderId).eq('status', 'CREATING')
       console.error('Biteship order API rejected request', { order_id: orderId, status: response.status })
       return reply(req, {
-        error: definiteFailure ? 'Biteship menolak pembuatan shipment. Periksa alamat, layanan, dan saldo akun Biteship sebelum mencoba lagi.' : 'Respons Biteship tidak pasti; shipment tidak akan dicoba ulang otomatis.',
+        ...(definiteFailure
+          ? {
+            status: 'SHIPMENT_FAILED',
+            safe_error_code: safeCode,
+            message: safeCode === 'courier_not_activated'
+              ? 'Layanan kurir belum tersedia untuk akun pengiriman SaDesa. Hubungi admin untuk memeriksa aktivasi kurir.'
+              : 'Biteship menolak pembuatan shipment. Periksa alamat, layanan, dan saldo akun Biteship sebelum mencoba lagi.',
+            retry_allowed: true,
+          }
+          : { status: 'ACTION_REQUIRED', safe_error_code: safeCode, message: 'Status pengiriman sedang dikonfirmasi. Jangan membuat pengiriman ulang.', retry_allowed: false }),
         state: nextState,
         reference_id: referenceId,
       }, definiteFailure ? 502 : 202)
     }
     if (!payload?.success || typeof payload.id !== 'string' || !payload.id.trim()) {
+      await recordAttempt('unknown', response.status, 'provider_success_without_order_id')
       await service.from('marketplace_biteship_shipments').update({ status: 'UNKNOWN', last_error_code: 'provider_success_without_order_id', last_error_at: new Date().toISOString() }).eq('order_id', orderId).eq('status', 'CREATING')
-      return reply(req, { error: 'Biteship memberi respons tanpa ID order. Jangan mengulang otomatis; perlu pemeriksaan admin.', state: 'UNKNOWN', reference_id: referenceId }, 202)
+      return reply(req, { status: 'ACTION_REQUIRED', safe_error_code: 'provider_success_without_order_id', message: 'Status pengiriman sedang dikonfirmasi. Jangan membuat pengiriman ulang.', retry_allowed: false, state: 'UNKNOWN', reference_id: referenceId }, 202)
     }
     providerOrderIdForRecovery = payload.id
     const estimatedCost = safeInteger(payload.price)
     const courier = payload.courier ?? {}
+    const labelUrl = safeTrackingUrl(courier.label_url ?? courier.waybill_label_url ?? payload.label_url)
+    await recordAttempt('created', response.status, null)
     const { data: completed, error: completeError } = await service.rpc('complete_marketplace_biteship_shipment' as never, {
       p_order_id: orderId,
       p_user_id: user.id,
@@ -240,13 +311,44 @@ Deno.serve(async (req: Request) => {
       await service.from('marketplace_biteship_shipments').update({
         status: 'UNKNOWN', provider_order_id: payload.id,
         tracking_id: courier.tracking_id ?? null, waybill_id: courier.waybill_id ?? null,
-        tracking_url: safeTrackingUrl(courier.link), estimated_carrier_cost_rupiah: estimatedCost,
+        tracking_url: safeTrackingUrl(courier.link), label_url: labelUrl,
+        fulfillment_mode: originCollectionMethod,
+        estimated_carrier_cost_rupiah: estimatedCost,
         last_error_code: 'database_finalize_failed', last_error_at: new Date().toISOString(),
       }).eq('order_id', orderId).eq('status', 'CREATING')
       console.error('Biteship order created but database finalization failed', { order_id: orderId, code: completeError.code })
-      return reply(req, { error: 'Biteship sudah membuat shipment, tetapi Sadesa belum dapat menyelesaikan pencatatan. Jangan ulangi; perlu rekonsiliasi admin.', state: 'UNKNOWN', reference_id: referenceId }, 202)
+      return reply(req, { status: 'ACTION_REQUIRED', safe_error_code: 'database_finalize_failed', message: 'Status pengiriman sedang dikonfirmasi. Jangan membuat pengiriman ulang.', retry_allowed: false, state: 'UNKNOWN', reference_id: referenceId }, 202)
     }
-    return reply(req, { created: true, shipment: completed })
+    // Persist label + fulfillment mode (complete RPC predates these columns).
+    try {
+      await service.from('marketplace_biteship_shipments')
+        .update({ label_url: labelUrl, fulfillment_mode: originCollectionMethod })
+        .eq('order_id', orderId)
+    } catch { /* non-fatal: label can be backfilled by reconciliation */ }
+    // Action notifications (best-effort; DB helper is idempotent per event).
+    try {
+      const { data: shipRow } = await service.from('marketplace_biteship_shipments').select('id').eq('order_id', orderId).maybeSingle()
+      if (shipRow?.id) {
+        await service.rpc('notify_biteship_shipment_event' as never, {
+          p_shipment_id: shipRow.id, p_audience: 'merchant', p_event_key: `biteship:created:${shipRow.id}`,
+          p_title: 'Resi tersedia', p_message: 'Resi sudah tersedia. Cetak label dan siapkan paket.', p_type: 'order',
+        } as never)
+        await service.rpc('notify_biteship_shipment_event' as never, {
+          p_shipment_id: shipRow.id, p_audience: 'buyer', p_event_key: `biteship:created:${shipRow.id}`,
+          p_title: 'Pengiriman dibuat', p_message: 'Nomor resi sudah tersedia. Paket sedang menunggu pickup atau penyerahan ke agen kurir.', p_type: 'order',
+        } as never)
+      }
+    } catch { /* notifications are best-effort */ }
+    return reply(req, {
+      status: 'SHIPMENT_CREATED',
+      created: true,
+      shipment: completed,
+      shipment_id: (completed as Record<string, unknown> | null)?.shipment_id ?? null,
+      tracking_number: courier.waybill_id ?? courier.tracking_id ?? null,
+      fulfillment_mode: originCollectionMethod,
+      label_url: labelUrl,
+      tracking_url: safeTrackingUrl(courier.link),
+    })
   } catch (error) {
     if (orderIdForRecovery) {
       const recoveryState = providerRequestStarted ? 'UNKNOWN' : 'FAILED'

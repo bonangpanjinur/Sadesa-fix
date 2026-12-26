@@ -32,6 +32,8 @@ import { getDeliveryEstimate, type VehicleType } from '@/lib/etaCalculation';
 import { useReorder } from '@/hooks/useReorder';
 import { useChatUnread } from '@/hooks/useChatUnread';
 import { getExpeditionLabel } from '@/lib/expeditionTracking';
+import { BiteshipShipmentCard } from '@/components/order/BiteshipShipmentCard';
+import type { BiteshipShipmentFacts } from '@/lib/biteshipShipmentStatus';
 import { canBuyerContactCourier, canBuyerTrackCourier } from '@/lib/deliveryVisibility';
 import { getAuthorizedCourierContact } from '@/lib/courierApi';
 import { useTranslation } from '@/lib/i18n';
@@ -39,6 +41,7 @@ import { useTranslation } from '@/lib/i18n';
 interface OrderDetails {
   id: string;
   status: string;
+  payment_status?: string | null;
   delivery_name: string | null;
   delivery_phone: string | null;
   delivery_address: string | null;
@@ -120,12 +123,18 @@ export default function OrderTrackingPage() {
   const [merchantInfo, setMerchantInfo] = useState<{ userId: string; name: string } | null>(null);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [refund, setRefund] = useState<RefundTracking | null>(null);
+  const [biteshipShipment, setBiteshipShipment] = useState<BiteshipShipmentFacts | null>(null);
+  const [biteshipShipmentLoaded, setBiteshipShipmentLoaded] = useState(false);
   const courierRef = useRef<CourierInfo | null>(null);
   const orderRef = useRef<OrderDetails | null>(null);
   const fetchCourierInfoRef = useRef<((courierId: string) => Promise<void>) | null>(null);
   const [etaInfo, setEtaInfo] = useState<{ etaFormatted: string; distanceFormatted: string } | null>(null);
   const isDirectCourier = order?.service_type === 'COURIER_DELIVERY';
   const canCancelDirectCourier = isDirectCourier && ['ASSIGNED', 'COURIER_ACCEPTED'].includes(order?.status || '');
+  const isBiteshipOrder = Boolean(
+    biteshipShipment ||
+    (order as unknown as { shipping_pricing_contract?: { contract?: string } | null } | null)?.shipping_pricing_contract?.contract === 'BITESHIP_RATE_V1',
+  );
   const copyTrackingNumber = useCallback(async (trackingNumber: string) => {
     try {
       await navigator.clipboard.writeText(trackingNumber);
@@ -134,6 +143,19 @@ export default function OrderTrackingPage() {
       toast.error('Nomor resi gagal disalin');
     }
   }, []);
+
+  const fetchBiteshipShipment = useCallback(async () => {
+    if (!orderId || !user) return;
+    const { data, error } = await supabase
+      .from('marketplace_biteship_shipments' as never)
+      .select('id,status,courier_name,service_name,provider_status,waybill_id,tracking_id,tracking_url,label_url,fulfillment_mode,provider_handed_at,provider_delivered_at,merchant_marked_handed_at,last_provider_event_at,created_at,updated_at' as never)
+      .eq('order_id' as never, orderId as never)
+      .maybeSingle();
+    if (!error) {
+      setBiteshipShipment((data ?? null) as unknown as BiteshipShipmentFacts | null);
+    }
+    setBiteshipShipmentLoaded(true);
+  }, [orderId, user]);
 
   // Keep ref in sync
   useEffect(() => { courierRef.current = courier; }, [courier]);
@@ -204,13 +226,16 @@ export default function OrderTrackingPage() {
       if (orderData.courier_id) {
         fetchCourierInfoRef.current?.(orderData.courier_id);
       }
+
+      // Biteship shipment facts (buyer-safe columns only; RLS restricts rows).
+      void fetchBiteshipShipment();
     } catch (error) {
       console.error('Error fetching order:', error);
       toast.error('Gagal memuat data pesanan');
     } finally {
       setLoading(false);
     }
-  }, [orderId, user, navigate]);
+  }, [orderId, user, navigate, fetchBiteshipShipment]);
 
   const fetchCourierInfo = useCallback(async (courierId: string) => {
     const courierData = await getAuthorizedCourierContact(courierId, { orderId });
@@ -242,6 +267,9 @@ export default function OrderTrackingPage() {
           setOrder(updated);
           if (updated.courier_id && !courierRef.current) fetchCourierInfo(updated.courier_id);
         })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'marketplace_biteship_shipments', filter: `order_id=eq.${orderId}` }, () => {
+          void fetchBiteshipShipment();
+        })
         .on('postgres_changes', { event: '*', schema: 'public', table: 'refund_requests', filter: `order_id=eq.${orderId}` }, (payload) => {
           const updated = payload.new as RefundTracking;
           setRefund(updated);
@@ -265,7 +293,7 @@ export default function OrderTrackingPage() {
     } else if (!authLoading && !user) {
       navigate('/auth');
     }
-  }, [user, authLoading, orderId, navigate, fetchOrderDetails, fetchCourierInfo]);
+  }, [user, authLoading, orderId, navigate, fetchOrderDetails, fetchCourierInfo, fetchBiteshipShipment]);
 
   const handleCompleteOrder = async () => {
     if (!order || !user) return;
@@ -502,7 +530,18 @@ export default function OrderTrackingPage() {
           </motion.div>
         )}
 
-        {order.delivery_type === 'EXPEDITION' && (order.expedition_name_snapshot || order.expedition_name || order.tracking_number) && (
+        {order.delivery_type === 'EXPEDITION' && isBiteshipOrder && biteshipShipmentLoaded && (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.11 }}>
+            <BiteshipShipmentCard
+              audience="buyer"
+              order={order}
+              shipment={biteshipShipment}
+              onReload={() => void fetchBiteshipShipment()}
+            />
+          </motion.div>
+        )}
+
+        {order.delivery_type === 'EXPEDITION' && !isBiteshipOrder && (order.expedition_name_snapshot || order.expedition_name || order.tracking_number) && (
           <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.11 }} className="bg-card rounded-2xl p-4 border border-border">
             <h3 className="font-medium text-sm text-muted-foreground mb-3">Pengiriman Ekspedisi</h3>
             <div className="flex items-center gap-3">

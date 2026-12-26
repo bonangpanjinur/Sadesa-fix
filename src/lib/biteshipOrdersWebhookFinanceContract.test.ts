@@ -47,6 +47,8 @@ describe('Biteship Orders API, webhook and shipping-finance contract', () => {
     expect(merchantPage).toContain('Handoff ekspedisi manual (pesanan lama)');
     expect(buyerPage).toContain('order.expedition_name_snapshot || order.expedition_name || order.tracking_number');
     expect(buyerPage).toContain('Nomor resi sedang menunggu pembaruan dari ekspedisi.');
-    expect(adminPage).toContain('<BiteshipReconciliationPanel />');
+    // The operations panel supersedes the old reconciliation-only panel
+    // (counters, filters, detail, exceptions, margin, safe actions).
+    expect(adminPage).toContain('<BiteshipOperationsPanel />');
   });
 });
