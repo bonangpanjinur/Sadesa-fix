@@ -5,6 +5,7 @@ import { normalizeGdcBankOptions } from '@/lib/gdcBankCatalog';
 
 const adapter = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-payout/index.ts'), 'utf8');
 const snap = readFileSync(resolve(process.cwd(), 'supabase/functions/_shared/gdcSnap.ts'), 'utf8');
+const merchantSettingsPage = readFileSync(resolve(process.cwd(), 'src/pages/merchant/MerchantSettingsPage.tsx'), 'utf8');
 const payoutVerificationSql = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/211_20261129200000_merchant_gdc_payout_account_verification.sql'), 'utf8');
 
 describe('GDC dynamic bank list contract', () => {
@@ -58,6 +59,11 @@ describe('GDC dynamic bank list contract', () => {
     expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
     expect(merchantInquiry).toContain('.eq("bank_account_number", merchant.bank_account_number)');
     expect(merchantInquiry).not.toContain('API.transferBank');
+  });
+
+  it('shows the GDC beneficiary name on settings inquiry mismatch without changing saved account data', () => {
+    expect(merchantSettingsPage).toContain('beneficiary_name?: string');
+    expect(merchantSettingsPage).toContain('Nama yang GDC temukan: ${details.beneficiary_name}. Data rekening di aplikasi tidak diubah.');
   });
 
   it('supports pre-submission payout inquiry only for the authenticated active merchant and matching destination name', () => {
