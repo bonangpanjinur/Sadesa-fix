@@ -12,6 +12,14 @@
 
 BEGIN;
 
+-- Replay-safety: parameter renames / view column order differ from earlier
+-- definitions, so drop-and-recreate instead of CREATE OR REPLACE.
+DROP FUNCTION IF EXISTS public.marketplace_expedition_shipping_quote(jsonb, jsonb, integer, uuid, uuid);
+DROP FUNCTION IF EXISTS public.notify_biteship_shipment_event(uuid, text, text, text, text, text);
+DROP FUNCTION IF EXISTS public.merchant_confirm_biteship_ready(uuid, uuid);
+DROP FUNCTION IF EXISTS public.process_marketplace_biteship_webhook(text, integer, text, text, text, text, text, text, bigint, bigint, jsonb);
+DROP VIEW IF EXISTS public.biteship_shipping_margin_report;
+
 -- ---------------------------------------------------------------------------
 -- 1. Quote collection method (Rates available_collection_method)
 -- ---------------------------------------------------------------------------
