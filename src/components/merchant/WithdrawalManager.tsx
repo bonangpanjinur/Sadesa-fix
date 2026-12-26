@@ -100,6 +100,7 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [showDialog, setShowDialog] = useState(false);
+  const [showMinimumAmountDialog, setShowMinimumAmountDialog] = useState(false);
   const [saving, setSaving] = useState(false);
   const [amount, setAmount] = useState<number>(0);
   const [provider, setProvider] = useState('');
@@ -267,6 +268,10 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
 
 
   const submitWithdrawal = async () => {
+    if (policy && amount > 0 && amount < minimumWithdrawal) {
+      setShowMinimumAmountDialog(true);
+      return;
+    }
     if (!policy || !Number.isSafeInteger(amount) || amount < minimumWithdrawal
       || (policy.maximum_amount !== null && amount > policy.maximum_amount)) {
       toast.error('Jumlah payout di luar batas kebijakan yang berlaku');
@@ -525,9 +530,22 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
           </div>
           <DialogFooter className="shrink-0 gap-2 border-t bg-background px-5 py-3 sm:px-6">
             <Button type="button" variant="outline" onClick={() => { setShowDialog(false); setDestinationInquiry(null); setDestinationInquiryError(null); }}>Tutup</Button>
-            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || Boolean(payoutSubmitBlockedReason)}>{saving ? 'Mengirim pengajuan…' : payoutSubmitBlockedReason || 'Ajukan Payout'}</Button>
+            <Button onClick={() => void submitWithdrawal()} disabled={saving || destinationInquiryLoading || (Boolean(payoutSubmitBlockedReason) && !(policy && amount > 0 && amount < minimumWithdrawal))}>{saving ? 'Mengirim pengajuan…' : payoutSubmitBlockedReason || 'Ajukan Payout'}</Button>
           </DialogFooter>
 
+        </DialogContent>
+      </Dialog>
+      <Dialog open={showMinimumAmountDialog} onOpenChange={setShowMinimumAmountDialog}>
+        <DialogContent role="alertdialog" aria-describedby="payout-minimum-description" className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Nominal payout di bawah minimum</DialogTitle>
+            <DialogDescription id="payout-minimum-description">
+              Batas minimum pengajuan payout adalah {formatPrice(minimumWithdrawal)}. Naikkan nominal agar pengajuan dapat diproses.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" onClick={() => setShowMinimumAmountDialog(false)}>Ubah nominal</Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

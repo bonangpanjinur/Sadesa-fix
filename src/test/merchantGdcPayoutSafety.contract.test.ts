@@ -54,6 +54,15 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain("payoutSubmitBlockedReason || 'Ajukan Payout'");
   });
 
+  it('shows a blocking minimum-amount modal when a positive payout is below policy', () => {
+    expect(merchantUi).toContain('const [showMinimumAmountDialog, setShowMinimumAmountDialog] = useState(false)');
+    expect(submitWithdrawalHandler).toContain('amount > 0 && amount < minimumWithdrawal');
+    expect(submitWithdrawalHandler).toContain('setShowMinimumAmountDialog(true)');
+    expect(merchantUi).toContain('Nominal payout di bawah minimum');
+    expect(merchantUi).toContain('Batas minimum pengajuan payout adalah {formatPrice(minimumWithdrawal)}');
+    expect(merchantUi).toContain('setShowMinimumAmountDialog(false)');
+  });
+
   it('submits a live PENDING payout request without invoking GDC from the merchant UI', () => {
     expect(submitWithdrawalHandler).toContain("supabase.rpc('create_payout_withdrawal'");
     expect(submitWithdrawalHandler).not.toContain("supabase.functions.invoke");

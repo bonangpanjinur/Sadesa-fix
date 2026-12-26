@@ -73,6 +73,13 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(withdrawHandler).toContain('verifySnapCallbackRequest');
   });
 
+  it('returns the documented HTTP 200 withdraw callback success response', () => {
+    expect(withdrawHandler).toContain('const SUCCESS_CODE = "2000000"');
+    expect(withdrawHandler).toContain('return reply(SUCCESS_CODE, "Successful")');
+    expect(withdrawHandler).toContain('status = 200');
+    expect(withdrawHandler).toContain('JSON.stringify({ responseCode, responseMessage })');
+  });
+
   it('defines short-lived JWT issuance and HMAC-SHA512 verification for GDC callbacks', () => {
     expect(callbackAuth).toContain('issueCallbackAccessToken');
     expect(callbackAuth).toContain('verifyCallbackAccessToken');
