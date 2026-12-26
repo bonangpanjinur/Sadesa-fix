@@ -1,4 +1,4 @@
-import { ArrowRight, Mail, ShoppingBag, Truck, Wrench } from "lucide-react";
+import { ArrowRight, BadgeCheck, Mail, ShoppingBag, Sparkles, Truck, Wrench } from "lucide-react";
 
 export interface MaintenancePageProps {
   /** Optional address shown by the contact action. */
@@ -51,30 +51,36 @@ export default function MaintenancePage({
 
           <div style={styles.actionGroup}>
             <a href="/register/merchant" style={{ ...styles.action, ...styles.merchantAction }}>
-              <span style={{ ...styles.actionIcon, ...styles.merchantIcon }} aria-hidden="true">
-                <ShoppingBag size={19} />
+              <span style={styles.actionTopline}>
+                <span style={{ ...styles.actionIcon, ...styles.merchantIcon }} aria-hidden="true">
+                  <ShoppingBag size={20} />
+                </span>
+                <span style={styles.actionTag}><Sparkles size={12} /> PELUANG USAHA</span>
               </span>
               <span style={styles.actionCopy}>
-                <strong style={styles.actionTitle}>Daftar sebagai merchant</strong>
-                <small style={styles.actionDescription}>Buka toko dan mulai berjualan</small>
+                <strong style={styles.actionTitle}>Kembangkan toko Anda</strong>
+                <small style={styles.actionDescription}>Jangkau lebih banyak pelanggan desa dan mulai berjualan di SaDesa.</small>
               </span>
-              <ArrowRight size={18} style={styles.actionArrow} />
+              <span style={{ ...styles.actionCta, ...styles.merchantCta }}>Daftar merchant <ArrowRight size={15} /></span>
             </a>
 
             <a href="/register/courier" style={{ ...styles.action, ...styles.courierAction }}>
-              <span style={{ ...styles.actionIcon, ...styles.courierIcon }} aria-hidden="true">
-                <Truck size={19} />
+              <span style={styles.actionTopline}>
+                <span style={{ ...styles.actionIcon, ...styles.courierIcon }} aria-hidden="true">
+                  <Truck size={20} />
+                </span>
+                <span style={styles.actionTag}><BadgeCheck size={12} /> MITRA PERTAMA</span>
               </span>
               <span style={styles.actionCopy}>
-                <strong style={styles.actionTitle}>Daftar sebagai ojek/kurir</strong>
-                <small style={styles.actionDescription}>Gabung menjadi mitra pengantaran</small>
+                <strong style={styles.actionTitle}>Raih peluang penghasilan</strong>
+                <small style={styles.actionDescription}>Bergabung sebagai mitra ojek/kurir dan bantu antar pesanan warga.</small>
               </span>
-              <ArrowRight size={18} style={styles.actionArrow} />
+              <span style={{ ...styles.actionCta, ...styles.courierCta }}>Daftar sekarang <ArrowRight size={15} /></span>
             </a>
           </div>
 
           <p style={styles.note}>
-            Pendaftaran dapat dilakukan sekarang. {workstream} masih berlangsung.
+            <span style={styles.noteStrong}>Gratis pendaftaran.</span> Daftar lebih awal dan siapkan profil Anda sebelum SaDesa dibuka.
           </p>
         </div>
 
@@ -196,30 +202,40 @@ const styles = {
   },
   action: {
     display: "flex",
-    alignItems: "center",
-    gap: "11px",
+    alignItems: "stretch",
+    flexDirection: "column" as const,
+    gap: "12px",
     minWidth: 0,
-    padding: "14px",
+    padding: "18px",
     border: "1px solid #e3ebe7",
-    borderRadius: "15px",
+    borderRadius: "18px",
     color: "#183b2d",
     background: "#ffffff",
-    boxShadow: "0 8px 24px rgba(31, 85, 60, .07)",
+    boxShadow: "0 10px 28px rgba(31, 85, 60, .08)",
     textDecoration: "none",
+    transition: "transform .2s ease, box-shadow .2s ease",
   },
   merchantAction: {
     borderColor: "#bde8d1",
+    background: "linear-gradient(145deg, #ffffff 55%, #f2fcf6 100%)",
   },
   courierAction: {
     borderColor: "#f1c9c9",
+    background: "linear-gradient(145deg, #ffffff 55%, #fff5f5 100%)",
+  },
+  actionTopline: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "10px",
   },
   actionIcon: {
     display: "grid",
     placeItems: "center",
     flexShrink: 0,
-    width: "38px",
-    height: "38px",
-    borderRadius: "11px",
+    width: "42px",
+    height: "42px",
+    borderRadius: "13px",
   },
   merchantIcon: {
     color: "#0b7a4b",
@@ -229,35 +245,62 @@ const styles = {
     color: "#c52d2d",
     background: "#fff0f0",
   },
+  actionTag: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "5px",
+    marginLeft: "auto",
+    color: "#719087",
+    fontSize: "9px",
+    fontWeight: 800,
+    letterSpacing: "0.08em",
+  },
   actionCopy: {
     display: "flex",
     flex: 1,
     minWidth: 0,
     flexDirection: "column" as const,
-    gap: "3px",
+    gap: "6px",
   },
   actionTitle: {
     overflow: "hidden",
     color: "#244b3b",
-    fontSize: "12px",
-    whiteSpace: "nowrap" as const,
+    fontSize: "15px",
+    lineHeight: 1.3,
     textOverflow: "ellipsis",
   },
   actionDescription: {
-    overflow: "hidden",
     color: "#789187",
-    fontSize: "10px",
-    whiteSpace: "nowrap" as const,
-    textOverflow: "ellipsis",
+    fontSize: "11px",
+    lineHeight: 1.55,
   },
-  actionArrow: {
-    flexShrink: 0,
-    color: "#7e9c8f",
+  actionCta: {
+    display: "inline-flex",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: "7px",
+    width: "100%",
+    padding: "10px 12px",
+    borderRadius: "10px",
+    fontSize: "11px",
+    fontWeight: 800,
+  },
+  merchantCta: {
+    color: "#ffffff",
+    background: "#0b7a4b",
+  },
+  courierCta: {
+    color: "#ffffff",
+    background: "#d33434",
   },
   note: {
     margin: "18px 0 0",
     color: "#7c9188",
     fontSize: "11px",
+  },
+  noteStrong: {
+    color: "#0b7a4b",
+    fontWeight: 800,
   },
   footer: {
     display: "flex",
