@@ -2,9 +2,8 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Archive, ArrowLeft, MapPin, Plus, Save, ShieldCheck, Timer } from 'lucide-react';
-import { Header } from '@/components/layout/Header';
-import { BottomNav } from '@/components/layout/BottomNav';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { ServiceProviderLayout } from '@/components/service-provider/ServiceProviderLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -115,7 +114,7 @@ function ListingsContent() {
     await queryClient.invalidateQueries({ queryKey: ['service-provider-offerings'] });
   }
 
-  return <div className="mobile-shell min-h-screen bg-background pb-32"><Header /><main className="mx-auto max-w-6xl px-3 py-5 sm:px-6">
+  return <ServiceProviderLayout title="Jasa saya" subtitle="Kelola katalog jasa dan status verifikasinya."><main className="mx-auto max-w-6xl px-3 py-5 sm:px-6">
           <div className="mb-5 flex items-center gap-3"><Button asChild size="icon" variant="outline" className="rounded-full"><Link to="/services/provider-history"><ArrowLeft className="h-4 w-4" /></Link></Button><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Penyedia jasa</p><h1 className="font-heading text-2xl font-black">Jasa saya</h1></div></div>
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.15fr]">
       <div className="space-y-4">
@@ -137,7 +136,7 @@ function ListingsContent() {
         <div className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-950"><ShieldCheck className="mb-1 h-5 w-5 text-emerald-700" /><b>Pembayaran tetap melalui admin</b><p className="mt-1 text-emerald-900/75">QRIS provider dapat diproses sebagai metode payout terverifikasi, bukan pembayaran langsung pembeli.</p></div>
       </div>
     </div>
-  </main><BottomNav /></div>;
+  </main></ServiceProviderLayout>;
 }
 
 export default function ServiceProviderListingsPage() {

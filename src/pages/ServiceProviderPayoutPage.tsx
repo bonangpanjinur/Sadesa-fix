@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ArrowLeft, CheckCircle2, Clock3, ShieldCheck, Wallet } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { Header } from '@/components/layout/Header';
-import { BottomNav } from '@/components/layout/BottomNav';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { ServiceProviderLayout } from '@/components/service-provider/ServiceProviderLayout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -167,8 +166,7 @@ function ServiceProviderPayoutContent() {
     return <Badge variant="secondary" className="gap-1"><Clock3 className="h-3 w-3" />Menunggu review</Badge>;
   };
 
-  return <div className="mobile-shell min-h-screen bg-background pb-28">
-    <Header />
+  return <ServiceProviderLayout title="Metode payout" subtitle="Kelola rekening payout dan status verifikasinya.">
     <main className="mx-auto max-w-3xl px-4 py-6 sm:px-6">
       <Link to="/services/provider-history" className="mb-4 inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">
         <ArrowLeft className="h-4 w-4" />Kembali ke riwayat pekerjaan
@@ -238,8 +236,7 @@ function ServiceProviderPayoutContent() {
         </div>}
       </section>
     </main>
-    <BottomNav />
-  </div>;
+  </ServiceProviderLayout>;
 }
 
 export default function ServiceProviderPayoutPage() {
