@@ -106,6 +106,7 @@ function ServiceFinanceSettings() {
   const [qrisUrl, setQrisUrl] = useState('');
   const [gdcMerchantId, setGdcMerchantId] = useState('');
   const [gdcAccountNumber, setGdcAccountNumber] = useState('');
+  const [gdcNmid, setGdcNmid] = useState('');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -122,6 +123,7 @@ function ServiceFinanceSettings() {
           setQrisUrl(String(value.qris_image_url || ''));
           setGdcMerchantId(String(value.gdc_merchant_id || ''));
           setGdcAccountNumber(String(value.gdc_account_number || ''));
+          setGdcNmid(String(value.nmid || ''));
         }
       }
     })();
@@ -136,7 +138,7 @@ function ServiceFinanceSettings() {
     setSaving(true);
     const { error } = await supabase.rpc('service_admin_update_finance_settings' as never, {
       p_fee_percent: fee,
-      p_payment_info: { bank_name: bankName.trim(), bank_account_number: accountNumber.trim(), bank_account_name: accountName.trim(), qris_image_url: qrisUrl.trim(), gdc_merchant_id: gdcMerchantId.trim(), gdc_account_number: gdcAccountNumber.trim() },
+      p_payment_info: { bank_name: bankName.trim(), bank_account_number: accountNumber.trim(), bank_account_name: accountName.trim(), qris_image_url: qrisUrl.trim(), gdc_merchant_id: gdcMerchantId.trim(), gdc_account_number: gdcAccountNumber.trim(), nmid: gdcNmid.trim() },
     } as never);
     setSaving(false);
     if (error) toast.error(error.message || 'Pengaturan jasa gagal disimpan.');
@@ -145,7 +147,8 @@ function ServiceFinanceSettings() {
     }
   }
 
-  return <Card className="mb-6"><CardHeader><CardTitle>Pengaturan keuangan jasa</CardTitle><p className="text-sm text-muted-foreground">Fee di-snapshot oleh server saat quote dibuat dan dipotong dari payout penyedia. Buyer membayar nilai quote, tanpa tambahan fee. MID/account GDC digunakan server untuk membuat QRIS dinamis atas nama platform.</p></CardHeader><CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-4"><div><label className="text-sm font-medium">Fee platform (%)</label><Input type="number" min="0" max="100" step="0.01" value={feePercent} onChange={(event) => setFeePercent(event.target.value)} /></div><div><label className="text-sm font-medium">Nama bank</label><Input value={bankName} onChange={(event) => setBankName(event.target.value)} placeholder="BCA / BRI / ..." /></div><div><label className="text-sm font-medium">Nomor rekening</label><Input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div><div><label className="text-sm font-medium">Nama pemilik</label><Input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></div></div><div className="grid gap-3 sm:grid-cols-3"><div><label className="text-sm font-medium">MID GDC QRIS jasa</label><Input value={gdcMerchantId} onChange={(event) => setGdcMerchantId(event.target.value)} maxLength={100} placeholder="MID merchant penerima platform" /></div><div><label className="text-sm font-medium">Account Number GDC</label><Input value={gdcAccountNumber} onChange={(event) => setGdcAccountNumber(event.target.value)} maxLength={100} placeholder="Account number terdaftar di GDC" /></div><div><label className="text-sm font-medium">URL QRIS statis (fallback manual)</label><Input value={qrisUrl} onChange={(event) => setQrisUrl(event.target.value)} placeholder="https://..." /></div></div><div className="flex justify-end"><Button onClick={() => void save()} disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan pengaturan'}</Button></div></CardContent></Card>;
+  const qrisReady = Boolean(gdcMerchantId.trim() && gdcAccountNumber.trim());
+  return <Card className="mb-6"><CardHeader><div className="flex flex-wrap items-center justify-between gap-2"><CardTitle>Pengaturan keuangan jasa</CardTitle><Badge variant={qrisReady ? 'default' : 'secondary'}>{qrisReady ? 'Siap untuk QRIS Dinamis' : 'QRIS Dinamis belum lengkap'}</Badge></div><p className="text-sm text-muted-foreground">Fee di-snapshot oleh server saat quote dibuat dan dipotong dari payout penyedia. Buyer membayar nilai quote, tanpa tambahan fee. MID/account GDC digunakan server untuk membuat QRIS dinamis atas nama platform.</p></CardHeader><CardContent className="space-y-4"><div className="grid gap-3 sm:grid-cols-4"><div><label className="text-sm font-medium">Fee platform (%)</label><Input type="number" min="0" max="100" step="0.01" value={feePercent} onChange={(event) => setFeePercent(event.target.value)} /></div><div><label className="text-sm font-medium">Nama bank</label><Input value={bankName} onChange={(event) => setBankName(event.target.value)} placeholder="BCA / BRI / ..." /></div><div><label className="text-sm font-medium">Nomor rekening</label><Input value={accountNumber} onChange={(event) => setAccountNumber(event.target.value)} /></div><div><label className="text-sm font-medium">Nama pemilik</label><Input value={accountName} onChange={(event) => setAccountName(event.target.value)} /></div></div><div className="grid gap-3 sm:grid-cols-4"><div><label className="text-sm font-medium">MID GDC QRIS jasa</label><Input value={gdcMerchantId} onChange={(event) => setGdcMerchantId(event.target.value)} maxLength={100} placeholder="MID merchant penerima platform" /></div><div><label className="text-sm font-medium">Account Number GDC</label><Input value={gdcAccountNumber} onChange={(event) => setGdcAccountNumber(event.target.value)} maxLength={100} placeholder="Account number terdaftar di GDC" /></div><div><label className="text-sm font-medium">NMID (opsional)</label><Input value={gdcNmid} onChange={(event) => setGdcNmid(event.target.value)} maxLength={160} placeholder="NMID dari payment gateway" /></div><div><label className="text-sm font-medium">URL QRIS statis (fallback manual)</label><Input value={qrisUrl} onChange={(event) => setQrisUrl(event.target.value)} placeholder="https://..." /></div></div><div className="flex justify-end"><Button onClick={() => void save()} disabled={saving}>{saving ? 'Menyimpan...' : 'Simpan pengaturan'}</Button></div></CardContent></Card>;
 }
 
 export default function AdminServicesPage() {
