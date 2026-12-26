@@ -100,6 +100,34 @@ async function sha256Hex(value: string): Promise<string> {
   );
 }
 
+/** Match JSON compacting (e.g. Go json.Compact) while preserving escapes and number lexemes. */
+export function compactJsonPayload(raw: string): string | null {
+  try {
+    JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  let compact = "";
+  let inString = false;
+  let escaped = false;
+  for (const character of raw) {
+    if (inString) {
+      compact += character;
+      if (escaped) escaped = false;
+      else if (character === "\\") escaped = true;
+      else if (character === '"') inString = false;
+      continue;
+    }
+    if (character === '"') {
+      inString = true;
+      compact += character;
+    } else if (![9, 10, 13, 32].includes(character.codePointAt(0) ?? -1)) {
+      compact += character;
+    }
+  }
+  return compact;
+}
+
 function parseJwt(
   token: string,
 ): {
@@ -232,25 +260,32 @@ export async function verifySnapCallbackRequest(
   body: Uint8Array,
   clientSecret: string,
   tokenSecret: string,
+  onFailure?: (reason: "authorization" | "access_token" | "signature_missing" | "invalid_json" | "signature") => void,
 ): Promise<boolean> {
   const authorization = req.headers.get("Authorization") || "";
   const token = authorization.replace(/^Bearer\s+/i, "");
-  if (
-    !/^Bearer\s+\S+$/i.test(authorization) ||
-    !(await verifyCallbackAccessToken(token, tokenSecret))
-  ) {
+  if (!/^Bearer\s+\S+$/i.test(authorization)) {
+    onFailure?.("authorization");
+    return false;
+  }
+  if (!(await verifyCallbackAccessToken(token, tokenSecret))) {
+    onFailure?.("access_token");
     return false;
   }
   const signature =
     req.headers.get("X-Signature") || req.headers.get("X-SIGNATURE") || "";
-  if (!signature) return false;
-  let compactBody: string;
-  try {
-    compactBody = JSON.stringify(JSON.parse(new TextDecoder().decode(body)));
-  } catch {
+  if (!signature) {
+    onFailure?.("signature_missing");
+    return false;
+  }
+  const compactBody = compactJsonPayload(new TextDecoder().decode(body));
+  if (compactBody === null) {
+    onFailure?.("invalid_json");
     return false;
   }
   const pathname = new URL(req.url).pathname;
   const timestamp = req.headers.get("X-TIMESTAMP") || "";
-  return verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
+  const valid = await verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
+  if (!valid) onFailure?.("signature");
+  return valid;
 }

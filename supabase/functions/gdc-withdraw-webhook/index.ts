@@ -169,7 +169,10 @@ async function handle(req: Request): Promise<Response> {
   }
 
   const partnerId = req.headers.get("X-PARTNER-ID") || "";
-  if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) return reply("4010000", "Partner tidak valid.", 401);
+  if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) {
+    console.warn("GDC withdraw callback authentication rejected", { reason: "partner_id" });
+    return reply("4010000", "Partner tidak valid.", 401);
+  }
   const timestampHeader = req.headers.get("X-TIMESTAMP");
   const tolerance = Number(Deno.env.get("GDC_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS") || "300");
   if (!isValidGdcTimestamp(timestampHeader) || !isFreshGdcTimestamp(timestampHeader, Number.isSafeInteger(tolerance) ? tolerance : 300)) {
@@ -180,7 +183,11 @@ async function handle(req: Request): Promise<Response> {
 
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
-  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret)) {
+  let authFailure: string | undefined;
+  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret, (reason) => {
+    authFailure = reason;
+  })) {
+    console.warn("GDC withdraw callback authentication rejected", { reason: authFailure || "unknown" });
     return reply("4010000", "Signature atau access-token callback tidak valid.", 401);
   }
 
