@@ -653,7 +653,7 @@ async function findHistoryReference(attempt: HistoryAttempt, inquiryAccountType:
         pageNumber,
         additionalInfo: {
           accountNumber: account.customerNumber,
-          accountType: inquiryAccountType,
+          accountType: inquiryAccountType || "account",
           type: "WITHDRAWAL",
         status: "",
       },
@@ -675,7 +675,7 @@ async function loadHistoryDetail(partnerReferenceNo: string, referenceNo: string
   const detail = await boundedReadRetry(() => gdcPost(getGdcCredentials(), API.historyDetail, {
     originalPartnerReferenceNo: partnerReferenceNo,
     originalReferenceNo: referenceNo,
-    additionalInfo: { accountNumber: account.customerNumber, accountType, type: "WITHDRAWAL" },
+    additionalInfo: { accountNumber: account.customerNumber, accountType: accountType || "account", type: "WITHDRAWAL" },
   }, crypto.randomUUID()) as Promise<GdcPayoutResponse>);
   if (detail.responseCode !== "2001300" || detail.partnerReferenceNo !== partnerReferenceNo
       || detail.referenceNo !== referenceNo || detail.type !== "WITHDRAWAL" || detail.amount?.currency !== "IDR") return null;
