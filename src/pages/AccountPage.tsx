@@ -436,7 +436,7 @@ export default function AccountPage() {
                     <h3 className="mt-1 font-heading text-base font-extrabold text-foreground">Mau ikut tumbuh bersama desa?</h3>
                     <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih kategori bisnis yang ingin Anda jalankan. Akun pembeli tetap menjadi akses dasar.</p>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                     <button
                       type="button"
                       onClick={() => navigate('/register/merchant')}
@@ -457,6 +457,17 @@ export default function AccountPage() {
                       <span>
                         <span className="block text-sm font-bold">Daftar Kurir</span>
                         <span className="mt-0.5 block text-[10px] text-white/80">Antar pesanan & dapatkan penghasilan</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/account?provider=1')}
+                      className="group flex min-h-[112px] flex-col justify-between rounded-xl bg-emerald-700 p-3 text-left text-white transition hover:-translate-y-0.5 hover:bg-emerald-800 active:scale-[0.98]"
+                    >
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20"><Wrench className="h-5 w-5" /></span>
+                      <span>
+                        <span className="block text-sm font-bold">Daftar Penyedia Jasa</span>
+                        <span className="mt-0.5 block text-[10px] text-white/80">Tawarkan keahlian dan layanan</span>
                       </span>
                     </button>
                   </div>
