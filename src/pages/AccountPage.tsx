@@ -15,9 +15,6 @@ import { toast } from '@/hooks/use-toast';
 import { ProfileEditor } from '@/components/account/ProfileEditor';
 import { isValidIndonesianPhone } from '@/lib/phoneValidation';
 import { isValidKtpNumber } from '@/lib/identityValidation';
-import { canRegisterAsServiceProvider } from '@/lib/serviceProviderEligibility';
-import { ServiceProviderRegistration } from '@/components/account/ServiceProviderRegistration';
-import { SERVICE_PROVIDER_REGISTRATION_ENABLED } from '@/lib/featureFlags';
 import { getSignupAddressBackfill, restoreSignupAddress } from '@/lib/signupAddressMetadata';
 
 interface Profile {
@@ -42,7 +39,6 @@ export default function AccountPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, signOut, loading: authLoading, isAdmin, isVerifikator, isMerchant, isCourier, isAdminDesa, isServiceProvider } = useAuth();
-  const providerRegistrationBlocked = !canRegisterAsServiceProvider({ isAdmin, isAdminDesa, isVerifikator, isMerchant, isCourier, isServiceProvider });
   const fallbackName = user?.user_metadata?.full_name?.trim()
     || user?.email?.split('@')[0]?.replace(/[._-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
     || 'Pengguna';
@@ -415,13 +411,6 @@ export default function AccountPage() {
                 )}
               </div>
 
-              {/* Pendaftaran penyedia jasa dapat dibuka kembali lewat feature flag. */}
-              {SERVICE_PROVIDER_REGISTRATION_ENABLED && !isMerchant && !isCourier && !isServiceProvider && !isAdmin && !isAdminDesa && !isVerifikator && <ServiceProviderRegistration userId={user.id} openOnMount={searchParams.get('provider') === '1'} />}
-              {SERVICE_PROVIDER_REGISTRATION_ENABLED && searchParams.get('provider') === '1' && providerRegistrationBlocked && (
-                <div role="alert" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-                  Pendaftaran penyedia jasa tidak tersedia untuk akun yang memiliki peran admin, admin desa, verifikator, pedagang, kurir, atau penyedia jasa.
-                </div>
-              )}
               {/* Onboarding partner untuk buyer baru */}
               {partnerCheckError && (
                 <div role="status" className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -461,7 +450,7 @@ export default function AccountPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => navigate('/account?provider=1')}
+                      onClick={() => navigate('/services/provider/register')}
                       className="group flex min-h-[112px] flex-col justify-between rounded-xl bg-emerald-700 p-3 text-left text-white transition hover:-translate-y-0.5 hover:bg-emerald-800 active:scale-[0.98]"
                     >
                       <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20"><Wrench className="h-5 w-5" /></span>
