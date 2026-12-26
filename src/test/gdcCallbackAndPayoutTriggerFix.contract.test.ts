@@ -57,7 +57,29 @@ describe('GDC callback authentication and payout trigger regression', () => {
 
     const changed = raw.replace('\\u0061', 'a');
     const changedRequest = await signedRequest(changed, token, timestamp, secret);
-    expect(await verifySnapCallbackRequest(changedRequest, new TextEncoder().encode(raw), secret, tokenSecret)).toBe(false);
+    let failureReason: string | undefined;
+    let diagnostics: Record<string, unknown> | undefined;
+    expect(await verifySnapCallbackRequest(
+      changedRequest,
+      new TextEncoder().encode(raw),
+      secret,
+      tokenSecret,
+      (reason, details) => {
+        failureReason = reason;
+        diagnostics = details;
+      },
+    )).toBe(false);
+    expect(failureReason).toBe('signature');
+    expect(diagnostics).toMatchObject({
+      method: 'POST',
+      path: '/functions/v1/gdc-withdraw-webhook',
+      timestamp,
+      suppliedSignatureBytes: 64,
+    });
+    expect(diagnostics).toHaveProperty('compactBodySha256');
+    expect(diagnostics).not.toHaveProperty('token');
+    expect(diagnostics).not.toHaveProperty('signature');
+    expect(diagnostics).not.toHaveProperty('secret');
   });
 
   it('rejects a token outside its validity window', async () => {

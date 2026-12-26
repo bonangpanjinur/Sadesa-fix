@@ -255,12 +255,25 @@ export async function verifySnapCallbackSignature(
   return difference === 0;
 }
 
+export type SnapCallbackSignatureDiagnostics = {
+  method: string;
+  path: string;
+  timestamp: string;
+  compactBodySha256: string;
+  rawBodyBytes: number;
+  compactBodyBytes: number;
+  suppliedSignatureBytes: number | null;
+};
+
 export async function verifySnapCallbackRequest(
   req: Request,
   body: Uint8Array,
   clientSecret: string,
   tokenSecret: string,
-  onFailure?: (reason: "authorization" | "access_token" | "signature_missing" | "invalid_json" | "signature") => void,
+  onFailure?: (
+    reason: "authorization" | "access_token" | "signature_missing" | "invalid_json" | "signature",
+    diagnostics?: SnapCallbackSignatureDiagnostics,
+  ) => void,
 ): Promise<boolean> {
   const authorization = req.headers.get("Authorization") || "";
   const token = authorization.replace(/^Bearer\s+/i, "");
@@ -286,6 +299,22 @@ export async function verifySnapCallbackRequest(
   const pathname = new URL(req.url).pathname;
   const timestamp = req.headers.get("X-TIMESTAMP") || "";
   const valid = await verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
-  if (!valid) onFailure?.("signature");
+  if (!valid) {
+    let suppliedSignatureBytes: number | null = null;
+    try {
+      suppliedSignatureBytes = atob(signature).length;
+    } catch {
+      // Record only that the signature was not decodable; never log its value.
+    }
+    onFailure?.("signature", {
+      method: req.method,
+      path: pathname,
+      timestamp,
+      compactBodySha256: await sha256Hex(compactBody),
+      rawBodyBytes: body.byteLength,
+      compactBodyBytes: encoder.encode(compactBody).byteLength,
+      suppliedSignatureBytes,
+    });
+  }
   return valid;
 }

@@ -184,10 +184,15 @@ async function handle(req: Request): Promise<Response> {
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
   let authFailure: string | undefined;
-  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret, (reason) => {
+  let signatureDiagnostics: Record<string, unknown> | undefined;
+  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret, (reason, diagnostics) => {
     authFailure = reason;
+    if (diagnostics) signatureDiagnostics = diagnostics;
   })) {
-    console.warn("GDC withdraw callback authentication rejected", { reason: authFailure || "unknown" });
+    console.warn("GDC withdraw callback authentication rejected", {
+      reason: authFailure || "unknown",
+      ...(signatureDiagnostics || {}),
+    });
     return reply("4010000", "Signature atau access-token callback tidak valid.", 401);
   }
 
