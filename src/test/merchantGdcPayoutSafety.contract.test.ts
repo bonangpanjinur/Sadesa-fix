@@ -18,6 +18,13 @@ const finalPayoutButton = extractButton('<Button onClick={() => void submitWithd
 const submitWithdrawalHandler = merchantUi.slice(merchantUi.indexOf('const submitWithdrawal = async () => {'), merchantUi.indexOf('const resetForm = () => {'));
 
 describe('merchant GDC payout safety contract', () => {
+  it('shows the GDC beneficiary name on a mismatch without weakening verification', () => {
+    expect(merchantUi).toContain('beneficiary_name?: string } | null');
+    expect(merchantUi).toContain('Nama dari bank: ${details.beneficiary_name}');
+    expect(merchantUi).toContain('perbarui nama pemilik rekening di Pengaturan Merchant');
+    expect(merchantUi).toContain('throw new Error(details?.error || error.message');
+  });
+
   it('allows a merchant PENDING request but keeps the destination snapshot bank-only and immutable', () => {
     expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' AND NEW.destination_type <> 'BANK'");
     expect(migration).not.toContain('bank_account_verified_bank_code');

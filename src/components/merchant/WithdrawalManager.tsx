@@ -383,7 +383,10 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
       });
       if (error) {
         const context = (error as unknown as { context?: { clone?: () => Response } }).context;
-        const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
+        const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string; beneficiary_name?: string } | null : null;
+        if (details?.beneficiary_name) {
+          throw new Error(`${details.error || 'Nama pemilik rekening tidak cocok.'} Nama dari bank: ${details.beneficiary_name}. Jika nama ini benar, perbarui nama pemilik rekening di Pengaturan Merchant lalu periksa kembali.`);
+        }
         throw new Error(details?.error || error.message || 'Rekening belum dapat diperiksa.');
       }
       const inquiryConfirmed = matchesSavedAccount
