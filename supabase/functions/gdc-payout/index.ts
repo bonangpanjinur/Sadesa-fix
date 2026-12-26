@@ -238,7 +238,6 @@ async function inquiry(withdrawal: Withdrawal): Promise<GdcPayoutResponse> {
     beneficiaryAccountNumber: withdrawal.destination_account,
     additionalInfo: {
       beneficiaryBankCode: bankCode,
-      ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
       remarks: `Payout account check ${withdrawal.id}`,
     },
   }, crypto.randomUUID(), 12_000);
@@ -295,7 +294,6 @@ async function merchantBankAccountInquiry(
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: {
         beneficiaryBankCode: bankCode,
-        ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
         remarks: "Merchant settlement account verification",
       },
     }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
@@ -336,6 +334,9 @@ async function merchantBankAccountInquiry(
     }), { status: 200 });
   } catch (error) {
     console.warn("GDC merchant bank account inquiry failed", error instanceof Error ? error.name : "unknown");
+    if (error instanceof GdcSnapApiError && error.responseCode === "4034214") {
+      return new Response(JSON.stringify({ error: "Saldo akun sumber payout GDC tidak mencukupi untuk verifikasi rekening. Hubungi admin untuk mengisi saldo akun sumber." }), { status: 422 });
+    }
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
@@ -368,7 +369,7 @@ async function merchantPayoutDestinationInquiry(
       customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
       beneficiaryAccountNumber: accountNumber,
-      additionalInfo: { beneficiaryBankCode: bankCode, ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}), remarks: "Merchant payout destination verification" },
+      additionalInfo: { beneficiaryBankCode: bankCode, remarks: "Merchant payout destination verification" },
     }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
@@ -391,6 +392,9 @@ async function merchantPayoutDestinationInquiry(
     }), { status: 200 });
   } catch (error) {
     console.warn("GDC merchant payout destination inquiry failed", error instanceof Error ? error.name : "unknown");
+    if (error instanceof GdcSnapApiError && error.responseCode === "4034214") {
+      return new Response(JSON.stringify({ error: "Saldo akun sumber payout GDC tidak mencukupi untuk verifikasi rekening. Hubungi admin untuk mengisi saldo akun sumber." }), { status: 422 });
+    }
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }
@@ -453,7 +457,6 @@ async function serviceProviderBankAccountInquiry(
       beneficiaryAccountNumber: accountNumber,
       additionalInfo: {
         beneficiaryBankCode: bankCode,
-        ...(credentials.deviceId ? { deviceId: credentials.deviceId } : {}),
         remarks: "Service provider payout account verification",
       },
     }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
@@ -479,6 +482,9 @@ async function serviceProviderBankAccountInquiry(
     }), { status: 200 });
   } catch (error) {
     console.warn("GDC service-provider bank account inquiry failed", error instanceof Error ? error.name : "unknown");
+    if (error instanceof GdcSnapApiError && error.responseCode === "4034214") {
+      return new Response(JSON.stringify({ error: "Saldo akun sumber payout GDC tidak mencukupi untuk verifikasi rekening. Hubungi admin untuk mengisi saldo akun sumber." }), { status: 422 });
+    }
     return new Response(JSON.stringify({ error: "GDC belum dapat memeriksa rekening. Coba lagi nanti." }), { status: 502 });
   }
 }

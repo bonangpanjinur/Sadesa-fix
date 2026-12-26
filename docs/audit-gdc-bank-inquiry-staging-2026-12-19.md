@@ -2,6 +2,8 @@
 
 Branch `staging` memiliki ketidaksesuaian pada panggilan pengecekan rekening: semua jalur inquiry memanggil `/v1.0/emoney/bank-account-inquiry` tanpa header `Authorization-Customer` dan mengirim nomor akun sumber sebagai `customerNumber`. Dokumentasi Neo menetapkan header pelanggan B2B2C, nomor ponsel pelanggan, serta `deviceId` pada `additionalInfo` untuk inquiry ini.[1] Kode lokal sudah diperbarui agar inquiry dan transfer URL memakai identitas dari binding B2B2C server-side.
 
+> **Pembaruan (2026-12-26):** Spesifikasi resmi `https://neo-docs.gdc.co.id/documentation#snap-bank-account-inquiry` saat ini mendefinisikan `POST /v1.0/emoney/bank-account-inquiry` sebagai endpoint **B2B** (`Authorization: Bearer {accessToken}` dari `/v1.0/access-token/b2b`, tanpa `Authorization-Customer`), dengan `customerNumber` berupa nomor akun deposit dan `additionalInfo` hanya berisi `beneficiaryBankCode` serta `remarks`. Field opsional `additionalInfo.deviceId` telah dihapus dari keempat fungsi inquiry di `supabase/functions/gdc-payout/index.ts`.
+
 ## Temuan pada source code
 
 `supabase/functions/gdc-payout/index.ts` memiliki empat pemanggilan bank-account inquiry untuk tujuan payout, rekening settlement merchant, tujuan payout merchant, dan rekening service provider. Keempatnya sebelumnya memakai konfigurasi `GDC_PAYOUT_CUSTOMER_NUMBER`, tanpa mengirim token pelanggan. Fungsi `gdcPost` sebenarnya mendukung `Authorization-Customer`, tetapi jalur inquiry tidak menggunakannya.
