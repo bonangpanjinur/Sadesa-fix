@@ -41,5 +41,6 @@ describe('ServiceProviderRegistration rendering modes', () => {
 
   it('sends a completed submission to the provider status dashboard', () => {
     expect(source).toContain("navigate('/services/provider', { replace: true })");
+    expect(source).toContain('await refetchRoles();');
   });
 });
