@@ -49,9 +49,10 @@ interface ProfileEditorProps {
   requirePhone?: boolean;
   requireCourierProfile?: boolean;
   requireMerchantProfile?: boolean;
+  requireBusinessIdentity?: boolean;
 }
 
-export function ProfileEditor({ userId, initialData, onSave, onCancel, forceCompletion = false, requiredAddress = false, requirePhone = false, requireCourierProfile = false, requireMerchantProfile = false }: ProfileEditorProps) {
+export function ProfileEditor({ userId, initialData, onSave, onCancel, forceCompletion = false, requiredAddress = false, requirePhone = false, requireCourierProfile = false, requireMerchantProfile = false, requireBusinessIdentity = false }: ProfileEditorProps) {
   const [saving, setSaving] = useState(false);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarUrl, setAvatarUrl] = useState(initialData.avatar_url || '');
@@ -225,10 +226,10 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
       return;
     }
 
-    if (requireMerchantProfile && !isValidKtpNumber(ktpNumber)) {
+    if (requireBusinessIdentity && !isValidKtpNumber(ktpNumber)) {
       toast({
         title: 'Nomor KTP wajib diisi',
-        description: 'Masukkan 16 digit nomor KTP pemilik akun merchant.',
+        description: 'Masukkan 16 digit nomor KTP untuk verifikasi role bisnis Anda.',
         variant: 'destructive',
       });
       return;
@@ -345,8 +346,8 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
             ? 'Alamat utama wajib dilengkapi hingga provinsi, kabupaten/kota, kecamatan, dan desa/kelurahan. Detail jalan dan foto profil tetap opsional.'
             : requirePhone || requireCourierProfile
             ? 'Nomor WhatsApp aktif membantu pelanggan menghubungi Anda. Foto selfie dianjurkan, tetapi tidak wajib.'
-            : requireMerchantProfile
-              ? 'Nomor KTP dan WhatsApp membantu proses merchant. Foto selfie dianjurkan, tetapi tidak wajib.'
+            : requireBusinessIdentity
+              ? 'Nomor KTP dan WhatsApp wajib untuk role pedagang, kurir, dan penyedia jasa. Foto selfie dianjurkan, tetapi tidak wajib.'
               : 'Nomor WhatsApp wajib diisi agar akun dapat dihubungi. Foto selfie dianjurkan untuk membangun kepercayaan, tetapi tetap opsional.'}
         </div>
       )}
@@ -414,7 +415,7 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
         />
       </div>
 
-      {requireMerchantProfile && (
+      {requireBusinessIdentity && (
         <div className="space-y-2">
           <Label htmlFor="ktp-number">Nomor KTP <span className="text-destructive">*</span></Label>
           <Input
@@ -426,8 +427,9 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
             maxLength={16}
             autoComplete="off"
             disabled={saving}
+            required
           />
-          <p className="text-xs text-muted-foreground">Nomor KTP pemilik akun merchant, bukan nomor identitas toko.</p>
+          <p className="text-xs text-muted-foreground">Nomor KTP pribadi pemilik akun, bukan nomor identitas usaha.</p>
         </div>
       )}
 

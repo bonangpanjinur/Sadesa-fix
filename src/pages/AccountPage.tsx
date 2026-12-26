@@ -54,6 +54,7 @@ export default function AccountPage() {
   const [profileRequired, setProfileRequired] = useState(false);
   const [courierProfileRequired, setCourierProfileRequired] = useState(false);
   const [merchantProfileRequired, setMerchantProfileRequired] = useState(false);
+  const [businessIdentityRequired, setBusinessIdentityRequired] = useState(false);
   const showVillageRegistration = import.meta.env.VITE_ENABLE_VILLAGE_REGISTRATION === 'true';
   const profileAddress = profile?.address || (
     profile?.address_detail?.trim()
@@ -134,14 +135,20 @@ export default function AccountPage() {
           isMerchant && (!data.phone || !isValidIndonesianPhone(data.phone) || !isValidKtpNumber(data.ktp_number)),
         );
         setMerchantProfileRequired(merchantIncomplete);
-        if (merchantIncomplete) setEditing(true);
+        const businessIdentityIncomplete = Boolean(
+          (isMerchant || isCourier || isServiceProvider) && !isValidKtpNumber(data.ktp_number),
+        );
+        setBusinessIdentityRequired(businessIdentityIncomplete);
+        if (merchantIncomplete || businessIdentityIncomplete) setEditing(true);
       } else {
         setProfileRequired(true);
         setEditing(true);
         setCourierProfileRequired(isCourier);
         if (isCourier) setEditing(true);
         setMerchantProfileRequired(isMerchant);
+        setBusinessIdentityRequired(isMerchant || isCourier || isServiceProvider);
         if (isMerchant) setEditing(true);
+        if (isCourier || isServiceProvider) setEditing(true);
       }
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -149,7 +156,7 @@ export default function AccountPage() {
     } finally {
       setLoading(false);
     }
-  }, [fallbackName, isCourier, isMerchant, user]);
+  }, [fallbackName, isCourier, isMerchant, isServiceProvider, user]);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -372,13 +379,14 @@ export default function AccountPage() {
                     requirePhone={profileRequired && !profile?.phone}
                     requireCourierProfile={courierProfileRequired}
                     requireMerchantProfile={merchantProfileRequired}
+                    requireBusinessIdentity={businessIdentityRequired}
                   />
                 ) : (
                   <div className="space-y-2 text-sm">
-                    {(profileRequired || courierProfileRequired || merchantProfileRequired) && (
+                    {(profileRequired || courierProfileRequired || merchantProfileRequired || businessIdentityRequired) && (
                       <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-primary">
-                        {merchantProfileRequired
-                          ? 'Lengkapi nomor KTP dan WhatsApp aktif untuk mengoptimalkan fitur pedagang. Foto profil tetap opsional.'
+                        {businessIdentityRequired
+                          ? 'Nomor KTP wajib diisi untuk role pedagang, kurir, dan penyedia jasa. WhatsApp aktif juga wajib. Foto profil tetap opsional.'
                           : courierProfileRequired
                           ? 'Tambahkan nomor WhatsApp aktif untuk mengoptimalkan fitur kurir. Foto profil tetap opsional.'
                         : !profile?.phone
