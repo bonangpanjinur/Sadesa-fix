@@ -258,6 +258,8 @@ async function merchantBankAccountInquiry(
   userId: string,
   merchantId: string,
   bankCode: string,
+  accountNumber: string,
+  accountName: string,
 ): Promise<Response> {
   const { data, error } = await admin.from("merchants")
     .select("id,user_id,status,registration_status,bank_name,bank_account_number,bank_account_name")
@@ -273,25 +275,24 @@ async function merchantBankAccountInquiry(
   if (merchant.status !== "ACTIVE" || merchant.registration_status !== "APPROVED") {
     return new Response(JSON.stringify({ error: "Hanya merchant aktif yang dapat memverifikasi rekening settlement." }), { status: 403 });
   }
-  const bankName = merchant.bank_name?.trim() || "";
-  const accountNumber = merchant.bank_account_number?.trim() || "";
-  const accountName = merchant.bank_account_name?.trim() || "";
-  if (!bankName || !/^\d{1,50}$/.test(accountNumber) || !accountName) {
-    return new Response(JSON.stringify({ error: "Lengkapi bank dari katalog GDC, nomor rekening angka, dan nama pemilik; simpan pengaturan terlebih dahulu." }), { status: 400 });
+  const candidateAccountNumber = accountNumber.trim();
+  const candidateAccountName = accountName.trim();
+  if (!/^\d{1,50}$/.test(candidateAccountNumber) || !candidateAccountName || candidateAccountName.length > 120) {
+    return new Response(JSON.stringify({ error: "Masukkan nomor rekening angka (maksimal 50 digit) dan nama pemilik rekening (maksimal 120 karakter)." }), { status: 400 });
   }
   try {
     const credentials = getGdcCredentials();
     const sourceAccount = sourceAccountConfig();
     const bank = (await bankList()).find((item) => item.code === bankCode);
-    if (!bank || normalizeName(bank.name) !== normalizeName(bankName)) {
-      return new Response(JSON.stringify({ error: "Pilih nama bank resmi dari daftar GDC, lalu simpan pengaturan." }), { status: 409 });
+    if (!bank) {
+      return new Response(JSON.stringify({ error: "Pilih bank dari katalog resmi GDC." }), { status: 409 });
     }
     const partnerReferenceNo = crypto.randomUUID();
     const result = await gdcPost(credentials, API.accountInquiry, {
       partnerReferenceNo,
       customerNumber: sourceAccount.customerNumber,
       amount: { value: "10000.00", currency: "IDR" },
-      beneficiaryAccountNumber: accountNumber,
+      beneficiaryAccountNumber: candidateAccountNumber,
       additionalInfo: {
         beneficiaryBankCode: bankCode,
         remarks: "Merchant settlement account verification",
@@ -299,37 +300,44 @@ async function merchantBankAccountInquiry(
     }, crypto.randomUUID(), 12_000) as GdcPayoutResponse;
     if (result.responseCode !== "2004200"
         || result.partnerReferenceNo !== partnerReferenceNo
-        || result.beneficiaryAccountNumber !== accountNumber
+        || result.beneficiaryAccountNumber !== candidateAccountNumber
         || result.beneficiaryBankCode !== bankCode
         || result.amount?.value !== "10000.00"
         || result.amount?.currency !== "IDR"
         || !result.beneficiaryAccountName?.trim()) {
       return new Response(JSON.stringify({ error: "GDC belum dapat mengonfirmasi nomor rekening dan bank tersebut." }), { status: 422 });
     }
-    if (normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)) {
+    if (normalizeName(result.beneficiaryAccountName) !== normalizeName(candidateAccountName)) {
       return new Response(JSON.stringify({
-        error: "Nama pemilik rekening tidak cocok dengan hasil pemeriksaan GDC.",
+        error: "Nama pemilik rekening tidak cocok dengan hasil pemeriksaan GDC. Data tersimpan tidak diubah.",
         beneficiary_name: result.beneficiaryAccountName,
       }), { status: 422 });
     }
     const verifiedAt = new Date().toISOString();
-    const { data: updated, error: updateError } = await admin.from("merchants")
-      .update({ bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode })
+    let updateQuery = admin.from("merchants")
+      .update({
+        bank_name: bank.name,
+        bank_account_number: candidateAccountNumber,
+        bank_account_name: candidateAccountName,
+        bank_account_verified_at: verifiedAt,
+        bank_account_verified_bank_code: bankCode,
+      })
       .eq("id", merchantId).eq("user_id", userId)
-      .eq("status", "ACTIVE").eq("registration_status", "APPROVED")
-      .eq("bank_name", merchant.bank_name)
-      .eq("bank_account_number", merchant.bank_account_number)
-      .eq("bank_account_name", merchant.bank_account_name)
-      .select("id").maybeSingle();
+      .eq("status", "ACTIVE").eq("registration_status", "APPROVED");
+    updateQuery = merchant.bank_name === null ? updateQuery.is("bank_name", null) : updateQuery.eq("bank_name", merchant.bank_name);
+    updateQuery = merchant.bank_account_number === null ? updateQuery.is("bank_account_number", null) : updateQuery.eq("bank_account_number", merchant.bank_account_number);
+    updateQuery = merchant.bank_account_name === null ? updateQuery.is("bank_account_name", null) : updateQuery.eq("bank_account_name", merchant.bank_account_name);
+    const { data: updated, error: updateError } = await updateQuery.select("id").maybeSingle();
     if (updateError || !updated) {
       console.warn("GDC merchant bank inquiry result was not stored because account settings changed concurrently");
-      return new Response(JSON.stringify({ error: "Data rekening berubah saat diperiksa. Simpan ulang lalu verifikasi kembali." }), { status: 409 });
+      return new Response(JSON.stringify({ error: "Data rekening berubah saat diperiksa. Muat ulang, periksa kembali, lalu inquiry lagi." }), { status: 409 });
     }
     return new Response(JSON.stringify({
       status: "MERCHANT_ACCOUNT_INQUIRY_CONFIRMED",
       beneficiary_name: result.beneficiaryAccountName,
       bank_name: result.beneficiaryBankName || bank.name,
       bank_code: bankCode,
+      account_number_masked: `${candidateAccountNumber.slice(0, 2)}••••${candidateAccountNumber.slice(-3)}`,
       verified_at: verifiedAt,
     }), { status: 200 });
   } catch (error) {
@@ -908,7 +916,11 @@ async function handle(req: Request): Promise<Response> {
       || (withdrawalAction && !validUuid(input.withdrawal_id))
       || (serviceProviderPayoutAction && !validUuid(input.payout_id))
       || (bumdesPayoutAction && !validUuid(input.bumdes_request_id))
-      || (merchantInquiry && (!validUuid(input.merchant_id) || !/^\d{3}$/.test(input.bank_code || "")))
+      || (merchantInquiry && (!validUuid(input.merchant_id)
+        || !/^\d{3}$/.test(input.bank_code || "")
+        || !/^\d{1,50}$/.test(input.account_number || "")
+        || !input.account_name?.trim()
+        || input.account_name.trim().length > 120))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
         || !/^\d{3}$/.test(input.bank_code || "")
         || !/^\d{1,50}$/.test(input.account_number || "")
@@ -990,7 +1002,7 @@ async function handle(req: Request): Promise<Response> {
     }
   }
   if (action === "merchant_account_inquiry") {
-    const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!);
+    const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!, input.account_number!, input.account_name!.trim());
     return json(req, await result.json(), result.status);
   }
   if (action === "merchant_payout_destination_inquiry") {

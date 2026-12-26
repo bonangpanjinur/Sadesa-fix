@@ -53,17 +53,24 @@ describe('GDC dynamic bank list contract', () => {
     expect(merchantInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(merchantInquiry.indexOf('additionalInfo:'));
     expect(merchantInquiry).toContain('customerNumber: sourceAccount.customerNumber');
     expect(merchantInquiry).not.toMatch(/customerAccessToken|Authorization-Customer/);
-    expect(merchantInquiry).toContain('credentials.deviceId');
-    expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
-    expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt, bank_account_verified_bank_code: bankCode');
+    expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(candidateAccountName)');
+    expect(merchantInquiry).toContain('bank_account_verified_at: verifiedAt');
+    expect(merchantInquiry).toContain('bank_account_verified_bank_code: bankCode');
     expect(merchantInquiry).toContain('.eq("status", "ACTIVE").eq("registration_status", "APPROVED")');
     expect(merchantInquiry).toContain('.eq("bank_account_number", merchant.bank_account_number)');
     expect(merchantInquiry).not.toContain('API.transferBank');
   });
 
   it('shows the GDC beneficiary name on settings inquiry mismatch without changing saved account data', () => {
-    expect(merchantSettingsPage).toContain('beneficiary_name?: string');
+    expect(merchantSettingsPage).toContain('account_number: formData.bank_account_number.trim()');
+    expect(merchantSettingsPage).toContain('account_name: formData.bank_account_name.trim()');
     expect(merchantSettingsPage).toContain('Nama yang GDC temukan: ${details.beneficiary_name}. Data rekening di aplikasi tidak diubah.');
+    expect(merchantSettingsPage).not.toContain('if (!payoutDetailsSaved)');
+    const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function merchantPayoutDestinationInquiry')[0] || '';
+    expect(merchantInquiry).toContain('beneficiaryAccountNumber: candidateAccountNumber');
+    expect(merchantInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(candidateAccountName)');
+    expect(merchantInquiry).toContain('bank_account_number: candidateAccountNumber');
+    expect(merchantInquiry.indexOf('normalizeName(result.beneficiaryAccountName) !== normalizeName(candidateAccountName)')).toBeLessThan(merchantInquiry.indexOf('.update({'));
   });
 
   it('supports pre-submission payout inquiry only for the authenticated active merchant and matching destination name', () => {
@@ -79,7 +86,7 @@ describe('GDC dynamic bank list contract', () => {
     expect(payoutInquiry.indexOf('beneficiaryBankCode: bankCode')).toBeGreaterThan(payoutInquiry.indexOf('additionalInfo:'));
     expect(payoutInquiry).toContain('customerNumber: sourceAccount.customerNumber');
     expect(payoutInquiry).not.toMatch(/customerAccessToken|Authorization-Customer/);
-    expect(payoutInquiry).toContain('credentials.deviceId');
+    expect(payoutInquiry).toContain('gdcPost(credentials, API.accountInquiry');
     expect(payoutInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(payoutInquiry).toContain('MERCHANT_PAYOUT_DESTINATION_CONFIRMED');
     expect(payoutInquiry).not.toContain('API.transferBank');
@@ -91,7 +98,7 @@ describe('GDC dynamic bank list contract', () => {
     expect(providerInquiry).toContain('API.accountInquiry');
     expect(providerInquiry).toContain('customerNumber: sourceAccount.customerNumber');
     expect(providerInquiry).not.toMatch(/customerAccessToken|Authorization-Customer/);
-    expect(providerInquiry).toContain('credentials.deviceId');
+    expect(providerInquiry).toContain('gdcPost(credentials, API.accountInquiry');
     expect(providerInquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(providerInquiry).not.toContain('API.transferBank');
   });

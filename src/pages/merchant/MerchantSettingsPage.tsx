@@ -317,7 +317,6 @@ export default function MerchantSettingsPage() {
   const verifyPayoutMutation = useMutation({
     mutationFn: async () => {
       if (!merchant) throw new Error('Toko belum dimuat.');
-      if (!payoutDetailsSaved) throw new Error('Simpan data rekening terlebih dahulu sebelum verifikasi.');
       if (!payoutAccountFieldsComplete || !selectedPayoutBank) throw new Error('Pilih bank dari katalog resmi dan lengkapi nomor serta nama pemilik rekening.');
       const { data, error } = await supabase.functions.invoke<{
         status?: string;
@@ -327,7 +326,7 @@ export default function MerchantSettingsPage() {
         bank_code?: string;
         verified_at?: string;
       }>('gdc-payout', {
-        body: { action: 'merchant_account_inquiry', merchant_id: merchant.id, bank_code: selectedPayoutBank.code },
+        body: { action: 'merchant_account_inquiry', merchant_id: merchant.id, bank_code: selectedPayoutBank.code, account_number: formData.bank_account_number.trim(), account_name: formData.bank_account_name.trim() },
       });
       if (error) {
         const context = (error as unknown as { context?: { clone?: () => Response } }).context;
@@ -343,7 +342,7 @@ export default function MerchantSettingsPage() {
       return data;
     },
     onSuccess: async () => {
-      toast.success('Nama bank, nomor rekening, dan pemiliknya telah dikonfirmasi.');
+      toast.success('Inquiry berhasil. Data bank, nomor rekening, dan nama pemilik berhasil disimpan dan diverifikasi.');
       await queryClient.invalidateQueries({ queryKey: ['merchant-settings', guardMerchantId] });
     },
     onError: (error: unknown) => toast.error(error instanceof Error ? error.message : 'Verifikasi rekening gagal.'),
@@ -601,7 +600,7 @@ export default function MerchantSettingsPage() {
             <div className="space-y-4 rounded-lg border p-4">
               <div>
                 <h3 className="text-sm font-semibold">Rekening payout / settlement</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Isi rekening tujuan pencairan QRIS, simpan pengaturan toko, lalu periksa kecocokan nama rekening. Proses ini hanya inquiry dan tidak mengirim transfer.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Isi atau sesuaikan bank, nomor, dan nama pemilik lalu inquiry langsung. Jika GDC mengonfirmasi kecocokan, data baru disimpan sebagai rekening payout terverifikasi; jika tidak cocok, data tersimpan tidak berubah. Inquiry tidak mengirim transfer.</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-2">
@@ -627,15 +626,15 @@ export default function MerchantSettingsPage() {
                   <Input id="payout-account-name" value={formData.bank_account_name} onChange={(event) => setFormData((prev) => ({ ...prev, bank_account_name: event.target.value }))} maxLength={150} placeholder="Sesuai buku rekening" />
                 </div>
               </div>
-              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening payout belum disimpan. Pengajuan QRIS Dinamis tetap dapat dikirim; simpan rekening secara terpisah jika ingin memperbarui data payout.</p>}
+              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening ini belum disimpan. Inquiry akan memeriksa nilai yang sedang diisi dan hanya menyimpannya jika GDC mengonfirmasi bank, nomor, serta nama pemiliknya.</p>}
               <p role="status" className={`text-xs ${payoutDetailsVerified ? 'text-emerald-700' : 'text-muted-foreground'}`}>
                 {payoutDetailsVerified
                   ? `Rekening terverifikasi pada ${new Date(merchant.bank_account_verified_at!).toLocaleString('id-ID')}.`
                   : 'Verifikasi rekening berlaku untuk rekening payout saja dan tidak diperlukan untuk mengajukan QRIS Dinamis.'}
               </p>
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-muted-foreground">Simpan rekening lewat tombol “Simpan Pengaturan” di bawah, lalu verifikasi di sini.</p>
-                <Button type="button" variant="outline" onClick={() => verifyPayoutMutation.mutate()} disabled={!payoutDetailsSaved || !payoutAccountFieldsComplete || !selectedPayoutBank || payoutBanksLoading || payoutBanksError || saveMutation.isPending || verifyPayoutMutation.isPending}>
+                <p className="text-xs text-muted-foreground">Periksa nilai yang sedang diisi sebelum menekan inquiry.</p>
+                <Button type="button" variant="outline" onClick={() => verifyPayoutMutation.mutate()} disabled={!payoutAccountFieldsComplete || !selectedPayoutBank || payoutBanksLoading || payoutBanksError || saveMutation.isPending || verifyPayoutMutation.isPending}>
                   {verifyPayoutMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Memeriksa rekening...</> : 'Verifikasi rekening'}
                 </Button>
               </div>
