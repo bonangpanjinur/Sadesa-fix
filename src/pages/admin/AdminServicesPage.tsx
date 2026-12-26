@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Check, Download, Eye, ExternalLink, FileCheck2, FileText, RefreshCw, ShieldCheck, Wrench, X } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
+import { BuyerWalletSettingsCard } from '@/components/admin/BuyerWalletSettingsCard';
 import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -261,6 +262,7 @@ export default function AdminServicesPage() {
     </div>
 
     <ServiceFinanceSettings />
+    <BuyerWalletSettingsCard />
 
     <Card><CardHeader className="flex-row items-center justify-between space-y-0"><CardTitle className="flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-emerald-700" />Approval & escrow jasa</CardTitle><Button variant="outline" size="sm" onClick={() => void loadData(true)} disabled={refreshing} className="gap-2"><RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />Segarkan</Button></CardHeader><CardContent>
       {loading ? <AdminStatePanel type="loading" title="Memuat escrow jasa" description="Mengambil bukti transfer dan antrean pencairan." /> : <><div className="mb-4 flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-4"><div><p className="font-bold text-amber-950">Antrean approval penyedia jasa</p><p className="text-sm text-amber-900/80">Verifikasi akhir hanya aktif setelah setiap persyaratan wajib ditinjau dan disetujui satu per satu.</p></div><Badge variant={providerProfiles.length ? "warning" : "secondary"}>{providerProfiles.length} menunggu</Badge></div>{providerError ? <AdminStatePanel type="error" title="Antrean provider tidak dapat dimuat" description={`Query approval gagal: ${providerError}`} /> : null}<Tabs defaultValue={initialServiceTab}><TabsList className="mb-4"><TabsTrigger value="proofs">Bukti transfer <Badge variant="secondary" className="ml-2">{pendingProofs.length}</Badge></TabsTrigger><TabsTrigger value="payouts">Pencairan <Badge variant="secondary" className="ml-2">{readyPayouts.length}</Badge></TabsTrigger><TabsTrigger value="providers">Approval penyedia jasa <Badge variant="secondary" className="ml-2">{providerProfiles.length}</Badge></TabsTrigger><TabsTrigger value="exceptions">Payment exception</TabsTrigger><TabsTrigger value="documents">Inventory dokumen</TabsTrigger><TabsTrigger value="all">Riwayat</TabsTrigger><TabsTrigger value="report">Laporan bulanan</TabsTrigger></TabsList>
