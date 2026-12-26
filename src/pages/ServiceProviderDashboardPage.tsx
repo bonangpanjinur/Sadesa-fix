@@ -118,6 +118,18 @@ function DashboardContent() {
   return <div className="mobile-shell min-h-screen bg-background pb-28"><Header /><main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
     <div className="mb-6 flex flex-col justify-between gap-3 sm:flex-row sm:items-end"><div><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Ruang kerja penyedia</p><h1 className="mt-1 font-heading text-3xl font-black">Dashboard Penyedia Jasa</h1><p className="mt-1 text-sm text-muted-foreground">Satu tempat untuk request, jasa, kesiapan akun, dan payout.</p></div><Button variant="outline" onClick={() => void queryClient.invalidateQueries({ queryKey: ['service-provider-dashboard', user?.id] })} className="w-fit gap-2 rounded-full"><RefreshCw className="h-4 w-4" />Segarkan</Button></div>
     {query.data?.optionalErrors.length ? <div className="mb-4 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">Sebagian ringkasan tambahan belum tersedia. Daftar request tetap dapat digunakan.</div> : null}
+    {query.data?.profile?.verification_status === 'PENDING' && (
+      <div role="status" className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-5 text-amber-950">
+        <div className="flex items-start gap-3">
+          <Clock3 className="mt-0.5 h-5 w-5 shrink-0 text-amber-700" />
+          <div>
+            <p className="font-bold">Pendaftaran berhasil dikirim</p>
+            <p className="mt-1 font-semibold text-amber-900">Sedang menunggu verifikasi admin</p>
+            <p className="mt-1 text-sm text-amber-900/80">Data dan dokumen Anda sudah tersimpan. Profil belum aktif atau tampil di katalog sampai proses verifikasi selesai.</p>
+          </div>
+        </div>
+      </div>
+    )}
     {profileReady && activeOfferings.length === 0 && (
       <div role="status" className="mb-5 flex flex-col justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-950 sm:flex-row sm:items-center">
         <div>
