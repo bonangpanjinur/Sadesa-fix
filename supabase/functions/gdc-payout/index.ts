@@ -258,8 +258,8 @@ async function merchantBankAccountInquiry(
   userId: string,
   merchantId: string,
   bankCode: string,
-  accountNumber: string,
-  accountName: string,
+  accountNumber?: string,
+  accountName?: string,
 ): Promise<Response> {
   const { data, error } = await admin.from("merchants")
     .select("id,user_id,status,registration_status,bank_name,bank_account_number,bank_account_name")
@@ -275,8 +275,8 @@ async function merchantBankAccountInquiry(
   if (merchant.status !== "ACTIVE" || merchant.registration_status !== "APPROVED") {
     return new Response(JSON.stringify({ error: "Hanya merchant aktif yang dapat memverifikasi rekening settlement." }), { status: 403 });
   }
-  const candidateAccountNumber = accountNumber.trim();
-  const candidateAccountName = accountName.trim();
+  const candidateAccountNumber = (accountNumber === undefined ? merchant.bank_account_number : accountNumber)?.trim() || "";
+  const candidateAccountName = (accountName === undefined ? merchant.bank_account_name : accountName)?.trim() || "";
   if (!/^\d{1,50}$/.test(candidateAccountNumber) || !candidateAccountName || candidateAccountName.length > 120) {
     return new Response(JSON.stringify({ error: "Masukkan nomor rekening angka (maksimal 50 digit) dan nama pemilik rekening (maksimal 120 karakter)." }), { status: 400 });
   }
@@ -918,9 +918,9 @@ async function handle(req: Request): Promise<Response> {
       || (bumdesPayoutAction && !validUuid(input.bumdes_request_id))
       || (merchantInquiry && (!validUuid(input.merchant_id)
         || !/^\d{3}$/.test(input.bank_code || "")
-        || !/^\d{1,50}$/.test(input.account_number || "")
-        || !input.account_name?.trim()
-        || input.account_name.trim().length > 120))
+        || ((input.account_number !== undefined || input.account_name !== undefined)
+          && (typeof input.account_number !== "string" || !/^\d{1,50}$/.test(input.account_number)
+            || typeof input.account_name !== "string" || !input.account_name.trim() || input.account_name.trim().length > 120))))
       || (merchantPayoutInquiry && (!validUuid(input.merchant_id)
         || !/^\d{3}$/.test(input.bank_code || "")
         || !/^\d{1,50}$/.test(input.account_number || "")
@@ -1002,7 +1002,7 @@ async function handle(req: Request): Promise<Response> {
     }
   }
   if (action === "merchant_account_inquiry") {
-    const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!, input.account_number!, input.account_name!.trim());
+    const result = await merchantBankAccountInquiry(admin, userId, input.merchant_id!, input.bank_code!, input.account_number, input.account_name);
     return json(req, await result.json(), result.status);
   }
   if (action === "merchant_payout_destination_inquiry") {

@@ -73,6 +73,13 @@ describe('GDC dynamic bank list contract', () => {
     expect(merchantInquiry.indexOf('normalizeName(result.beneficiaryAccountName) !== normalizeName(candidateAccountName)')).toBeLessThan(merchantInquiry.indexOf('.update({'));
   });
 
+  it('accepts legacy merchant inquiry payloads by falling back to saved account details', () => {
+    const merchantInquiry = adapter.split('async function merchantBankAccountInquiry')[1]?.split('async function merchantPayoutDestinationInquiry')[0] || '';
+    expect(merchantInquiry).toContain('accountNumber === undefined ? merchant.bank_account_number : accountNumber');
+    expect(merchantInquiry).toContain('accountName === undefined ? merchant.bank_account_name : accountName');
+    expect(adapter).toContain('input.account_number !== undefined || input.account_name !== undefined');
+  });
+
   it('supports pre-submission payout inquiry only for the authenticated active merchant and matching destination name', () => {
     const payoutInquiry = adapter.split('async function merchantPayoutDestinationInquiry')[1]?.split('async function getAdminContext')[0] || '';
     expect(adapter).toContain('action === "merchant_payout_destination_inquiry"');
