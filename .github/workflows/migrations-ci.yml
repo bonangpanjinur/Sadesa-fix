@@ -10,6 +10,7 @@ on:
       - "scripts/build-bootstrap-bundles.py"
       - "scripts/validate-bootstrap-bundles.py"
       - "scripts/tourism-ads-security-smoke.sql"
+      - "scripts/gdc-payout-daily-policy-smoke.sql"
       - ".github/workflows/migrations-ci.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "scripts/build-bootstrap-bundles.py"
       - "scripts/validate-bootstrap-bundles.py"
       - "scripts/tourism-ads-security-smoke.sql"
+      - "scripts/gdc-payout-daily-policy-smoke.sql"
       - ".github/workflows/migrations-ci.yml"
   workflow_dispatch:
 
@@ -153,17 +155,6 @@ jobs:
             body jsonb DEFAULT '{}'::jsonb,
             timeout_milliseconds integer DEFAULT 1000
           ) RETURNS bigint LANGUAGE sql AS $$ SELECT 1::bigint $$;
-          CREATE TABLE IF NOT EXISTS vault.decrypted_secrets (
-            name text PRIMARY KEY,
-            decrypted_secret text
-          );
-          INSERT INTO vault.decrypted_secrets(name, decrypted_secret) VALUES
-            ('SUPABASE_URL', 'https://ci-placeholder.supabase.co'),
-            ('GDC_RECONCILE_CRON_SECRET', 'ci-cron-secret'),
-            ('sadesa_project_url', 'https://ci-placeholder.supabase.co'),
-            ('sadesa_publishable_key', 'ci-publishable-key'),
-            ('sadesa_notification_worker_secret', 'ci-worker-secret')
-          ON CONFLICT (name) DO NOTHING;
           SQL
 
           # CI validates SQL structure and policy behavior; it must never make
@@ -176,22 +167,16 @@ jobs:
           relocatable = false
           EOF
           cat > /tmp/pg_net--1.0.sql <<'EOF'
-          CREATE SCHEMA IF NOT EXISTS net;
-          CREATE OR REPLACE FUNCTION net.http_post(
-            url text,
-            body jsonb DEFAULT '{}'::jsonb,
-            params jsonb DEFAULT '{}'::jsonb,
-            headers jsonb DEFAULT '{}'::jsonb,
-            timeout_milliseconds integer DEFAULT 5000
-          ) RETURNS bigint
-          LANGUAGE sql
-          AS $fn$ SELECT 1::bigint $fn$;
+          -- net.http_post is created as a CI-only stub before extension install.
+          -- Keep this fixture empty to avoid claiming the existing net schema as
+          -- part of the pg_net extension when Supabase installs it in extensions.
           EOF
           docker cp /tmp/pg_net.control "$container:/usr/share/postgresql/15/extension/pg_net.control"
           docker cp /tmp/pg_net--1.0.sql "$container:/usr/share/postgresql/15/extension/pg_net--1.0.sql"
 
-          # Empty Vault stand-in: migration CI must never receive or expose
-          # project secrets; consumers see no rows and therefore skip dispatch.
+          # Vault stand-in: migration CI must never receive or expose project
+          # secrets. These explicitly fake values satisfy legacy migration guards;
+          # the CI cron fixture stores jobs but never executes HTTP requests.
           cat > /tmp/supabase_vault.control <<'EOF'
           comment = 'CI-only empty Supabase Vault compatibility fixture (contains no secrets)'
           default_version = '1.0'
@@ -200,8 +185,9 @@ jobs:
           EOF
           cat > /tmp/supabase_vault--1.0.sql <<'EOF'
           CREATE OR REPLACE VIEW decrypted_secrets AS
-          SELECT NULL::text AS name, NULL::text AS decrypted_secret
-          WHERE false;
+          SELECT 'SUPABASE_URL'::text AS name, 'https://ci-placeholder.supabase.co'::text AS decrypted_secret
+          UNION ALL
+          SELECT 'GDC_RECONCILE_CRON_SECRET'::text, 'ci-only-not-a-secret';
           EOF
           docker cp /tmp/supabase_vault.control "$container:/usr/share/postgresql/15/extension/supabase_vault.control"
           docker cp /tmp/supabase_vault--1.0.sql "$container:/usr/share/postgresql/15/extension/supabase_vault--1.0.sql"
@@ -287,6 +273,9 @@ jobs:
             psql -v ON_ERROR_STOP=1 -f "$f"
             echo "::endgroup::"
           done
+
+      - name: Smoke test — GDC daily payout policy (no transfers)
+        run: psql -v ON_ERROR_STOP=1 -f scripts/gdc-payout-daily-policy-smoke.sql
 
       - name: Security smoke test — tourism ads gate, RLS, and expiry
         run: psql -v ON_ERROR_STOP=1 -f scripts/tourism-ads-security-smoke.sql

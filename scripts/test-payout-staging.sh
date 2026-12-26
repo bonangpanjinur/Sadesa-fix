@@ -67,8 +67,14 @@ pnpm exec vitest run \
   src/test/merchantGdcPayoutSafety.contract.test.ts \
   src/test/gdcPayoutPhase6_8Evidence.contract.test.ts \
   src/test/gdcBalanceInquiry.contract.test.ts \
-  src/test/gdcPayoutHistory.contract.test.ts
-pass "54 payout/GDC contract tests"
+  src/test/gdcPayoutHistory.contract.test.ts \
+  src/test/gdcBankCatalog.contract.test.ts \
+  src/test/gdcTransactionHistoryAdmin.contract.test.ts \
+  src/test/gdcPayoutAuthorization.contract.test.ts \
+  src/test/serviceProviderPayoutControls.contract.test.ts \
+  src/test/adminPayoutPinSecurity.contract.test.ts \
+  src/test/gdcPayoutSandbox.test.ts
+pass "payout/GDC contract and safety tests"
 
 step "Validating migration order and whitespace"
 pnpm validate:migrations

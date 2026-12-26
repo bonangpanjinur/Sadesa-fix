@@ -12,6 +12,7 @@ describe('wilayah-proxy CORS', () => {
 
   it('allows production and explicitly configured origins', () => {
     expect(getWilayahProxyCorsHeaders('https://sadesa.id')['Access-Control-Allow-Origin']).toBe('https://sadesa.id');
+    expect(getWilayahProxyCorsHeaders('https://staging.sadesa.id')['Access-Control-Allow-Origin']).toBe('https://staging.sadesa.id');
     expect(getWilayahProxyCorsHeaders('https://admin.example.org', ['https://admin.example.org'])['Access-Control-Allow-Origin'])
       .toBe('https://admin.example.org');
   });

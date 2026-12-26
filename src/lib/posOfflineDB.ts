@@ -613,3 +613,28 @@ export async function retryPendingSales(tenantId: string, outletId: string): Pro
   await waitForTransaction(tx);
   return retried;
 }
+
+/** Keeps the local sync_log store bounded so long-lived POS browsers stay responsive. */
+export async function pruneSyncLogs(maxEntries = 500): Promise<number> {
+  if (!Number.isSafeInteger(maxEntries) || maxEntries < 0) return 0;
+  const db = await openDB();
+  if (!db.objectStoreNames.contains(STORES.SYNC_LOG)) return 0;
+  const tx = db.transaction(STORES.SYNC_LOG, 'readwrite');
+  const store = tx.objectStore(STORES.SYNC_LOG);
+  const countRequest = store.count();
+  let deleted = 0;
+  countRequest.onsuccess = () => {
+    const excess = Math.max(0, countRequest.result - maxEntries);
+    if (excess === 0) return;
+    const cursorRequest = store.openCursor();
+    cursorRequest.onsuccess = () => {
+      const cursor = cursorRequest.result;
+      if (!cursor || deleted >= excess) return;
+      cursor.delete();
+      deleted += 1;
+      cursor.continue();
+    };
+  };
+  await waitForTransaction(tx);
+  return deleted;
+}

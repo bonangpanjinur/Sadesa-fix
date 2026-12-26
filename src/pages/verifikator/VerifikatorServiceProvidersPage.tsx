@@ -28,7 +28,7 @@ interface ProviderApplication {
 const money = (amount: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(Number(amount || 0));
 
 export default function VerifikatorServiceProvidersPage() {
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const queryClient = useQueryClient();
   const [notes, setNotes] = useState<Record<string, string>>({});
   const { data: applications = [], isLoading } = useQuery<ProviderApplication[]>({
@@ -36,11 +36,12 @@ export default function VerifikatorServiceProvidersPage() {
     enabled: Boolean(user),
     staleTime: 30_000,
     queryFn: async () => {
-      const { data, error } = await supabase.from('service_profiles')
+      let providerQuery = supabase.from('service_profiles')
         .select('id,provider_id,provider_name,headline,bio,village,phone,min_price,verification_status,verifikator_code,created_at,service_skills(subcategory_id,service_subcategories(name))')
         .eq('verification_status', 'PENDING')
-        .not('verifikator_code', 'is', null)
         .order('created_at', { ascending: true });
+      if (!isAdmin) providerQuery = providerQuery.not('verifikator_code', 'is', null);
+      const { data, error } = await providerQuery;
       if (error) throw error;
       return (data || []) as unknown as ProviderApplication[];
     },
@@ -64,11 +65,11 @@ export default function VerifikatorServiceProvidersPage() {
     onError: (error: Error) => toast.error(error.message || 'Tidak dapat memproses pendaftaran. Pastikan pendaftar memakai kode referral Anda.'),
   });
 
-  return <VerifikatorLayout title="Penyedia Jasa" subtitle="Pendaftar yang menggunakan kode referral Anda">
-    <Card className="mb-4 border-primary/20 bg-primary/5"><CardContent className="flex items-start gap-3 p-4 text-sm"><Wrench className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>Hanya pendaftar dengan kode referral aktif milik Anda yang dapat ditinjau. Keputusan akan divalidasi ulang dan dicatat oleh database.</p></CardContent></Card>
+  return <VerifikatorLayout title="Penyedia Jasa" subtitle={isAdmin ? 'Seluruh pendaftar yang menunggu review' : 'Pendaftar yang menggunakan kode referral Anda'}>
+    <Card className="mb-4 border-primary/20 bg-primary/5"><CardContent className="flex items-start gap-3 p-4 text-sm"><Wrench className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><p>{isAdmin ? 'Admin dapat meninjau seluruh pendaftaran provider, baik yang memakai kode referral maupun yang masuk langsung.' : 'Hanya pendaftar dengan kode referral aktif milik Anda yang dapat ditinjau.'} Keputusan akan divalidasi ulang dan dicatat oleh database.</p></CardContent></Card>
     <div className="mb-4 text-sm text-muted-foreground">{applications.length} pendaftaran menunggu</div>
-    {isLoading ? <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Memuat antrean pendaftaran...</CardContent></Card> : applications.length === 0 ? <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Belum ada pendaftaran jasa yang memakai kode Anda.</CardContent></Card> : <div className="space-y-4">{applications.map((application) => <Card key={application.id}><CardContent className="space-y-4 p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-lg font-bold">{application.provider_name}</p><p className="text-sm text-muted-foreground">{application.headline}</p></div><Badge variant="outline" className="font-mono">Kode {application.verifikator_code}</Badge></div>
+    {isLoading ? <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">Memuat antrean pendaftaran...</CardContent></Card> : applications.length === 0 ? <Card><CardContent className="py-12 text-center text-sm text-muted-foreground">{isAdmin ? 'Belum ada pendaftaran jasa yang menunggu review.' : 'Belum ada pendaftaran jasa yang memakai kode Anda.'}</CardContent></Card> : <div className="space-y-4">{applications.map((application) => <Card key={application.id}><CardContent className="space-y-4 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-lg font-bold">{application.provider_name}</p><p className="text-sm text-muted-foreground">{application.headline}</p></div><Badge variant="outline" className="font-mono">{application.verifikator_code ? `Kode ${application.verifikator_code}` : 'Tanpa kode referral'}</Badge></div>
       <div className="grid gap-3 text-sm sm:grid-cols-2"><div><p className="text-muted-foreground">Kontak</p><p>{application.phone || '-'}</p></div><div><p className="text-muted-foreground">Area dan tarif minimum</p><p>{application.village || '-'} · {money(application.min_price)}</p></div></div>
       <div><p className="mb-1 text-sm font-medium">Keahlian</p><div className="flex flex-wrap gap-2">{application.service_skills?.map((skill) => <Badge key={skill.subcategory_id} variant="secondary">{skill.service_subcategories?.name || 'Keahlian'}</Badge>)}</div></div>
       {application.bio && <p className="whitespace-pre-wrap text-sm text-muted-foreground">{application.bio}</p>}

@@ -53,4 +53,53 @@ describe('ProfileEditor accessibility', () => {
 
     expect(screen.getByRole('button', { name: 'Simpan' })).toBeDisabled();
   });
+
+  it('mengambil nomor provider ketika data pendaftaran datang setelah editor dirender', async () => {
+    const { rerender } = render(
+      <ProfileEditor
+        userId="user-1"
+        initialData={{ full_name: 'Ayu', phone: null, address: null }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    rerender(
+      <ProfileEditor
+        userId="user-1"
+        initialData={{ full_name: 'Ayu', phone: '081234567890', address: null }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    await screen.findByDisplayValue('0812-3456-7890');
+  });
+
+  it('menampilkan field KTP untuk role bisnis', () => {
+    render(
+      <ProfileEditor
+        userId="user-1"
+        initialData={{ full_name: 'Ayu', phone: '081234567890', address: null }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+        requireBusinessIdentity
+      />,
+    );
+
+    expect(screen.getByLabelText(/Nomor KTP/)).toBeRequired();
+  });
+
+  it('tidak menampilkan atau mewajibkan KTP untuk buyer biasa', () => {
+    render(
+      <ProfileEditor
+        userId="user-1"
+        initialData={{ full_name: 'Ayu', phone: '081234567890', address: null }}
+        onSave={vi.fn()}
+        onCancel={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByLabelText(/Nomor KTP/)).not.toBeInTheDocument();
+  });
 });

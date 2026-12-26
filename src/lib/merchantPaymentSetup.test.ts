@@ -43,7 +43,7 @@ describe('merchant payment setup reminder', () => {
   it('removes the obsolete buyer-payment warning while retaining the shared background push queue contract', () => {
     expect(dashboardPage).not.toContain('merchant-payment-setup-warning');
     expect(dashboardPage).not.toContain("Tambah rekening bank atau QRIS statis");
-    expect(dashboardPage).toContain('Pembayaran pembeli memakai QRIS Dinamis GDC');
+    expect(dashboardPage).toContain('Pembayaran pembeli memakai QRIS');
     expect(paymentSetupMigration).toContain('payment_setup_push_alerted_at');
     expect(paymentSetupMigration).toContain('AFTER INSERT OR UPDATE ON public.push_subscriptions');
     expect(paymentSetupMigration).toContain("'merchant_payment_setup_required'");

@@ -37,7 +37,7 @@ describe('GDC QRIS Fase 4-5 acceptance contract', () => {
   it('keeps QR display and polling terminal-state aware', () => {
     expect(paymentPage).toContain('QRCodeSVG');
     expect(paymentPage).toContain('queryGdcQrisMpmStatus(orderId, user ? undefined : guestToken || undefined)');
-    expect(paymentPage).toContain('}, 10_000);');
+    expect(paymentPage).toContain('}, 10000);');
     expect(paymentPage).toContain("gdcPayment?.qr_content && gdcPayment.status !== 'PAID'");
     expect(paymentPage).toContain("gdcPayment?.status === 'PAID'");
     expect(mpmApi).toContain("supabase.functions.invoke('gdc-qris-mpm', {");

@@ -4,8 +4,14 @@
 -- own name.
 DROP FUNCTION IF EXISTS public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric, text, text);
 DROP FUNCTION IF EXISTS public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric);
-GRANT EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric, text) TO authenticated, service_role;
-REVOKE EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric, text) FROM PUBLIC, anon;
+DO $$
+BEGIN
+  IF to_regprocedure('public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric, text)') IS NOT NULL THEN
+    EXECUTE 'GRANT EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric, text) TO authenticated, service_role';
+    EXECUTE 'REVOKE EXECUTE ON FUNCTION public.create_marketplace_checkout(jsonb, jsonb, text, text, uuid, numeric, text) FROM PUBLIC, anon';
+  END IF;
+END
+$$;
 
 -- Keep the QRIS bucket compatible with older uploads that used WebP.
 UPDATE storage.buckets

@@ -87,7 +87,7 @@ export function OrderAlarmSettingsControl({ audience }: OrderAlarmSettingsContro
 
   return (
     <>
-      <Button variant="outline" size="sm" className="min-h-9 gap-1.5 text-xs" onClick={() => handleOpenChange(true)} aria-label={`Pengaturan alarm ${label}`}>
+      <Button type="button" variant="outline" size="sm" className="min-h-9 gap-1.5 text-xs" onClick={() => handleOpenChange(true)} aria-label={`Pengaturan alarm ${label}`}>
         <Settings2 className="h-3.5 w-3.5" />
         <span className="hidden sm:inline">Alarm {label}</span>
       </Button>
@@ -131,14 +131,14 @@ export function OrderAlarmSettingsControl({ audience }: OrderAlarmSettingsContro
             )}
           </div>
           <DialogFooter className="shrink-0 gap-2 border-t px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
-            <Button className="w-full sm:w-auto" variant="ghost" onClick={() => void handleReset()} disabled={loading || !hasOverride}>
+            <Button type="button" className="w-full sm:w-auto" variant="ghost" onClick={() => void handleReset()} disabled={loading || !hasOverride}>
               <RotateCcw className="mr-2 h-4 w-4" /> Ikuti Global
             </Button>
             <div className="flex w-full gap-2 sm:w-auto">
-              <Button className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" variant="outline" onClick={handlePreview} disabled={loading || !profile || !globalSettings}>
+              <Button type="button" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" variant="outline" onClick={handlePreview} disabled={loading || !profile || !globalSettings}>
                 <Volume2 className="mr-2 h-4 w-4" /> Uji Suara
               </Button>
-              <Button className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={handleSave} disabled={loading || saving || !profile}>{saving ? 'Menyimpan...' : 'Simpan'}</Button>
+              <Button type="button" className="min-w-0 flex-1 whitespace-nowrap sm:flex-none" onClick={handleSave} disabled={loading || saving || !profile}>{saving ? 'Menyimpan...' : 'Simpan'}</Button>
             </div>
           </DialogFooter>
         </DialogContent>

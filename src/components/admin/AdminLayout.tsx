@@ -1,10 +1,10 @@
-import { ReactNode, useCallback, useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { AdminSidebar } from './AdminSidebar';
 import { fetchAdminStats, clearAllSystemCache } from '@/lib/adminApi';
 import { Menu, RefreshCw, X } from 'lucide-react';
 import { NotificationDropdown } from '@/components/notifications/NotificationDropdown';
 import { Button } from '@/components/ui/button';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { supabase } from '@/integrations/supabase/client';
@@ -16,49 +16,48 @@ interface AdminLayoutProps {
   rightElement?: ReactNode;
 }
 
+const ADMIN_SIDEBAR_STATS_QUERY_KEY = ['admin-sidebar-stats'] as const;
+
+async function fetchAdminSidebarStats() {
+  const [stats, merchantWithdrawals, verifikatorWithdrawals, ordersCount, refundsCount] = await Promise.all([
+    fetchAdminStats(),
+    supabase.from('payout_withdrawals').select('id', { count: 'exact', head: true }).in('status', ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED']),
+    supabase.from('verifikator_withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'PENDING'),
+    supabase.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'NEW'),
+    supabase.from('refund_requests').select('id', { count: 'exact', head: true }).eq('status', 'PENDING'),
+  ]);
+
+  const errors = [merchantWithdrawals.error, verifikatorWithdrawals.error, ordersCount.error, refundsCount.error].filter(Boolean);
+  if (errors.length > 0) throw errors[0];
+
+  return {
+    ...stats,
+    pendingWithdrawals: merchantWithdrawals.count ?? 0,
+    pendingVerifikatorWithdrawals: verifikatorWithdrawals.count ?? 0,
+    pendingOrders: ordersCount.count ?? 0,
+    pendingRefunds: refundsCount.count ?? 0,
+  };
+}
+
 export function AdminLayout({ children, title, subtitle, rightElement }: AdminLayoutProps) {
-  const [pendingMerchants, setPendingMerchants] = useState(0);
-  const [pendingVillages, setPendingVillages] = useState(0);
-  const [pendingCouriers, setPendingCouriers] = useState(0);
-  const [pendingWithdrawals, setPendingWithdrawals] = useState(0);
-  const [pendingVerifikatorWithdrawals, setPendingVerifikatorWithdrawals] = useState(0);
-  const [pendingOrders, setPendingOrders] = useState(0);
-  const [pendingRefunds, setPendingRefunds] = useState(0);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [statsUpdatedAt, setStatsUpdatedAt] = useState<Date | null>(null);
   const queryClient = useQueryClient();
-
-  const loadStats = useCallback(async () => {
-    try {
-      const stats = await fetchAdminStats();
-      setPendingMerchants(stats.pendingMerchants);
-      setPendingVillages(stats.pendingVillages);
-      setPendingCouriers(stats.pendingCouriers);
-
-      const [merchantWithdrawals, verifikatorWithdrawals, ordersCount, refundsCount] = await Promise.all([
-        supabase.from('payout_withdrawals').select('id', { count: 'exact', head: true }).in('status', ['PENDING', 'APPROVED', 'PROCESSING', 'FAILED']),
-        supabase.from('verifikator_withdrawals').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
-        supabase.from('orders').select('*', { count: 'exact', head: true }).eq('status', 'NEW'),
-        supabase.from('refund_requests').select('*', { count: 'exact', head: true }).eq('status', 'PENDING'),
-      ]);
-
-      setPendingWithdrawals(merchantWithdrawals.count ?? 0);
-      setPendingVerifikatorWithdrawals(verifikatorWithdrawals.count ?? 0);
-      setPendingOrders(ordersCount.count ?? 0);
-      setPendingRefunds(refundsCount.count ?? 0);
-      setStatsUpdatedAt(new Date());
-    } catch (error) {
-      console.error('Error loading admin stats:', error);
-    }
-  }, []);
+  const { data: sidebarStats, dataUpdatedAt } = useQuery({
+    queryKey: ADMIN_SIDEBAR_STATS_QUERY_KEY,
+    queryFn: fetchAdminSidebarStats,
+    staleTime: 60_000,
+    gcTime: 300_000,
+    refetchOnMount: false,
+    refetchOnWindowFocus: false,
+  });
 
   const handleRefresh = async () => {
     try {
       setIsRefreshing(true);
-      await queryClient.invalidateQueries();
       await clearAllSystemCache();
-      await loadStats();
+      await queryClient.invalidateQueries({ queryKey: ADMIN_SIDEBAR_STATS_QUERY_KEY });
+      await queryClient.refetchQueries({ queryKey: ADMIN_SIDEBAR_STATS_QUERY_KEY, type: 'active' });
       toast.success('Data sistem berhasil disegarkan');
     } catch (error) {
       console.error('Error refreshing data:', error);
@@ -67,10 +66,6 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
       setIsRefreshing(false);
     }
   };
-
-  useEffect(() => {
-    void loadStats();
-  }, [loadStats]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -90,13 +85,13 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
         sidebarOpen ? 'translate-x-0' : '-translate-x-full sm:translate-x-0',
       )}>
         <AdminSidebar
-          pendingMerchants={pendingMerchants}
-          pendingVillages={pendingVillages}
-          pendingCouriers={pendingCouriers}
-          pendingOrders={pendingOrders}
-          pendingRefunds={pendingRefunds}
-          pendingWithdrawals={pendingWithdrawals}
-          pendingVerifikatorWithdrawals={pendingVerifikatorWithdrawals}
+          pendingMerchants={sidebarStats?.pendingMerchants ?? 0}
+          pendingVillages={sidebarStats?.pendingVillages ?? 0}
+          pendingCouriers={sidebarStats?.pendingCouriers ?? 0}
+          pendingOrders={sidebarStats?.pendingOrders ?? 0}
+          pendingRefunds={sidebarStats?.pendingRefunds ?? 0}
+          pendingWithdrawals={sidebarStats?.pendingWithdrawals ?? 0}
+          pendingVerifikatorWithdrawals={sidebarStats?.pendingVerifikatorWithdrawals ?? 0}
           onClose={() => setSidebarOpen(false)}
         />
       </div>
@@ -110,7 +105,7 @@ export function AdminLayout({ children, title, subtitle, rightElement }: AdminLa
             <div className="min-w-0">
               <h1 className="font-semibold text-sm sm:text-base lg:text-xl truncate">{title}</h1>
               {subtitle && <p className="text-muted-foreground text-[10px] sm:text-xs lg:text-sm truncate">{subtitle}</p>}
-              {statsUpdatedAt && <p className="hidden lg:block text-[10px] text-muted-foreground/70 mt-0.5">Data tugas diperbarui {statsUpdatedAt.toLocaleTimeString('id-ID')}</p>}
+              {dataUpdatedAt > 0 && <p className="hidden lg:block text-[10px] text-muted-foreground/70 mt-0.5">Data tugas diperbarui {new Date(dataUpdatedAt).toLocaleTimeString('id-ID')}</p>}
             </div>
           </div>
           <div className="flex items-center gap-1 sm:gap-2 flex-shrink-0">

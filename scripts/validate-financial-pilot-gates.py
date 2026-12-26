@@ -45,16 +45,18 @@ for sql_path in (BOOTSTRAP, PAYOUT_MIGRATION):
     if re.search(r"\bUPDATE\b[\s\S]*?\bSET\b[^;]*?\b(?:earning_credit_enabled|withdrawal_requests_enabled|gdc_payout_enabled)\s*=\s*true\b", sql, re.I):
         fail(f"affirmative financial gate assignment found in {sql_path.relative_to(ROOT)}")
 
-for required in ('Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true"', "hasPayoutGate(admin)", 'Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true"'):
+for required in ("hasPayoutGate(admin)", 'Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true"', 'new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST'):
     if required not in function:
         fail(f"server-side payout guard missing expected contract: {required}")
 
-for gate in ("GDC_PAYOUT_SUBMIT_ENABLED", "GDC_PAYOUT_LIVE_APPROVED"):
-    if gate not in env or not re.search(rf"keep both unset/false|{gate}.*unset/false|{gate}.*false", env, re.I):
-        fail(f".env.example does not document {gate} as unset/false")
+if "GDC_PAYOUT_LIVE_APPROVED" not in env or not re.search(r"GDC_PAYOUT_LIVE_APPROVED.*unset/false|GDC_PAYOUT_LIVE_APPROVED=false", env, re.I):
+    fail(".env.example does not document GDC_PAYOUT_LIVE_APPROVED as unset/false")
+for obsolete_gate in ("GDC_PAYOUT_SUBMIT_ENABLED", "GDC_PAYOUT_FLOW"):
+    if obsolete_gate in function or obsolete_gate in env:
+        fail(f"provider-irrelevant internal configuration remains active: {obsolete_gate}")
     # Refuse a concrete active assignment in the public example template.
-    if re.search(rf"(?m)^\s*{gate}\s*=\s*true\s*$", env, re.I):
-        fail(f".env.example contains an active {gate} assignment")
+if re.search(r"(?m)^\s*GDC_PAYOUT_LIVE_APPROVED\s*=\s*true\s*$", env, re.I):
+    fail(".env.example contains an active GDC_PAYOUT_LIVE_APPROVED assignment")
 
-print("PASS: local static contracts retain fail-closed financial gate defaults and server guards.")
+print("PASS: local static contracts retain database and live-host safety controls without provider-irrelevant submit flags.")
 print("NOTE: no .env/runtime/deployment state was read; this is not staging or production evidence.")

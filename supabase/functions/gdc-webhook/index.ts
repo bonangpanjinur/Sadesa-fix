@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { isFreshGdcTimestamp, isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex } from "../_shared/gdcWebhook.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 import { isLatePaymentSettlementRejection } from "../_shared/gdcMarketplaceSettlement.ts";
-import { callbackApiSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
+import { callbackClientSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -88,7 +88,7 @@ async function setEventStatus(
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
   const expectedPartnerId = Deno.env.get("GDC_PARTNER_ID") || "";
-  const clientSecret = callbackApiSecret();
+  const clientSecret = callbackClientSecret();
   const tokenSecret = callbackTokenSecret();
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";

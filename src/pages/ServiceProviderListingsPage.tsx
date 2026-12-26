@@ -2,9 +2,8 @@ import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Archive, ArrowLeft, MapPin, Plus, Save, ShieldCheck, Timer } from 'lucide-react';
-import { Header } from '@/components/layout/Header';
-import { BottomNav } from '@/components/layout/BottomNav';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { ServiceProviderLayout } from '@/components/service-provider/ServiceProviderLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -37,6 +36,7 @@ function ListingsContent() {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<string | null>(null);
   const [archiving, setArchiving] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const [form, setForm] = useState<OfferingForm>({ subcategory_id: '', title: '', description: '', pricing_unit: 'PER_PROJECT', min_price: '', minimum_quantity: '1', estimated_duration_minutes: '', service_area: '' });
   const { data: profile, isLoading: profileLoading, isError: profileError, refetch: refetchProfile } = useQuery({
     queryKey: ['service-provider-listing-profile', user?.id],
@@ -70,27 +70,38 @@ function ListingsContent() {
     setForm({ subcategory_id: item.subcategory_id, title: item.title, description: item.description, pricing_unit: item.pricing_unit, min_price: String(item.min_price), minimum_quantity: String(item.minimum_quantity || 1), estimated_duration_minutes: item.estimated_duration_minutes ? String(item.estimated_duration_minutes) : '', service_area: item.service_area || '' });
   };
   async function save() {
+    if (saving) return;
     const price = Number(form.min_price);
     const minimumQuantity = Number(form.minimum_quantity);
     const duration = form.estimated_duration_minutes === '' ? null : Number(form.estimated_duration_minutes);
     if (!skillsReady || !skills.some((skill) => skill.subcategory_id === form.subcategory_id)) return toast.error('Kategori keahlian resmi belum tersedia. Segarkan data sebelum menyimpan.');
     if (!form.subcategory_id || form.title.trim().length < 3 || form.description.trim().length < 10 || !Number.isFinite(price) || price < 0 || !Number.isFinite(minimumQuantity) || minimumQuantity <= 0 || (duration !== null && (!Number.isInteger(duration) || duration <= 0))) return toast.error('Lengkapi kategori, judul, deskripsi, tarif, minimum quantity, dan estimasi durasi yang valid.');
-    const { data: savedOffering, error } = await db.rpc('service_provider_upsert_offering', { p_subcategory_id: form.subcategory_id, p_title: form.title, p_description: form.description, p_pricing_unit: form.pricing_unit, p_min_price: price, p_estimated_duration_minutes: duration, p_service_area: form.service_area || null, p_offering_id: editing });
-    if (error) return toast.error(error.message || 'Listing gagal disimpan.');
-    const offeringId = (savedOffering as unknown as { id?: string } | null)?.id || editing;
-    if (offeringId) {
-      const minimumResult = await db.rpc('service_provider_set_offering_minimum_quantity', { p_offering_id: offeringId, p_minimum_quantity: minimumQuantity });
-      if (minimumResult.error) {
-        if (offeringId) setEditing(offeringId);
-        await queryClient.invalidateQueries({ queryKey: ['service-provider-offerings'] });
-        await refetchOfferings();
-        toast.error(`Listing utama sudah tersimpan, tetapi minimum quantity belum tersimpan: ${minimumResult.error.message || 'terjadi kesalahan'}. Data listing telah disegarkan. Coba simpan ulang atau edit listing yang sudah ada untuk memperbarui minimum quantity.`);
-        return;
+    setSaving(true);
+    try {
+      const { data: savedOffering, error } = await db.rpc('service_provider_upsert_offering', { p_subcategory_id: form.subcategory_id, p_title: form.title, p_description: form.description, p_pricing_unit: form.pricing_unit, p_min_price: price, p_estimated_duration_minutes: duration, p_service_area: form.service_area || null, p_offering_id: editing });
+      if (error) { toast.error(error.message || 'Listing gagal disimpan.'); return; }
+      const offeringId = (savedOffering as unknown as { id?: string } | null)?.id || editing;
+      const savedStatus = (savedOffering as unknown as { verification_status?: string } | null)?.verification_status;
+      if (offeringId) {
+        const minimumResult = await db.rpc('service_provider_set_offering_minimum_quantity', { p_offering_id: offeringId, p_minimum_quantity: minimumQuantity });
+        if (minimumResult.error) {
+          setEditing(offeringId);
+          await queryClient.invalidateQueries({ queryKey: ['service-provider-offerings'] });
+          await refetchOfferings();
+          toast.error(`Listing utama sudah tersimpan, tetapi minimum quantity belum tersimpan: ${minimumResult.error.message || 'terjadi kesalahan'}. Data listing telah disegarkan. Coba simpan ulang atau edit listing yang sudah ada untuk memperbarui minimum quantity.`);
+          return;
+        }
       }
+      if (savedStatus === 'VERIFIED') {
+        toast.success(editing ? 'Listing diperbarui dan langsung tayang.' : 'Listing disimpan dan langsung tayang.');
+      } else {
+        toast.success(editing ? 'Listing diperbarui dan menunggu verifikasi ulang.' : 'Listing dikirim untuk verifikasi admin.');
+      }
+      reset();
+      await queryClient.invalidateQueries({ queryKey: ['service-provider-offerings'] });
+    } finally {
+      setSaving(false);
     }
-    toast.success(editing ? 'Listing diperbarui dan menunggu verifikasi ulang.' : 'Listing dikirim untuk verifikasi admin.');
-    reset();
-    await queryClient.invalidateQueries({ queryKey: ['service-provider-offerings'] });
   }
   async function archive(item: Offering) {
     if (!window.confirm(`Arsipkan listing “${item.title}”? Listing tidak akan tampil di direktori. Riwayat request yang sudah ada tetap tersimpan.`)) return;
@@ -103,7 +114,7 @@ function ListingsContent() {
     await queryClient.invalidateQueries({ queryKey: ['service-provider-offerings'] });
   }
 
-  return <div className="mobile-shell min-h-screen bg-background pb-32"><Header /><main className="mx-auto max-w-6xl px-3 py-5 sm:px-6">
+  return <ServiceProviderLayout title="Jasa saya" subtitle="Kelola katalog jasa dan status verifikasinya."><main className="mx-auto max-w-6xl px-3 py-5 sm:px-6">
           <div className="mb-5 flex items-center gap-3"><Button asChild size="icon" variant="outline" className="rounded-full"><Link to="/services/provider-history"><ArrowLeft className="h-4 w-4" /></Link></Button><div><p className="text-xs font-bold uppercase tracking-wider text-emerald-700">Penyedia jasa</p><h1 className="font-heading text-2xl font-black">Jasa saya</h1></div></div>
     <div className="grid items-start gap-5 lg:grid-cols-[1fr_1.15fr]">
       <div className="space-y-4">
@@ -115,7 +126,7 @@ function ListingsContent() {
           {form.pricing_unit === 'PER_COMPLETION' && <p className="rounded-xl border border-blue-100 bg-blue-50 p-3 text-xs text-blue-950">Pembeli akan menuliskan kriteria hasil yang dianggap selesai saat mengajukan request. Sepakati kriteria itu sebelum mulai bekerja.</p>}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2"><label className="block space-y-1 text-sm font-medium">Minimum quantity<Input aria-label="Minimum quantity" type="number" min="0.5" step="0.5" required value={form.minimum_quantity} onChange={(event) => setForm({ ...form, minimum_quantity: event.target.value })} /></label><label className="block space-y-1 text-sm font-medium">Estimasi durasi (menit, opsional)<Input aria-label="Estimasi durasi (menit, opsional)" type="number" min="1" step="1" value={form.estimated_duration_minutes} onChange={(event) => setForm({ ...form, estimated_duration_minutes: event.target.value })} /></label></div>
           <label className="block space-y-1 text-sm font-medium">Area layanan (opsional)<Input aria-label="Area layanan (opsional)" value={form.service_area} onChange={(event) => setForm({ ...form, service_area: event.target.value })} maxLength={160} /></label>
-          <div className="flex gap-2"><Button onClick={() => void save()} disabled={!skillsReady || (!editing && !canAddOffering)} className="rounded-full bg-emerald-700"><Save className="mr-2 h-4 w-4" />{!editing && !canAddOffering ? 'Batas 2 jasa tercapai' : 'Simpan listing'}</Button>{editing && <Button variant="outline" onClick={reset} className="rounded-full">Batal</Button>}</div>
+          <div className="flex gap-2"><Button onClick={() => void save()} disabled={saving || !skillsReady || (!editing && !canAddOffering)} className="rounded-full bg-emerald-700"><Save className="mr-2 h-4 w-4" />{saving ? 'Menyimpan...' : !editing && !canAddOffering ? 'Batas 2 jasa tercapai' : 'Simpan listing'}</Button>{editing && <Button variant="outline" onClick={reset} disabled={saving} className="rounded-full">Batal</Button>}</div>
         </CardContent></Card>
         {(profileLoading || profileError || !profile || skills.length === 0) && <Card className="rounded-3xl"><CardContent className="flex items-center justify-between gap-3 p-4 text-sm"><span>{profileLoading ? 'Memuat profil dan keahlian resmi...' : profileError ? 'Profil/keahlian gagal dimuat; kategori listing dinonaktifkan.' : !profile ? 'Profil penyedia belum tersedia.' : 'Belum ada keahlian yang terdaftar pada profil Anda.'}</span>{profileError && <Button variant="outline" size="sm" onClick={() => void refetchProfile()}>Coba lagi</Button>}</CardContent></Card>}
         <Card className="overflow-hidden rounded-3xl border-emerald-100"><CardHeader className="pb-2"><CardTitle className="text-base">Preview kartu jasa</CardTitle><p className="text-xs text-muted-foreground">Tampilan perkiraan di direktori pembeli.</p></CardHeader><CardContent><div className="rounded-2xl border bg-white p-4"><p className="text-xs font-semibold text-emerald-800">{skills.find((skill) => skill.subcategory_id === form.subcategory_id)?.service_subcategories?.name || 'Kategori jasa'}</p><h2 className="mt-1 font-heading text-lg font-extrabold">{form.title.trim() || 'Judul listing jasa'}</h2><p className="mt-1 line-clamp-3 whitespace-pre-wrap text-sm text-muted-foreground">{form.description.trim() || 'Deskripsi layanan akan ditampilkan di sini.'}</p><div className="mt-4 flex items-end justify-between gap-3 border-t pt-3"><div className="min-w-0"><p className="truncate text-sm font-semibold">Profil penyedia Anda</p><p className="flex items-center gap-1 truncate text-xs text-muted-foreground"><MapPin className="h-3 w-3 shrink-0" />{form.service_area.trim() || 'Area layanan'}</p></div><div className="shrink-0 text-right"><Badge variant="secondary">Belum ditayangkan</Badge><p className="mt-1 text-xs">Mulai <b>{form.min_price ? money(Number(form.min_price)) : 'Rp —'}/{units[form.pricing_unit]}</b></p></div></div>{form.estimated_duration_minutes && <p className="mt-2 flex items-center gap-1 text-xs text-muted-foreground"><Timer className="h-3 w-3" />Estimasi {form.estimated_duration_minutes} menit</p>}</div></CardContent></Card>
@@ -125,7 +136,7 @@ function ListingsContent() {
         <div className="rounded-2xl bg-emerald-50 p-4 text-sm text-emerald-950"><ShieldCheck className="mb-1 h-5 w-5 text-emerald-700" /><b>Pembayaran tetap melalui admin</b><p className="mt-1 text-emerald-900/75">QRIS provider dapat diproses sebagai metode payout terverifikasi, bukan pembayaran langsung pembeli.</p></div>
       </div>
     </div>
-  </main><BottomNav /></div>;
+  </main></ServiceProviderLayout>;
 }
 
 export default function ServiceProviderListingsPage() {

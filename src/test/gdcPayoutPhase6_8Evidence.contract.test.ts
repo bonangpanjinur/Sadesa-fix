@@ -17,12 +17,14 @@ describe('GDC payout phase 6-8 evidence contract', () => {
   it('stores referenceNumber and transaction date as evidence alongside referenceNo', () => {
     expect(migration).toContain('provider_reference_number text');
     expect(migration).toContain('transaction_date timestamptz');
-    expect(adapter).toContain('p_provider_reference_number: providerResponse.referenceNumber || null');
-    expect(adapter).toContain('providerResponse.referenceNo || submission.referenceNo');
+    expect(adapter).toContain('p_provider_reference_number: confirmedProviderResponse.referenceNumber || null');
+    expect(adapter).toContain('confirmedProviderResponse.referenceNo || submission.referenceNo');
   });
 
   it('redacts evidence before persistence and never stores provider secrets', () => {
-    expect(adapter).toContain('redactGdcEvidence(providerResponse)');
+    expect(adapter).toContain('persistGdcEvidenceSafely(confirmedProviderResponse');
+    expect(sandbox).toContain('export async function persistGdcEvidenceSafely');
+    expect(sandbox).toContain('const redactedEvidence = redactGdcEvidence(providerResponse)');
     expect(sandbox).toContain('token|secret');
     expect(sandbox).toContain('[REDACTED]');
     expect(migration).toContain('redacted_evidence jsonb NOT NULL');
@@ -47,7 +49,7 @@ describe('GDC payout phase 6-8 evidence contract', () => {
     expect(adapter).toContain('reconcile_queue');
     expect(adapter).toContain('Math.min(Math.max(requestedLimit, 1), 20)');
     expect(adapter).toContain('RECONCILIATION_BATCH_COMPLETED');
-    expect(adapter).toContain('.in("status", ["SUBMITTED", "NEEDS_REVIEW"])');
+    expect(adapter).toContain('.in("status", ["SUBMITTING", "SUBMITTED", "NEEDS_REVIEW"])');
     expect(adapter).toContain('reconcileAttempt(admin, row)');
     expect(adapter).toContain('automatic retry is blocked');
   });

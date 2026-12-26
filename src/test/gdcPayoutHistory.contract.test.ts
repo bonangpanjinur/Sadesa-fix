@@ -9,19 +9,20 @@ const migration = read('supabase/bootstrap/162_20261124080000_gdc_payout_transfe
 describe('GDC payout transaction history reconciliation contract', () => {
   it('uses bounded, date-scoped withdrawal history lookup', () => {
     const lookup = adapter.slice(adapter.indexOf('async function findHistoryReference'), adapter.indexOf('async function reconcileAttempt'));
-    expect(lookup).toContain('fromDateTime: start.toISOString()');
-    expect(lookup).toContain('toDateTime: end.toISOString()');
+    expect(lookup).toContain('const dateWindow = gdcHistoryDateWindow(attempt.created_at)');
+    expect(lookup).toContain('...dateWindow');
+    expect(lookup).not.toContain('fromDateTime: start.toISOString()');
     expect(lookup).toContain('pageSize: 25');
     expect(lookup).toContain('pageNumber');
     expect(lookup).toContain('pageNumber <= 20');
     expect(lookup).toContain('type: "WITHDRAWAL"');
-    expect(lookup).toContain('info?.partnerReferenceNo === attempt.partner_reference_no');
+    expect(lookup).toContain('references.partnerReferenceNo === attempt.partner_reference_no');
     expect(lookup).toContain('row.type === "WITHDRAWAL"');
   });
 
   it('requires strict reference, type, currency, amount, and provider status before settlement', () => {
-    const reconciliation = adapter.slice(adapter.indexOf('async function reconcileAttempt'), adapter.indexOf('async function handle'));
-    expect(reconciliation).toContain('detail.partnerReferenceNo !== attempt.partner_reference_no');
+    const reconciliation = adapter.slice(adapter.indexOf('async function loadHistoryDetail'), adapter.indexOf('async function simulateStagingPendingCallback'));
+    expect(reconciliation).toContain('detail.partnerReferenceNo !== partnerReferenceNo');
     expect(reconciliation).toContain('detail.referenceNo !== referenceNo');
     expect(reconciliation).toContain('detail.type !== "WITHDRAWAL"');
     expect(reconciliation).toContain('detail.amount?.currency !== "IDR"');
@@ -32,8 +33,11 @@ describe('GDC payout transaction history reconciliation contract', () => {
   });
 
   it('keeps history read-only and never resubmits or creates QRIS credit', () => {
-    const reconciliation = adapter.slice(adapter.indexOf('async function reconcileAttempt'), adapter.indexOf('async function handle'));
+    const reconciliation = adapter.slice(adapter.indexOf('async function loadHistoryDetail'), adapter.indexOf('async function simulateStagingPendingCallback'));
     expect(reconciliation).not.toContain('API.transferBank');
+    expect(reconciliation).not.toContain('await inquiry(withdrawal)');
+    expect(reconciliation).toContain('const configuredTransferAccountType = configuredAccountType()');
+    expect(reconciliation).toContain('resolveHistoryOutcome(attempt, configuredTransferAccountType)');
     expect(adapter).not.toContain('post_qris_merchant_credit');
     expect(adapter).not.toContain('financial_transaction_events');
     expect(migration).not.toContain('post_qris_merchant_credit');

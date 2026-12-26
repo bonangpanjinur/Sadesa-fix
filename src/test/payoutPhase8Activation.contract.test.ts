@@ -22,11 +22,14 @@ describe("GDC payout phase 8 activation and monitoring contract", () => {
     expect(payoutMigration).toContain("does not enable GDC payouts");
   });
 
-  it("requires explicit production approval and submit gate", () => {
-    expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_SUBMIT_ENABLED") !== "true"');
+  it("keeps the database gate and explicit live approval while staging is sandbox-only", () => {
+    expect(adapter).toContain("hasPayoutGate(admin)");
     expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_LIVE_APPROVED") !== "true"');
+    expect(adapter).toContain('new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST');
+    expect(adapter).toContain("GDC_PAYOUT_SUBMIT_ENABLED");
+    expect(adapter).not.toContain("GDC_PAYOUT_FLOW");
     expect(runbook).toContain("GDC_PAYOUT_LIVE_APPROVED=true");
-    expect(runbook).toContain("GDC_PAYOUT_SUBMIT_ENABLED=true");
+    expect(runbook).not.toContain("GDC_PAYOUT_SUBMIT_ENABLED=true");
   });
 
   it("documents a staged activation order instead of enabling every gate together", () => {

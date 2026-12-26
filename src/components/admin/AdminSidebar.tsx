@@ -158,7 +158,7 @@ export function AdminSidebar({
         { label: 'Keuangan Desa', href: '/admin/finance/villages', icon: <MapPin className="h-4 w-4" /> },
         { label: 'Keuangan Ojek', href: '/admin/finance/couriers', icon: <Bike className="h-4 w-4" /> },
         { label: 'Keuangan Penyedia Jasa', href: '/admin/finance/services', icon: <Wrench className="h-4 w-4" /> },
-        { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
+        { label: 'Pengajuan Payout B2B', href: '/admin/payout-requests', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
         { label: 'WD Verifikator', href: '/admin/verifikator-withdrawals', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Riwayat Pembayaran', href: '/admin/payment-history', icon: <Receipt className="h-4 w-4" /> },
         { label: 'Riwayat Transaksi GDC', href: '/admin/gdc-transaction-history', icon: <Receipt className="h-4 w-4" /> },

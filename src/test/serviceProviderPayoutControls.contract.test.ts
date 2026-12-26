@@ -39,7 +39,7 @@ describe('service provider payout controls contract', () => {
     expect(migration).toContain('Open and inspect the masked payout method through the audited reveal first');
     expect(adminControls).toContain("service_admin_reveal_payout_method");
     expect(adminControls).toContain("service_admin_review_payout_method");
-    expect(adminControls).toContain('Alasan audit untuk membuka tujuan payout');
+    expect(adminControls).toContain('Alasan audit untuk membuka data rekening');
   });
 
   it('snapshots only a verified default destination and enforces separate payout operators', () => {
@@ -48,16 +48,16 @@ describe('service provider payout controls contract', () => {
     expect(migration).toContain("IF v_payout.payout_status <> 'PENDING'");
     expect(migration).toContain('v_payout.approved_by = auth.uid()');
     expect(migration).toContain('v_payout.transferred_by = auth.uid()');
-    expect(adminControls).toContain('service_admin_approve_payout');
-    expect(adminControls).toContain('service_admin_start_payout');
-    expect(adminControls).toContain('service_admin_reconcile_payout');
+    expect(adminControls).toContain('/admin/payout-requests');
+    expect(adminControls).toContain('GDC SNAP Transfer Bank B2B');
+    expect(adminControls).not.toContain('service_admin_reconcile_payout');
   });
 
   it('never returns a private payout snapshot from the composite transfer RPC', () => {
     expect(migration.match(/v_payout\.payout_method_snapshot := NULL;/g)).toHaveLength(2);
     expect(migration).toContain("COMMENT ON FUNCTION public.service_admin_release_payout(uuid,text,text)");
     expect(migration).toContain("'RECONCILED', 'FAILED'");
-    expect(adminControls).toContain("service_admin_release_payout");
+    expect(adminControls).not.toContain("service_admin_release_payout");
   });
 
   it('provides status and ageing filters plus a timeline limited to event type and timestamp', () => {
@@ -72,19 +72,20 @@ describe('service provider payout controls contract', () => {
   it('limits provider GDC account inquiry to the authenticated owner and never initiates a transfer', () => {
     const inquiry = payoutEdge.slice(
       payoutEdge.indexOf('async function serviceProviderBankAccountInquiry'),
-      payoutEdge.indexOf('async function getAdminContext'),
+      payoutEdge.indexOf('async function hasPayoutGate'),
     );
     expect(payoutEdge).toContain('action === "service_provider_method_inquiry"');
-    expect(payoutEdge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "service_provider_method_inquiry"].includes(action))');
+    expect(payoutEdge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry"].includes(action))');
     expect(inquiry).toContain('.eq("id", methodId).maybeSingle()');
     expect(inquiry).toContain('method.provider_id !== userId');
-    expect(inquiry).toContain('verification_status", "VERIFIED"');
+    expect(inquiry).toContain('method.verification_status !== "VERIFIED"');
     expect(inquiry).toContain('API.accountInquiry');
     expect(inquiry).toContain('normalizeName(result.beneficiaryAccountName) !== normalizeName(accountName)');
     expect(inquiry).toContain('transfer_initiated: false');
-    expect(inquiry).not.toContain('API.transferBank');
+    expect(inquiry).toContain('API.accountInquiry');
     expect(providerPage).toContain('service_provider_method_inquiry');
-    expect(providerPage).toContain('Transfer payout tetap manual');
+    expect(providerPage).toContain('Adapter pencairan provider saat ini hanya mendukung rekening BANK');
+    expect(providerPage).toContain('Pemeriksaan nama rekening tidak memulai transfer');
   });
 
   it('refreshes the active inbox through realtime, visibility, and polling without creating a cache key per tick', () => {

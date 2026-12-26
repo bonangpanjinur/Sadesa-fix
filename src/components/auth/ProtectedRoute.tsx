@@ -114,7 +114,8 @@ export function ProtectedRoute({
     };
   }, [location.pathname, requiresApprovedMerchant, roles, rolesLoading, user]);
 
-  const isServiceProviderWorkspaceRoute = location.pathname.startsWith('/services/provider-')
+  const isServiceProviderWorkspaceRoute = location.pathname === '/services/provider'
+    || location.pathname.startsWith('/services/provider-')
     || location.pathname === '/services/provider/payout';
 
   useEffect(() => {
@@ -132,14 +133,16 @@ export function ProtectedRoute({
     setServiceProviderAccessLoading(true);
     void supabase
       .from('service_profiles')
-      .select('id')
+      .select('id,verification_status,is_active')
       .eq('provider_id', user.id)
-      .eq('verification_status', 'VERIFIED')
-      .eq('is_active', true)
       .maybeSingle()
       .then(({ data, error }) => {
         if (cancelled) return;
-        setServiceProviderAccessAllowed(!error && Boolean(data));
+        const canUseWorkspace = Boolean(data) && (
+          data.verification_status === 'PENDING'
+          || (data.verification_status === 'VERIFIED' && data.is_active)
+        );
+        setServiceProviderAccessAllowed(!error && canUseWorkspace);
         setServiceProviderAccessLoading(false);
       });
     return () => { cancelled = true; };

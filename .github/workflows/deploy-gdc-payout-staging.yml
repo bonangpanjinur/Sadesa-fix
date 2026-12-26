@@ -1,0 +1,59 @@
+name: Deploy GDC payout function to staging
+
+on:
+  push:
+    branches:
+      - staging
+    paths:
+      - "supabase/functions/gdc-payout/**"
+      - ".github/workflows/deploy-gdc-payout-staging.yml"
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type deploy-staging to confirm deployment to the staging Supabase project
+        required: true
+        type: choice
+        options:
+          - deploy-staging
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-gdc-payout-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/staging' && (github.event_name == 'push' || inputs.confirm == 'deploy-staging')
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_STAGING_PROJECT_REF }}
+      EXPECTED_STAGING_PROJECT_REF: oinpwkiztwthtefsrvdo
+    steps:
+      - name: Checkout staging source
+        uses: actions/checkout@v4
+
+      - name: Setup Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Verify staging target
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$SUPABASE_ACCESS_TOKEN"
+          test "$SUPABASE_PROJECT_REF" = "$EXPECTED_STAGING_PROJECT_REF"
+          test -f supabase/functions/gdc-payout/index.ts
+          echo "Verified staging project: $SUPABASE_PROJECT_REF"
+
+      - name: Deploy gdc-payout with JWT verification enabled
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Supabase CLI verifies JWT by default; do not pass --no-verify-jwt.
+          supabase functions deploy gdc-payout --project-ref "$SUPABASE_PROJECT_REF" --yes

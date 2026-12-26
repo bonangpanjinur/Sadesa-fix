@@ -3,9 +3,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8');
-const migration = read('supabase/bootstrap/225_20261208090000_merchant_gdc_payout_safety_contract.sql');
+const migration = read('supabase/bootstrap/282_20261220161000_staging_payout_single_admin_approval.sql');
 const reasonMigration = read('supabase/bootstrap/227_20261208110000_merchant_payout_admin_reason.sql');
-const simulationMigration = read('supabase/bootstrap/235_20261213224000_staging_payout_simulation_queue.sql');
 const merchantUi = read('src/components/merchant/WithdrawalManager.tsx');
 const adminUi = read('src/pages/admin/AdminWithdrawalsPage.tsx');
 const stagingDeployment = read('scripts/deploy-supabase-staging.sh');
@@ -17,31 +16,32 @@ const extractButton = (start: string) => {
 const topPayoutButton = extractButton('<Button className="w-full"');
 const finalPayoutButton = extractButton('<Button onClick={() => void submitWithdrawal()}');
 const submitWithdrawalHandler = merchantUi.slice(merchantUi.indexOf('const submitWithdrawal = async () => {'), merchantUi.indexOf('const resetForm = () => {'));
-const inquiryHandler = merchantUi.slice(merchantUi.indexOf('const inquireMerchantPayoutDestination = async () => {'), merchantUi.indexOf('if (loading) {'));
 
 describe('merchant GDC payout safety contract', () => {
-  it('requires merchant withdrawals to use the verified bank destination and immutable snapshot', () => {
-    expect(migration).toContain("IF NEW.destination_type <> 'BANK'");
-    expect(migration).toContain('merchant.bank_account_verified_bank_code');
-    expect(migration).toContain('merchant.bank_account_verified_at');
+  it('shows the GDC beneficiary name on a mismatch without weakening verification', () => {
+    expect(merchantUi).toContain('beneficiary_name?: string } | null');
+    expect(merchantUi).toContain('Nama dari bank: ${details.beneficiary_name}');
+    expect(merchantUi).toContain('perbarui nama pemilik rekening di Pengaturan Merchant');
+    expect(merchantUi).toContain('throw new Error(details?.error || error.message');
+  });
+
+  it('allows a merchant PENDING request but keeps the destination snapshot bank-only and immutable', () => {
+    expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' AND NEW.destination_type <> 'BANK'");
+    expect(migration).not.toContain('bank_account_verified_bank_code');
+    expect(migration).not.toContain('bank_account_verified_at');
     expect(migration).toContain('NEW.destination_account');
     expect(migration).toContain("IF OLD.owner_type = 'MERCHANT' AND (");
-    expect(merchantUi).toContain('merchantDestinationVerified');
-    expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
-    expect(merchantUi).toContain('provider !== merchantDestination?.bank_account_verified_bank_code');
+    expect(merchantUi).toContain('const merchantBankInquiryRequired = false');
     expect(merchantUi).toContain('p_idempotency_key: idempotencyKeyRef.current');
   });
 
-  it('lets eligible merchants open the payout form but keeps final submission behind verification and inquiry', () => {
+  it('lets eligible merchants submit to the admin queue while approval remains verified', () => {
     expect(merchantUi).toContain("ownerType === 'MERCHANT'\n    ? Boolean(policy && summary.available_rupiah >= minimumWithdrawal)");
     expect(topPayoutButton).toContain('disabled={!canOpenPayoutDialog}');
     expect(merchantUi).toContain('Boolean(policy?.is_enabled && summary.available_rupiah >= minimumWithdrawal + minimumFee)');
-    expect(topPayoutButton).not.toContain('merchantDestinationVerified');
     expect(finalPayoutButton).toContain('Boolean(payoutSubmitBlockedReason)');
-    expect(merchantUi).toContain('const payoutSubmitBlockedReason = !isPayoutSimulationMode && !merchantDestinationVerified');
-    expect(merchantUi).toContain('requiresMerchantBankInquiry && !destinationInquiryIsCurrent');
-    expect(merchantUi).toContain('Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi');
-    expect(merchantUi).toContain("ownerType === 'MERCHANT' && (!merchantDestinationVerified");
+    expect(merchantUi).toContain('Pengajuan akan masuk antrean admin');
+    expect(merchantUi).not.toContain('Pengajuan baru dapat dikirim setelah rekening merchant diverifikasi');
   });
 
   it('keeps the payout modal usable on short screens and makes amount and submit status clear', () => {
@@ -51,39 +51,28 @@ describe('merchant GDC payout safety contract', () => {
     expect(merchantUi).toContain('id="payout-amount"');
     expect(merchantUi).toContain('Total saldo');
     expect(merchantUi).toContain('Periksa rekening tujuan terlebih dahulu');
-    expect(merchantUi).toContain("payoutSubmitBlockedReason || (isPayoutSimulationMode ? 'Ajukan simulasi ke admin' : 'Ajukan Payout')");
+    expect(merchantUi).toContain("payoutSubmitBlockedReason || 'Ajukan Payout'");
   });
 
-  it('submits a staging simulation request to the admin queue without calling the live withdrawal RPC or GDC inquiry', () => {
-    expect(merchantUi).toContain("window.location.hostname === 'staging.sadesa.id'");
-    expect(merchantUi).toContain("!policy || (!policy.is_enabled && !isPayoutSimulationMode)");
-    expect(submitWithdrawalHandler).toContain("if (!isPayoutSimulationMode && ownerType === 'MERCHANT'");
-    expect(submitWithdrawalHandler).toContain("supabase.rpc('submit_staging_payout_simulation_request'");
-    expect(submitWithdrawalHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(submitWithdrawalHandler.indexOf("supabase.rpc('create_payout_withdrawal'"));
-    expect(inquiryHandler.indexOf('if (isPayoutSimulationMode)')).toBeLessThan(inquiryHandler.indexOf("supabase.functions.invoke"));
-    expect(inquiryHandler).toContain('Inquiry GDC tidak dikirim');
-    expect(merchantUi).toContain('masuk ke antrean admin untuk ditinjau');
-    expect(merchantUi).toContain('Tidak ada hold saldo, payout live, inquiry GDC, atau transfer');
+  it('shows a blocking minimum-amount modal when a positive payout is below policy', () => {
+    expect(merchantUi).toContain('const [showMinimumAmountDialog, setShowMinimumAmountDialog] = useState(false)');
+    expect(submitWithdrawalHandler).toContain('amount > 0 && amount < minimumWithdrawal');
+    expect(submitWithdrawalHandler).toContain('setShowMinimumAmountDialog(true)');
+    expect(merchantUi).toContain('Nominal payout di bawah minimum');
+    expect(merchantUi).toContain('Batas minimum pengajuan payout adalah {formatPrice(minimumWithdrawal)}');
+    expect(merchantUi).toContain('setShowMinimumAmountDialog(false)');
   });
 
-  it('keeps staging simulation writes out of the live withdrawal, ledger, and GDC workflows', () => {
-    expect(simulationMigration).toContain('staging_simulation_requests_enabled boolean NOT NULL DEFAULT false');
-    expect(simulationMigration).toContain('staging_simulation_requests_enabled = true');
-    expect(simulationMigration).toContain('public.staging_payout_simulation_requests');
-    expect(simulationMigration).not.toMatch(/INSERT\s+INTO\s+public\.payout_withdrawals/i);
-    expect(simulationMigration).not.toMatch(/INSERT\s+INTO\s+public\.payout_ledger/i);
-    expect(simulationMigration).not.toContain('gdc-payout');
-    expect(stagingDeployment).toContain('if [[ "$TARGET_LABEL" == "staging" ]]');
-    expect(stagingDeployment).toContain('staging_simulation_requests_enabled = true');
+  it('submits a live PENDING payout request without invoking GDC from the merchant UI', () => {
+    expect(submitWithdrawalHandler).toContain("supabase.rpc('create_payout_withdrawal'");
+    expect(submitWithdrawalHandler).not.toContain("supabase.functions.invoke");
+    expect(submitWithdrawalHandler).not.toContain("action: 'transfer'");
+    expect(merchantUi).toContain('Pengajuan payout masuk antrean admin');
+    expect(migration).toContain('PENDING');
+    expect(migration).not.toContain('Admin wajib memverifikasi rekening merchant sebelum approval payout');
+    expect(migration).toContain('NEW.approved_by := auth.uid()');
   });
 
-  it('shows simulation requests in the staging admin UI and reviews them only through the simulation RPC', () => {
-    expect(adminUi).toContain("window.location.hostname === 'staging.sadesa.id'");
-    expect(adminUi).toContain("from('staging_payout_simulation_requests')");
-    expect(adminUi).toContain("rpc('review_staging_payout_simulation_request'");
-    expect(adminUi).toContain('Tidak menahan saldo, membuat payout live, atau mengaktifkan aksi GDC');
-    expect(adminUi).toContain("'Setujui permintaan simulasi'");
-  });
 
   it('keeps full destination account numbers out of the admin browser query', () => {
     expect(adminUi).not.toContain('destination_account');
@@ -91,11 +80,13 @@ describe('merchant GDC payout safety contract', () => {
     expect(adminUi).toContain("'Nomor rekening disembunyikan'");
   });
 
-  it('enforces separate maker and checker actors server-side', () => {
+  it('allows one staging admin to approve and process while retaining an approval audit actor', () => {
     expect(migration).toContain('NEW.approved_by := auth.uid()');
     expect(migration).toContain('NEW.approved_at := now()');
-    expect(migration).toContain('OLD.approved_by = COALESCE(NEW.processed_by, auth.uid())');
-    expect(migration).toContain('Maker dan checker payout harus merupakan admin yang berbeda');
+    expect(migration).toContain('IF OLD.approved_by IS NULL THEN');
+    expect(migration).toContain('Approval payout harus tercatat sebelum processing');
+    expect(migration).not.toContain('OLD.approved_by = COALESCE(NEW.processed_by, auth.uid())');
+    expect(migration).not.toContain('Maker dan checker payout harus merupakan admin yang berbeda');
   });
 
   it('requires an audited 5-300 character reason for merchant status transitions in RPC and admin UI', () => {
@@ -118,6 +109,7 @@ describe('merchant GDC payout safety contract', () => {
   it('keeps all operational gates fail-closed and leaves courier destination rules unchanged', () => {
     expect(migration).not.toMatch(/UPDATE\s+public\.payout_operations_settings/i);
     expect(migration).toContain("IF OLD.owner_type = 'MERCHANT' AND (");
-    expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' THEN");
+    expect(migration).toContain("IF NEW.owner_type = 'MERCHANT' AND NEW.destination_type <> 'BANK' THEN");
+    expect(migration).not.toContain("IF NEW.owner_type = 'COURIER' THEN");
   });
 });

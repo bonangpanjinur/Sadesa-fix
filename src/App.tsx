@@ -112,7 +112,7 @@ const AdminApprovalCenterPage = lazy(() => import("./pages/admin/AdminApprovalCe
 const AdminDisputeCenterPage = lazy(() => import("./pages/admin/AdminDisputeCenterPage"));
 const AdminServiceDisputesPage = lazy(() => import("./pages/admin/AdminServiceDisputesPage"));
 const AdminLogsPage = lazy(() => import("./pages/admin/AdminLogsPage"));
-const AdminWithdrawalsPage = lazy(() => import("./pages/admin/AdminWithdrawalsPage"));
+const AdminPayoutRequestsPage = lazy(() => import("./pages/admin/AdminPayoutRequestsPage"));
 const AdminPaymentHistoryPage = lazy(() => import("./pages/admin/AdminPaymentHistoryPage"));
 const AdminGdcTransactionHistoryPage = lazy(() => import("./pages/admin/AdminGdcTransactionHistoryPage"));
 const AdminHalalManagementPage = lazy(() => import("./pages/admin/AdminHalalManagementPage"));
@@ -310,6 +310,7 @@ const DesaChatPage = lazy(() => import("./pages/desa/DesaChatPage"));
 const DesaMerchantPage = lazy(() => import("./pages/desa/DesaMerchantPage"));
 const DesaBumdesPage = lazy(() => import("./pages/desa/DesaBumdesPage"));
 const DesaBumdesFinancialPage = lazy(() => import("./pages/desa/DesaBumdesFinancialPage"));
+const DesaBumdesPayoutPage = lazy(() => import("./pages/desa/DesaBumdesPayoutPage"));
 const DesaTourismPage = lazy(() => import("./pages/desa/DesaTourismPage"));
 const DesaTourismAdsPage = lazy(() => import("./pages/desa/DesaTourismAdsPage"));
 const DesaEkonomiPage = lazy(() => import("./pages/desa/DesaEkonomiPage"));
@@ -393,8 +394,10 @@ const queryClient = new QueryClient({
       staleTime: 60_000,
       gcTime: 300_000,
       retry: shouldRetryQuery,
-      refetchOnMount: true,
-      refetchOnReconnect: true,
+      // Keep route changes cache-first. Pages that need live data opt in
+      // explicitly with their own refetch settings or realtime subscriptions.
+      refetchOnMount: false,
+      refetchOnReconnect: false,
       refetchOnWindowFocus: false,
     },
   },
@@ -1008,9 +1011,10 @@ const App = () => (
                   <AdminGdcTransactionHistoryPage />
                 </ProtectedRoute>
               } />
-              <Route path="/admin/withdrawals" element={
+              <Route path="/admin/withdrawals" element={<Navigate to="/admin/payout-requests" replace />} />
+              <Route path="/admin/payout-requests" element={
                 <ProtectedRoute allowedRoles={['admin']}>
-                  <AdminWithdrawalsPage />
+                  <AdminPayoutRequestsPage />
                 </ProtectedRoute>
               } />
               <Route path="/admin/wallet-commissions" element={
@@ -1572,6 +1576,11 @@ const App = () => (
               <Route path="/desa/bumdes/reports" element={
                 <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
                   <DesaBumdesFinancialPage />
+                </ProtectedRoute>
+              } />
+              <Route path="/desa/bumdes/payout" element={
+                <ProtectedRoute allowedRoles={['admin_desa', 'admin']}>
+                  <DesaBumdesPayoutPage />
                 </ProtectedRoute>
               } />
               {/* P1.4: Verifikasi merchant oleh admin desa */}

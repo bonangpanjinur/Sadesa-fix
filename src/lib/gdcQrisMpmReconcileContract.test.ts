@@ -123,12 +123,14 @@ describe('GDC QRIS MPM reconciliation worker contract', () => {
     expect(worker).not.toMatch(/console\.(log|error)\([^\n]*queried/);
   });
 
-  it('requires the SNAP callback token, public key, partner, and signed request configuration', () => {
-    expect(webhook).toContain('callbackPublicKey()');
+  it('authenticates callback processing with the documented SNAP callback contract', () => {
+    expect(webhook).toContain('callbackClientSecret()');
     expect(webhook).toContain('callbackTokenSecret()');
-    expect(webhook).toContain('Deno.env.get("GDC_PARTNER_ID")');
     expect(webhook).toContain('verifySnapCallbackRequest');
+    expect(webhook).toContain('Deno.env.get("GDC_PARTNER_ID")');
     expect(webhook).toContain('req.headers.get("X-PARTNER-ID")');
+    expect(webhook).toContain('isValidGdcTimestamp(timestampHeader)');
+    expect(webhook).toContain('const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || ""');
   });
 
   it('deduplicates callback digests and settles paid events only through the canonical RPC', () => {

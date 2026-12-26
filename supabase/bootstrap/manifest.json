@@ -1,8 +1,8 @@
 {
   "idempotent": true,
   "source": "supabase/bootstrap consolidated ordered bundles",
-  "migration_count": 277,
-  "bundle_count": 277,
+  "migration_count": 537,
+  "bundle_count": 328,
   "bundles": [
     {
       "file": "01_20260127034916_to_20260907020000.sql",
@@ -202,8 +202,8 @@
         "20260829160000_pos_workflow_transition_hardening.sql",
         "20260904090000_pos_unified_transaction_history.sql"
       ],
-      "sha256": "e7ed31e671e5ab7d9738da78afca63e884fd51a730a32cf9b34f01824b10e55c",
-      "bytes": 1732798
+      "sha256": "60748d1b5d816bab7ed4674c6aa0b4848a554b1868f4067967c53c008b95ac29",
+      "bytes": 1735335
     },
     {
       "file": "02_20260907030000_to_20260908180000.sql",
@@ -226,8 +226,8 @@
       "source_files": [
         "04_20260909190000_to_20260911072000.sql"
       ],
-      "sha256": "8a1a7ba7aa5e9228dbcc91c3a7e27306f9edf04b1d887df76f3a39efad65a672",
-      "bytes": 144650
+      "sha256": "92d3085e29d06dbb736b23aba03d45aa682d8a49df902f67f77346f4bf3d2af8",
+      "bytes": 145066
     },
     {
       "file": "05_20260911110000_to_20260914150000.sql",
@@ -501,8 +501,8 @@
       "source_files": [
         "36_20260925010000_service_marketplace.sql"
       ],
-      "sha256": "bbed64ce7954562ae89d42b3e5296bd2dcca91d45a1daf20d0da5e9a668b4f2c",
-      "bytes": 12594
+      "sha256": "3f8d2996f6620b6acd41cf5e9c369b1d52d97fd902757d74c8ce5e13fa361e3b",
+      "bytes": 12692
     },
     {
       "file": "37_20260925011000_service_disputes.sql",
@@ -951,8 +951,8 @@
       "source_files": [
         "92_20261009110000_merchant_referral_commissions.sql"
       ],
-      "sha256": "d76e967e5c5975b99f1c2429f5aca385e027281324494c15cf99397b9d488f8d",
-      "bytes": 96482
+      "sha256": "5cbfb1527fb1d26162d467abc77e1c6dee0278b63c3b4ba5b12f455ebac3c9e1",
+      "bytes": 96535
     },
     {
       "file": "93_20261009120000_referral_in_app_notifications.sql",
@@ -983,8 +983,8 @@
       "source_files": [
         "20261010150000_merchant_payment_setup_push_alert.sql"
       ],
-      "sha256": "cbcc6c048c072cf3eff38b1a529016fab563068554127e5288054122bd8e661c",
-      "bytes": 6028
+      "sha256": "11a9e6b95be101385da070abc8eec17d2c69c4a057f0741356b4cad32f6c8a3a",
+      "bytes": 6033
     },
     {
       "file": "97_20261010170000_push_delivery_logs.sql",
@@ -1295,8 +1295,8 @@
       "source_files": [
         "134_20261031220000_gdc_qris_dynamic_payment.sql"
       ],
-      "sha256": "7e64450ff7fac90fcd4e4c348ab0e127d828b704fcc932e351f5d84d26668871",
-      "bytes": 15448
+      "sha256": "0ccfe8d00cc45aaad2ffee73e07ed715d7b0c006ef461847aa05ea09627bc5a2",
+      "bytes": 15472
     },
     {
       "file": "134_20261101143000_gdc_qris_mpm_checkout.sql",
@@ -1351,8 +1351,8 @@
       "source_files": [
         "137_20261118184500_checkout_rpc_and_qris_runtime_repair.sql"
       ],
-      "sha256": "3dd8a647eb0c66a07af61dcb3263083b2e004133301d55a62f5b337bc4d01e34",
-      "bytes": 1008
+      "sha256": "64d221c5f074c7881ff34513a5561b2f82a2f74e70d2a4544cf5b85de621da42",
+      "bytes": 1189
     },
     {
       "file": "138_20261101193000_qris_legacy_import_assistant.sql",
@@ -1943,8 +1943,8 @@
       "source_files": [
         "197_20261127170000_retire_marketplace_manual_payment_proof.sql"
       ],
-      "sha256": "b7dd59731fbaaf4364556f5f037c666dc5d62db7c9728cb10711367779e2cd54",
-      "bytes": 4200
+      "sha256": "6c5d268d95b465ba9c01f06caa820aa88efc302f2ed5cbbb4dcc4c723fdd1342",
+      "bytes": 4358
     },
     {
       "file": "198_20261127193000_payment_notification_safety.sql",
@@ -2403,12 +2403,44 @@
       "bytes": 8581
     },
     {
+      "file": "236_20261218100000_disable_staging_live_withdrawal_requests.sql",
+      "source_files": [
+        "236_20261218100000_disable_staging_live_withdrawal_requests.sql"
+      ],
+      "sha256": "85b0c6c645608ffe76161bb1b53b2ad2311c44bc67408a3b219c846d167c6c74",
+      "bytes": 686
+    },
+    {
+      "file": "236_20261218190000_staging_payout_simulation_audit.sql",
+      "source_files": [
+        "236_20261218190000_staging_payout_simulation_audit.sql"
+      ],
+      "sha256": "74447c6dc650d3192ab4a5958fecf86cb091954283364760dbe963cdb1ecc51d",
+      "bytes": 2501
+    },
+    {
       "file": "236_20261220130000_retire_gdc_b2b2c_payout.sql",
       "source_files": [
         "236_20261220130000_retire_gdc_b2b2c_payout.sql"
       ],
       "sha256": "dbb79e6062a657b352d3267f30dc655eb815f6536bb30043cf0d48333e46dce7",
       "bytes": 3997
+    },
+    {
+      "file": "236_20261221103000_staging_manual_transfer_queue.sql",
+      "source_files": [
+        "236_20261221103000_staging_manual_transfer_queue.sql"
+      ],
+      "sha256": "f6f7b2f1fc84e14ff98289b1c636beb3f460d7295065803c1f0d7e64864cda60",
+      "bytes": 4907
+    },
+    {
+      "file": "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql",
+      "source_files": [
+        "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql"
+      ],
+      "sha256": "2161c3e17b107f3f1845fa0728ebde5546b0d5da3fbb5658999cb594cf1653b6",
+      "bytes": 10333
     },
     {
       "file": "237_20261220133000_gdc_b2b_only_ledger_fee_contract.sql",
@@ -2419,12 +2451,391 @@
       "bytes": 1263
     },
     {
+      "file": "238_20261219000000_gdc_b2b2c_refresh_lock.sql",
+      "source_files": [
+        "238_20261219000000_gdc_b2b2c_refresh_lock.sql"
+      ],
+      "sha256": "470a30d02ee1a019ee876f53bfaa7ba39fa46121da1de6faa42f7f672db293ef",
+      "bytes": 1931
+    },
+    {
       "file": "238_20261220120000_gdc_reconcile_cron_secret_vault_verify.sql",
       "source_files": [
         "238_20261220120000_gdc_reconcile_cron_secret_vault_verify.sql"
       ],
       "sha256": "6bacda0ed42ebdce25109f041f70b2e2180cde889895b765bb0a31ad5078d503",
       "bytes": 908
+    },
+    {
+      "file": "275_20261218190000_to_20261218233000.sql",
+      "source_files": [
+        "236_20261218190000_staging_payout_simulation_audit.sql",
+        "237_20261218233000_gdc_payout_b2b2c_admin_flow.sql"
+      ],
+      "sha256": "e0026690599044835efa5dab5ba9d2b1a75c16d7026fba253955231f6cd776f9",
+      "bytes": 13434
+    },
+    {
+      "file": "276_20261219000000_to_20261219000000.sql",
+      "source_files": [
+        "238_20261219000000_gdc_b2b2c_refresh_lock.sql"
+      ],
+      "sha256": "baf867d70e64c9b7ce365a5c09ad5a10de80a79e9cd3c8c106f63d0829cc570f",
+      "bytes": 2338
+    },
+    {
+      "file": "277_20261220000000_remove_legacy_gdc_b2b2c.sql",
+      "source_files": [
+        "278_20261220143000_allow_pending_payout_before_inquiry.sql",
+        "279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql",
+        "280_20261220150000_process_payout_without_admin_pin.sql"
+      ],
+      "sha256": "d60c3ff0eda67fb0d235c809717a2c879f9569ee6ea6461bce1408119d78951b",
+      "bytes": 11291
+    },
+    {
+      "file": "278_20261220143000_allow_pending_payout_before_inquiry.sql",
+      "source_files": [
+        "278_20261220143000_allow_pending_payout_before_inquiry.sql"
+      ],
+      "sha256": "80c37c4007b1060e0c7ba1a516b68e0232e29d247f7aa1b062d9426de87c9f90",
+      "bytes": 4001
+    },
+    {
+      "file": "279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql",
+      "source_files": [
+        "279_20261220144500_repair_payout_withdrawals_provider_fee_column.sql"
+      ],
+      "sha256": "9887b80d2d4837257aca2288347ffa9f2de444aec4e3008bac96d07f39ab4689",
+      "bytes": 325
+    },
+    {
+      "file": "280_20261220150000_process_payout_without_admin_pin.sql",
+      "source_files": [
+        "280_20261220150000_process_payout_without_admin_pin.sql"
+      ],
+      "sha256": "a97dfd67b10af64a7d9735dcf9fb0d4822952e8cf0a89c6e41772e1acdb531fb",
+      "bytes": 5597
+    },
+    {
+      "file": "281_20261220160000_staging_payout_without_account_verification.sql",
+      "source_files": [
+        "281_20261220160000_staging_payout_without_account_verification.sql"
+      ],
+      "sha256": "3d61ba48f35869e47edd1bb68b76d102bbe1d824064e5cbc8ae904d8276faee4",
+      "bytes": 2794
+    },
+    {
+      "file": "282_20261220161000_staging_payout_single_admin_approval.sql",
+      "source_files": [
+        "282_20261220161000_staging_payout_single_admin_approval.sql"
+      ],
+      "sha256": "2f767ce4785474250412c11fd74f3f694f47fdeefe674f83366bd8282a0c27d1",
+      "bytes": 2645
+    },
+    {
+      "file": "283_20261221111500_staging_manual_gdc_transfer.sql",
+      "source_files": [
+        "283_20261221111500_staging_manual_gdc_transfer.sql"
+      ],
+      "sha256": "d8849b991d766e9828033bbf3eda9f5f4c70da949951a99424941d4d13639f68",
+      "bytes": 3795
+    },
+    {
+      "file": "284_20261221120500_staging_manual_transfer_bank_code.sql",
+      "source_files": [
+        "284_20261221120500_staging_manual_transfer_bank_code.sql"
+      ],
+      "sha256": "67d6fe1d03c0c5411d68cf9668d337f6dd9136461ccec2824c390cefbba6c580",
+      "bytes": 2199
+    },
+    {
+      "file": "285_20261221121000_staging_manual_transfer_bank_correction.sql",
+      "source_files": [
+        "285_20261221121000_staging_manual_transfer_bank_correction.sql"
+      ],
+      "sha256": "bcf053369f6eb08ffc36983a8d338a03660f00807e64274d7368cdeb40bc302c",
+      "bytes": 3943
+    },
+    {
+      "file": "286_20261222100000_staging_payout_callback_simulation.sql",
+      "source_files": [
+        "286_20261222100000_staging_payout_callback_simulation.sql"
+      ],
+      "sha256": "01b7cc6d5b0851a46d89b9cb205a9738a62680fee3aa4d97547b133b6fab2c4f",
+      "bytes": 2419
+    },
+    {
+      "file": "287_20261222100800_admin_payout_pin_cleanup.sql",
+      "source_files": [
+        "287_20261222100800_admin_payout_pin_cleanup.sql"
+      ],
+      "sha256": "7117b05c7b9a9764f7ebee99766a70e88541c3709c9c5f24fdf5f94c7495db04",
+      "bytes": 1329
+    },
+    {
+      "file": "287_20261222170000_retire_manual_transfer_path.sql",
+      "source_files": [
+        "287_20261222170000_retire_manual_transfer_path.sql"
+      ],
+      "sha256": "90c06e5410ca7d606e0bd9030d67fa0b94dd8666e4a89e566c0906ff738b34ed",
+      "bytes": 1588
+    },
+    {
+      "file": "288_20261222171000_retire_service_manual_release.sql",
+      "source_files": [
+        "288_20261222171000_retire_service_manual_release.sql"
+      ],
+      "sha256": "75c8bdd8c1b88a25bf710ee4f785ad5d881791a01d635d602ace4c3f4f0d1037",
+      "bytes": 887
+    },
+    {
+      "file": "289_20261222180000_service_provider_gdc_payout_adapter.sql",
+      "source_files": [
+        "289_20261222180000_service_provider_gdc_payout_adapter.sql"
+      ],
+      "sha256": "87d2e7437c4abad3274940eeac1d3cad43cdd483c7d506575bf79c6b1997655f",
+      "bytes": 13309
+    },
+    {
+      "file": "290_20261222200000_bumdes_payout_gdc_adapter.sql",
+      "source_files": [
+        "290_20261222200000_bumdes_payout_gdc_adapter.sql"
+      ],
+      "sha256": "2b44b9d2d8466cf7169211798fa159a534cae8496bbb2556db75bf657f348da5",
+      "bytes": 17039
+    },
+    {
+      "file": "291_20261222182000_unified_admin_payout_queue.sql",
+      "source_files": [
+        "291_20261222182000_unified_admin_payout_queue.sql"
+      ],
+      "sha256": "2e52f7d878bfa828bed1ecb0cfb519b4fc6fdc4a2a86efae64b449b73feaae5b",
+      "bytes": 6327
+    },
+    {
+      "file": "292_20261222190000_bumdes_payout_owner_request.sql",
+      "source_files": [
+        "292_20261222190000_bumdes_payout_owner_request.sql"
+      ],
+      "sha256": "fb2d7eff9b5f068d2e5fe9116ebd4df283da0b25b706249c21387071b4d40b1e",
+      "bytes": 7858
+    },
+    {
+      "file": "293_20261223132500_gdc_b2b_block_manual_paid.sql",
+      "source_files": [
+        "293_20261223132500_gdc_b2b_block_manual_paid.sql"
+      ],
+      "sha256": "a72faf81e2de438e49f639743363450cd843fe16dd226bdd00da9f18c2229423",
+      "bytes": 7528
+    },
+    {
+      "file": "294_20261223143000_gdc_payout_daily_policy.sql",
+      "source_files": [
+        "294_20261223143000_gdc_payout_daily_policy.sql"
+      ],
+      "sha256": "bb49a4baba4c9fae668c55e81e466bb28082a5dbb9475480b547979dccf19e7f",
+      "bytes": 5396
+    },
+    {
+      "file": "295_20261224190000_role_provider_payment_hardening.sql",
+      "source_files": [
+        "295_20261224190000_role_provider_payment_hardening.sql"
+      ],
+      "sha256": "6028a4a49db74b36c9586097dc6f5e963f2bc0778299f707eb589b95dfd6de64",
+      "bytes": 18506
+    },
+    {
+      "file": "296_20261224193000_buyer_referral_program.sql",
+      "source_files": [
+        "296_20261224193000_buyer_referral_program.sql"
+      ],
+      "sha256": "77d743e55b5f4dc78de79a219229c90e3b2ff906e652bc70d92028385c30fddb",
+      "bytes": 13270
+    },
+    {
+      "file": "297_20261224230000_biteship_marketplace_rate_quotes.sql",
+      "source_files": [
+        "297_20261224230000_biteship_marketplace_rate_quotes.sql"
+      ],
+      "sha256": "7eaa2a0c7a996918c256905024520686edd7b1524d27a81ef7e1ce030c33bdf6",
+      "bytes": 10670
+    },
+    {
+      "file": "298_20261224231000_biteship_rate_controls.sql",
+      "source_files": [
+        "298_20261224231000_biteship_rate_controls.sql"
+      ],
+      "sha256": "7ea4cf0716085dd470245a866c819382c68a9b969bf17a760b5d2b4a756edff7",
+      "bytes": 7617
+    },
+    {
+      "file": "299_20261224232000_biteship_quote_checkout_guard.sql",
+      "source_files": [
+        "299_20261224232000_biteship_quote_checkout_guard.sql"
+      ],
+      "sha256": "5f3120dc564525c676a657b078f44be4ef244b39a834f5042a66c8b679324b45",
+      "bytes": 4074
+    },
+    {
+      "file": "300_20261224233000_biteship_admin_catalog_control.sql",
+      "source_files": [
+        "300_20261224233000_biteship_admin_catalog_control.sql"
+      ],
+      "sha256": "03f5ccae8cde978067cb81585e39dac1526a0a98c3b745378f98c30f3a3fd032",
+      "bytes": 1201
+    },
+    {
+      "file": "301_20261224234000_biteship_orders_webhooks_finance.sql",
+      "source_files": [
+        "301_20261224234000_biteship_orders_webhooks_finance.sql"
+      ],
+      "sha256": "442f9ee3bcc0abab8bd9935cabbec11c371b2d7c3a54c2d42d80514ffbd77ce1",
+      "bytes": 35400
+    },
+    {
+      "file": "302_20261225190000_gdc_payout_record_provider_rejection.sql",
+      "source_files": [
+        "302_20261225190000_gdc_payout_record_provider_rejection.sql"
+      ],
+      "sha256": "2ed7f3e8617f328a6a1310bc780b496f3e857043fd2d483859710bcdf9af2738",
+      "bytes": 2137
+    },
+    {
+      "file": "303_20261226060000_fix_momtoast_staging_pickup_coordinates.sql",
+      "source_files": [
+        "303_20261226060000_fix_momtoast_staging_pickup_coordinates.sql"
+      ],
+      "sha256": "6c87a83490b5a08225864ded10283ad6732e2dba93e30b4609ac784d2b37c6ea",
+      "bytes": 567
+    },
+    {
+      "file": "304_20261226150000_biteship_shipment_ux_operations.sql",
+      "source_files": [
+        "304_20261226150000_biteship_shipment_ux_operations.sql"
+      ],
+      "sha256": "ee7c6999f349b72d648d866eeef49ae5baa4bd3b0635e6bb706e242830f07ca1",
+      "bytes": 24466
+    },
+    {
+      "file": "305_20261226160000_biteship_shipment_ux_fixes.sql",
+      "source_files": [
+        "305_20261226160000_biteship_shipment_ux_fixes.sql"
+      ],
+      "sha256": "447d8dff42a152d9b2dae9c5a67fed7e5deefff7fe047b46ce24804d306eb51d",
+      "bytes": 22657
+    },
+    {
+      "file": "306_20261226170000_biteship_active_couriers_only.sql",
+      "source_files": [
+        "306_20261226170000_biteship_active_couriers_only.sql"
+      ],
+      "sha256": "ef9233216de6e75720e5eebb32ce0ad1cf3fad1b8efdd65dd6713405102314a6",
+      "bytes": 2169
+    },
+    {
+      "file": "307_20261226193500_buyer_wallet_foundation.sql",
+      "source_files": [
+        "307_20261226193500_buyer_wallet_foundation.sql"
+      ],
+      "sha256": "0f2b1adcb886c0a0e217c4f63e46b94911334f228d1f4ad5117bf52ac78cebcd",
+      "bytes": 4206
+    },
+    {
+      "file": "308_20261226194000_buyer_wallet_rpcs.sql",
+      "source_files": [
+        "308_20261226194000_buyer_wallet_rpcs.sql"
+      ],
+      "sha256": "745b9e3fc9bae4ce2db5ff9a1c5bb4638fc131db382b7d391e0a27ddf61c511b",
+      "bytes": 4318
+    },
+    {
+      "file": "309_20261226202000_fix_provider_requirement_rls.sql",
+      "source_files": [
+        "309_20261226202000_fix_provider_requirement_rls.sql"
+      ],
+      "sha256": "b10c83f99ae643e19281e5fdce14354405c5e96ab7bcf480388e8ef72d19fa8d",
+      "bytes": 1568
+    },
+    {
+      "file": "310_20261226202500_fix_provider_document_storage_rls.sql",
+      "source_files": [
+        "310_20261226202500_fix_provider_document_storage_rls.sql"
+      ],
+      "sha256": "da059f35e5638d3386d4616500b5f8b007fe68428fb051e603de0642b2e884d0",
+      "bytes": 1652
+    },
+    {
+      "file": "311_20261226204000_provider_role_on_submit.sql",
+      "source_files": [
+        "311_20261226204000_provider_role_on_submit.sql"
+      ],
+      "sha256": "b3f904993a0575b6aa52f44a298544bfd270e53935e663ed0a5f64131cf5d206",
+      "bytes": 3955
+    },
+    {
+      "file": "312_20261226205500_provider_draft_offerings_on_submit.sql",
+      "source_files": [
+        "312_20261226205500_provider_draft_offerings_on_submit.sql"
+      ],
+      "sha256": "db9f9d0b45d99f5a8627057e600284d4bc4bc1906de77d68137db384201d4855",
+      "bytes": 5743
+    },
+    {
+      "file": "313_20261226211500_fix_provider_payout_status_ambiguity.sql",
+      "source_files": [
+        "313_20261226211500_fix_provider_payout_status_ambiguity.sql"
+      ],
+      "sha256": "2fc5a2e6bfd2efc80bc158a5753298f5e9860c2544a1bd10b7573c52615520b4",
+      "bytes": 1525
+    },
+    {
+      "file": "314_20261226212000_add_cleaning_service_category.sql",
+      "source_files": [
+        "314_20261226212000_add_cleaning_service_category.sql"
+      ],
+      "sha256": "7734ae42a4e29880c7d5b71309e209d5da85c89739013149ee23fc9383de9746",
+      "bytes": 1277
+    },
+    {
+      "file": "315_20261226213000_assign_provider_role_on_submit.sql",
+      "source_files": [
+        "315_20261226213000_assign_provider_role_on_submit.sql"
+      ],
+      "sha256": "70310ef9bffed432773a9b14fb884f1f279005fe304422b398d636ee39d3d223",
+      "bytes": 3303
+    },
+    {
+      "file": "316_20261226213500_backfill_pending_provider_roles.sql",
+      "source_files": [
+        "316_20261226213500_backfill_pending_provider_roles.sql"
+      ],
+      "sha256": "a2daf59f95e042b3bd98a2133f2f76e805b2e97f4c7e36694596ad9b1f54c0d9",
+      "bytes": 434
+    },
+    {
+      "file": "317_20261227010000_gdc_payout_generated_amount_before_trigger_fix.sql",
+      "source_files": [
+        "317_20261227010000_gdc_payout_generated_amount_before_trigger_fix.sql"
+      ],
+      "sha256": "befe1f72a95bc1178d081ecaa59128009d35906c5bcd0f3c07a719e4a143b0ef",
+      "bytes": 4521
+    },
+    {
+      "file": "326_20261227010000_to_20261227010000.sql",
+      "source_files": [
+        "20261227010000_gdc_payout_generated_amount_before_trigger_fix.sql"
+      ],
+      "sha256": "cf579fe69c320f1b5691547c15cf750620d4c716ca683f99913e94a5a705d86a",
+      "bytes": 5009
+    },
+    {
+      "file": "327_20261227020000_to_20261227020000.sql",
+      "source_files": [
+        "20261227020000_gdc_payout_skip_zero_owner_fee_ledger.sql"
+      ],
+      "sha256": "87eed975934c425ec342b807db425d299276b9866d190d056878b3480a1576f5",
+      "bytes": 6224
     }
   ]
 }

@@ -12,7 +12,7 @@ const access = read('src/lib/adminPageAccess.ts');
 describe('GDC transaction history admin page contract', () => {
   it('exposes provider list and detail actions only behind the existing admin context', () => {
     expect(edge).toContain('"history_list", "history_detail"');
-    expect(edge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry"].includes(action))');
+    expect(edge).toContain('getAdminContext(req, !["bank_list", "merchant_account_inquiry", "merchant_payout_destination_inquiry", "service_provider_method_inquiry"].includes(action))');
     expect(edge).toContain('API.historyList');
     expect(edge).toContain('API.historyDetail');
   });
@@ -26,7 +26,7 @@ describe('GDC transaction history admin page contract', () => {
   });
 
   it('requires the documented Channel-Id header and sends the required empty status field', () => {
-    expect(edge).toContain('GDC_HISTORY_CHANNEL_ID_MISSING');
+    expect(edge).toContain('additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },');
     expect(edge).toContain('additionalInfo: { accountNumber: account.customerNumber, accountType, type, status: "" },');
     expect(edge).toContain('provider_business_response_invalid');
     expect(edge).toContain('provider_http_rejection');

@@ -1,8 +1,20 @@
 import { describe, expect, it, vi } from 'vitest';
-import { boundedReadRetry, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, submitGdcTransferOnce } from '../../supabase/functions/gdc-payout/sandbox';
+import { boundedReadRetry, isStagingCallbackSimulationEnabled, mapGdcTransferStatus, normalizeHistoryDetailData, redactGdcEvidence, submitGdcTransferOnce } from '../../supabase/functions/gdc-payout/sandbox';
 import { gdcPayoutSandboxFixtures as fixtures } from './fixtures/gdcPayoutSandboxFixtures';
 
 describe('GDC payout sandbox helpers (mocked only)', () => {
+  it.each([
+    ['wrong flag', 'false', 'https://staging.sadesa.id', 'neo-sandbox-api.gdc.co.id'],
+    ['live origin', 'true', 'https://sadesa.id', 'neo-sandbox-api.gdc.co.id'],
+    ['live host', 'true', 'https://staging.sadesa.id', 'neo-api.gdc.co.id'],
+  ])('blocks staging callback simulation for %s', (_scenario, flag, origin, host) => {
+    expect(isStagingCallbackSimulationEnabled(flag, origin, host)).toBe(false);
+  });
+
+  it('allows staging callback simulation only with the explicit Sandbox flag', () => {
+    expect(isStagingCallbackSimulationEnabled('true', 'https://staging.sadesa.id', 'neo-sandbox-api.gdc.co.id')).toBe(true);
+  });
+
   it.each([undefined, null])('normalizes a successful empty history response (%s) to no rows', (value) => {
     expect(normalizeHistoryDetailData(value)).toEqual([]);
   });
@@ -61,10 +73,21 @@ describe('GDC payout sandbox helpers (mocked only)', () => {
     expect(record).toHaveBeenCalledWith('SUBMITTED', 'provider-ref-1', '2004300', null);
   });
 
+
+  it('accepts documented B2B success without a returned partner reference for history reconciliation', async () => {
+    const submit = vi.fn().mockResolvedValue({ responseCode: '2004300' });
+    const record = vi.fn().mockResolvedValue(undefined);
+
+    await expect(submitGdcTransferOnce('withdrawal-ref-b2b', submit, record)).resolves.toEqual({
+      status: 'SUBMITTED', referenceNo: null,
+    });
+    expect(submit).toHaveBeenCalledTimes(1);
+    expect(record).toHaveBeenCalledWith('SUBMITTED', null, '2004300', null);
+  });
+
   it.each([
     ['response code is not a confirmed transfer', { responseCode: '5000000', partnerReferenceNo: 'withdrawal-ref-5' }],
-    ['partner reference is missing', { responseCode: '2004300' }],
-    ['partner reference does not match', { responseCode: '2004300', partnerReferenceNo: 'another-withdrawal' }],
+    ['supplied partner reference does not match', { responseCode: '2000000', partnerReferenceNo: 'another-withdrawal' }],
   ])('keeps a single %s response in manual review', async (_scenario, response) => {
     const submit = vi.fn().mockResolvedValue(response);
     const record = vi.fn().mockResolvedValue(undefined);

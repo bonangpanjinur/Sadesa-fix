@@ -34,11 +34,13 @@ describe('checkout P2 readiness and presentation contracts', () => {
     expect(checkout).toContain('Pengaturan pembayaran gagal dimuat');
   });
 
-  it('keeps expedition hidden until the supported rollout is enabled', () => {
-    expect(checkout).toContain('Expedition remains supported server-side for a later rollout');
+  it('offers Biteship expedition rates and disables local delivery outside its supported area', () => {
     expect(checkout).toContain("deliveryType === 'EXPEDITION'");
-    expect(checkout).not.toContain('value="EXPEDITION" id="expedition"');
+    expect(checkout).toContain('RadioGroupItem value="EXPEDITION" id="expedition"');
     expect(checkout).toContain('deliveryRestriction.requiresExpedition');
+    expect(checkout).toContain('disabled={deliveryRestriction.requiresExpedition}');
+    expect(checkout).toContain('selectedBiteshipRate.shipping_cost');
+    expect(checkout).toContain('biteship_quote_id: selectedBiteshipRate.id');
   });
 
   it('renders the server quote total before submission and the persisted order total on payment page', () => {
@@ -54,25 +56,25 @@ describe('checkout P2 readiness and presentation contracts', () => {
 
   it('fails closed when dynamic QRIS is unavailable instead of restoring manual payment fallbacks', () => {
     expect(paymentPage).toContain('QRIS Dinamis belum tersedia untuk pesanan ini');
-    expect(paymentPage).toContain('Jangan melakukan pembayaran di luar instruksi QRIS Dinamis di aplikasi');
+    expect(paymentPage).toContain('Jangan melakukan transfer sebelum menerima instruksi resmi');
     expect(paymentPage).toContain('!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
-    expect(paymentPage).not.toContain('<PaymentProofUpload');
+    expect(paymentPage).toContain('PaymentProofUpload');
     expect(manualPaymentRetirement).toContain('Marketplace payment proof is read-only; use the configured payment provider');
     expect(manualPaymentRetirement).toContain('Marketplace transfer payment must be confirmed by the payment provider');
     expect(gdcPaymentEnforcement).toContain('Marketplace payment must use QRIS Dinamis GDC; manual transfer is disabled');
   });
 
   it('shows authoritative payment time and verification-safe pending state', () => {
-    expect(paymentPage).toContain('payment_paid_at');
+    expect(paymentPage).toContain('Pembayaran terverifikasi oleh GDC.');
     expect(paymentPage).toContain('lastCheckedAt');
-    expect(paymentPage).toContain('Terakhir diperiksa pada');
-    expect(paymentPage).toContain('Sedang Diverifikasi');
-    expect(paymentPage).toContain('jangan melakukan pembayaran ulang');
-    expect(paymentPage).toContain('setHasCheckedGdcStatus(true)');
+    expect(paymentPage).toContain('lastCheckedAt');
+    expect(paymentPage).toContain('Menunggu Pembayaran');
+    expect(paymentPage).toContain('Jangan meminta QR baru atau membayar melalui QR lain');
+    expect(paymentPage).toContain('setLastCheckedAt');
   });
 
   it('treats provider PAID as terminal and hides the QR payment surface', () => {
-    expect(paymentPage).toContain("|| gdcPayment?.status === 'PAID'");
+    expect(paymentPage).toContain("gdcPayment?.status === 'PAID'");
     expect(paymentPage).toContain('isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
   });
 

@@ -230,16 +230,6 @@ function usePWAController(): PWAContextValue {
       setStatus((prev) => ({ ...prev, isUpdateAvailable: false }));
     };
 
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void checkForServiceWorkerUpdate();
-      }
-    };
-
-    const handleWindowFocus = () => {
-      void checkForServiceWorkerUpdate();
-    };
-
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
       void navigator.serviceWorker.ready.then((registration) => {
@@ -284,9 +274,6 @@ function usePWAController(): PWAContextValue {
         });
       }).catch((error: unknown) => reportObservability('device', 'service_worker_registration_failed', 'warn', {}, error));
     }
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', handleWindowFocus);
-
     return () => {
       stopHeartbeat();
       standaloneMedia.removeEventListener?.('change', handleDisplayModeChange);
@@ -295,8 +282,6 @@ function usePWAController(): PWAContextValue {
       window.removeEventListener('appinstalled', handleAppInstalled);
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', handleWindowFocus);
       navigator.serviceWorker?.removeEventListener('controllerchange', handleControllerChange);
       if (updateCheckTimer) {
         clearInterval(updateCheckTimer);

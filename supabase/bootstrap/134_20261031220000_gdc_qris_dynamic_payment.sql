@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS public.gdc_qris_payment_attempts (
   partner_reference_no text NOT NULL UNIQUE,
   provider_reference_no text,
   service_code text,
+  idempotency_key text,
   status text NOT NULL DEFAULT 'CREATING'
     CHECK (status IN ('CREATING', 'PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'UNKNOWN')),
   qr_content text,

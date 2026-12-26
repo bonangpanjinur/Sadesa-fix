@@ -62,11 +62,11 @@ describe('courier QRIS top-up security contract', () => {
     expect(deposit).toContain('request_key: requestKeyRef.current');
   });
 
-  it('blocks QRIS fare payment through the database and the ride booking UI', () => {
+  it('keeps the database payment policy and exposes the supported ride payment methods', () => {
     expect(migration).toContain('enforce_cash_only_ride_payment');
     expect(migration).toContain("upper(COALESCE(p_payment_method, '')) <> 'CASH'");
     expect(migration).toContain('BEFORE INSERT OR UPDATE ON public.ride_requests');
-    expect(booking).toContain("const paymentMethod = 'CASH' as const");
-    expect(booking).not.toContain('QRIS_DYNAMIC');
+    expect(booking).toContain("useState<'CASH' | 'QRIS_DYNAMIC'>('CASH')");
+    expect(booking).toContain('QRIS_DYNAMIC');
   });
 });

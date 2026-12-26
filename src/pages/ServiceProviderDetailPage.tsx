@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { supabase } from '@/integrations/supabase/client';
 import { formatPrice } from '@/lib/utils';
+import { PageSEO, buildServiceProviderJsonLd } from '@/components/common/PageSEO';
 
 const db = supabase as unknown as { from: typeof supabase.from };
 type Provider = {
@@ -119,6 +120,22 @@ export default function ServiceProviderDetailPage() {
 
   return (
     <div className="mobile-shell min-h-screen bg-background pb-28">
+      {provider && (
+        <PageSEO
+          title={`${provider.provider_name}${provider.village ? ` - ${provider.village}` : ''} | Jasa`}
+          description={provider.bio || provider.headline || `Layanan ${provider.provider_name} di ${provider.village || 'SaDesa'}.`}
+          canonicalPath={`/services/providers/${provider.id}`}
+          structuredData={buildServiceProviderJsonLd({
+            name: provider.provider_name,
+            description: provider.bio || provider.headline || `Penyedia jasa terverifikasi di SaDesa.`,
+            area: provider.village,
+            skills: offerings.map((item) => item.title).slice(0, 10),
+            url: `${window.location.origin}/services/providers/${provider.id}`,
+            ratingValue: provider.rating,
+            reviewCount: provider.review_count,
+          })}
+        />
+      )}
       <Header />
       <main className="mx-auto max-w-4xl px-4 py-6 sm:px-6">
         <Button asChild variant="ghost" className="mb-4 gap-2 rounded-full">

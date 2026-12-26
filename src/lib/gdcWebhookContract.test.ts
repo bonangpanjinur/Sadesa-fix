@@ -1,6 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { isValidGdcTimestamp, parseGdcQrisCallback, parseGdcWithdrawCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
+import { verifySnapCallbackSignature } from '../../supabase/functions/_shared/gdcCallbackAuth';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -17,11 +18,35 @@ const payload = {
   transactionStatusDesc: 'SUCCESS',
   paidAmount: { value: '25000.000000', currency: 'IDR' },
   feeAmount: { value: '2500.000000', currency: 'IDR' },
-  additionalInfo: { paymentDate: '2026-08-03T05:05:55.514Z', paymentMethod: 'qrisac', transactionType: 'deposit', remarks: 'notes payment' },
+  additionalInfo: { paymentDate: '2026-08-03T05:05:55.514Z', paymentMethod: 'qris', transactionType: 'deposit', remarks: 'notes payment' },
+};
+
+const withdrawPayload = {
+  partnerReferenceNo: 'bd37f8d5-35cd-4ce2-87ad-e660d547c742',
+  referenceNo: 'gdc-ref-123',
+  amount: { value: '25000.00', currency: 'IDR' },
+  beneficiaryAccountNo: '0541112145',
+  beneficiaryAccountName: 'BONANG PANJI NUR',
+  beneficiaryBankCode: '014',
+  sourceAccountNo: '1234567890',
+  transactionDate: '2026-12-22T02:50:00Z',
+  additionalInfo: {
+    paymentDate: '2026-12-22T02:50:00Z',
+    paymentMethod: 'bank_transfer',
+    transactionType: 'disbursement',
+    latestTransactionStatus: '00',
+    transactionStatusDesc: 'SUCCESS',
+    transactionId: 'gdc-tx-123',
+  },
 };
 
 function sign(body: string, secret: string): string {
   return createHmac('sha256', secret).update(body, 'utf8').digest('base64');
+}
+
+function signSnap(method: string, pathname: string, token: string, body: string, timestamp: string, secret: string): string {
+  const payloadHash = createHash('sha256').update(JSON.stringify(JSON.parse(body))).digest('hex');
+  return createHmac('sha512', secret).update(`${method}:${pathname}:${token}:${payloadHash}:${timestamp}`, 'utf8').digest('base64');
 }
 
 describe('GDC QRIS MPM callback contract', () => {
@@ -33,8 +58,8 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(isValidGdcTimestamp('2026-13-44T10:00:00Z')).toBe(false);
   });
 
-  it('uses the SNAP API client-secret signature and callback token contract without Supabase JWT verification', () => {
-    expect(webhookHandler).toContain('callbackApiSecret()');
+  it('uses the GDC public key and callback token contract without Supabase JWT verification', () => {
+    expect(webhookHandler).toContain('callbackClientSecret()');
     expect(webhookHandler).toContain('verifySnapCallbackRequest');
     expect(webhookHandler).toContain('isValidGdcTimestamp(timestampHeader)');
     expect(webhookHandler).toContain('const externalIdHeader = req.headers.get("X-EXTERNAL-ID") || ""');
@@ -42,21 +67,28 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(supabaseConfig).toMatch(/\[functions\.gdc-callback-access-token\][\s\S]*?verify_jwt = false/);
   });
 
-  it('applies the same SNAP token and HMAC API signature contract to withdraw callbacks', () => {
-    expect(withdrawHandler).toContain('callbackApiSecret()');
+  it('applies the same SNAP token and RSA signature contract to withdraw callbacks', () => {
+    expect(withdrawHandler).toContain('callbackClientSecret()');
     expect(withdrawHandler).toContain('callbackTokenSecret()');
     expect(withdrawHandler).toContain('verifySnapCallbackRequest');
+    expect(withdrawHandler).toContain('"/functions/v1/gdc-withdraw-webhook"');
   });
 
-  it('defines short-lived callback tokens, RSA access-token verification, and HMAC API verification', () => {
+  it('returns the documented HTTP 200 withdraw callback success response', () => {
+    expect(withdrawHandler).toContain('const SUCCESS_CODE = "2000000"');
+    expect(withdrawHandler).toContain('return reply(SUCCESS_CODE, "Successful")');
+    expect(withdrawHandler).toContain('status = 200');
+    expect(withdrawHandler).toContain('JSON.stringify({ responseCode, responseMessage })');
+  });
+
+  it('defines short-lived JWT issuance and HMAC-SHA512 verification for GDC callbacks', () => {
     expect(callbackAuth).toContain('issueCallbackAccessToken');
     expect(callbackAuth).toContain('verifyCallbackAccessToken');
     expect(callbackAuth).toContain('verifyCallbackTokenRequest');
     expect(callbackAuth).toContain('verifySnapCallbackRequest');
     expect(callbackAuth).toContain('payload.exp > Math.floor(Date.now() / 1000)');
-    expect(callbackAuth).toContain('hmacSha512');
-    expect(callbackAuth).toContain('${req.method}:${pathname}:${token}:${payloadHash}:${timestamp}');
-    expect(callbackAuth).not.toContain('return verifyRsa(stringToSign, signature, publicKey)');
+    expect(callbackAuth).toContain('hash: "SHA-512"');
+    expect(callbackAuth).toContain('${method}:${pathname}:${token}:${payloadHash}:${timestamp}');
     expect(accessTokenHandler).toContain('grantType !== "client_credentials"');
     expect(accessTokenHandler).toContain('responseCode: "2007300"');
   });
@@ -64,6 +96,14 @@ describe('GDC QRIS MPM callback contract', () => {
   it('accepts Base64 HMAC-SHA256 over the exact raw body for the legacy helper', async () => {
     const rawBody = JSON.stringify(payload);
     expect(await verifyGdcWebhookSignature(rawBody, sign(rawBody, 'test-secret'), 'test-secret')).toBe(true);
+  });
+
+  it('verifies the documented HMAC-SHA512 SNAP callback signature', async () => {
+    const rawBody = JSON.stringify(payload);
+    const timestamp = '2026-12-20T22:38:58Z';
+    const signature = signSnap('POST', '/functions/v1/gdc-webhook', 'token', rawBody, timestamp, 'client-secret');
+    expect(await verifySnapCallbackSignature('POST', '/functions/v1/gdc-webhook', 'token', JSON.stringify(JSON.parse(rawBody)), timestamp, signature, 'client-secret')).toBe(true);
+    expect(await verifySnapCallbackSignature('POST', '/functions/v1/gdc-webhook', 'token', rawBody, timestamp, signature, 'wrong-secret')).toBe(false);
   });
 
   it('rejects missing, malformed, or incorrect signatures', async () => {
@@ -109,8 +149,31 @@ describe('GDC QRIS MPM callback contract', () => {
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, latestTransactionStatus: '01' }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, transactionStatusDesc: undefined }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, feeAmount: undefined }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, paidAmount: { ...payload.paidAmount, currency: 'USD' } }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, feeAmount: { ...payload.feeAmount, currency: 'USD' } }))).toBeNull();
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { ...payload.additionalInfo, paymentMethod: 'transfer' } }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { ...payload.additionalInfo, transactionType: undefined } }))).toBeNull();
     expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { paymentDate: 'not-a-date' } }))).toBeNull();
+  });
+
+  it('accepts the sandbox qrisac alias and normalizes it to qris', () => {
+    expect(parseGdcQrisCallback(JSON.stringify({ ...payload, additionalInfo: { ...payload.additionalInfo, paymentMethod: 'qrisac' } }))?.additionalInfo.paymentMethod).toBe('qris');
+  });
+
+  it('parses SNAP withdraw callbacks for both success and failed statuses', () => {
+    expect(parseGdcWithdrawCallback(JSON.stringify(withdrawPayload))?.additionalInfo.transactionId).toBe('gdc-tx-123');
+    expect(parseGdcWithdrawCallback(JSON.stringify({
+      ...withdrawPayload,
+      additionalInfo: { ...withdrawPayload.additionalInfo, latestTransactionStatus: '06', transactionStatusDesc: 'FAILED' },
+    }))?.additionalInfo.latestTransactionStatus).toBe('06');
+  });
+
+  it('requires the documented transactionId in withdraw additionalInfo', () => {
+    const withoutTransactionId = {
+      ...withdrawPayload,
+      additionalInfo: { ...withdrawPayload.additionalInfo, transactionId: undefined },
+    };
+    expect(parseGdcWithdrawCallback(JSON.stringify(withoutTransactionId))).toBeNull();
   });
 
   it('converts provider decimal amounts to exact minor units without rounding', () => {

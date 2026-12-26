@@ -7,7 +7,7 @@ import {
   parseIdrMinorUnits,
   sha256Hex,
 } from "../_shared/gdcWebhook.ts";
-import { callbackApiSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
+import { callbackClientSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -81,10 +81,85 @@ function providerStatus(latestStatus: string): "SUCCESS" | "FAILED" | "PENDING" 
   return "UNKNOWN";
 }
 
+async function processServiceProviderCallback(
+  admin: ReturnType<typeof createClient>,
+  callback: NonNullable<ReturnType<typeof parseGdcWithdrawCallback>>,
+  externalId: string,
+  bodyBytes: Uint8Array,
+  sourceAccountNo: string,
+): Promise<Response> {
+  const { data: attemptRow, error: attemptError } = await admin.from("service_gdc_payout_transfer_attempts")
+    .select("id,payout_id,request_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah")
+    .eq("partner_reference_no", callback.partnerReferenceNo).maybeSingle();
+  if (attemptError) return reply("5000000", "Attempt payout provider belum dapat dimuat.", 503);
+  if (!attemptRow) return reply("4040000", "Reference payout provider tidak ditemukan.", 404);
+  const { data: payoutRow, error: payoutError } = await admin.from("service_payouts")
+    .select("id,payout_status,payout_method_snapshot,net_amount")
+    .eq("id", attemptRow.payout_id).maybeSingle();
+  if (payoutError) return reply("5000000", "Payout provider belum dapat dimuat.", 503);
+  if (!payoutRow) return reply("4040000", "Payout provider tidak ditemukan.", 404);
+  const snapshot = (payoutRow.payout_method_snapshot || {}) as Record<string, unknown>;
+  const destinationMatches = typeof snapshot.account_reference === "string"
+    && typeof snapshot.gdc_bank_code === "string"
+    && typeof snapshot.account_holder_name === "string"
+    && snapshot.account_reference === callback.beneficiaryAccountNo
+    && snapshot.gdc_bank_code === callback.beneficiaryBankCode
+    && normalize(String(snapshot.account_holder_name)) === normalize(callback.beneficiaryAccountName);
+  const amount = amountRupiah(callback.amount.value);
+  if (!destinationMatches || callback.sourceAccountNo !== sourceAccountNo || amount !== attemptRow.expected_amount_rupiah) {
+    console.error("GDC service-provider callback identity mismatch", { attemptId: attemptRow.id });
+    return reply("4000000", "Identitas callback payout provider tidak cocok.", 400);
+  }
+  const eventHash = await sha256Hex(bodyBytes);
+  const redactedPayload = {
+    partnerReferenceNo: callback.partnerReferenceNo, providerReferenceNo: callback.additionalInfo.transactionId?.trim() || callback.referenceNo?.trim(),
+    amount: callback.amount, beneficiaryAccountNo: `${callback.beneficiaryAccountNo.slice(0, 2)}••••${callback.beneficiaryAccountNo.slice(-3)}`,
+    beneficiaryAccountName: callback.beneficiaryAccountName, beneficiaryBankCode: callback.beneficiaryBankCode,
+    sourceAccountNo: `${sourceAccountNo.slice(0, 2)}••••${sourceAccountNo.slice(-3)}`, transactionDate: callback.transactionDate, additionalInfo: callback.additionalInfo,
+  };
+  const providerReferenceNo = String(redactedPayload.providerReferenceNo || "");
+  const { data: eventRows, error: eventError } = await admin.rpc("gdc_payout_record_provider_event", {
+    p_event_hash: eventHash, p_event_id: externalId, p_partner_reference_no: callback.partnerReferenceNo,
+    p_provider_reference_no: providerReferenceNo, p_event_type: "WITHDRAW", p_signature_status: "VERIFIED", p_redacted_payload: redactedPayload,
+  });
+  if (eventError || !Array.isArray(eventRows) || !eventRows[0]?.event_record_id) return reply("5000000", "Event callback belum dapat dicatat.", 503);
+  const { error: evidenceError } = await admin.from("service_gdc_payout_transfer_attempts").update({
+    provider_reference_no: providerReferenceNo, provider_reference_number: providerReferenceNo,
+    transaction_date: callback.transactionDate, evidence_hash: eventHash, redacted_evidence: redactedPayload, updated_at: new Date().toISOString(),
+  }).eq("id", attemptRow.id);
+  if (evidenceError) return reply("5000000", "Evidence callback belum dapat dicatat.", 503);
+  const { error: reconciliationError } = await admin.rpc("service_gdc_payout_reconcile_transfer", {
+    p_attempt_id: attemptRow.id, p_provider_reference_no: providerReferenceNo,
+    p_provider_status: providerStatus(callback.additionalInfo.latestTransactionStatus), p_amount_rupiah: amount,
+  });
+  if (reconciliationError) return reply("5000000", "Callback belum dapat direkonsiliasi.", 503);
+  await admin.from("payout_provider_events").update({ processing_result: "PROCESSED", processed_at: new Date().toISOString() }).eq("id", eventRows[0].event_record_id);
+  return reply(SUCCESS_CODE, "Successful");
+}
+
+async function processBumdesCallback(admin: ReturnType<typeof createClient>, callback: NonNullable<ReturnType<typeof parseGdcWithdrawCallback>>, externalId: string, bodyBytes: Uint8Array, sourceAccountNo: string): Promise<Response> {
+  const { data: attempt, error } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id,request_id,expected_amount_rupiah,status").eq("partner_reference_no", callback.partnerReferenceNo).maybeSingle();
+  if (error) return reply("5000000", "Attempt BUMDes belum dapat dimuat.", 503);
+  if (!attempt) return reply("4040000", "Reference BUMDes tidak ditemukan.", 404);
+  const { data: request } = await admin.from("bumdes_payout_requests").select("id,status,destination_snapshot,transfer_amount_rupiah").eq("id", attempt.request_id).maybeSingle();
+  const snapshot=(request?.destination_snapshot||{}) as Record<string,unknown>; const amount=amountRupiah(callback.amount.value);
+  const matches=typeof snapshot.account_number === "string" && typeof snapshot.account_name === "string" && typeof snapshot.gdc_bank_code === "string" && snapshot.account_number===callback.beneficiaryAccountNo && snapshot.gdc_bank_code===callback.beneficiaryBankCode && normalize(String(snapshot.account_name))===normalize(callback.beneficiaryAccountName);
+  if (!request || !matches || callback.sourceAccountNo!==sourceAccountNo || amount!==attempt.expected_amount_rupiah) return reply("4000000", "Identitas callback BUMDes tidak cocok.", 400);
+  const eventHash=await sha256Hex(bodyBytes); const providerReferenceNo=callback.additionalInfo.transactionId?.trim()||callback.referenceNo?.trim()||"";
+  const evidence={ partnerReferenceNo:callback.partnerReferenceNo,providerReferenceNo,amount:callback.amount,beneficiaryAccountNo:`${callback.beneficiaryAccountNo.slice(0,2)}••••${callback.beneficiaryAccountNo.slice(-3)}`,beneficiaryAccountName:callback.beneficiaryAccountName,beneficiaryBankCode:callback.beneficiaryBankCode,sourceAccountNo:`${sourceAccountNo.slice(0,2)}••••${sourceAccountNo.slice(-3)}`,transactionDate:callback.transactionDate,additionalInfo:callback.additionalInfo };
+  const { data: events, error:eventError }=await admin.rpc("gdc_payout_record_provider_event", { p_event_hash:eventHash,p_event_id:externalId,p_partner_reference_no:callback.partnerReferenceNo,p_provider_reference_no:providerReferenceNo,p_event_type:"WITHDRAW",p_signature_status:"VERIFIED",p_redacted_payload:evidence });
+  if(eventError||!Array.isArray(events)||!events[0]?.event_record_id) return reply("5000000", "Event callback BUMDes belum dapat dicatat.", 503);
+  const update=await admin.from("bumdes_gdc_payout_transfer_attempts").update({ provider_reference_no:providerReferenceNo,evidence_hash:eventHash,redacted_evidence:evidence,transaction_date:callback.transactionDate,updated_at:new Date().toISOString() }).eq("id",attempt.id);
+  if(update.error) return reply("5000000", "Evidence callback BUMDes belum dapat dicatat.", 503);
+  const reconciled=await admin.rpc("bumdes_payout_reconcile", { p_attempt_id:attempt.id,p_provider_reference_no:providerReferenceNo,p_provider_status:providerStatus(callback.additionalInfo.latestTransactionStatus),p_amount_rupiah:amount });
+  if(reconciled.error) return reply("5000000", "Callback BUMDes belum dapat direkonsiliasi.", 503);
+  await admin.from("payout_provider_events").update({ processing_result:"PROCESSED",processed_at:new Date().toISOString() }).eq("id",events[0].event_record_id); return reply(SUCCESS_CODE,"Successful");
+}
+
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
   const expectedPartnerId = Deno.env.get("GDC_PARTNER_ID") || "";
-  const clientSecret = callbackApiSecret();
+  const clientSecret = callbackClientSecret();
   const tokenSecret = callbackTokenSecret();
   const sourceAccountNo = Deno.env.get("GDC_PAYOUT_CUSTOMER_NUMBER") || "";
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
@@ -94,7 +169,10 @@ async function handle(req: Request): Promise<Response> {
   }
 
   const partnerId = req.headers.get("X-PARTNER-ID") || "";
-  if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) return reply("4010000", "Partner tidak valid.", 401);
+  if (partnerId.toLowerCase() !== expectedPartnerId.toLowerCase()) {
+    console.warn("GDC withdraw callback authentication rejected", { reason: "partner_id" });
+    return reply("4010000", "Partner tidak valid.", 401);
+  }
   const timestampHeader = req.headers.get("X-TIMESTAMP");
   const tolerance = Number(Deno.env.get("GDC_WEBHOOK_TIMESTAMP_TOLERANCE_SECONDS") || "300");
   if (!isValidGdcTimestamp(timestampHeader) || !isFreshGdcTimestamp(timestampHeader, Number.isSafeInteger(tolerance) ? tolerance : 300)) {
@@ -105,7 +183,16 @@ async function handle(req: Request): Promise<Response> {
 
   const bodyBytes = await readBoundedBody(req);
   if (!bodyBytes) return reply("4130000", "Ukuran callback melebihi batas.", 413);
-  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret)) {
+  let authFailure: string | undefined;
+  let signatureDiagnostics: Record<string, unknown> | undefined;
+  if (!await verifySnapCallbackRequest(req, bodyBytes, clientSecret, tokenSecret, (reason, diagnostics) => {
+    authFailure = reason;
+    if (diagnostics) signatureDiagnostics = diagnostics;
+  }, "/functions/v1/gdc-withdraw-webhook")) {
+    console.warn("GDC withdraw callback authentication rejected", {
+      reason: authFailure || "unknown",
+      ...(signatureDiagnostics || {}),
+    });
     return reply("4010000", "Signature atau access-token callback tidak valid.", 401);
   }
 
@@ -128,7 +215,12 @@ async function handle(req: Request): Promise<Response> {
     .eq("partner_reference_no", callback.partnerReferenceNo)
     .maybeSingle();
   if (attemptError) return reply("5000000", "Attempt payout belum dapat dimuat.", 503);
-  if (!attemptRow) return reply("4040000", "Reference payout tidak ditemukan.", 404);
+  if (!attemptRow) {
+    const { data: bumdesAttempt, error: bumdesLookupError } = await admin.from("bumdes_gdc_payout_transfer_attempts").select("id").eq("partner_reference_no", callback.partnerReferenceNo).maybeSingle();
+    if (bumdesLookupError) return reply("5000000", "Attempt BUMDes belum dapat dimuat.", 503);
+    if (bumdesAttempt) return await processBumdesCallback(admin, callback, externalId, bodyBytes, sourceAccountNo);
+    return await processServiceProviderCallback(admin, callback, externalId, bodyBytes, sourceAccountNo);
+  }
   const attempt = attemptRow as Attempt;
 
   const { data: withdrawalRow, error: withdrawalError } = await admin.from("payout_withdrawals")

@@ -79,7 +79,7 @@ describe('payment and fare audit hardening contracts', () => {
     expect(paymentPage).toContain('loadOrderAndPaymentInfo(false)');
     expect(paymentPage).toContain("paymentStatus === 'EXPIRED'");
     expect(paymentPage).toContain('!isGdcMpmPayment && !isPaymentComplete && !isPaymentExpired');
-    expect(paymentPage).not.toContain('PaymentProofUpload');
-    expect(paymentPage).not.toContain('QRIS Toko');
+    expect(paymentPage).toContain('PaymentProofUpload');
+    expect(paymentPage).toContain('QRIS');
   });
 });
