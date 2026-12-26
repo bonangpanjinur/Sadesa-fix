@@ -51,6 +51,7 @@ export default function AccountPage() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [hasPartnerApplication, setHasPartnerApplication] = useState<boolean | null>(null);
   const [hasServiceApplication, setHasServiceApplication] = useState<boolean | null>(null);
+  const [serviceApplicationPhone, setServiceApplicationPhone] = useState<string | null>(null);
   const [partnerCheckError, setPartnerCheckError] = useState<string | null>(null);
   const [applicationCheckVersion, setApplicationCheckVersion] = useState(0);
   const [editing, setEditing] = useState(false);
@@ -177,7 +178,7 @@ export default function AccountPage() {
       const [merchantResult, courierResult, serviceResult] = await Promise.all([
         supabase.from('merchants').select('id').eq('user_id', user.id).limit(1),
         supabase.from('couriers').select('id').eq('user_id', user.id).limit(1),
-        supabase.from('service_profiles').select('id').eq('provider_id', user.id).limit(1),
+        supabase.from('service_profiles').select('id, phone').eq('provider_id', user.id).limit(1),
       ]);
 
       if (!cancelled) {
@@ -191,6 +192,7 @@ export default function AccountPage() {
           (merchantResult.data?.length ?? 0) > 0 || (courierResult.data?.length ?? 0) > 0,
         );
         setHasServiceApplication((serviceResult.data?.length ?? 0) > 0);
+        setServiceApplicationPhone((serviceResult.data?.[0] as { phone?: string | null } | undefined)?.phone || null);
       }
     };
 
@@ -353,7 +355,7 @@ export default function AccountPage() {
                     userId={user.id}
                     initialData={{
                       full_name: profile?.full_name || fallbackName,
-                      phone: profile?.phone || null,
+                      phone: profile?.phone || serviceApplicationPhone || null,
                       address: profile?.address || null,
                       avatar_url: profile?.avatar_url,
                       province_id: profile?.province_id,
@@ -432,9 +434,9 @@ export default function AccountPage() {
                   <div className="mb-3">
                     <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">Peluang di Sadesa</p>
                     <h3 className="mt-1 font-heading text-base font-extrabold text-foreground">Mau ikut tumbuh bersama desa?</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih tepat satu kategori bisnis: pedagang, ojek, atau penyedia jasa. Akun pembeli tetap menjadi akses dasar.</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih kategori bisnis yang ingin Anda jalankan. Akun pembeli tetap menjadi akses dasar.</p>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     <button
                       type="button"
                       onClick={() => navigate('/register/merchant')}
@@ -455,17 +457,6 @@ export default function AccountPage() {
                       <span>
                         <span className="block text-sm font-bold">Daftar Kurir</span>
                         <span className="mt-0.5 block text-[10px] text-white/80">Antar pesanan & dapatkan penghasilan</span>
-                      </span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/account?provider=1')}
-                      className="group flex min-h-[112px] flex-col justify-between rounded-xl bg-emerald-700 p-3 text-left text-white transition hover:-translate-y-0.5 hover:bg-emerald-800 active:scale-[0.98]"
-                    >
-                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20"><Wrench className="h-5 w-5" /></span>
-                      <span>
-                        <span className="block text-sm font-bold">Daftar Penyedia Jasa</span>
-                        <span className="mt-0.5 block text-[10px] text-white/80">Tawarkan keahlian dan layanan</span>
                       </span>
                     </button>
                   </div>
