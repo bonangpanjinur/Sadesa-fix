@@ -1,4 +1,4 @@
-import { useState, useRef } from 'react';
+import { useEffect, useState, useRef } from 'react';
 import { Loader2, Camera, User, LocateFixed, MapPin } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,6 +67,14 @@ export function ProfileEditor({ userId, initialData, onSave, onCancel, forceComp
   const [phone, setPhone] = useState(initialData.phone || '');
   const [ktpNumber, setKtpNumber] = useState(initialData.ktp_number || '');
   const [phoneValid, setPhoneValid] = useState(true);
+  useEffect(() => {
+    // Nomor dari service_profiles dapat tiba setelah editor sudah dirender.
+    // Isi hanya saat field masih kosong agar tidak menimpa perubahan pengguna.
+    if (!phone.trim() && initialData.phone?.trim()) {
+      setPhone(initialData.phone);
+      setPhoneValid(true);
+    }
+  }, [initialData.phone, phone]);
   const [addressData, setAddressData] = useState<AddressData>(() => {
     // Initialize with stored address components if available
     if (initialData.province_id) {
