@@ -17,40 +17,42 @@ export default function MaintenancePage({
   return (
     <main style={styles.page} aria-labelledby="maintenance-title">
       <div style={styles.topAccent} aria-hidden="true" />
+      <style>{responsiveStyles}</style>
 
-      <section style={styles.shell}>
-        <header style={styles.header}>
+      <section className="maintenance-shell" style={styles.shell}>
+        <header className="maintenance-header" style={styles.header}>
           <a href="/" style={styles.logoLink} aria-label="SaDesa, kembali ke beranda">
             <img
               src="/branding/sadesa-logo.png"
               alt="SaDesa"
+              className="maintenance-logo"
               style={styles.logo}
             />
           </a>
-          <span style={styles.status}>
+          <span className="maintenance-status" style={styles.status}>
             <span style={styles.statusDot} aria-hidden="true" />
             Mode pengembangan
           </span>
         </header>
 
-        <div style={styles.centerContent}>
+        <div className="maintenance-center" style={styles.centerContent}>
           <div style={styles.illustration} aria-hidden="true">
             <Wrench size={31} strokeWidth={1.8} />
           </div>
 
           <p style={styles.eyebrow}>SaDesa sedang dipersiapkan</p>
-          <h1 id="maintenance-title" style={styles.title}>
+          <h1 id="maintenance-title" className="maintenance-title" style={styles.title}>
             Kami sedang melakukan
             <span style={styles.titleAccent}> pengembangan.</span>
           </h1>
-          <p style={styles.description}>
+          <p className="maintenance-description" style={styles.description}>
             Layanan SaDesa belum dapat digunakan untuk sementara waktu.
             Pendaftaran merchant dan ojek/kurir tetap dibuka untuk Anda yang
             ingin bergabung lebih awal.
           </p>
 
-          <div style={styles.actionGroup}>
-            <a href="/register/merchant" style={{ ...styles.action, ...styles.merchantAction }}>
+          <div className="maintenance-actions" style={styles.actionGroup}>
+            <a className="maintenance-action" href="/register/merchant" style={{ ...styles.action, ...styles.merchantAction }}>
               <span style={styles.actionTopline}>
                 <span style={{ ...styles.actionIcon, ...styles.merchantIcon }} aria-hidden="true">
                   <ShoppingBag size={20} />
@@ -64,7 +66,7 @@ export default function MaintenancePage({
               <span style={{ ...styles.actionCta, ...styles.merchantCta }}>Daftar merchant <ArrowRight size={15} /></span>
             </a>
 
-            <a href="/register/courier" style={{ ...styles.action, ...styles.courierAction }}>
+            <a className="maintenance-action" href="/register/courier" style={{ ...styles.action, ...styles.courierAction }}>
               <span style={styles.actionTopline}>
                 <span style={{ ...styles.actionIcon, ...styles.courierIcon }} aria-hidden="true">
                   <Truck size={20} />
@@ -84,7 +86,7 @@ export default function MaintenancePage({
           </p>
         </div>
 
-        <footer style={styles.footer}>
+        <footer className="maintenance-footer" style={styles.footer}>
           <span>© {new Date().getFullYear()} SaDesa</span>
           <span style={styles.footerDivider} aria-hidden="true">•</span>
           <a href={mailto} style={styles.footerLink}>
@@ -194,8 +196,6 @@ const styles = {
     lineHeight: 1.75,
   },
   actionGroup: {
-    display: "grid",
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
     gap: "12px",
     marginTop: "30px",
     textAlign: "left" as const,
@@ -322,4 +322,59 @@ const styles = {
     color: "#648276",
     textDecoration: "none",
   },
-} as const;
+  } as const;
+
+const responsiveStyles = `
+  .maintenance-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (max-width: 640px) {
+    .maintenance-shell {
+      width: min(calc(100% - 28px), 1160px);
+    }
+
+    .maintenance-header {
+      align-items: flex-start;
+      padding: 20px 0;
+    }
+
+    .maintenance-logo {
+      width: 122px !important;
+    }
+
+    .maintenance-status {
+      padding: 7px 9px !important;
+      font-size: 10px !important;
+    }
+
+    .maintenance-center {
+      padding: 40px 0 48px !important;
+    }
+
+    .maintenance-title {
+      font-size: clamp(29px, 9vw, 42px) !important;
+    }
+
+    .maintenance-description {
+      font-size: 13px !important;
+      line-height: 1.65 !important;
+    }
+
+    .maintenance-actions {
+      grid-template-columns: 1fr;
+      gap: 10px;
+      margin-top: 24px !important;
+    }
+
+    .maintenance-action {
+      padding: 15px !important;
+    }
+
+    .maintenance-footer {
+      flex-wrap: wrap;
+      padding: 18px 0 !important;
+    }
+  }
+`;
