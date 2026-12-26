@@ -61,7 +61,7 @@ export function AdminBiteshipCourierCatalogCard() {
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div>
           <CardTitle className="flex items-center gap-2 text-base"><Truck className="h-5 w-5" />Katalog layanan Biteship</CardTitle>
-          <CardDescription>Sinkronkan layanan dari provider, lalu aktif/nonaktifkan layanan yang boleh dipilih merchant dan ditawarkan kepada pembeli.</CardDescription>
+          <CardDescription>Sinkronkan layanan dari provider, lalu aktif/nonaktifkan layanan yang boleh dipilih merchant dan ditawarkan kepada pembeli. Sinkronisasi menonaktifkan layanan yang sudah tidak tersedia di Biteship dan tidak mengubah pilihan aktif/nonaktif yang Anda tetapkan di sini.</CardDescription>
         </div>
         <Button type="button" variant="outline" size="sm" onClick={() => sync.mutate()} disabled={sync.isPending}>
           {sync.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RefreshCw className="mr-2 h-4 w-4" />}

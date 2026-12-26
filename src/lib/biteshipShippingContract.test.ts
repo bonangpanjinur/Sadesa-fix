@@ -7,6 +7,7 @@ const catalogAndQuotes = read('supabase/bootstrap/297_20261224230000_biteship_ma
 const rateControls = read('supabase/bootstrap/298_20261224231000_biteship_rate_controls.sql');
 const deferredGuard = read('supabase/bootstrap/299_20261224232000_biteship_quote_checkout_guard.sql');
 const adminControls = read('supabase/bootstrap/300_20261224233000_biteship_admin_catalog_control.sql');
+const activeOnly = read('supabase/bootstrap/306_20261226170000_biteship_active_couriers_only.sql');
 const edgeFunction = read('supabase/functions/biteship-shipping/index.ts');
 const checkout = read('src/pages/CheckoutPage.tsx');
 const merchantCard = read('src/components/merchant/MerchantBiteshipServicesCard.tsx');
@@ -37,6 +38,20 @@ describe('Biteship marketplace shipping contract', () => {
     expect(rateControls).toContain('AND c.is_active');
     expect(merchantCard).toContain("'get_my_biteship_services'");
     expect(merchantCard).toContain("'set_my_biteship_services'");
+  });
+
+  it('shows merchants only couriers that are currently active', () => {
+    expect(activeOnly).toContain('public.get_my_biteship_services()');
+    expect(activeOnly).toContain('WHERE c.is_active;');
+    expect(activeOnly).not.toContain('OR COALESCE(ms.is_enabled, false)');
+    expect(merchantCard).toContain('Hanya kurir yang aktif di Biteship yang tampil di sini');
+  });
+
+  it('mirrors Biteship availability on sync without erasing SaDesa admin toggles', () => {
+    expect(edgeFunction).toContain('is_active: current ? current.is_active : true');
+    expect(edgeFunction).toContain('deactivated: staleKeys.length');
+    expect(edgeFunction).toContain("update({ is_active: false, updated_at: new Date().toISOString() })");
+    expect(adminCard).toContain('tidak mengubah pilihan aktif/nonaktif yang Anda tetapkan di sini');
   });
 
   it('restricts catalog status changes to admins and gives admins a sync/status UI', () => {

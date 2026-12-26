@@ -63,7 +63,7 @@ export function MerchantBiteshipServicesCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base"><Truck className="h-5 w-5" />Layanan ekspedisi</CardTitle>
-        <CardDescription>Pilih layanan yang boleh ditawarkan pada checkout. Harga dan ketersediaan tetap dihitung menurut alamat pembeli dan isi paket.</CardDescription>
+        <CardDescription>Hanya kurir yang aktif di Biteship yang tampil di sini. Pilih layanan yang boleh ditawarkan pada checkout. Harga dan ketersediaan tetap dihitung menurut alamat pembeli dan isi paket.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading ? <div className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Memuat layanan…</div> : null}

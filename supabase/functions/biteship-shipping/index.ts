@@ -130,7 +130,7 @@ function providerFailureStatus(status: number): number {
   return 502
 }
 
-function parseCourierRow(value: unknown): Omit<CourierService, 'is_active'> | null {
+function parseCourierRow(value: unknown): CourierService | null {
   if (!value || typeof value !== 'object') return null
   const row = value as Record<string, unknown>
   const company = String(row.courier_code ?? row.courier_company ?? row.company_code ?? '').trim().toLowerCase()
@@ -138,13 +138,18 @@ function parseCourierRow(value: unknown): Omit<CourierService, 'is_active'> | nu
   const courierName = String(row.courier_name ?? row.company_name ?? row.name ?? company).trim()
   const serviceName = String(row.courier_service_name ?? row.service_name ?? row.type ?? type).trim()
   if (!company || !type || !courierName || !serviceName) return null
+  // GET /v1/couriers only returns couriers available on the Biteship account:
+  // a courier/service disabled in the Biteship dashboard is absent from the
+  // response entirely. Presence in this payload therefore means the service
+  // is currently available from the provider.
   return {
     courier_company: company,
     courier_type: type,
     courier_name: courierName.slice(0, 120),
     service_name: serviceName.slice(0, 160),
+    is_active: true,
     raw_payload: row,
-  } as Omit<CourierService, 'is_active'>
+  } as CourierService
 }
 
 async function syncCouriers(req: Request, service: SupabaseClient, user: SupabaseClient | undefined): Promise<Response> {
@@ -165,15 +170,55 @@ async function syncCouriers(req: Request, service: SupabaseClient, user: Supabas
   const rows = rawRows.map(parseCourierRow).filter((row): row is NonNullable<typeof row> => Boolean(row))
   if (!rows.length) return reply(req, { error: 'Respons katalog Biteship tidak berisi kode layanan yang dikenali.' }, 502)
   const syncedAt = new Date().toISOString()
+  // Mirror the provider's availability without erasing deliberate SaDesa
+  // admin choices:
+  //   * a service Biteship no longer returns (disabled in the Biteship
+  //     dashboard) is deactivated here, otherwise merchants can still
+  //     enable it in SaDesa and buyers then hit provider errors;
+  //   * a brand-new service starts active;
+  //   * an existing service keeps its current SaDesa is_active value, so an
+  //     admin who turned it off in SaDesa is not silently turned back on.
+  // So: deactivate stale actives first, then upsert names/payloads while
+  // preserving is_active for rows that already exist.
+  const { data: currentCatalog, error: catalogReadError } = await service.from('biteship_courier_services')
+    .select('courier_company,courier_type,is_active')
+  if (catalogReadError) {
+    console.error('Biteship courier catalog read failed', { code: catalogReadError.code })
+    return reply(req, { error: 'Katalog diterima tetapi katalog saat ini gagal dibaca.' }, 500)
+  }
+  const existing = new Map(
+    ((currentCatalog ?? []) as Array<{ courier_company: string; courier_type: string; is_active: boolean }>)
+      .map((row) => [`${row.courier_company}:${row.courier_type}`, row]),
+  )
+  const availableKeys = new Set(rows.map((row) => `${row.courier_company}:${row.courier_type}`))
+  const staleKeys = [...existing.entries()]
+    .filter(([key, row]) => row.is_active && !availableKeys.has(key))
+    .map(([key]) => key)
+  if (staleKeys.length) {
+    const staleFilters = staleKeys.map((key) => {
+      const [company, type] = key.split(':')
+      return `and(courier_company.eq.${company},courier_type.eq.${type})`
+    })
+    const { error: deactivateError } = await service.from('biteship_courier_services')
+      .update({ is_active: false, updated_at: new Date().toISOString() })
+      .or(staleFilters.join(','))
+    if (deactivateError) {
+      console.error('Biteship courier catalog deactivation failed', { code: deactivateError.code })
+      return reply(req, { error: 'Katalog diterima tetapi layanan yang tidak lagi tersedia di Biteship gagal dinonaktifkan.' }, 500)
+    }
+  }
   const { error } = await service.from('biteship_courier_services').upsert(
-    rows.map((row) => ({ ...row, synced_at: syncedAt })),
+    rows.map((row) => {
+      const current = existing.get(`${row.courier_company}:${row.courier_type}`)
+      return { ...row, is_active: current ? current.is_active : true, synced_at: syncedAt }
+    }),
     { onConflict: 'courier_company,courier_type' },
   )
   if (error) {
     console.error('Biteship courier catalog database write failed', { code: error.code })
     return reply(req, { error: 'Katalog diterima tetapi gagal disimpan.' }, 500)
   }
-  return reply(req, { synced: rows.length, synced_at: syncedAt })
+  return reply(req, { synced: rows.length, deactivated: staleKeys.length, synced_at: syncedAt })
 }
 
 async function listCouriers(req: Request, service: SupabaseClient, user: SupabaseClient | undefined): Promise<Response> {
