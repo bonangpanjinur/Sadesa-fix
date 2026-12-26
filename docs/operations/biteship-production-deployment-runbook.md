@@ -401,25 +401,51 @@ ORDER BY created_at DESC LIMIT 10;
 
 ## Rollback
 
-Rollback dibagi menjadi tiga tingkat. Pilih tingkat paling kecil yang menyelesaikan masalah. Jangan menjalankan rollback tingkat database untuk masalah yang cukup diselesaikan dengan flag.
+Rollback dibagi menjadi tiga tingkat. Pilih tingkat paling kecil yang menyelesaikan masalah. Jangan menjalankan rollback tingkat database untuk masalah yang cukup diselesaikan dengan flag. Urutan langkah di dalam tiap tingkat penting dan tidak boleh dibalik.
 
-### Tingkat 1 — Matikan fitur lewat flag (paling sering)
+Prinsip yang berlaku untuk semua tingkat:
 
-Setel `BITESHIP_RATES_ENABLED=false` dan/atau `BITESHIP_SHIPMENTS_ENABLED=false`. Quote dan pembuatan shipment berhenti menerima permintaan baru. Shipment yang sudah tercipta tetap ada di database dan webhook yang sudah masuk tetap terproses oleh RPC; fungsi webhook tidak terpengaruh flag ini. Jika masalahnya khusus webhook, hentikan pendaftaran webhook di dashboard Biteship atau rotasi `BITESHIP_WEBHOOK_SECRET` production.
+- Webhook yang sudah masuk selalu boleh selesai diproses. Mematikan flag tidak menghentikan webhook, dan itu disengaja. Shipment yang sudah tercipta di Biteship tetap harus bisa menerima status `picked`/`delivered` dan settlement agar uang pedagang dan pembeli tidak menggantung.
+- Data settlement tidak pernah dihapus saat rollback. Biaya aktual, clearing ledger, dan reserve yang sudah terbentuk adalah catatan keuangan. Rollback menghentikan fitur ke depan, bukan menghapus sejarah keuangan.
+- Trigger pada tabel `orders` tetap aktif selama rollback flag dan fungsi. Ketiga trigger itu (`orders_consume_marketplace_biteship_quote`, `orders_capture_biteship_shipping`, `orders_prevent_manual_biteship_handoff`) tidak berbahaya selama tidak ada order ekspedisi Biteship baru yang masuk, dan trigger handoff justru melindungi order Biteship lama yang belum selesai agar tidak ditandai terkirim manual.
+
+### Tingkat 1 — Hentikan arus baru (paling sering)
+
+Lakukan ketiga langkah berikut secara berurutan. Langkah 1 harus selesai sebelum langkah 2.
+
+1. Hentikan webhook di sisi provider bila masalahnya berasal dari webhook. Nonaktifkan pendaftaran webhook di dashboard Biteship, atau rotasi `BITESHIP_WEBHOOK_SECRET` production ke nilai acak baru sehingga callback lama ditolak `401`. Rotasi secret lebih cepat daripada menunggu perubahan dashboard, tetapi callback sah yang sedang dalam perjalanan juga ikut tertolak. Event yang tertolak tidak hilang permanen bila provider melakukan retry setelah secret dipulihkan; bila provider tidak retry, status shipment dipulihkan lewat rekonsiliasi admin (`admin_reconcile_status`).
+2. Setel `BITESHIP_RATES_ENABLED=false` dan `BITESHIP_SHIPMENTS_ENABLED=false` di project production. Quote tarif dan pembuatan shipment berhenti menerima permintaan baru dan membalas `503`.
+3. Nonaktifkan layanan Biteship per merchant untuk merchant pilot bila masalah hanya terjadi pada merchant tertentu: setel `is_enabled=false` pada `merchant_biteship_services` milik merchant tersebut. Langkah ini menutup jalur checkout ekspedisi merchant itu tanpa mematikan merchant lain.
+
+Keadaan akhir Tingkat 1: tidak ada quote atau shipment baru, shipment lama tetap bisa menerima webhook dan settlement, tabel dan trigger Biteship tetap ada dan tidak diubah.
 
 ### Tingkat 2 — Cabut Edge Function
 
-Deploy ulang fungsi kosong atau hapus fungsi dari project production, lalu setel kedua flag `false`. Frontend akan menerima error jaringan/`503` dari fungsi yang hilang; kartu Biteship menampilkan keadaan tidak pasti tanpa tombol kirim ulang, sesuai desain. Gunakan tingkat ini hanya bila fungsi itu sendiri bermasalah (misalnya loop error di log).
+Dipakai hanya bila fungsi itu sendiri bermasalah (misalnya loop error di log, respons menyimpang, atau kebocoran perilaku auth). Lakukan langkah berikut secara berurutan:
+
+1. Lakukan Tingkat 1 sampai selesai. Fungsi tidak boleh dicabut selagi flag masih `true`, karena frontend dan checkout akan terus memanggil fungsi yang sedang dicabut.
+2. Cabut hanya fungsi yang bermasalah. Urutan pencabutan yang aman adalah `biteship-shipping` dan `biteship-shipment` lebih dulu. Fungsi `biteship-webhook` dicabut paling akhir dan hanya bila webhook adalah sumber masalah, karena mencabut webhook menghentikan satu-satunya jalur status provider untuk shipment yang sudah tercipta.
+3. Bila `biteship-webhook` dicabut, shipment yang sudah ada tidak menerima update status sampai fungsi dipulihkan atau admin melakukan rekonsiliasi manual. Catat daftar shipment terbuka pada saat pencabutan (query di bawah) untuk tindak lanjut rekonsiliasi setelah rollback.
+
+```sql
+SELECT id, order_id, status, provider_status, provider_order_id, waybill_id, updated_at
+FROM public.marketplace_biteship_shipments
+WHERE status IN ('CREATING', 'UNKNOWN', 'CREATED', 'NEEDS_REVIEW')
+ORDER BY updated_at;
+```
+
+Keadaan akhir Tingkat 2: fungsi yang bermasalah tidak lagi melayani request, flag tetap `false`, data shipment dan settlement tetap utuh. Frontend menampilkan keadaan tidak pasti tanpa tombol kirim ulang untuk order Biteship yang terdampak, sesuai desain kartu pengiriman.
 
 ### Tingkat 3 — Pulihkan database
 
-Dipakai hanya bila migrasi Fase 1 gagal di tengah atau meninggalkan skema tidak konsisten yang tidak bisa diperbaiki dengan migrasi lanjutan. Karena ketujuh bundle berjalan dalam transaksi terpisah per bundle, kegagalan pada bundle ke-n meninggalkan bundle 1 s.d. n−1 yang sudah terpasang. Pilihan pemulihan, sesuai urutan preferensi:
+Dipakai hanya bila migrasi Fase 1 gagal di tengah atau meninggalkan skema tidak konsisten yang tidak bisa diperbaiki dengan migrasi lanjutan. Karena ketujuh bundle berjalan dalam transaksi terpisah per bundle, kegagalan pada bundle ke-n meninggalkan bundle 1 s.d. n−1 yang sudah terpasang dan bundle ke-n yang rollback penuh. Pilihan pemulihan, sesuai urutan preferensi:
 
-1. Perbaiki penyebab kegagalan lalu jalankan ulang bundle yang gagal dan bundle sesudahnya. Ketujuh bundle idempotent, jadi menjalankan ulang bundle yang sudah sukses aman.
-2. Bila perbaikan tidak memungkinkan dalam jendela deploy, pulihkan snapshot production yang dibuat pada Fase 0. Konsekuensi: semua perubahan data sejak snapshot ikut hilang, termasuk transaksi non-Biteship. Keputusan ini membutuhkan persetujuan pemilik perubahan dan dicatat di tiket.
-3. Sebagai jalan terakhir untuk skema Biteship saja, tabel/view/fungsi Biteship dapat di-drop manual secara berurutan (view margin, ledger, attempts, shipments, quotes, webhook events, lalu fungsi). Jalan ini tidak disarankan karena menyentuh data settlement yang mungkin sudah terbentuk.
+1. Perbaiki penyebab kegagalan lalu jalankan ulang bundle yang gagal dan bundle sesudahnya. Ketujuh bundle idempotent, jadi menjalankan ulang bundle yang sudah sukses aman. Ini satu-satunya jalur Tingkat 3 yang boleh dijalankan tanpa persetujuan tambahan di luar jendela deploy.
+2. Bila perbaikan tidak memungkinkan dalam jendela deploy, pulihkan snapshot production yang dibuat pada Fase 0. Konsekuensi: semua perubahan data sejak snapshot ikut hilang, termasuk transaksi non-Biteship yang tidak ada hubungannya dengan Biteship. Keputusan ini membutuhkan persetujuan tertulis pemilik perubahan, dicatat di tiket, dan hanya diambil bila dampak kehilangan data sejak snapshot sudah dihitung dan diterima.
 
-Setelah rollback tingkat berapa pun, dokumentasikan di tiket: waktu, tingkat yang dipakai, alasan, dan status flag/secret terakhir. Jangan menyatakan deploy selesai sebelum keadaan akhir terverifikasi dengan query Fase 1.
+Dilarang sebagai rollback: men-drop tabel, view, atau fungsi Biteship secara manual. Alasannya konkret. Drop tidak membersihkan tiga trigger pada tabel `orders`, sehingga `orders` tetap menunjuk fungsi Biteship yang sudah hilang. Drop juga menghapus clearing ledger dan reserve yang sudah terbentuk untuk shipment yang sudah dibayar, sehingga catatan keuangan rusak tanpa jalur pemulihan. Bila suatu saat skema Biteship benar-benar harus dicabut permanen, itu adalah pekerjaan dekomisioning terpisah yang membutuhkan migrasi khusus (drop trigger lebih dulu, selesaikan settlement terbuka, baru drop tabel), bukan langkah rollback dalam jendela deploy.
+
+Setelah rollback tingkat berapa pun, dokumentasikan di tiket: waktu, tingkat yang dipakai, alasan, status flag dan secret terakhir, daftar shipment terbuka bila Tingkat 2 atau 3 dipakai, dan hasil verifikasi keadaan akhir dengan query Fase 1. Jangan menyatakan rollback selesai sebelum verifikasi itu cocok dengan keadaan akhir yang diharapkan pada tingkat yang dipakai.
 
 ## Perbedaan penting staging vs production
 
