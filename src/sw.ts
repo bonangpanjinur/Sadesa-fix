@@ -10,7 +10,7 @@ precacheAndRoute(self.__WB_MANIFEST);
 cleanupOutdatedCaches();
 clientsClaim();
 
-const CACHE_VERSION = 'v2';
+const CACHE_VERSION = 'v3';
 const SCRIPT_CACHE = `sadesa-script-cache-${CACHE_VERSION}`;
 const IMAGE_CACHE = `sadesa-image-cache-${CACHE_VERSION}`;
 const MAX_SCRIPT_ENTRIES = 80;

@@ -20,9 +20,9 @@ export default defineConfig(() => ({
       strategies: 'injectManifest',
       srcDir: 'src',
       filename: 'sw.ts',
-      // Do not force-reload active sessions when a deployment publishes a new
-      // worker. The in-app UpdatePrompt lets the user choose the right moment.
-      registerType: 'prompt',
+      // Activate a newly deployed worker automatically so critical shell
+      // changes, including maintenance mode, are not hidden behind an old PWA cache.
+      registerType: 'autoUpdate',
       includeAssets: [
         'favicon.ico',
         'branding/sadesa-favicon.png',
