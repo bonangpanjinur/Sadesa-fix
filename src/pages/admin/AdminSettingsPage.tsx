@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { fetchAppSettings, updateAppSetting } from '@/lib/adminApi';
 import { clearCODSettingsCache } from '@/lib/codSecurity';
 import { BrandingAppearanceSettings } from '@/components/admin/BrandingAppearanceSettings';
+import { GlobalQrisSettingsCard } from '@/components/admin/GlobalQrisSettingsCard';
 import { validateShippingFeeSettings, validateShippingZonesSettings } from '@/lib/shippingSettingsValidation';
 import { supabase } from '@/integrations/supabase/client';
 import type { 
@@ -553,6 +554,7 @@ export default function AdminSettingsPage() {
                     </div>
                   </CardContent>
                 </Card>
+                <GlobalQrisSettingsCard />
                 <Card>
                   <CardHeader>
                     <CardTitle>Pengaturan yang sudah dihentikan</CardTitle>

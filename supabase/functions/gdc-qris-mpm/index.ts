@@ -665,7 +665,7 @@ async function processRequest(req: Request): Promise<Response> {
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false, autoRefreshToken: false } });
   type PaymentAction = 'create' | 'status' | 'admin_preview' | 'admin_preview_hardcoded'
     | 'service_create' | 'service_status' | 'courier_topup_create' | 'courier_topup_status'
-    | 'transport_create' | 'transport_status';
+    | 'transport_create' | 'transport_status' | 'ride_qris_create' | 'ride_qris_status';
   type PaymentInput = {
     action?: PaymentAction;
     order_id?: string;
@@ -676,10 +676,11 @@ async function processRequest(req: Request): Promise<Response> {
     request_key?: string;
     transport_type?: 'ride' | 'order';
     transport_id?: string;
+    ride_id?: string;
   };
   const input = await req.json().catch(() => null) as PaymentInput | null;
   // Legacy actions: 'create', 'status', 'admin_preview', 'service_create', 'service_status'.
-  if (!input || !['create', 'status', 'admin_preview', 'admin_preview_hardcoded', 'service_create', 'service_status', 'courier_topup_create', 'courier_topup_status', 'transport_create', 'transport_status'].includes(input.action || '')) {
+  if (!input || !['create', 'status', 'admin_preview', 'admin_preview_hardcoded', 'service_create', 'service_status', 'courier_topup_create', 'courier_topup_status', 'transport_create', 'transport_status', 'ride_qris_create', 'ride_qris_status'].includes(input.action || '')) {
     return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
   }
   if (input.action === 'admin_preview') {
@@ -703,6 +704,12 @@ async function processRequest(req: Request): Promise<Response> {
   if (input.action === 'transport_create' || input.action === 'transport_status') {
     if (!userId) return json({ error: 'Sesi login diperlukan.' }, 401, req);
     const result = await processTransportPayment(input.action, input.transport_type, input.transport_id, userId, admin);
+    return json(result.body, result.status, req);
+  }
+  if (input.action === 'ride_qris_create' || input.action === 'ride_qris_status') {
+    if (!userId) return json({ error: 'Sesi login diperlukan.' }, 401, req);
+    if (!input.ride_id || !/^[0-9a-f-]{36}$/i.test(input.ride_id)) return json({ error: 'Ride ID tidak valid.' }, 400, req);
+    const result = await processRideQrisPayment(input.action, input.ride_id, userId, admin);
     return json(result.body, result.status, req);
   }
   if (!input.order_id || !/^[0-9a-f-]{36}$/i.test(input.order_id)) return json({ error: 'Permintaan pembayaran tidak valid.' }, 400, req);
@@ -924,6 +931,100 @@ async function processRequest(req: Request): Promise<Response> {
     }
     return json(failurePayload(error, 'Status pembayaran belum dapat diperiksa.'), 502, req);
   }
+}
+
+async function processRideQrisPayment(
+  action: 'ride_qris_create' | 'ride_qris_status',
+  rideId: string,
+  userId: string,
+  admin: SupabaseClient,
+): Promise<{ body: Record<string, unknown>; status: number }> {
+  const { data: payment, error: paymentError } = await admin
+    .from('ride_qris_payments')
+    .select('id, ride_id, passenger_id, partner_reference_no, amount_rupiah, receiver_gdc_merchant_id, receiver_gdc_account_number, provider_reference, qr_content, status, paid_at, error_code')
+    .eq('ride_id', rideId)
+    .maybeSingle();
+  if (paymentError || !payment) {
+    return { body: { error: 'Pembayaran QRIS untuk perjalanan ini tidak ditemukan.' }, status: 404 };
+  }
+  if (payment.passenger_id !== userId) {
+    const { data: isAdmin } = await admin.rpc('is_admin');
+    if (!isAdmin) return { body: { error: 'Tidak memiliki akses ke pembayaran perjalanan ini.' }, status: 403 };
+  }
+
+  const amount = Number(payment.amount_rupiah);
+  if (action === 'ride_qris_create' && payment.status === 'CREATING') {
+    try {
+      const { data: config, error: configError } = await admin
+        .from('courier_qris_topup_config')
+        .select('provider, gdc_merchant_id, gdc_account_number, status, is_enabled')
+        .eq('id', true)
+        .maybeSingle();
+      if (configError || !config || config.provider !== 'GDC_QRIS_MPM' || config.status !== 'ACTIVE' || !config.is_enabled
+        || !config.gdc_merchant_id || !config.gdc_account_number) {
+        return { body: { error: 'QRIS Dinamis global SaDesa belum aktif atau belum dikonfigurasi admin.' }, status: 409 };
+      }
+      const generated = await gdcPost(getGdcCredentials(), API_PATHS.generate, {
+        partnerReferenceNo: payment.partner_reference_no,
+        amount: { value: moneyValue(amount), currency: 'IDR' },
+        merchantId: String(config.gdc_merchant_id),
+        additionalInfo: { accountNumber: String(config.gdc_account_number) },
+      }, String(payment.id), 12_000);
+      if (generated.responseCode !== '2004700' || generated.partnerReferenceNo !== payment.partner_reference_no
+        || !generated.referenceNo || !generated.qrContent || generated.qrContent.length > 4000) {
+        throw new Error('Provider tidak mengembalikan QRIS perjalanan yang valid.');
+      }
+      const { data: saved } = await admin
+        .from('ride_qris_payments')
+        .update({
+          receiver_gdc_merchant_id: config.gdc_merchant_id,
+          receiver_gdc_account_number: config.gdc_account_number,
+          provider_reference: generated.referenceNo,
+          qr_content: generated.qrContent,
+          status: 'PENDING',
+          error_code: null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', payment.id)
+        .eq('status', 'CREATING')
+        .select('id, ride_id, status, amount_rupiah, qr_content, provider_reference, paid_at')
+        .maybeSingle();
+      const row = saved || payment;
+      return {
+        body: {
+          ride_payment_id: row.id,
+          ride_id: row.ride_id,
+          status: row.status,
+          amount: Number(row.amount_rupiah),
+          qr_content: row.qr_content,
+          reference_no: row.provider_reference,
+          paid_at: row.paid_at,
+        },
+        status: 200,
+      };
+    } catch (error) {
+      await admin
+        .from('ride_qris_payments')
+        .update({ status: 'UNKNOWN', error_code: 'CREATE_PROVIDER_ERROR', updated_at: new Date().toISOString() })
+        .eq('id', payment.id)
+        .eq('status', 'CREATING');
+      return { body: { error: error instanceof Error ? error.message : 'Gagal membuat QRIS perjalanan.' }, status: 502 };
+    }
+  }
+
+  return {
+    body: {
+      ride_payment_id: payment.id,
+      ride_id: payment.ride_id,
+      status: payment.status,
+      amount,
+      qr_content: payment.qr_content,
+      reference_no: payment.provider_reference,
+      paid_at: payment.paid_at,
+      error: payment.error_code,
+    },
+    status: 200,
+  };
 }
 
 serve(async (req) => {

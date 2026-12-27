@@ -350,7 +350,7 @@ export default function RideBookingPage() {
         p_destination_lng: destLocation.lng,
         p_destination_address: destAddress || 'Titik tujuan',
         p_pickup_landmark: normalizedLandmark,
-        p_payment_method: paymentMethod,
+        p_payment_method: paymentMethod === 'QRIS_DYNAMIC' ? 'QRIS_MPM_GDC' : paymentMethod,
       } as never);
       if (error) throw error;
       const rideId = String(data);
