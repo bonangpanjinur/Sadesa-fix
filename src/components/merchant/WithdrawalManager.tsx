@@ -448,9 +448,45 @@ export function WithdrawalManager({ ownerId, ownerType = 'MERCHANT' }: Withdrawa
             <div className="rounded-lg border border-info/30 bg-info/10 p-4"><p className="mb-1 text-xs text-muted-foreground">Sudah dibayar</p><p className="text-xl font-bold text-info">{formatPrice(summary.paid_rupiah)}</p></div>
           </div>
 
-          <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!canOpenPayoutDialog}>
-            <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout ke GDC
-          </Button>
+          <div className="space-y-3 rounded-lg border bg-muted/20 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-2 text-sm font-medium"><Building2 className="h-4 w-4 text-primary" />Rekening Tujuan Pencairan</p>
+              {provider && accountNumber.trim() && accountHolder.trim() ? (
+                <Badge variant="outline" className="text-xs">Terisi</Badge>
+              ) : (
+                <Badge variant="secondary" className="text-xs">Belum lengkap</Badge>
+              )}
+            </div>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="inline-payout-provider" className="text-xs">Bank tujuan</Label>
+                <Select value={provider} onValueChange={(value) => { setProvider(value); setDestinationInquiry(null); setDestinationInquiryError(null); }} disabled={banksLoading || destinationInquiryLoading}>
+                  <SelectTrigger id="inline-payout-provider" className="h-10"><SelectValue placeholder={banksLoading ? 'Memuat bank...' : 'Pilih bank'} /></SelectTrigger>
+                  <SelectContent><SelectGroup><SelectLabel>Bank</SelectLabel>{banks.map((bank) => <SelectItem key={bank.code} value={bank.code}>{bank.name}</SelectItem>)}</SelectGroup><SelectGroup><SelectLabel>E-Wallet</SelectLabel>{E_WALLETS.map((item) => <SelectItem key={item} value={item} disabled={ownerType === 'MERCHANT'}>{item}</SelectItem>)}</SelectGroup></SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="inline-payout-account" className="text-xs">Nomor rekening</Label>
+                <Input id="inline-payout-account" className="h-10" placeholder="Nomor rekening" inputMode="numeric" value={accountNumber} disabled={destinationInquiryLoading} onChange={(event) => { setAccountNumber(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="inline-payout-account-name" className="text-xs">Nama pemilik rekening</Label>
+                <Input id="inline-payout-account-name" className="h-10" placeholder="Sesuai nama di bank" maxLength={120} value={accountHolder} disabled={destinationInquiryLoading} onChange={(event) => { setAccountHolder(event.target.value); setDestinationInquiry(null); setDestinationInquiryError(null); }} />
+              </div>
+            </div>
+            <p className="text-xs text-muted-foreground">Data rekening ini otomatis digunakan saat Anda mengajukan penarikan.</p>
+          </div>
+
+          <div className="space-y-2">
+            <Button className="w-full" onClick={() => setShowDialog(true)} disabled={!canOpenPayoutDialog}>
+              <ArrowUpRight className="mr-2 h-4 w-4" />Ajukan Payout ke GDC
+            </Button>
+            {!canOpenPayoutDialog && (
+              <p className="text-center text-xs text-muted-foreground">
+                Saldo tersedia belum mencukupi untuk mengajukan penarikan (minimal {formatPrice(minimumWithdrawal)}).
+              </p>
+            )}
+          </div>
 
           <div>
             <h4 className="mb-3 font-medium">Riwayat Payout</h4>
