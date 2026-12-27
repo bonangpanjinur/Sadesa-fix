@@ -189,8 +189,16 @@ async function handle(req: Request): Promise<Response> {
     authFailure = reason;
     if (diagnostics) signatureDiagnostics = diagnostics;
   }, "/functions/v1/gdc-withdraw-webhook")) {
+    const authHeader = req.headers.get("Authorization") || "";
     console.warn("GDC withdraw callback authentication rejected", {
       reason: authFailure || "unknown",
+      ...(authFailure === "authorization" ? {
+        authPresent: authHeader.length > 0,
+        authLength: authHeader.length,
+        authScheme: authHeader.trim().split(/\s+/)[0]?.slice(0, 16) || "",
+        authPartCount: authHeader.trim() ? authHeader.trim().split(/\s+/).length : 0,
+        hasTrailingWhitespace: authHeader !== authHeader.trim(),
+      } : {}),
       ...(signatureDiagnostics || {}),
     });
     return reply("4010000", "Signature atau access-token callback tidak valid.", 401);
