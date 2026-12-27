@@ -484,7 +484,7 @@ async function processTransportPayment(
   const ownerId = targetType === 'ride' ? target.passenger_id : target.buyer_id;
   if (ownerId !== userId) return { body: { error: 'Akses pembayaran ditolak.' }, status: 403 };
   const method = targetType === 'ride' ? target.payment_method : target.courier_payment_method;
-  if (method !== 'QRIS_DYNAMIC') return { body: { error: 'Pesanan ini tidak menggunakan QRIS dinamis.' }, status: 409 };
+  if (method !== 'QRIS_DYNAMIC' && method !== 'QRIS_MPM_GDC') return { body: { error: 'Pesanan ini tidak menggunakan QRIS dinamis.' }, status: 409 };
   const amount = targetType === 'ride' ? Number(target.final_fare ?? target.estimated_fare) : Number(target.shipping_cost);
   if (!Number.isSafeInteger(amount) || amount <= 0) return { body: { error: 'Nominal transport tidak valid.' }, status: 409 };
   const { data: existing, error: paymentError } = await admin.from('transport_qris_mpm_payments').select('*').eq(targetColumn, targetId).maybeSingle();
