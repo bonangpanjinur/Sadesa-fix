@@ -107,15 +107,29 @@ export default function RegisterCourierPage() {
       try {
         const { data, error } = await supabase
           .from('profiles')
-          .select('province_id, province_name, city_id, city_name, district_id, district_name, village_id, village_name, address_detail, address')
+          .select('full_name, phone, ktp_number, province_id, province_name, city_id, city_name, district_id, district_name, village_id, village_name, address_detail, address')
           .eq('user_id', user.id)
           .order('updated_at', { ascending: false })
           .limit(1)
           .maybeSingle();
         if (error) throw error;
         const profile = restoreSignupAddress(data, user.user_metadata);
+        if (!active) return;
+        const prefillName = profile?.full_name?.trim() || '';
+        const prefillPhone = profile?.phone?.trim() || '';
+        const prefillKtp = (data as { ktp_number?: string | null } | null)?.ktp_number?.trim() || '';
+        const prefillEmail = user.email?.trim() || '';
+        if (prefillName || prefillPhone || prefillKtp || prefillEmail) {
+          setFormData((prev) => ({
+            ...prev,
+            name: prev.name?.trim() ? prev.name : prefillName || prev.name,
+            phone: prev.phone?.trim() ? prev.phone : prefillPhone || prev.phone,
+            email: prev.email?.trim() ? prev.email : prefillEmail || prev.email,
+            ktpNumber: prev.ktpNumber?.trim() ? prev.ktpNumber : prefillKtp || prev.ktpNumber,
+          }));
+        }
         const location = toRegistrationAddressPrefill(profile);
-        if (!active || addressWasCustomizedRef.current || !location) return;
+        if (addressWasCustomizedRef.current || !location) return;
         addressWasCustomizedRef.current = true;
         setAddressData({
           province: location.provinceCode,
