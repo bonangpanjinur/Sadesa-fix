@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import { RefreshCw, Play, Check, SearchCheck } from 'lucide-react';
+import { RefreshCw, Play, Check, SearchCheck, Copy } from 'lucide-react';
 import { toast } from 'sonner';
 
 const db = supabase as unknown as { rpc: typeof supabase.rpc; functions: typeof supabase.functions };
@@ -33,12 +33,19 @@ const safeErrorLabel: Record<string, string> = {
 
 export default function AdminPayoutRequestsPage() {
   const [tab, setTab] = useState<EntityType>('MERCHANT');
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'PENDING' | 'IN_PROGRESS' | 'REVIEW' | 'DONE'>('ALL');
   const [rows, setRows] = useState<Row[]>([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
   const [working, setWorking] = useState<string | null>(null);
   const [advanceDialog, setAdvanceDialog] = useState<{ row: Row; action: 'approve' | 'start' } | null>(null);
   const [advanceNote, setAdvanceNote] = useState('');
+
+  const copyText = (value: string, label: string) => {
+    void navigator.clipboard.writeText(value)
+      .then(() => toast.success(`${label} disalin.`))
+      .catch(() => toast.error(`Gagal menyalin ${label}.`));
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,10 +81,26 @@ export default function AdminPayoutRequestsPage() {
   }, [tab]);
   useEffect(() => { void load(); }, [load]);
 
+  const summary = useMemo(() => {
+    const pending = rows.filter((row) => row.status === 'PENDING');
+    const review = rows.filter((row) => ['FAILED', 'NEEDS_REVIEW'].includes(row.gdc_attempt_status || row.status));
+    const inProgress = rows.filter((row) => ['APPROVED', 'PROCESSING', 'SUBMITTING', 'SUBMITTED', 'TRANSFERRED'].includes(row.gdc_attempt_status || row.status));
+    const done = rows.filter((row) => ['PAID', 'RECONCILED', 'SUCCEEDED'].includes(row.gdc_attempt_status || row.status));
+    const totalPendingAmount = pending.reduce((sum, row) => sum + Number(row.transfer_amount_rupiah || 0), 0);
+    return { pending: pending.length, review: review.length, inProgress: inProgress.length, done: done.length, totalPendingAmount };
+  }, [rows]);
+
   const filtered = useMemo(() => {
     const needle = search.trim().toLowerCase();
-    return rows.filter((row) => !needle || [row.owner_name, row.bank_name, row.account_name, row.status].some((value) => String(value || '').toLowerCase().includes(needle)));
-  }, [rows, search]);
+    return rows.filter((row) => {
+      const effectiveStatus = row.gdc_attempt_status && row.gdc_attempt_status !== 'SUCCEEDED' ? row.gdc_attempt_status : row.status;
+      if (statusFilter === 'PENDING' && row.status !== 'PENDING') return false;
+      if (statusFilter === 'IN_PROGRESS' && !['APPROVED', 'PROCESSING', 'SUBMITTING', 'SUBMITTED', 'TRANSFERRED'].includes(effectiveStatus)) return false;
+      if (statusFilter === 'REVIEW' && !['FAILED', 'NEEDS_REVIEW'].includes(effectiveStatus)) return false;
+      if (statusFilter === 'DONE' && !['PAID', 'RECONCILED', 'SUCCEEDED'].includes(effectiveStatus)) return false;
+      return !needle || [row.owner_name, row.bank_name, row.account_number, row.account_name, row.partner_reference_no, row.status].some((value) => String(value || '').toLowerCase().includes(needle));
+    });
+  }, [rows, search, statusFilter]);
 
   function requestAdvance(row: Row, action: 'approve' | 'start') {
     if (row.entity_type === 'MERCHANT') {
@@ -149,7 +172,26 @@ export default function AdminPayoutRequestsPage() {
 
   return <AdminLayout title="Pengajuan Payout B2B GDC" subtitle="Satu antrean admin untuk merchant, ojek/courier, penyedia jasa, dan BUMDes/Desa. Saldo tetap authoritative di ledger masing-masing.">
     <Card className="mb-5 border-primary/20 bg-primary/5"><CardContent className="p-4 text-sm">Transfer memakai akun GDC B2B milik Sadesa.id. Approval hanya menahan dan mengubah state internal; dana belum dianggap berpindah sebelum callback GDC dan rekonsiliasi berhasil.</CardContent></Card>
-    <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Tabs value={tab} onValueChange={(value) => { setTab(value as EntityType); setSearch(''); }}><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="MERCHANT">Merchant</TabsTrigger><TabsTrigger value="COURIER">Ojek / Courier</TabsTrigger><TabsTrigger value="SERVICE_PROVIDER">Penyedia Jasa</TabsTrigger><TabsTrigger value="BUMDES">BUMDes / Desa</TabsTrigger></TabsList></Tabs><div className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama, bank, status..." className="w-56" /><Button variant="outline" size="icon" onClick={() => void load()} disabled={loading} aria-label="Segarkan"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /></Button></div></div>
+    <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Menunggu approval</p><p className="mt-1 text-2xl font-bold tabular-nums">{summary.pending}</p><p className="mt-0.5 text-xs text-muted-foreground">{money(summary.totalPendingAmount)}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Sedang diproses</p><p className="mt-1 text-2xl font-bold tabular-nums">{summary.inProgress}</p></CardContent></Card>
+      <Card className={summary.review > 0 ? 'border-amber-500/40 bg-amber-500/5' : ''}><CardContent className="p-4"><p className="text-xs text-muted-foreground">Perlu review / rekonsiliasi</p><p className="mt-1 text-2xl font-bold tabular-nums">{summary.review}</p></CardContent></Card>
+      <Card><CardContent className="p-4"><p className="text-xs text-muted-foreground">Selesai dibayar</p><p className="mt-1 text-2xl font-bold tabular-nums text-primary">{summary.done}</p></CardContent></Card>
+    </div>
+    <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><Tabs value={tab} onValueChange={(value) => { setTab(value as EntityType); setStatusFilter('ALL'); setSearch(''); }}><TabsList className="h-auto flex-wrap justify-start"><TabsTrigger value="MERCHANT">Merchant</TabsTrigger><TabsTrigger value="COURIER">Ojek / Courier</TabsTrigger><TabsTrigger value="SERVICE_PROVIDER">Penyedia Jasa</TabsTrigger><TabsTrigger value="BUMDES">BUMDes / Desa</TabsTrigger></TabsList></Tabs><div className="flex gap-2"><Input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama, bank, rekening, ref..." className="w-full sm:w-64" /><Button variant="outline" size="icon" onClick={() => void load()} disabled={loading} aria-label="Segarkan"><RefreshCw className={loading ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} /></Button></div></div>
+    <div className="mb-4 flex flex-wrap gap-2">
+      {([
+        ['ALL', `Semua (${rows.length})`],
+        ['PENDING', `Menunggu (${summary.pending})`],
+        ['IN_PROGRESS', `Diproses (${summary.inProgress})`],
+        ['REVIEW', `Perlu Review (${summary.review})`],
+        ['DONE', `Selesai (${summary.done})`],
+      ] as const).map(([key, label]) => (
+        <Button key={key} size="sm" variant={statusFilter === key ? 'default' : 'outline'} onClick={() => setStatusFilter(key)}>
+          {label}
+        </Button>
+      ))}
+    </div>
     {loading ? <AdminStatePanel type="loading" title="Memuat pengajuan payout" description="Mengambil data dari kontrak saldo authoritative." /> : filtered.length === 0 ? <AdminStatePanel type="empty" title="Belum ada pengajuan" description="Tidak ada pengajuan pada tab atau filter ini." /> : <div className="space-y-3">{filtered.map((row) => {
       const hasAttempt = Boolean(row.gdc_attempt_status);
       const needsReconciliation = hasAttempt && row.gdc_attempt_status !== 'SUCCEEDED';
@@ -158,8 +200,8 @@ export default function AdminPayoutRequestsPage() {
         <CardHeader className="pb-3"><div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between"><div><CardTitle className="text-base">{row.owner_name || 'Nama belum tersedia'}</CardTitle><p className="text-xs text-muted-foreground">{new Date(row.created_at).toLocaleString('id-ID')} · ID {row.request_id.slice(0, 8).toUpperCase()}</p></div><Badge variant={['FAILED', 'NEEDS_REVIEW'].includes(displayStatus) ? 'destructive' : displayStatus === 'PAID' || displayStatus === 'RECONCILED' || displayStatus === 'SUCCEEDED' ? 'success' : 'secondary'}>{statusLabel[displayStatus] || displayStatus}</Badge></div></CardHeader>
         <CardContent className="grid gap-4 text-sm lg:grid-cols-[1fr_auto]">
           <div className="space-y-4">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Bank</p><p className="font-medium">{row.bank_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nomor rekening</p><p className="font-medium">{row.account_number || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nama pemilik</p><p className="font-medium">{row.account_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Jumlah payout</p><p className="font-semibold text-primary">{money(row.transfer_amount_rupiah)}</p></div></div>
-            {hasAttempt && <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="note"><p className="font-medium">Diagnostik attempt GDC</p><div className="mt-2 grid gap-2 sm:grid-cols-2"><p><span className="text-muted-foreground">Status provider:</span> {row.provider_status || 'Belum tersedia'}</p><p><span className="text-muted-foreground">Kode respons:</span> {row.provider_response_code || 'Belum tersedia'}</p><p className="break-all"><span className="text-muted-foreground">Partner reference:</span> {row.partner_reference_no || 'Belum tersedia'}</p><p className="break-all"><span className="text-muted-foreground">Provider reference:</span> {row.provider_reference_no || 'Belum tersedia'}</p></div>{row.safe_error_code && <p className="mt-2"><span className="text-muted-foreground">Diagnosis:</span> {safeErrorLabel[row.safe_error_code] || 'Perlu pemeriksaan admin melalui rekonsiliasi GDC.'} <span className="text-xs text-muted-foreground">({row.safe_error_code})</span></p>}{row.gdc_attempt_status === 'NEEDS_REVIEW' && <p className="mt-2 font-medium text-amber-800 dark:text-amber-300">Jangan kirim ulang. Cocokkan partner reference dengan riwayat GDC, lalu gunakan Rekonsiliasi.</p>}</div>}
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4"><div><p className="text-xs text-muted-foreground">Bank</p><p className="font-medium">{row.bank_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Nomor rekening</p><div className="flex items-center gap-1.5"><p className="font-medium tabular-nums">{row.account_number || '—'}</p>{row.account_number && <Button type="button" variant="ghost" size="icon" className="h-6 w-6" aria-label="Salin nomor rekening" onClick={() => copyText(row.account_number!, 'Nomor rekening')}><Copy className="h-3.5 w-3.5" /></Button>}</div></div><div><p className="text-xs text-muted-foreground">Nama pemilik</p><p className="font-medium">{row.account_name || '—'}</p></div><div><p className="text-xs text-muted-foreground">Jumlah payout</p><p className="text-lg font-bold tabular-nums text-primary">{money(row.transfer_amount_rupiah)}</p></div></div>
+            {hasAttempt && <div className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3" role="note"><p className="font-medium">Diagnostik attempt GDC</p><div className="mt-2 grid gap-2 sm:grid-cols-2"><p><span className="text-muted-foreground">Status provider:</span> {row.provider_status || 'Belum tersedia'}</p><p><span className="text-muted-foreground">Kode respons:</span> {row.provider_response_code || 'Belum tersedia'}</p><div className="flex items-start gap-1.5 break-all"><p><span className="text-muted-foreground">Partner reference:</span> {row.partner_reference_no || 'Belum tersedia'}</p>{row.partner_reference_no && <Button type="button" variant="ghost" size="icon" className="h-6 w-6 shrink-0" aria-label="Salin partner reference" onClick={() => copyText(row.partner_reference_no!, 'Partner reference')}><Copy className="h-3.5 w-3.5" /></Button>}</div><p className="break-all"><span className="text-muted-foreground">Provider reference:</span> {row.provider_reference_no || 'Belum tersedia'}</p></div>{row.safe_error_code && <p className="mt-2"><span className="text-muted-foreground">Diagnosis:</span> {safeErrorLabel[row.safe_error_code] || 'Perlu pemeriksaan admin melalui rekonsiliasi GDC.'} <span className="text-xs text-muted-foreground">({row.safe_error_code})</span></p>}{row.gdc_attempt_status === 'NEEDS_REVIEW' && <p className="mt-2 font-medium text-amber-800 dark:text-amber-300">Jangan kirim ulang. Cocokkan partner reference dengan riwayat GDC, lalu gunakan Rekonsiliasi.</p>}</div>}
           </div>
           <div className="flex flex-wrap items-center justify-end gap-2">
             {row.status === 'PENDING' && <Button size="sm" onClick={() => requestAdvance(row, 'approve')} disabled={working === `approve:${row.request_id}`}><Check className="mr-1 h-4 w-4" />Setujui</Button>}
