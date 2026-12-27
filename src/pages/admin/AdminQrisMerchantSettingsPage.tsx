@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
+import { PrimaryQrisSettingsCard } from '@/components/admin/PrimaryQrisSettingsCard';
 import { cn } from '@/lib/utils';
 
 type GdcProfileStatus = 'PENDING_VALIDATION' | 'ACTIVE' | 'SUSPENDED';
@@ -263,6 +264,7 @@ export default function AdminQrisMerchantSettingsPage() {
         </Button>
       )}
     >
+      <PrimaryQrisSettingsCard />
       <div className="grid gap-4 xl:grid-cols-[minmax(280px,0.75fr)_minmax(0,1.5fr)]">
         <Card className="h-fit">
           <CardHeader>
