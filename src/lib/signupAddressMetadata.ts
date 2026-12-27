@@ -1,5 +1,6 @@
 export interface SignupAddressMetadata {
   full_name?: unknown;
+  phone?: unknown;
   address?: unknown;
   province_id?: unknown;
   province_name?: unknown;
@@ -14,6 +15,7 @@ export interface SignupAddressMetadata {
 
 export interface SignupAddressProfileFields {
   full_name?: string | null;
+  phone?: string | null;
   address?: string | null;
   province_id?: string | null;
   province_name?: string | null;
@@ -67,13 +69,18 @@ export function getSignupAddressBackfill(
   profile: SignupAddressProfileFields | null,
   metadata: SignupAddressMetadata | null | undefined,
 ): Partial<SignupAddressProfileFields> {
+  const backfill: Partial<SignupAddressProfileFields> = {};
+  if (!profile?.phone?.trim()) {
+    const metadataPhone = metadataText(metadata?.phone);
+    if (metadataPhone) backfill.phone = metadataPhone;
+  }
+
   const provinceId = metadataText(metadata?.province_id);
   const cityId = metadataText(metadata?.city_id);
   const districtId = metadataText(metadata?.district_id);
   const villageId = metadataText(metadata?.village_id);
-  if (!provinceId || !cityId || !districtId || !villageId) return {};
+  if (!provinceId || !cityId || !districtId || !villageId) return backfill;
 
-  const backfill: Partial<SignupAddressProfileFields> = {};
   const fields: Array<keyof SignupAddressProfileFields> = [
     'address', 'province_id', 'province_name', 'city_id', 'city_name',
     'district_id', 'district_name', 'village_id', 'village_name', 'address_detail',
@@ -89,7 +96,7 @@ export function getSignupAddressBackfill(
 /**
  * Auth signup metadata is the source submitted by the registration form. Keep
  * it as a backwards-compatible fallback for accounts created before the
- * profile provisioning trigger began copying the address columns.
+ * profile provisioning trigger began copying the address and phone columns.
  */
 export function restoreSignupAddress<T extends SignupAddressProfileFields>(
   profile: T | null,
@@ -101,6 +108,7 @@ export function restoreSignupAddress<T extends SignupAddressProfileFields>(
   const restored = {
     ...(profile ?? {}),
     full_name: profile?.full_name?.trim() || metadataText(metadata.full_name) || fallbackName || null,
+    phone: profile?.phone?.trim() || metadataText(metadata.phone) || null,
     address: profile?.address || metadataText(metadata.address),
     province_id: profile?.province_id || metadataText(metadata.province_id),
     province_name: profile?.province_name || metadataText(metadata.province_name),
@@ -113,6 +121,8 @@ export function restoreSignupAddress<T extends SignupAddressProfileFields>(
     address_detail: profile?.address_detail || metadataText(metadata.address_detail),
   };
 
-  const hasAddress = Boolean(restored.province_id || restored.city_id || restored.district_id || restored.village_id || restored.address);
-  return hasAddress ? restored : profile;
+  const hasRestoredData = Boolean(
+    restored.phone || restored.province_id || restored.city_id || restored.district_id || restored.village_id || restored.address,
+  );
+  return hasRestoredData ? restored : profile;
 }
