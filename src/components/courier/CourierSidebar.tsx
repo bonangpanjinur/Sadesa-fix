@@ -40,7 +40,6 @@ export function CourierSidebar({ onNavigate, chatUnreadCount = 0 }: CourierSideb
     { label: 'Chat', href: '/courier/chat', icon: <MessageCircle className="h-4 w-4" /> },
     { label: 'Pendapatan', href: '/courier/earnings', icon: <Wallet className="h-4 w-4" /> },
     { label: 'Saldo & Top-up', href: '/courier/deposit', icon: <PiggyBank className="h-4 w-4" /> },
-    { label: 'Pengajuan QRIS', href: '/courier/qris-application', icon: <QrCode className="h-4 w-4" /> },
     { label: 'Penarikan Saldo', href: '/courier/withdrawal', icon: <Banknote className="h-4 w-4" /> },
   ];
   const normalizedSearch = searchTerm.trim().toLowerCase();
