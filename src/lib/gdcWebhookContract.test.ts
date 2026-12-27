@@ -1,7 +1,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { isValidGdcTimestamp, parseGdcQrisCallback, parseGdcWithdrawCallback, parseIdrMinorUnits, sha256Hex, verifyGdcWebhookSignature } from '../../supabase/functions/_shared/gdcWebhook';
-import { verifySnapCallbackSignature } from '../../supabase/functions/_shared/gdcCallbackAuth';
+import { issueCallbackAccessToken, verifySnapCallbackRequest, verifySnapCallbackSignature } from '../../supabase/functions/_shared/gdcCallbackAuth';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -104,6 +104,23 @@ describe('GDC QRIS MPM callback contract', () => {
     const signature = signSnap('POST', '/functions/v1/gdc-webhook', 'token', rawBody, timestamp, 'client-secret');
     expect(await verifySnapCallbackSignature('POST', '/functions/v1/gdc-webhook', 'token', JSON.stringify(JSON.parse(rawBody)), timestamp, signature, 'client-secret')).toBe(true);
     expect(await verifySnapCallbackSignature('POST', '/functions/v1/gdc-webhook', 'token', rawBody, timestamp, signature, 'wrong-secret')).toBe(false);
+  });
+
+  it('verifies SNAP withdraw callback when Edge Function gateway strips /functions/v1', async () => {
+    const rawBody = JSON.stringify(withdrawPayload);
+    const timestamp = '2026-12-26T17:46:48Z';
+    const token = await issueCallbackAccessToken('client-key', 'token-secret', 900);
+    const signature = signSnap('POST', '/functions/v1/gdc-withdraw-webhook', token, rawBody, timestamp, 'client-secret');
+    const req = new Request('https://example.supabase.co/gdc-withdraw-webhook', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'X-TIMESTAMP': timestamp,
+        'X-Signature': signature,
+      },
+      body: rawBody,
+    });
+    expect(await verifySnapCallbackRequest(req, new TextEncoder().encode(rawBody), 'client-secret', 'token-secret')).toBe(true);
   });
 
   it('rejects missing, malformed, or incorrect signatures', async () => {

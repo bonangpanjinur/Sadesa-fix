@@ -301,7 +301,11 @@ export async function verifySnapCallbackRequest(
   // public /functions/v1 prefix. SNAP signs the full HTTP path configured at GDC.
   const pathname = signaturePath || new URL(req.url).pathname;
   const timestamp = req.headers.get("X-TIMESTAMP") || "";
-  const valid = await verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
+  let valid = await verifySnapCallbackSignature(req.method, pathname, token, compactBody, timestamp, signature, clientSecret);
+  if (!valid && !signaturePath && !pathname.startsWith("/functions/v1/")) {
+    const publicPathname = `/functions/v1${pathname.startsWith("/") ? pathname : `/${pathname}`}`;
+    valid = await verifySnapCallbackSignature(req.method, publicPathname, token, compactBody, timestamp, signature, clientSecret);
+  }
   if (!valid) {
     let suppliedSignatureBytes: number | null = null;
     try {
