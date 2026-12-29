@@ -292,11 +292,18 @@ export default function CourierRidesPage() {
       }
       queryClient.invalidateQueries({ queryKey: ['courier-rides', courierId] });
     },
-    onError: (error) => toast({
-      title: 'Gagal menerima ride',
-      description: error instanceof Error ? error.message : 'Pastikan GPS aktif dan coba lagi.',
-      variant: 'destructive',
-    }),
+    onError: (error) => {
+      const message = error instanceof Error
+        ? error.message
+        : (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string')
+          ? (error as { message: string }).message
+          : 'Terjadi kesalahan saat menerima ride. Coba lagi.';
+      toast({
+        title: 'Gagal menerima ride',
+        description: message,
+        variant: 'destructive',
+      });
+    },
     onSettled: () => setAccepting(null),
   });
 
