@@ -151,14 +151,14 @@ BEGIN
   INSERT INTO public.ride_request_offers (
     ride_id, courier_id, distance_km, status, offered_at, expires_at
   ) VALUES (
-    p_ride_id, v_candidate.id, v_candidate.distance_km, 'PENDING', now(), now() + interval '30 seconds'
+    p_ride_id, v_candidate.id, v_candidate.distance_km, 'PENDING', now(), now() + interval '60 seconds'
   )
   RETURNING id INTO v_offer_id;
 
   v_message := left(
     'Ada permintaan ojek baru untuk Anda. Jemput di: '
       || COALESCE(NULLIF(v_ride.pickup_address, ''), 'lokasi pembeli')
-      || '. Terima atau tolak dalam 30 detik.',
+      || '. Terima atau tolak dalam 1 menit.',
     240
   );
 
