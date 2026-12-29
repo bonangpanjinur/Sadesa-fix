@@ -267,9 +267,9 @@ export default function CourierRidesPage() {
       try {
         position = await new Promise<GeolocationPosition>((resolve, reject) => {
           navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 20_000,
-            maximumAge: 0,
+            enableHighAccuracy: false,
+            timeout: 6_000,
+            maximumAge: 30_000,
           });
         });
       } catch (error) {
