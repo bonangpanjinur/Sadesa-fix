@@ -26,6 +26,7 @@ import { calculateAdminFinancials, calculateOrderPlatformFee } from '@/lib/admin
 import { SalesAreaChart } from '@/components/admin/SalesChart';
 import { loadPdfExportLibraries } from '@/lib/loadPdfExport';
 import { BiteshipOperationsPanel } from '@/components/admin/BiteshipOperationsPanel';
+import { MerchantRegionReportPanel } from '@/components/admin/MerchantRegionReportPanel';
 
 const db = supabase as unknown as { from: typeof supabase.from };
 
@@ -391,6 +392,8 @@ export default function AdminFinancePage() {
               <SalesAreaChart data={chartData} title="Trend Pendapatan" />
             </div>
           )}
+
+          <MerchantRegionReportPanel startDate={getDateRange().start} endDate={getDateRange().end} />
 
           <Card className="mb-6">
             <CardHeader>
