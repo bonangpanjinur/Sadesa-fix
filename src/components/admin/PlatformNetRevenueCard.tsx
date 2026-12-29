@@ -153,6 +153,11 @@ export function PlatformNetRevenueCard({ startDate, endDate }: PlatformNetRevenu
             </p>
           </div>
         </div>
+        {d.providerFee > 0 && d.providerFee >= d.grossPlatformRevenue && (
+          <p className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950" role="status">
+            Peringatan selisih fee: biaya provider QRIS ({formatPrice(d.providerFee)}) menyamai atau melebihi total komisi platform ({formatPrice(d.grossPlatformRevenue)}) pada periode ini.
+          </p>
+        )}
       </CardContent>
     </Card>
   );
