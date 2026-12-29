@@ -66,6 +66,9 @@ END;
 $$;
 
 ALTER TABLE public.courier_balance_ledger
+  DROP CONSTRAINT IF EXISTS courier_balance_ledger_entry_type_check;
+
+ALTER TABLE public.courier_balance_ledger
   ADD CONSTRAINT courier_balance_ledger_entry_type_check
   CHECK (entry_type IN (
     'CASH_COMMISSION_DEBIT',
