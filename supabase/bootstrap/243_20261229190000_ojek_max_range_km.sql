@@ -74,4 +74,39 @@ $$;
 REVOKE ALL ON FUNCTION public.admin_configure_ojek_max_range(numeric, text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_configure_ojek_max_range(numeric, text) TO authenticated;
 
+CREATE OR REPLACE FUNCTION public.enforce_ojek_max_range_km()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $$
+DECLARE
+  v_max_km numeric := public.get_ojek_max_range_km();
+  v_dist_km numeric;
+BEGIN
+  IF NEW.pickup_lat IS NOT NULL
+     AND NEW.pickup_lng IS NOT NULL
+     AND NEW.destination_lat IS NOT NULL
+     AND NEW.destination_lng IS NOT NULL THEN
+    v_dist_km := 2 * 6371 * asin(sqrt(least(1.0,
+      power(sin(radians(NEW.destination_lat::double precision - NEW.pickup_lat::double precision) / 2), 2)
+      + cos(radians(NEW.pickup_lat::double precision))
+        * cos(radians(NEW.destination_lat::double precision))
+        * power(sin(radians(NEW.destination_lng::double precision - NEW.pickup_lng::double precision) / 2), 2)
+    )));
+    IF v_dist_km > v_max_km THEN
+      RAISE EXCEPTION 'Jarak perjalanan (% km) melebihi batas maksimum layanan ojek (% km)', round(v_dist_km, 1), v_max_km
+        USING ERRCODE = '22023';
+    END IF;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS enforce_ojek_max_range_km ON public.ride_requests;
+CREATE TRIGGER enforce_ojek_max_range_km
+  BEFORE INSERT ON public.ride_requests
+  FOR EACH ROW
+  EXECUTE FUNCTION public.enforce_ojek_max_range_km();
+
 NOTIFY pgrst, 'reload schema';
