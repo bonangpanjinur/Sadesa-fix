@@ -20,6 +20,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
 import { approveMerchant, rejectMerchant, deleteMerchant, setMerchantStatus } from '@/lib/adminApi';
 import { MerchantAddDialog } from '@/components/admin/MerchantAddDialog';
+import { formatPrice } from '@/lib/utils';
 
 interface MerchantRow {
   id: string;
@@ -36,6 +37,7 @@ interface MerchantRow {
   // Joined from profiles
   ownerName: string | null;
   ownerPhone: string | null;
+  balanceRupiah: number | null;
 }
 
 export default function AdminMerchantsPage() {
@@ -60,10 +62,29 @@ export default function AdminMerchantsPage() {
       const { data: profiles } = await supabase.from('profiles').select('user_id, full_name, phone').in('user_id', userIds);
       if (profiles) profilesMap = Object.fromEntries(profiles.map(p => [p.user_id, { full_name: p.full_name, phone: p.phone }]));
     }
+    const merchantIds = (data || []).map(m => m.id);
+    const balanceMap: Record<string, number> = {};
+    let ledgerAvailable = true;
+    if (merchantIds.length > 0) {
+      const db = supabase as unknown as { from: (table: string) => ReturnType<typeof supabase.from> };
+      const { data: ledgerRows, error: ledgerError } = await db
+        .from('payout_ledger')
+        .select('merchant_id, amount_delta_rupiah')
+        .in('merchant_id', merchantIds)
+        .limit(10000);
+      if (ledgerError) {
+        ledgerAvailable = false;
+      } else {
+        for (const row of ((ledgerRows || []) as unknown as { merchant_id: string; amount_delta_rupiah: number }[])) {
+          balanceMap[row.merchant_id] = (balanceMap[row.merchant_id] || 0) + Number(row.amount_delta_rupiah || 0);
+        }
+      }
+    }
     return (data || []).map(m => ({
       ...m,
       ownerName: m.user_id ? profilesMap[m.user_id]?.full_name || null : null,
       ownerPhone: m.user_id ? profilesMap[m.user_id]?.phone || null : null,
+      balanceRupiah: ledgerAvailable ? (balanceMap[m.id] ?? 0) : null,
     })) as unknown as MerchantRow[];
   };
 
@@ -193,6 +214,18 @@ export default function AdminMerchantsPage() {
       key: 'phone',
       header: 'Telepon',
       render: (item: MerchantRow) => item.phone || '-',
+    },
+    {
+      key: 'balance',
+      header: 'Saldo',
+      render: (item: MerchantRow) =>
+        item.balanceRupiah === null ? (
+          <span className="text-xs text-muted-foreground">—</span>
+        ) : (
+          <span className={`font-semibold text-sm ${item.balanceRupiah < 0 ? 'text-destructive' : ''}`}>
+            {formatPrice(item.balanceRupiah)}
+          </span>
+        ),
     },
     {
       key: 'status',
