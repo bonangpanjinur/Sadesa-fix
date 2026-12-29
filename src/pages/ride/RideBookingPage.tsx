@@ -362,7 +362,7 @@ export default function RideBookingPage() {
       const savedFare = Number(savedRide?.estimated_fare);
       toast({
         title: Number.isFinite(savedFare) && savedRide ? `Tarif final: ${formatPrice(savedFare)}` : 'Mencari ojek terdekat...',
-        description: 'Pesanan ditawarkan ke ojek aktif terdekat. Jika belum diterima dalam 30 detik, sistem akan menawarkan ke ojek berikutnya.',
+        description: 'Pesanan ditawarkan ke ojek aktif terdekat. Jika belum diterima dalam 1 menit, sistem akan menawarkan ke ojek berikutnya.',
       });
       navigate(paymentMethod === 'QRIS_DYNAMIC'
         ? `/transport/payment/ride/${rideId}`

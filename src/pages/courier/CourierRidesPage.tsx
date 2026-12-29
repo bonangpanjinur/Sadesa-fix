@@ -543,7 +543,7 @@ export default function CourierRidesPage() {
               <RefreshCw className={`h-4 w-4 ${ridesFetching ? 'animate-spin' : ''}`} />
             </Button>
           </div>
-          <p className="mb-2 text-xs text-muted-foreground">Tawaran ojek berlaku 30 detik. Saat menekan Terima, aplikasi akan meminta GPS terbaru sebelum menerima.</p>
+          <p className="mb-2 text-xs text-muted-foreground">Tawaran ojek berlaku 1 menit. Saat menekan Terima, aplikasi akan langsung memproses pesanan Anda.</p>
 
           {loading ? (
             <div className="text-center py-8"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></div>
