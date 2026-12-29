@@ -43,7 +43,7 @@ CREATE POLICY ride_qris_payments_read_party_or_admin
     OR EXISTS (
       SELECT 1
       FROM public.ride_requests rr
-      JOIN public.couriers c ON c.id = rr.courier_id
+      JOIN public.couriers c ON c.id = rr.driver_id
       WHERE rr.id = ride_qris_payments.ride_id
         AND c.user_id = auth.uid()
     )
@@ -280,7 +280,7 @@ BEGIN
   END IF;
 
   SELECT * INTO v_ride FROM public.ride_requests WHERE id = p_ride_id FOR UPDATE;
-  IF NOT FOUND OR v_ride.courier_id IS NULL THEN
+  IF NOT FOUND OR v_ride.driver_id IS NULL THEN
     RETURN jsonb_build_object('success', false, 'reason', 'NO_COURIER_ASSIGNED');
   END IF;
 
@@ -297,14 +297,14 @@ BEGIN
   END IF;
 
   v_idem_key := 'ride-qris-earning:' || v_payment.id::text;
-  PERFORM pg_advisory_xact_lock(hashtextextended('courier-ledger:' || v_ride.courier_id::text, 0));
-  SELECT public.courier_balance_rupiah(v_ride.courier_id) INTO v_before;
+  PERFORM pg_advisory_xact_lock(hashtextextended('courier-ledger:' || v_ride.driver_id::text, 0));
+  SELECT public.courier_balance_rupiah(v_ride.driver_id) INTO v_before;
 
   INSERT INTO public.courier_balance_ledger(
     courier_id, ride_id, order_id, entry_type, amount_delta_rupiah,
     balance_before_rupiah, balance_after_rupiah, idempotency_key, description, created_by
   ) VALUES (
-    v_ride.courier_id, p_ride_id, NULL, 'RIDE_QRIS_EARNING', v_net_amount,
+    v_ride.driver_id, p_ride_id, NULL, 'RIDE_QRIS_EARNING', v_net_amount,
     v_before, v_before + v_net_amount, v_idem_key,
     format('Pendapatan bersih QRIS ojek (tarif Rp%s - komisi %s%% Rp%s)',
       v_payment.amount_rupiah, v_commission_pct, v_commission_amount),
@@ -314,7 +314,7 @@ BEGIN
   RETURNING id, balance_after_rupiah INTO v_entry_id, v_after;
 
   UPDATE public.ride_qris_payments
-  SET settled_to_courier_id = v_ride.courier_id,
+  SET settled_to_courier_id = v_ride.driver_id,
       settled_to_courier_at = now(),
       updated_at = now()
   WHERE id = v_payment.id;
@@ -322,7 +322,7 @@ BEGIN
   RETURN jsonb_build_object(
     'success', true,
     'duplicate', v_entry_id IS NULL,
-    'courier_id', v_ride.courier_id,
+    'courier_id', v_ride.driver_id,
     'gross_amount_rupiah', v_payment.amount_rupiah,
     'commission_amount_rupiah', v_commission_amount,
     'net_amount_rupiah', v_net_amount
