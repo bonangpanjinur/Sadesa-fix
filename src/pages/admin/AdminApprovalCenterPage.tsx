@@ -58,7 +58,12 @@ function toText(value: unknown, fallback = '-') {
 }
 
 function toAmount(value: unknown): number | null {
-  return typeof value === 'number' ? value : typeof value === 'string' && value ? Number(value) : null;
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value === 'string' && value.trim()) {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+  return null;
 }
 
 function mapApprovalRows(rows: Record<string, unknown>[]): ApprovalItem[] {
@@ -89,10 +94,12 @@ export default function AdminApprovalCenterPage() {
   const [decisionNotes, setDecisionNotes] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sourceWarnings, setSourceWarnings] = useState<string[]>([]);
 
   const loadApprovals = useCallback(async (showRefresh = false) => {
     if (showRefresh) setRefreshing(true); else setLoading(true);
     setErrorMessage(null);
+    setSourceWarnings([]);
     try {
       const [refunds, returns, voids, overrides, approvals] = await Promise.all([
         db.from<Record<string, unknown>>('refund_requests').select('*').eq('status', 'PENDING').order('created_at', { ascending: false }),
@@ -101,8 +108,20 @@ export default function AdminApprovalCenterPage() {
         db.from<Record<string, unknown>>('pos_price_override_requests').select('*').eq('status', 'pending').order('created_at', { ascending: false }),
         db.from<Record<string, unknown>>('approval_requests').select('*').eq('status', 'pending').order('created_at', { ascending: false }),
       ]);
-      const firstError = [refunds, returns, voids, overrides, approvals].find((result) => result.error);
-      if (firstError?.error) throw new Error(firstError.error.message);
+      const sourceResults = [
+        { label: 'Refund', result: refunds },
+        { label: 'Return POS', result: returns },
+        { label: 'Void POS', result: voids },
+        { label: 'Price Override', result: overrides },
+        { label: 'Approval Lainnya', result: approvals },
+      ];
+      const failedSources = sourceResults.filter(({ result }) => result.error);
+      if (failedSources.length === sourceResults.length) {
+        throw new Error(failedSources[0].result.error?.message || 'Semua sumber approval gagal dimuat');
+      }
+      if (failedSources.length > 0) {
+        setSourceWarnings(failedSources.map(({ label }) => label));
+      }
 
       const mappedRefunds = (refunds.data ?? []).map((row): ApprovalItem => ({
         id: toText(row.id), kind: 'refund', status: 'pending',
@@ -131,7 +150,9 @@ export default function AdminApprovalCenterPage() {
         amount: toAmount(row.requested_price), createdAt: toText(row.created_at, new Date().toISOString()),
         subjectId: typeof row.sale_item_id === 'string' ? row.sale_item_id : null, metadata: row,
       }));
-      setItems([...mappedRefunds, ...mappedReturns, ...mappedVoids, ...mappedOverrides, ...mapApprovalRows(approvals.data ?? [])]);
+      const combined = [...mappedRefunds, ...mappedReturns, ...mappedVoids, ...mappedOverrides, ...mapApprovalRows(approvals.data ?? [])];
+      combined.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+      setItems(combined);
     } catch (error) {
       console.error('Failed to load approval center:', error);
       setErrorMessage('Gagal memuat approval tertunda. Periksa koneksi dan permission database, lalu coba lagi.');
@@ -144,6 +165,15 @@ export default function AdminApprovalCenterPage() {
 
   useEffect(() => { void loadApprovals(); }, [loadApprovals]);
 
+  useEffect(() => {
+    if (!selected || actionLoading) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSelected(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [actionLoading, selected]);
+
   const filteredItems = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return items.filter((item) => {
@@ -155,6 +185,11 @@ export default function AdminApprovalCenterPage() {
 
   const decide = async (approve: boolean) => {
     if (!selected) return;
+    const trimmedNotes = decisionNotes.trim();
+    if (!approve && !trimmedNotes) {
+      toast.error('Catatan penolakan wajib diisi.');
+      return;
+    }
     setActionLoading(true);
     try {
       let error: { message: string } | null = null;
@@ -214,6 +249,12 @@ export default function AdminApprovalCenterPage() {
           </select>
         </AdminFilterBar>
         <CardContent>
+          {sourceWarnings.length > 0 && (
+            <div className="mb-4 rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground flex items-start gap-2" role="status">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-warning mt-0.5" />
+              <span>Sebagian sumber approval gagal dimuat: <strong>{sourceWarnings.join(', ')}</strong>. Data lain yang tersedia tetap ditampilkan.</span>
+            </div>
+          )}
           {loading ? <AdminStatePanel type="loading" title="Memuat tugas approval" description="Mengumpulkan refund, retur, void, dan price override yang menunggu keputusan." /> : errorMessage ? <AdminStatePanel type="error" description={errorMessage} actionLabel="Coba lagi" onAction={() => void loadApprovals(true)} /> : filteredItems.length === 0 ? <AdminStatePanel type="empty" title={query || filter !== 'all' ? 'Tidak ada hasil yang cocok' : 'Tidak ada approval tertunda'} description={query || filter !== 'all' ? 'Ubah kata kunci atau filter untuk melihat data lain.' : 'Semua tugas sensitif sudah ditangani.'} /> : <div className="space-y-3">
             {filteredItems.map((item) => <div key={`${item.kind}-${item.id}`} className="rounded-lg border p-4 flex flex-col lg:flex-row lg:items-center gap-4">
               <div className="flex-1 min-w-0"><div className="flex flex-wrap items-center gap-2 mb-1"><Badge variant="outline">{kindLabels[item.kind]}</Badge><span className="font-semibold truncate">{item.title}</span></div><p className="text-sm text-muted-foreground line-clamp-2">{item.description}</p><p className="text-xs text-muted-foreground mt-1">{new Date(item.createdAt).toLocaleString('id-ID')} · ID {item.id.slice(0, 12)}</p></div>
@@ -223,7 +264,7 @@ export default function AdminApprovalCenterPage() {
         </CardContent>
       </Card>
 
-      {selected && <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="approval-dialog-title">
+      {selected && <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="approval-dialog-title" onClick={(event) => { if (event.target === event.currentTarget && !actionLoading) setSelected(null); }}>
         <Card className="w-full max-w-lg"><CardHeader><CardTitle id="approval-dialog-title" className="flex items-center gap-2"><AlertTriangle className="h-5 w-5 text-warning" />Review {kindLabels[selected.kind]}</CardTitle></CardHeader><CardContent className="space-y-4"><div className="rounded-md bg-muted/50 p-3"><p className="font-medium">{selected.title}</p><p className="text-sm text-muted-foreground mt-1">{selected.description}</p>{selected.amount !== null && <p className="font-semibold mt-2">Nilai: {formatPrice(selected.amount)}</p>}<p className="text-xs text-muted-foreground mt-2 break-all">Subject: {selected.subjectId ?? '-'}</p></div><Textarea value={decisionNotes} onChange={(event) => setDecisionNotes(event.target.value)} placeholder="Catatan keputusan (wajib diisi saat menolak)" maxLength={1000} /><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setSelected(null)} disabled={actionLoading}>Batal</Button><Button variant="destructive" onClick={() => void decide(false)} disabled={actionLoading || !decisionNotes.trim()}><X className="h-4 w-4 mr-2" />Tolak</Button><Button onClick={() => void decide(true)} disabled={actionLoading}><Check className="h-4 w-4 mr-2" />Setujui</Button></div></CardContent></Card>
       </div>}
     </AdminLayout>
