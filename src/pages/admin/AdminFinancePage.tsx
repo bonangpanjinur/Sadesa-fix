@@ -27,6 +27,7 @@ import { SalesAreaChart } from '@/components/admin/SalesChart';
 import { loadPdfExportLibraries } from '@/lib/loadPdfExport';
 import { BiteshipOperationsPanel } from '@/components/admin/BiteshipOperationsPanel';
 import { MerchantRegionReportPanel } from '@/components/admin/MerchantRegionReportPanel';
+import { PlatformNetRevenueCard } from '@/components/admin/PlatformNetRevenueCard';
 
 const db = supabase as unknown as { from: typeof supabase.from };
 
@@ -392,6 +393,8 @@ export default function AdminFinancePage() {
               <SalesAreaChart data={chartData} title="Trend Pendapatan" />
             </div>
           )}
+
+          <PlatformNetRevenueCard startDate={getDateRange().start} endDate={getDateRange().end} />
 
           <MerchantRegionReportPanel startDate={getDateRange().start} endDate={getDateRange().end} />
 
