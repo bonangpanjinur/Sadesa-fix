@@ -1105,6 +1105,16 @@ async function handle(req: Request): Promise<Response> {
     if (withdrawal.status !== "PROCESSING" || withdrawal.destination_type !== "BANK") {
       return json(req, { error: "Only an approved bank withdrawal in PROCESSING may be submitted." }, 409);
     }
+    const MIN_PAYOUT_AMOUNT_RUPIAH = 10_000;
+    if (Number(withdrawal.transfer_amount_rupiah) < MIN_PAYOUT_AMOUNT_RUPIAH) {
+      return json(req, {
+        status: "FAILED",
+        error_code: "BELOW_MINIMUM_AMOUNT",
+        responseCode: "4004300",
+        error: `Nominal transfer di bawah minimum Rp${MIN_PAYOUT_AMOUNT_RUPIAH.toLocaleString("id-ID")}.`,
+        message: `Transfer gagal karena nominal (Rp${Number(withdrawal.transfer_amount_rupiah).toLocaleString("id-ID")}) di bawah minimum Rp${MIN_PAYOUT_AMOUNT_RUPIAH.toLocaleString("id-ID")}.`,
+      }, 400);
+    }
     let supportedBanks: GdcBankOption[];
     try {
       supportedBanks = await bankList();
@@ -1180,8 +1190,18 @@ async function handle(req: Request): Promise<Response> {
     .select("id,withdrawal_id,partner_reference_no,provider_reference_no,status,expected_amount_rupiah,created_at")
     .eq("withdrawal_id", withdrawal.id).maybeSingle();
   if (attemptError || !attemptData) return json(req, { error: "No GDC transfer attempt exists for this withdrawal." }, 404);
+  const attempt = attemptData as Attempt;
+  if (Number(attempt.expected_amount_rupiah) < 10_000) {
+    return json(req, {
+      status: "FAILED",
+      error_code: "BELOW_MINIMUM_AMOUNT",
+      responseCode: "4004300",
+      withdrawal_id: withdrawal.id,
+      message: `Transfer gagal karena nominal (Rp${Number(attempt.expected_amount_rupiah).toLocaleString("id-ID")}) di bawah minimum Rp10.000.`,
+    }, 200);
+  }
   try {
-    const status = await reconcileAttempt(admin, attemptData as Attempt);
+    const status = await reconcileAttempt(admin, attempt);
     return json(req, { status, withdrawal_id: withdrawal.id });
   } catch (error) {
     console.warn("GDC payout reconciliation failed", { withdrawalId: withdrawal.id, name: error instanceof Error ? error.name : "unknown" });
