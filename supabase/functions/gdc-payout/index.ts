@@ -1124,6 +1124,16 @@ async function handle(req: Request): Promise<Response> {
     if (!supportedBanks.some((bank) => bank.code === withdrawal.destination_provider)) {
       return json(req, { error: "Payout bank code is not in the current GDC bank catalog; no transfer was submitted." }, 422);
     }
+    try {
+      await inquiry(withdrawal);
+    } catch {
+      return json(req, {
+        status: "FAILED",
+        error_code: "BANK_INQUIRY_FAILED",
+        responseCode: "5004301",
+        error: "Pemeriksaan rekening tujuan (bank account inquiry) gagal; transfer dibatalkan.",
+      }, 422);
+    }
     const transferAccountType = configuredAccountType();
     const { data: claimRows, error: claimError } = await admin.rpc("gdc_payout_claim_transfer", { p_withdrawal_id: withdrawal.id });
     if (claimError || !Array.isArray(claimRows) || !claimRows[0]) {
