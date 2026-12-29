@@ -231,6 +231,15 @@ export function AdminSidebar({
     .filter((group) => group.items.length > 0);
 
   const pendingCount = pendingMerchants + pendingVillages + pendingCouriers + pendingOrders + pendingRefunds + pendingWithdrawals + pendingVerifikatorWithdrawals;
+  const pendingSummary = [
+    pendingMerchants > 0 ? `Pedagang: ${pendingMerchants}` : null,
+    pendingVillages > 0 ? `Desa: ${pendingVillages}` : null,
+    pendingCouriers > 0 ? `Ojek/Kurir: ${pendingCouriers}` : null,
+    pendingOrders > 0 ? `Pesanan: ${pendingOrders}` : null,
+    pendingRefunds > 0 ? `Refund: ${pendingRefunds}` : null,
+    pendingWithdrawals > 0 ? `Payout: ${pendingWithdrawals}` : null,
+    pendingVerifikatorWithdrawals > 0 ? `Payout Verifikator: ${pendingVerifikatorWithdrawals}` : null,
+  ].filter(Boolean).join(' · ');
   const isActive = (href: string) => location.pathname === href || (href !== '/admin' && href !== '/admin/users' && location.pathname.startsWith(href));
 
   const toggleGroup = (label: string) => {
@@ -268,6 +277,7 @@ export function AdminSidebar({
         <Link
           to="/admin/approval-center"
           onClick={onClose}
+          title={pendingSummary ? `Total antrean operasional — ${pendingSummary}` : 'Tidak ada antrean operasional tertunda'}
           className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-xs hover:border-primary/50 hover:bg-primary/5 transition-colors"
         >
           <span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-primary" /> Tugas perlu ditinjau</span>
