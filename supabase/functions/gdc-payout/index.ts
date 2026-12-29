@@ -1192,6 +1192,7 @@ async function handle(req: Request): Promise<Response> {
   if (attemptError || !attemptData) return json(req, { error: "No GDC transfer attempt exists for this withdrawal." }, 404);
   const attempt = attemptData as Attempt;
   if (Number(attempt.expected_amount_rupiah) < 10_000) {
+    await recordResult(admin, attempt.id, "FAILED", null, "4004300", "BELOW_MINIMUM_AMOUNT");
     return json(req, {
       status: "FAILED",
       error_code: "BELOW_MINIMUM_AMOUNT",
