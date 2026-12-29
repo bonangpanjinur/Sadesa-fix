@@ -144,7 +144,10 @@ BEGIN
   v_id := public.create_ride_request_with_landmark(
     p_pickup_lat, p_pickup_lng, p_pickup_address,
     p_destination_lat, p_destination_lng, p_destination_address,
-    p_pickup_landmark
+    CASE
+      WHEN length(btrim(COALESCE(p_pickup_landmark, ''))) >= 3 THEN btrim(p_pickup_landmark)
+      ELSE 'Sesuai titik jemput'
+    END
   );
 
   IF v_method = 'CASH' THEN
@@ -152,7 +155,7 @@ BEGIN
     SET payment_method = 'CASH', payment_status = 'CASH_DUE'
     WHERE id = v_id AND passenger_id = auth.uid();
   ELSE
-    SELECT COALESCE(NULLIF(round(COALESCE(estimated_fare, fare, 0))::bigint, 0), 0)
+    SELECT COALESCE(NULLIF(round(COALESCE(estimated_fare, 0))::bigint, 0), 0)
     INTO v_fare
     FROM public.ride_requests
     WHERE id = v_id AND passenger_id = auth.uid();
