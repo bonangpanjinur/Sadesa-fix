@@ -1192,7 +1192,19 @@ async function handle(req: Request): Promise<Response> {
   if (attemptError || !attemptData) return json(req, { error: "No GDC transfer attempt exists for this withdrawal." }, 404);
   const attempt = attemptData as Attempt;
   if (Number(attempt.expected_amount_rupiah) < 10_000) {
-    await recordResult(admin, attempt.id, "FAILED", null, "4004300", "BELOW_MINIMUM_AMOUNT");
+    try {
+      await recordResult(admin, attempt.id, "FAILED", null, "4004300", "BELOW_MINIMUM_AMOUNT");
+    } catch {
+      await admin
+        .from("gdc_payout_transfer_attempts")
+        .update({
+          status: "FAILED",
+          provider_response_code: "4004300",
+          safe_error_code: "BELOW_MINIMUM_AMOUNT",
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", attempt.id);
+    }
     return json(req, {
       status: "FAILED",
       error_code: "BELOW_MINIMUM_AMOUNT",
