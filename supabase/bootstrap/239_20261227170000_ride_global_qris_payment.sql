@@ -40,13 +40,6 @@ CREATE POLICY ride_qris_payments_read_party_or_admin
   USING (
     public.is_admin()
     OR passenger_id = auth.uid()
-    OR EXISTS (
-      SELECT 1
-      FROM public.ride_requests rr
-      JOIN public.couriers c ON c.id = rr.driver_id
-      WHERE rr.id = ride_qris_payments.ride_id
-        AND c.user_id = auth.uid()
-    )
   );
 
 -- Allow RIDE_QRIS_EARNING in courier_balance_ledger.
