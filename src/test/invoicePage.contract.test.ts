@@ -17,4 +17,12 @@ describe('invoice order query contract', () => {
     expect(invoicePage).toContain('order.delivery_address');
     expect(invoicePage).toContain('order.shipping_cost');
   });
+
+  it('uses the configured SaDesa branding logo instead of a static letter mark', () => {
+    expect(invoicePage).toContain("import { useWhitelabel } from '@/hooks/useWhitelabel';");
+    expect(invoicePage).toContain('const { settings } = useWhitelabel();');
+    expect(invoicePage).toContain('src={settings.logoUrl ||');
+    expect(invoicePage).toContain('alt={settings.siteName ||');
+    expect(invoicePage).not.toContain('>D</span>');
+  });
 });

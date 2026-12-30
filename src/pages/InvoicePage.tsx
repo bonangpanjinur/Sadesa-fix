@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { formatPrice } from '@/lib/utils';
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
+import { useWhitelabel } from '@/hooks/useWhitelabel';
 
 interface InvoiceOrder {
   id: string;
@@ -32,6 +33,7 @@ export default function InvoicePage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { settings } = useWhitelabel();
 
   const { data: order, isLoading, isError } = useQuery<InvoiceOrder | null>({
     queryKey: ['invoice-order', orderId, user?.id],
@@ -106,12 +108,11 @@ export default function InvoicePage() {
         {/* Header */}
         <div className="flex items-start justify-between mb-8 pb-6 border-b-2 border-gray-200">
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="w-8 h-8 bg-green-500 rounded-lg flex items-center justify-center">
-                <span className="text-white font-bold text-sm">D</span>
-              </div>
-              <span className="text-xl font-bold text-green-600">SaDesa</span>
-            </div>
+            <img
+              src={settings.logoUrl || '/branding/sadesa-logo.webp'}
+              alt={settings.siteName || 'SaDesa'}
+              className="mb-2 h-10 max-w-[220px] object-contain object-left"
+            />
             <p className="text-xs text-gray-500">Ekosistem UMKM & Desa Wisata Indonesia</p>
           </div>
           <div className="text-right">
