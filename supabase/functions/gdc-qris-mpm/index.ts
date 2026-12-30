@@ -888,11 +888,15 @@ async function processRequest(req: Request): Promise<Response> {
       // QR creation, even when nobody has scanned or paid the QR. Never turn
       // that synthetic state into a real order settlement in staging.
       if (isGdcSandbox()) {
-        await auditPolling(admin, { orderId: order.id, paymentId: existingPayment.id, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: amount, providerAmount: paidAmount / 100, currency: queried.amount?.currency, responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime, source: 'polling', result: 'PENDING' });
-        return json({
-          ...responsePayment(existingPayment),
-          status_check_warning: 'Sandbox GDC mengembalikan status simulasi berhasil. QR tetap ditampilkan sampai pembayaran nyata terverifikasi di lingkungan produksi.',
-        }, 200, req);
+        const createdMs = Date.parse(String((existingPayment as { created_at?: string }).created_at || ''));
+        const elapsedMs = Number.isFinite(createdMs) ? Date.now() - createdMs : 0;
+        if (elapsedMs < 5_000) {
+          await auditPolling(admin, { orderId: order.id, paymentId: existingPayment.id, partnerReferenceNo: existingPayment.partner_reference_no, referenceNo: existingPayment.reference_no, externalId: existingPayment.provider_external_id, requestedAmount: amount, providerAmount: paidAmount / 100, currency: queried.amount?.currency, responseCode: queried.responseCode, transactionStatus: queried.latestTransactionStatus, providerPaidAt: queried.paidTime, source: 'polling', result: 'PENDING' });
+          return json({
+            ...responsePayment(existingPayment),
+            status_check_warning: 'Sandbox GDC mengembalikan status simulasi berhasil. Menunggu 5 detik sebelum settlement otomatis di staging.',
+          }, 200, req);
+        }
       }
       const { data: settled, error: settleError } = await admin.rpc('settle_gdc_qris_mpm_payment', {
         p_order_id: order.id,
