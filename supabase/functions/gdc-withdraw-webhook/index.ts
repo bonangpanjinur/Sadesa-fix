@@ -241,14 +241,12 @@ async function handle(req: Request): Promise<Response> {
 
   const destinationMatches = withdrawal.destination_type === "BANK"
     && withdrawal.destination_account === callback.beneficiaryAccountNo
-    && withdrawal.destination_provider === callback.beneficiaryBankCode
-    && normalize(withdrawal.destination_name) === normalize(callback.beneficiaryAccountName);
+    && withdrawal.destination_provider === callback.beneficiaryBankCode;
   if (!destinationMatches || callback.sourceAccountNo !== sourceAccountNo || amount !== attempt.expected_amount_rupiah) {
     const mismatchFields = [
       ...(amount !== attempt.expected_amount_rupiah ? ["amount"] : []),
       ...(withdrawal.destination_account !== callback.beneficiaryAccountNo ? ["beneficiary_account"] : []),
       ...(withdrawal.destination_provider !== callback.beneficiaryBankCode ? ["beneficiary_bank"] : []),
-      ...(normalize(withdrawal.destination_name) !== normalize(callback.beneficiaryAccountName) ? ["beneficiary_name"] : []),
       ...(callback.sourceAccountNo !== sourceAccountNo ? ["source_account"] : []),
     ];
     console.error("GDC withdraw callback identity mismatch", { attemptId: attempt.id, mismatchFields });
