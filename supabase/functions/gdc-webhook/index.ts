@@ -127,11 +127,10 @@ async function handle(req: Request): Promise<Response> {
   if (!paymentRow) return reply("4040000", "Pembayaran tidak ditemukan.", 404);
   const payment = paymentRow as Payment;
   const referenceMatches = payment.reference_no?.toLowerCase() === callback.originalReferenceNo.toLowerCase();
-  const externalIdMatches = externalIdHeader.toLowerCase() === payment.external_id.toLowerCase();
   const providerIdentityMatches = payment.provider_external_id?.toLowerCase() === payment.external_id.toLowerCase();
   const paidAmountMinor = parseIdrMinorUnits(callback.paidAmount.value);
   const expectedAmountMinor = Math.round(Number(payment.amount) * 100);
-  if (!referenceMatches || !externalIdMatches || !providerIdentityMatches
+  if (!referenceMatches || !providerIdentityMatches
     || callback.paidAmount.currency !== "IDR"
     || !Number.isSafeInteger(expectedAmountMinor)
     || paidAmountMinor === null || paidAmountMinor !== expectedAmountMinor
