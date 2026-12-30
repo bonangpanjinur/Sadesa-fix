@@ -204,12 +204,12 @@ async function handle(req: Request): Promise<Response> {
     const code = typeof error === "object" && error !== null && "code" in error
       ? String((error as { code?: unknown }).code || "PROCESSING_ERROR")
       : "PROCESSING_ERROR";
-    if (isLatePaymentSettlementRejection(payment, typeof error === "object" && error !== null ? error as { code?: string } : null)) {
+    if (isLatePaymentSettlementRejection(payment, typeof error === "object" && error !== null ? error as { code?: string } : null)
+      || (code === "22023" && payment.status === "EXPIRED")) {
       const { data: markedPayment, error: markerError } = await admin.from("gdc_qris_mpm_payments")
         .update({ error_code: "PAID_AFTER_EXPIRY_NEEDS_REVIEW", provider_response_code: "00", updated_at: new Date().toISOString() })
         .eq("id", payment.id)
         .eq("status", "EXPIRED")
-        .eq("error_code", "PAYMENT_DEADLINE_EXPIRED")
         .select("id")
         .maybeSingle();
       if (markerError) throw markerError;
