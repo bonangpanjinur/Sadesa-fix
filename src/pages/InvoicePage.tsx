@@ -15,8 +15,8 @@ interface InvoiceOrder {
   status: string;
   created_at: string;
   payment_method: string | null;
-  shipping_address: string | null;
-  delivery_fee: number | null;
+  delivery_address: string | null;
+  shipping_cost: number | null;
   merchant_id: string;
   merchants: { name: string; address?: string | null; phone?: string | null } | null;
   order_items: Array<{
@@ -38,7 +38,7 @@ export default function InvoicePage() {
     queryFn: async () => {
       const { data, error } = await supabase
         .from('orders')
-        .select('id, total, status, created_at, payment_method, shipping_address, delivery_fee, merchant_id, merchants(name, address, phone), order_items(id, product_name, product_price, quantity)')
+        .select('id, total, status, created_at, payment_method, delivery_address, shipping_cost, merchant_id, merchants(name, address, phone), order_items(id, product_name, product_price, quantity)')
         .eq('id', orderId!)
         .eq('buyer_id', user!.id)
         .maybeSingle();
@@ -86,7 +86,7 @@ export default function InvoicePage() {
   }
 
   const subtotal = order.order_items.reduce((s, i) => s + i.product_price * i.quantity, 0);
-  const deliveryFee = order.delivery_fee || 0;
+  const deliveryFee = order.shipping_cost || 0;
   const orderNumber = order.id.slice(0, 8).toUpperCase();
 
   return (
@@ -129,8 +129,8 @@ export default function InvoicePage() {
             <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Pembeli</h3>
             <p className="font-semibold text-sm">{order.profiles?.full_name || 'Pelanggan SaDesa'}</p>
             {order.profiles?.phone && <p className="text-xs text-gray-500 mt-0.5">{order.profiles.phone}</p>}
-            {order.shipping_address && (
-              <p className="text-xs text-gray-500 mt-1 leading-relaxed">{order.shipping_address}</p>
+            {order.delivery_address && (
+              <p className="text-xs text-gray-500 mt-1 leading-relaxed">{order.delivery_address}</p>
             )}
           </div>
           <div>
