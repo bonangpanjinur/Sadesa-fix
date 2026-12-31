@@ -17,7 +17,7 @@ interface SidebarItem {
 
 export function VerifikatorSidebar() {
   const location = useLocation();
-  const { user } = useAuth();
+  const { user, isAdmin } = useAuth();
   const [pendingMerchants, setPendingMerchants] = useState(0);
   const [pendingCouriers, setPendingCouriers] = useState(0);
   const [pendingServiceProviders, setPendingServiceProviders] = useState(0);
@@ -46,18 +46,19 @@ export function VerifikatorSidebar() {
         .eq('verifikator_id', user.id)
         .eq('is_active', true);
       const codeValues = (courierCodes || []).map(item => item.code);
-      if (codeValues.length > 0) {
+      if (codeValues.length > 0 || isAdmin) {
         const { count } = await supabase
           .from('couriers')
           .select('*', { count: 'exact', head: true })
           .in('verifikator_code', codeValues)
           .eq('registration_status', 'PENDING');
         setPendingCouriers(count || 0);
-        const { count: pendingProviders } = await supabase
+        let providerQuery = supabase
           .from('service_profiles')
           .select('*', { count: 'exact', head: true })
-          .in('verifikator_code', codeValues)
           .eq('verification_status', 'PENDING');
+        if (!isAdmin) providerQuery = providerQuery.in('verifikator_code', codeValues);
+        const { count: pendingProviders } = await providerQuery;
         setPendingServiceProviders(pendingProviders || 0);
       } else {
         setPendingCouriers(0);
@@ -65,7 +66,7 @@ export function VerifikatorSidebar() {
       }
     };
     fetchPending();
-  }, [user]);
+  }, [isAdmin, user]);
 
   const menuItems: SidebarItem[] = [
     { label: 'Dashboard',       href: '/verifikator',               icon: <LayoutDashboard className="h-4 w-4" /> },

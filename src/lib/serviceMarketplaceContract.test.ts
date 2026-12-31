@@ -188,7 +188,8 @@ describe('service marketplace transaction contract', () => {
     expect(migration).toContain('external_transfer_reference = trim(p_external_transfer_reference)');
     expect(migration).toContain("REVOKE ALL ON FUNCTION public.service_admin_release_payout(uuid,text) FROM PUBLIC, anon, authenticated");
     expect(adminPage).not.toContain("db.rpc('service_admin_release_payout'");
-    expect(adminPayoutControls).toContain("p_external_transfer_reference: reference.trim()");
+    expect(adminPayoutControls).toContain('Buka antrean unified provider jasa');
+    expect(adminPayoutControls).toContain('Tidak ada pencatatan transfer manual');
   });
 
   it('keeps refund approved separate from refund transfer reconciliation', () => {

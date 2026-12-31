@@ -95,7 +95,7 @@ export function ServiceQrisPaymentDialog({ requestId, open, onOpenChange, onPaid
       : status === 'PAID_REVIEW'
       ? 'Dana terdeteksi, tetapi request perlu pemeriksaan admin. Jangan membayar ulang.'
       : status === 'FAILED'
-        ? 'Pembayaran gagal. Tutup dialog lalu coba buat QR baru atau gunakan transfer manual.'
+        ? 'Pembayaran gagal. Tutup dialog lalu coba buat QR baru.'
         : status === 'EXPIRED'
           ? 'Batas pembayaran telah lewat. Minta quote baru dari penyedia.'
           : 'Scan QRIS ini melalui aplikasi bank atau e-wallet yang mendukung QRIS. Status akan diperiksa otomatis.';

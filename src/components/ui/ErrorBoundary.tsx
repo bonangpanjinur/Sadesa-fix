@@ -33,17 +33,6 @@ export class ErrorBoundary extends Component<Props, State> {
       isChunkError: /ChunkLoadError|Loading chunk|dynamically imported module|Importing a module script failed/i.test(error.message),
     }, error);
     this.setState({ errorInfo });
-
-    // A deploy can leave an older HTML shell or service worker pointing at a
-    // removed hashed chunk. Clear client-side caches before one recovery reload.
-    // The timestamp prevents an infinite reload loop when the chunk is genuinely
-    // broken or the deployment is still propagating.
-    const isChunkError = /ChunkLoadError|Loading chunk|dynamically imported module|Importing a module script failed/i.test(error.message);
-    const lastChunkReload = Number(sessionStorage.getItem('sadesa-chunk-reload-at') || 0);
-    if (isChunkError && (!lastChunkReload || Date.now() - lastChunkReload > 30_000)) {
-      sessionStorage.setItem('sadesa-chunk-reload-at', String(Date.now()));
-      void this.recoverFromChunkError();
-    }
     
     // Optional: Send to error reporting service
     // reportError(error, errorInfo);

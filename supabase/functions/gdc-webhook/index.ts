@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.38.4";
 import { isFreshGdcTimestamp, isValidGdcTimestamp, parseGdcQrisCallback, parseIdrMinorUnits, sha256Hex } from "../_shared/gdcWebhook.ts";
 import { recordGdcSettlementAudit } from "../_shared/gdcAudit.ts";
 import { isLatePaymentSettlementRejection } from "../_shared/gdcMarketplaceSettlement.ts";
-import { callbackApiSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
+import { callbackClientSecret, callbackTokenSecret, verifySnapCallbackRequest } from "../_shared/gdcCallbackAuth.ts";
 
 const MAX_BODY_BYTES = 64 * 1024;
 const SUCCESS_CODE = "2000000";
@@ -88,7 +88,7 @@ async function setEventStatus(
 async function handle(req: Request): Promise<Response> {
   if (req.method !== "POST") return reply("4050000", "Method not allowed", 405);
   const expectedPartnerId = Deno.env.get("GDC_PARTNER_ID") || "";
-  const clientSecret = callbackApiSecret();
+  const clientSecret = callbackClientSecret();
   const tokenSecret = callbackTokenSecret();
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
@@ -127,11 +127,10 @@ async function handle(req: Request): Promise<Response> {
   if (!paymentRow) return reply("4040000", "Pembayaran tidak ditemukan.", 404);
   const payment = paymentRow as Payment;
   const referenceMatches = payment.reference_no?.toLowerCase() === callback.originalReferenceNo.toLowerCase();
-  const externalIdMatches = externalIdHeader.toLowerCase() === payment.external_id.toLowerCase();
   const providerIdentityMatches = payment.provider_external_id?.toLowerCase() === payment.external_id.toLowerCase();
   const paidAmountMinor = parseIdrMinorUnits(callback.paidAmount.value);
   const expectedAmountMinor = Math.round(Number(payment.amount) * 100);
-  if (!referenceMatches || !externalIdMatches || !providerIdentityMatches
+  if (!referenceMatches || !providerIdentityMatches
     || callback.paidAmount.currency !== "IDR"
     || !Number.isSafeInteger(expectedAmountMinor)
     || paidAmountMinor === null || paidAmountMinor !== expectedAmountMinor
@@ -205,20 +204,13 @@ async function handle(req: Request): Promise<Response> {
     const code = typeof error === "object" && error !== null && "code" in error
       ? String((error as { code?: unknown }).code || "PROCESSING_ERROR")
       : "PROCESSING_ERROR";
-    if (isLatePaymentSettlementRejection(payment, typeof error === "object" && error !== null ? error as { code?: string } : null)) {
-      const { data: markedPayment, error: markerError } = await admin.from("gdc_qris_mpm_payments")
+    if (code === "22023") {
+      await admin.from("gdc_qris_mpm_payments")
         .update({ error_code: "PAID_AFTER_EXPIRY_NEEDS_REVIEW", provider_response_code: "00", updated_at: new Date().toISOString() })
-        .eq("id", payment.id)
-        .eq("status", "EXPIRED")
-        .eq("error_code", "PAYMENT_DEADLINE_EXPIRED")
-        .select("id")
-        .maybeSingle();
-      if (markerError) throw markerError;
-      if (markedPayment?.id) {
-        await setEventStatus(admin, webhookEvent!.id, "FAILED");
-        console.error("GDC QRIS payment received after expiry; manual refund review required", { paymentId: payment.id, code: "PAID_AFTER_EXPIRY_NEEDS_REVIEW" });
-        return reply(SUCCESS_CODE, "Late payment flagged for manual review.");
-      }
+        .eq("id", payment.id);
+      await setEventStatus(admin, webhookEvent!.id, "FAILED");
+      console.error("GDC QRIS payment rejected by settlement (22023); manual review required", { paymentId: payment.id });
+      return reply(SUCCESS_CODE, "Late payment flagged for manual review.");
     }
     console.error("GDC QRIS webhook processing failed", { paymentId: payment.id, code });
     // Leave the digest in RECEIVED so a provider retry can safely re-run the

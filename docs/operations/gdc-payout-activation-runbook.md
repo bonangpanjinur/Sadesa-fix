@@ -11,13 +11,12 @@ Runbook ini tidak mengaktifkan gate, tidak mengubah credential, dan tidak melaku
 
 Production submission hanya boleh dipertimbangkan jika seluruh kondisi berikut terpenuhi:
 
-- `GDC_PAYOUT_SUBMIT_ENABLED=true` pada environment yang benar.
 - `payout_operations_settings.gdc_payout_enabled=true` diset melalui prosedur admin yang disetujui.
-- `GDC_PAYOUT_LIVE_APPROVED=true` diset melalui persetujuan eksplisit Finance/owner.
+- Untuk host live saja: `GDC_PAYOUT_LIVE_APPROVED=true` dan `GDC_PAYOUT_LIVE_API_HOST` harus diset setelah persetujuan eksplisit Finance/owner; staging wajib memakai host sandbox.
 - Host provider production, credential, origin, dan account configuration sudah diverifikasi.
 - Evidence sandbox/staging dan rollback owner tercatat.
 
-Jika salah satu kondisi tidak terpenuhi, submit harus tetap ditolak oleh fail-closed guard. Tidak boleh menggunakan perubahan langsung pada database untuk melewati guard.
+Untuk live, jika salah satu kondisi tidak terpenuhi, submit harus tetap ditolak oleh fail-closed guard. Staging sandbox tidak memerlukan flag `GDC_PAYOUT_FLOW` atau `GDC_PAYOUT_SUBMIT_ENABLED`; keputusan aktivasi staging tetap memerlukan gate database. Tidak boleh menggunakan perubahan langsung pada database untuk melewati prosedur persetujuan.
 
 ## Activation sequence
 
@@ -58,7 +57,7 @@ Indikator minimum yang harus dipantau:
 - `amount_or_reference_mismatch`: mismatch nominal atau reference.
 - Inquiry failure/timeout: jumlah dan tren pada window operasional.
 - Reconciliation age: waktu dari `created_at` attempt sampai `reconciled_at`.
-- Gate state: tiga gate database dan environment submit/live approval.
+- Gate state: gate database, host sandbox/live, serta live approval bila relevan.
 
 Contoh query agregat untuk admin/DBA (hasil harus dimasking sebelum dibagikan):
 

@@ -1,10 +1,9 @@
 import { useState, useEffect } from 'react';
-import { Shield, Edit2, Users, Search, Filter, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Shield, Edit2, Users, Search, Filter, AlertTriangle } from 'lucide-react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -34,6 +33,7 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { APP_ROLES } from '@/lib/adminPageAccess';
 import { useUserRoles } from '@/hooks/useUserRoles';
+import { UserRoleAssignmentFields } from '@/components/admin/UserRoleAssignmentFields';
 
 type AppRole = Database['public']['Enums']['app_role'];
 
@@ -103,7 +103,7 @@ export default function AdminRolesPage() {
 
   const handleEditUser = (user: UserWithRoles) => {
     setEditingUser(user);
-    setSelectedRoles(user.roles);
+    setSelectedRoles((user.roles.length ? user.roles : ['buyer']) as AppRole[]);
   };
 
   const handleSaveRoles = async () => {
@@ -113,7 +113,7 @@ export default function AdminRolesPage() {
     try {
       const { error } = await supabase.rpc('admin_replace_user_roles', {
         p_target_user_id: editingUser.id,
-        p_roles: selectedRoles as AppRole[],
+        p_roles: [...new Set(['buyer', ...selectedRoles])] as AppRole[],
       });
       if (error) throw error;
 
@@ -126,14 +126,6 @@ export default function AdminRolesPage() {
     } finally {
       setSaving(false);
     }
-  };
-
-  const toggleRole = (role: string) => {
-    setSelectedRoles((prev) =>
-      prev.includes(role)
-        ? prev.filter((r) => r !== role)
-        : [...prev, role]
-    );
   };
 
   const filteredUsers = users.filter((user) => {
@@ -319,45 +311,15 @@ export default function AdminRolesPage() {
                 Edit Peran Pengguna
               </DialogTitle>
               <DialogDescription>
-                Sesuaikan hak akses untuk <strong>{editingUser?.full_name}</strong>. 
-                Pengguna dapat memiliki lebih dari satu peran.
+                Sesuaikan akses untuk <strong>{editingUser?.full_name}</strong>. Pilih pembeli dan paling banyak satu kategori bisnis, atau role operasional.
               </DialogDescription>
             </DialogHeader>
-            
-            <div className="grid gap-3 py-4">
-              {APP_ROLES.map((role) => {
-                const isSelected = selectedRoles.includes(role.id);
-                const isLockedSuperAdminGrant = role.id === 'super_admin' && !actorRoles.includes('super_admin');
-                return (
-                  <div
-                    key={role.id}
-                    className={`flex items-start gap-3 p-3 border rounded-lg transition-colors cursor-pointer hover:bg-muted/50 ${
-                      isSelected ? 'border-primary bg-primary/5' : 'bg-card'
-                    }`}
-                    onClick={() => { if (!isLockedSuperAdminGrant) toggleRole(role.id); }}
-                  >
-                    <div className="pt-0.5">
-                      <Checkbox
-                        checked={isSelected}
-                        disabled={isLockedSuperAdminGrant}
-                        onCheckedChange={() => { if (!isLockedSuperAdminGrant) toggleRole(role.id); }}
-                        className="data-[state=checked]:bg-primary"
-                      />
-                    </div>
-                    <div className="flex-1">
-                      <div className="flex items-center justify-between">
-                        <p className={`font-semibold text-sm ${isSelected ? 'text-primary' : ''}`}>
-                          {role.label}
-                        </p>
-                        {isSelected && <CheckCircle2 className="h-4 w-4 text-primary" />}
-                      </div>
-                      <p className="text-xs text-muted-foreground leading-relaxed mt-0.5">
-                        {role.description}
-                      </p>
-                    </div>
-                  </div>
-                );
-              })}
+            <div className="max-h-[65vh] overflow-y-auto px-1">
+              <UserRoleAssignmentFields
+                roles={[...new Set(['buyer', ...selectedRoles])] as AppRole[]}
+                onChange={(roles) => setSelectedRoles(roles)}
+                canManageSuperAdmin={actorRoles.includes('super_admin')}
+              />
             </div>
 
             {(selectedRoles.includes('admin') || selectedRoles.includes('super_admin')) && (

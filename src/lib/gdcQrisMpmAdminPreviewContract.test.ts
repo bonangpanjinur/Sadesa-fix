@@ -21,9 +21,10 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain("status', 'ISSUED_PENDING_ACTIVATION'");
   });
 
-  it('keeps the hardcoded MomToast QR test admin-only, fixed at Rp1,000, and sandbox-only', () => {
+  it('keeps the configured MomToast QR test admin-only, fixed at Rp1,000, and sandbox-only', () => {
     expect(source).toContain("input.action === 'admin_preview_hardcoded'");
-    expect(source).toContain("merchantId: '804641371356', accountNumber: '000237709506'");
+    expect(source).toContain("merchant: Deno.env.get('GDC_MOMTOAST_TEST_MERCHANT_ID')?.trim() || ''");
+    expect(source).toContain("account: Deno.env.get('GDC_MOMTOAST_TEST_ACCOUNT_NUMBER')?.trim() || ''");
     expect(source).toContain("amount: { value: '1000.00', currency: 'IDR' }");
     expect(source).toContain("if (!sandboxHost) return json({ error: 'Preview diblokir karena endpoint GDC belum menunjuk ke sandbox.' }, 409, req);");
     expect(source).toContain("if (!hardcodedMomToastTest && Deno.env.get('GDC_ADMIN_PREVIEW_ENABLED') !== 'true')");
@@ -31,9 +32,10 @@ describe('GDC QRIS MPM handler authentication contract', () => {
     expect(source).toContain("test_profile: hardcodedMomToastTest ? 'MomToast' : undefined");
   });
 
-  it('sends the configured GDC Channel-Id for the QR generation preview', () => {
+  it('uses the configured preview mapping and fixed test amount for QR generation', () => {
     const previewSource = source.split('async function processAdminPreview')[1]?.split('async function processRequest')[0] ?? '';
-    expect(previewSource).toContain('includeChannelDeviceHeaders: true');
+    expect(previewSource).toContain('merchantId,');
+    expect(previewSource).toContain("amount: { value: '1000.00', currency: 'IDR' }");
   });
 
   it('distinguishes missing Supabase runtime configuration from an invalid user session', () => {

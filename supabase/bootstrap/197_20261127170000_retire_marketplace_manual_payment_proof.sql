@@ -21,6 +21,10 @@ REVOKE ALL ON FUNCTION public.admin_reject_order_payment(uuid, text)
 REVOKE ALL ON FUNCTION public.merchant_verify_order_payment(uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 
+-- Older clean-bootstrap schemas may not yet contain this server-controlled field.
+ALTER TABLE public.orders
+  ADD COLUMN IF NOT EXISTS payment_intent text;
+
 -- RLS UPDATE policies are broader than payment status. Prevent clients and
 -- security-definer RPCs carrying an end-user JWT from changing proof or payment
 -- metadata, creating already-paid orders, or manually paying a transfer/GDC order.

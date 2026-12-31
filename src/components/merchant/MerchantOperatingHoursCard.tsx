@@ -263,6 +263,7 @@ export function MerchantOperatingHoursCard({ merchantId }: Props) {
         })}
 
         <Button
+          type="button"
           className="w-full mt-2"
           onClick={() => saveSchedule(schedule)}
           disabled={saving}

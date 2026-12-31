@@ -15,9 +15,6 @@ import { toast } from '@/hooks/use-toast';
 import { ProfileEditor } from '@/components/account/ProfileEditor';
 import { isValidIndonesianPhone } from '@/lib/phoneValidation';
 import { isValidKtpNumber } from '@/lib/identityValidation';
-import { canRegisterAsServiceProvider } from '@/lib/serviceProviderEligibility';
-import { ServiceProviderRegistration } from '@/components/account/ServiceProviderRegistration';
-import { SERVICE_PROVIDER_REGISTRATION_ENABLED } from '@/lib/featureFlags';
 import { getSignupAddressBackfill, restoreSignupAddress } from '@/lib/signupAddressMetadata';
 
 interface Profile {
@@ -42,7 +39,6 @@ export default function AccountPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { user, signOut, loading: authLoading, isAdmin, isVerifikator, isMerchant, isCourier, isAdminDesa, isServiceProvider } = useAuth();
-  const providerRegistrationBlocked = !canRegisterAsServiceProvider({ isAdmin, isAdminDesa, isVerifikator, isMerchant, isCourier, isServiceProvider });
   const fallbackName = user?.user_metadata?.full_name?.trim()
     || user?.email?.split('@')[0]?.replace(/[._-]+/g, ' ').replace(/\b\w/g, (letter) => letter.toUpperCase())
     || 'Pengguna';
@@ -51,12 +47,14 @@ export default function AccountPage() {
   const [profileError, setProfileError] = useState<string | null>(null);
   const [hasPartnerApplication, setHasPartnerApplication] = useState<boolean | null>(null);
   const [hasServiceApplication, setHasServiceApplication] = useState<boolean | null>(null);
+  const [serviceApplicationPhone, setServiceApplicationPhone] = useState<string | null>(null);
   const [partnerCheckError, setPartnerCheckError] = useState<string | null>(null);
   const [applicationCheckVersion, setApplicationCheckVersion] = useState(0);
   const [editing, setEditing] = useState(false);
   const [profileRequired, setProfileRequired] = useState(false);
   const [courierProfileRequired, setCourierProfileRequired] = useState(false);
   const [merchantProfileRequired, setMerchantProfileRequired] = useState(false);
+  const [businessIdentityRequired, setBusinessIdentityRequired] = useState(false);
   const showVillageRegistration = import.meta.env.VITE_ENABLE_VILLAGE_REGISTRATION === 'true';
   const profileAddress = profile?.address || (
     profile?.address_detail?.trim()
@@ -137,14 +135,20 @@ export default function AccountPage() {
           isMerchant && (!data.phone || !isValidIndonesianPhone(data.phone) || !isValidKtpNumber(data.ktp_number)),
         );
         setMerchantProfileRequired(merchantIncomplete);
-        if (merchantIncomplete) setEditing(true);
+        const businessIdentityIncomplete = Boolean(
+          (isMerchant || isCourier || isServiceProvider) && !isValidKtpNumber(data.ktp_number),
+        );
+        setBusinessIdentityRequired(businessIdentityIncomplete);
+        if (merchantIncomplete || businessIdentityIncomplete) setEditing(true);
       } else {
         setProfileRequired(true);
         setEditing(true);
         setCourierProfileRequired(isCourier);
         if (isCourier) setEditing(true);
         setMerchantProfileRequired(isMerchant);
+        setBusinessIdentityRequired(isMerchant || isCourier || isServiceProvider);
         if (isMerchant) setEditing(true);
+        if (isCourier || isServiceProvider) setEditing(true);
       }
     } catch (error) {
       console.error('Error fetching profile:', error);
@@ -152,7 +156,7 @@ export default function AccountPage() {
     } finally {
       setLoading(false);
     }
-  }, [fallbackName, isCourier, isMerchant, user]);
+  }, [fallbackName, isCourier, isMerchant, isServiceProvider, user]);
 
   useEffect(() => {
     if (!authLoading && user) {
@@ -177,7 +181,7 @@ export default function AccountPage() {
       const [merchantResult, courierResult, serviceResult] = await Promise.all([
         supabase.from('merchants').select('id').eq('user_id', user.id).limit(1),
         supabase.from('couriers').select('id').eq('user_id', user.id).limit(1),
-        supabase.from('service_profiles').select('id').eq('provider_id', user.id).limit(1),
+        supabase.from('service_profiles').select('id, phone').eq('provider_id', user.id).limit(1),
       ]);
 
       if (!cancelled) {
@@ -191,6 +195,7 @@ export default function AccountPage() {
           (merchantResult.data?.length ?? 0) > 0 || (courierResult.data?.length ?? 0) > 0,
         );
         setHasServiceApplication((serviceResult.data?.length ?? 0) > 0);
+        setServiceApplicationPhone((serviceResult.data?.[0] as { phone?: string | null } | undefined)?.phone || null);
       }
     };
 
@@ -353,7 +358,7 @@ export default function AccountPage() {
                     userId={user.id}
                     initialData={{
                       full_name: profile?.full_name || fallbackName,
-                      phone: profile?.phone || null,
+                      phone: profile?.phone || serviceApplicationPhone || null,
                       address: profile?.address || null,
                       avatar_url: profile?.avatar_url,
                       province_id: profile?.province_id,
@@ -374,13 +379,14 @@ export default function AccountPage() {
                     requirePhone={profileRequired && !profile?.phone}
                     requireCourierProfile={courierProfileRequired}
                     requireMerchantProfile={merchantProfileRequired}
+                    requireBusinessIdentity={businessIdentityRequired}
                   />
                 ) : (
                   <div className="space-y-2 text-sm">
-                    {(profileRequired || courierProfileRequired || merchantProfileRequired) && (
+                    {(profileRequired || courierProfileRequired || merchantProfileRequired || businessIdentityRequired) && (
                       <p className="rounded-lg border border-primary/20 bg-primary/5 p-3 text-sm text-primary">
-                        {merchantProfileRequired
-                          ? 'Lengkapi nomor KTP dan WhatsApp aktif untuk mengoptimalkan fitur pedagang. Foto profil tetap opsional.'
+                        {businessIdentityRequired
+                          ? 'Nomor KTP wajib diisi untuk role pedagang, kurir, dan penyedia jasa. WhatsApp aktif juga wajib. Foto profil tetap opsional.'
                           : courierProfileRequired
                           ? 'Tambahkan nomor WhatsApp aktif untuk mengoptimalkan fitur kurir. Foto profil tetap opsional.'
                         : !profile?.phone
@@ -413,13 +419,6 @@ export default function AccountPage() {
                 )}
               </div>
 
-              {/* Pendaftaran penyedia jasa dapat dibuka kembali lewat feature flag. */}
-              {SERVICE_PROVIDER_REGISTRATION_ENABLED && !isMerchant && !isCourier && !isServiceProvider && !isAdmin && !isAdminDesa && !isVerifikator && <ServiceProviderRegistration userId={user.id} openOnMount={searchParams.get('provider') === '1'} />}
-              {SERVICE_PROVIDER_REGISTRATION_ENABLED && searchParams.get('provider') === '1' && providerRegistrationBlocked && (
-                <div role="alert" className="mb-6 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
-                  Pendaftaran penyedia jasa tidak tersedia untuk akun yang memiliki peran admin, admin desa, verifikator, pedagang, kurir, atau penyedia jasa.
-                </div>
-              )}
               {/* Onboarding partner untuk buyer baru */}
               {partnerCheckError && (
                 <div role="status" className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
@@ -432,9 +431,9 @@ export default function AccountPage() {
                   <div className="mb-3">
                     <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">Peluang di Sadesa</p>
                     <h3 className="mt-1 font-heading text-base font-extrabold text-foreground">Mau ikut tumbuh bersama desa?</h3>
-                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih peran pedagang atau kurir untuk mulai berkarya dan mendapatkan penghasilan bersama desa.</p>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Pilih kategori bisnis yang ingin Anda jalankan. Akun pembeli tetap menjadi akses dasar.</p>
                   </div>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
                     <button
                       type="button"
                       onClick={() => navigate('/register/merchant')}
@@ -455,6 +454,17 @@ export default function AccountPage() {
                       <span>
                         <span className="block text-sm font-bold">Daftar Kurir</span>
                         <span className="mt-0.5 block text-[10px] text-white/80">Antar pesanan & dapatkan penghasilan</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => navigate('/services/provider/register')}
+                      className="group flex min-h-[112px] flex-col justify-between rounded-xl bg-emerald-700 p-3 text-left text-white transition hover:-translate-y-0.5 hover:bg-emerald-800 active:scale-[0.98]"
+                    >
+                      <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-white/20"><Wrench className="h-5 w-5" /></span>
+                      <span>
+                        <span className="block text-sm font-bold">Daftar Penyedia Jasa</span>
+                        <span className="mt-0.5 block text-[10px] text-white/80">Tawarkan keahlian dan layanan</span>
                       </span>
                     </button>
                   </div>
@@ -517,7 +527,17 @@ export default function AccountPage() {
               <p className="text-sm text-muted-foreground mb-4">
                 Kelola pesanan dan lihat riwayat belanja
               </p>
-              <Button className="w-full shadow-brand" onClick={() => navigate('/auth')}>
+              <Button
+                className="w-full shadow-brand"
+                onClick={() => navigate('/auth', {
+                  state: {
+                    from: {
+                      pathname: '/account',
+                      search: searchParams.toString() ? `?${searchParams.toString()}` : '',
+                    },
+                  },
+                })}
+              >
                 <LogIn className="h-4 w-4 mr-2" />
                 Masuk / Daftar
               </Button>

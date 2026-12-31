@@ -6,6 +6,7 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 const migration = read('supabase/bootstrap/162_20261124080000_gdc_payout_transfer_adapter.sql');
 const adapter = read('supabase/functions/gdc-payout/index.ts');
 const shared = read('supabase/functions/_shared/gdcSnap.ts');
+const sandbox = read('supabase/functions/gdc-payout/sandbox.ts');
 
 describe('GDC payout adapter contract', () => {
   it('uses only the documented bank inquiry, bank transfer, and transaction history endpoints', () => {
@@ -16,12 +17,14 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).not.toContain('ewallet');
   });
 
-  it('requires admin authentication and two independent payout gates', () => {
+  it('requires admin authentication and the database payout gate without provider-irrelevant flow flags', () => {
     expect(adapter).toContain('userClient.auth.getUser(token)');
     expect(adapter).toContain('userClient.rpc("is_admin")');
-    expect(adapter).toContain('GDC_PAYOUT_SUBMIT_ENABLED');
     expect(adapter).toContain('gdc_payout_enabled');
     expect(adapter).toContain('GDC_PAYOUT_LIVE_APPROVED');
+    expect(adapter).not.toContain('GDC_PAYOUT_FLOW');
+    expect(adapter).toContain('GDC_PAYOUT_SUBMIT_ENABLED');
+    expect(adapter).toContain('new URL(GDC_API_BASE).hostname !== GDC_SANDBOX_HOST');
     expect(migration).toContain('gdc_payout_enabled boolean NOT NULL DEFAULT false');
   });
 
@@ -30,11 +33,26 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('status: "PAYOUT_PREFLIGHT"');
     expect(adapter).toContain('transfer_method: "B2B"');
     expect(adapter).toContain('customerNumber: account.customerNumber');
-    expect(adapter).toContain('accountType: inquiryAccountType');
+    expect(adapter).toContain('accountType: transferAccountType');
     expect(adapter).toContain('beneficiaryAccountNumber: withdrawal.destination_account');
     expect(adapter).toContain('beneficiaryBankCode: withdrawal.destination_provider');
-    expect(adapter).toContain('amount: { value: rupiah(withdrawal.transfer_amount_rupiah), currency: "IDR" }');
-    expect(adapter).toContain('sessionId: confirmed.sessionId || ""');
+    expect(sandbox).toContain('amount: { value: input.amountValue, currency: "IDR" }');
+    expect(adapter).not.toContain('sessionId: confirmed.sessionId || ""');
+  });
+
+  it('passes the configured device id into both Transfer Bank payloads when available', () => {
+    expect(sandbox).toContain('deviceId?: string');
+    expect(sandbox).toContain('deviceId: input.deviceId');
+    expect(adapter).toContain('deviceId: credentials.deviceId');
+    expect(adapter.match(/deviceId: credentials\.deviceId/g)?.length || 0).toBeGreaterThanOrEqual(2);
+    expect(adapter.match(/gdcPost\(credentials, API\.transferBank/g)?.length || 0).toBeGreaterThanOrEqual(3);
+  });
+
+  it('does not expose a manual transfer or inquiry-bypass action', () => {
+    expect(adapter).not.toContain('manual_inquire');
+    expect(adapter).not.toContain('manual_submit');
+    expect(adapter).not.toContain('staging_manual_transfer_requests');
+    expect(adapter).not.toContain('GDC_PAYOUT_SANDBOX_BYPASS_INQUIRY');
   });
 
   it('claims a single immutable attempt before the provider transfer and does not retry an existing attempt', () => {
@@ -78,11 +96,14 @@ describe('GDC payout adapter contract', () => {
     expect(adapter).toContain('bankList: "/v1.0/bank/list"');
   });
 
-  it('confirms the beneficiary before any transfer submission', () => {
-    expect(adapter).toContain('input.action === "inquire"');
-    expect(adapter).toContain('beneficiaryAccountName');
-    expect(adapter).toContain('normalizeName(confirmed.beneficiaryAccountName || "")');
-    expect(adapter.indexOf('await inquiry(withdrawal)')).toBeLessThan(adapter.indexOf('API.transferBank'));
+  it('submits B2B transfers without requiring a beneficiary inquiry or name match', () => {
+    const submit = adapter.slice(adapter.indexOf('if (input.action === "submit")'));
+    expect(submit).toContain('const transferAccountType = configuredAccountType()');
+    expect(submit).toContain('buildB2bTransferPayload');
+    expect(adapter).toContain('Deno.env.get("GDC_PAYOUT_ACCOUNT_TYPE")?.trim() || ""');
+    expect(submit).not.toContain('await inquiry(withdrawal)');
+    expect(submit).not.toContain('confirmed.beneficiaryAccountName');
+    expect(submit).toContain('API.transferBank');
   });
 
   it('posts hold release and withdrawal debit idempotently in the settlement transaction', () => {
@@ -104,6 +125,7 @@ describe('GDC payout adapter contract', () => {
     expect(migration.match(/auth\.role\(\) IS DISTINCT FROM 'service_role'/g)).toHaveLength(payoutRpcs.length);
     expect(migration).toContain('REVOKE ALL ON FUNCTION public.gdc_payout_claim_transfer(uuid) FROM PUBLIC, anon, authenticated');
     expect(shared).toContain('AbortController');
+    expect(shared).not.toContain('GDC_CHANNEL_ID belum dikonfigurasi');
     expect(adapter).toContain('12_000');
   });
 });

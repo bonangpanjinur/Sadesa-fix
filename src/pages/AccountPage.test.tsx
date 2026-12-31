@@ -69,14 +69,15 @@ describe('AccountPage and /profile route', () => {
     expect(adminCourierEditor).toContain('vehicle_plate');
   });
 
-  it('keeps the provider registration entry in its status card without duplicating it in the onboarding grid', () => {
+  it('offers provider registration alongside merchant and courier onboarding without duplicating the form', () => {
     const onboardingSection = accountPageSource
       .split('{/* Onboarding partner untuk buyer baru */}')[1]
       ?.split('{/* Quick Access Grid */}')[0] || '';
 
     expect(accountPageSource).toContain('<ServiceProviderRegistration userId={user.id}');
-    expect(onboardingSection).not.toContain('Penyedia Jasa');
-    expect(onboardingSection).not.toContain('/account?provider=1');
+    expect(accountPageSource.match(/<ServiceProviderRegistration\b/g)).toHaveLength(1);
+    expect(onboardingSection).toContain('Daftar Penyedia Jasa');
+    expect(onboardingSection).toContain('/account?provider=1');
   });
 
   it('shows an error on profile load failure and successfully retries', async () => {

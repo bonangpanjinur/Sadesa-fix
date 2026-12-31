@@ -101,7 +101,9 @@ create table if not exists public.service_payouts (
   status text not null default 'PENDING' check (status in ('PENDING','RELEASED','FAILED')),
   released_by uuid references auth.users(id),
   released_at timestamptz,
-  note text
+  note text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
 );
 
 create index if not exists idx_service_profiles_active on public.service_profiles(is_active, is_verified);

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AdminLayout } from '@/components/admin/AdminLayout';
+import { AdminBiteshipCourierCatalogCard } from '@/components/admin/AdminBiteshipCourierCatalogCard';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -132,6 +133,8 @@ export default function AdminExpeditionProvidersPage() {
   return (
     <AdminLayout title="Master Ekspedisi" subtitle="Kelola nama, logo, dan website tracking resmi ekspedisi">
       <div className="space-y-6">
+        <AdminBiteshipCourierCatalogCard />
+
         <Card className="border-primary/20 bg-primary/[0.03]">
           <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">

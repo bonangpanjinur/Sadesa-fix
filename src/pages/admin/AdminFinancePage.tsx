@@ -25,6 +25,9 @@ import { formatPrice } from '@/lib/utils';
 import { calculateAdminFinancials, calculateOrderPlatformFee } from '@/lib/adminFinance';
 import { SalesAreaChart } from '@/components/admin/SalesChart';
 import { loadPdfExportLibraries } from '@/lib/loadPdfExport';
+import { BiteshipOperationsPanel } from '@/components/admin/BiteshipOperationsPanel';
+import { MerchantRegionReportPanel } from '@/components/admin/MerchantRegionReportPanel';
+import { PlatformNetRevenueCard } from '@/components/admin/PlatformNetRevenueCard';
 
 const db = supabase as unknown as { from: typeof supabase.from };
 
@@ -266,6 +269,7 @@ export default function AdminFinancePage() {
       <div className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
         Angka fee dan pendapatan bersih di halaman ini dihitung dari tarif komisi saat ini, bukan ledger penyelesaian per pesanan atau bukti bahwa dana sudah dicairkan. Gunakan halaman Wallet & Komisi untuk memeriksa pencatatan saldo aktual.
       </div>
+      <BiteshipOperationsPanel />
       {/* Date Range & Export */}
       <div className="flex flex-col sm:flex-row justify-between gap-4 mb-6">
         <div className="flex items-center gap-2">
@@ -389,6 +393,10 @@ export default function AdminFinancePage() {
               <SalesAreaChart data={chartData} title="Trend Pendapatan" />
             </div>
           )}
+
+          <PlatformNetRevenueCard startDate={getDateRange().start} endDate={getDateRange().end} />
+
+          <MerchantRegionReportPanel startDate={getDateRange().start} endDate={getDateRange().end} />
 
           <Card className="mb-6">
             <CardHeader>

@@ -261,34 +261,24 @@ export default function CourierRidesPage() {
       const activeCourierId = courierId;
       const activeUserId = user?.id;
       if (!activeCourierId || !activeUserId) throw new Error('Akun ojek tidak ditemukan. Muat ulang halaman lalu coba lagi.');
-      if (!navigator.geolocation) throw new Error('Browser tidak menyediakan GPS. Aktifkan lokasi di perangkat untuk menerima ride.');
-
-      let position: GeolocationPosition;
-      try {
-        position = await new Promise<GeolocationPosition>((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            enableHighAccuracy: true,
-            timeout: 20_000,
-            maximumAge: 0,
+      if (navigator.geolocation) {
+        try {
+          const position = await new Promise<GeolocationPosition>((resolve, reject) => {
+            navigator.geolocation.getCurrentPosition(resolve, reject, {
+              enableHighAccuracy: false,
+              timeout: 3_000,
+              maximumAge: 60_000,
+            });
           });
-        });
-      } catch (error) {
-        const gpsError = error as GeolocationPositionError;
-        if (gpsError.code === gpsError.PERMISSION_DENIED) {
-          throw new Error('Izinkan akses lokasi agar server dapat memastikan posisi GPS terbaru sebelum ride diterima.');
+          await supabase.from('couriers').update({
+            current_lat: position.coords.latitude,
+            current_lng: position.coords.longitude,
+            last_location_update: new Date().toISOString(),
+          }).eq('id', activeCourierId).eq('user_id', activeUserId);
+        } catch {
+          // Best-effort GPS refresh; do not block accepting the 30s ride offer.
         }
-        if (gpsError.code === gpsError.TIMEOUT) {
-          throw new Error('GPS belum mendapatkan posisi terbaru. Coba lagi di tempat dengan sinyal lokasi yang lebih baik.');
-        }
-        throw new Error('Lokasi GPS tidak tersedia. Periksa pengaturan lokasi perangkat lalu coba lagi.');
       }
-
-      const { error: locationError } = await supabase.from('couriers').update({
-        current_lat: position.coords.latitude,
-        current_lng: position.coords.longitude,
-        last_location_update: new Date().toISOString(),
-      }).eq('id', activeCourierId).eq('user_id', activeUserId);
-      if (locationError) throw new Error('GPS terbaru belum tersimpan. Periksa koneksi lalu coba lagi.');
 
       const { data, error } = await supabase.rpc('accept_ride', { p_ride_id: rideId, p_courier_id: activeCourierId });
       if (error) throw error;
@@ -302,11 +292,18 @@ export default function CourierRidesPage() {
       }
       queryClient.invalidateQueries({ queryKey: ['courier-rides', courierId] });
     },
-    onError: (error) => toast({
-      title: 'Gagal menerima ride',
-      description: error instanceof Error ? error.message : 'Pastikan GPS aktif dan coba lagi.',
-      variant: 'destructive',
-    }),
+    onError: (error) => {
+      const message = error instanceof Error
+        ? error.message
+        : (error && typeof error === 'object' && 'message' in error && typeof (error as { message?: unknown }).message === 'string')
+          ? (error as { message: string }).message
+          : 'Terjadi kesalahan saat menerima ride. Coba lagi.';
+      toast({
+        title: 'Gagal menerima ride',
+        description: message,
+        variant: 'destructive',
+      });
+    },
     onSettled: () => setAccepting(null),
   });
 
@@ -546,7 +543,7 @@ export default function CourierRidesPage() {
               <RefreshCw className={`h-4 w-4 ${ridesFetching ? 'animate-spin' : ''}`} />
             </Button>
           </div>
-          <p className="mb-2 text-xs text-muted-foreground">Tawaran ojek berlaku 30 detik. Saat menekan Terima, aplikasi akan meminta GPS terbaru sebelum menerima.</p>
+          <p className="mb-2 text-xs text-muted-foreground">Tawaran ojek berlaku 1 menit. Saat menekan Terima, aplikasi akan langsung memproses pesanan Anda.</p>
 
           {loading ? (
             <div className="text-center py-8"><Loader2 className="h-6 w-6 animate-spin mx-auto" /></div>

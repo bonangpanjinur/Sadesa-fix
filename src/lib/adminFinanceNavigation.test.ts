@@ -83,16 +83,15 @@ describe('admin finance and operations navigation', () => {
 
   it('reuses the audited provider payout controls without bypassing server-side controls', () => {
     expect(serviceFinance).toContain('<ServicePayoutControls />');
-    expect(payoutControls).toContain("'service_admin_approve_payout'");
-    expect(payoutControls).toContain("'service_admin_start_payout'");
-    expect(payoutControls).toContain("'service_admin_release_payout'");
-    expect(payoutControls).toContain("'service_admin_reconcile_payout'");
-    expect(payoutControls).toContain('Admin berbeda harus melanjutkan proses');
+    expect(payoutControls).toContain('/admin/payout-requests');
+    expect(payoutControls).toContain('GDC SNAP Transfer Bank B2B');
+    expect(payoutControls).not.toContain('service_admin_reconcile_payout');
   });
 
   it('does not duplicate any sidebar route and keeps one canonical withdrawal entry', () => {
     const hrefs = [...sidebar.matchAll(/href: '([^']+)'/g)].map((match) => match[1]);
     expect(new Set(hrefs).size).toBe(hrefs.length);
-    expect(hrefs.filter((href) => href === '/admin/withdrawals')).toHaveLength(1);
+    expect(hrefs.filter((href) => href === '/admin/payout-requests')).toHaveLength(1);
+    expect(hrefs).not.toContain('/admin/withdrawals');
   });
 });

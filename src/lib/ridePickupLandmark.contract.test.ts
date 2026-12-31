@@ -64,14 +64,14 @@ describe('Ojek pickup landmark and free map contract', () => {
     expect(booking).toContain('htmlFor="ride-destination-address"');
     expect(booking).toContain('Titik jemput</label>');
     expect(booking).toContain('Tujuan</label>');
-    expect(booking).toContain('Pembayaran tunai');
-    expect(booking).toContain('QRIS tarif perjalanan belum tersedia');
+    expect(booking).toContain('Metode pembayaran');
+    expect(booking).toContain('QRIS dinamis');
   });
 
-  it('sends CASH to the ride RPC and does not expose QRIS fare payments', () => {
-    expect(booking).toContain("const paymentMethod = 'CASH' as const");
+  it('sends the selected payment method to the ride RPC', () => {
+    expect(booking).toContain("useState<'CASH' | 'QRIS_DYNAMIC'>('CASH')");
     expect(booking).toContain('p_payment_method: paymentMethod');
-    expect(booking).not.toContain('QRIS_DYNAMIC');
-    expect(booking).not.toContain('Pilih cara bayar');
+    expect(booking).toContain('QRIS_DYNAMIC');
+    expect(booking).toContain('Pilih cara bayar');
   });
 });

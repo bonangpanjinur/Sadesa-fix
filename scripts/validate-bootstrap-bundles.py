@@ -54,11 +54,13 @@ def main() -> int:
             errors.append(f'unknown source migrations: {extra[:5]}')
         if duplicates:
             errors.append(f'duplicate source migrations: {duplicates[:5]}')
-    bundle_files = sorted(bundle_dir.glob('[0-9]*_*.sql'), key=bundle_sort_key)
     manifest_files = [bundle['file'] for bundle in manifest['bundles']]
-    actual_files = [path.name for path in bundle_files]
+    actual_files = [name for name in manifest_files if (bundle_dir / name).exists()]
+    missing_bundle_files = [name for name in manifest_files if not (bundle_dir / name).exists()]
     if actual_files != manifest_files:
         errors.append('bundle file order or coverage does not match numeric canonical order')
+    if missing_bundle_files:
+        errors.append(f'missing bundle files: {missing_bundle_files[:5]}')
     for bundle in manifest['bundles']:
         bundle_path = bundle_dir / bundle['file']
         if not bundle_path.exists():

@@ -108,9 +108,7 @@ export function AdminSidebar({
         { label: 'Penyedia Jasa', href: '/admin/service-providers', icon: <Users className="h-4 w-4" /> },
         { label: 'Pengajuan QRIS', href: '/admin/qris-applications', icon: <QrCode className="h-4 w-4" /> },
         { label: 'Kasir POS', href: '/admin/pos', icon: <Receipt className="h-4 w-4" /> },
-        { label: 'Paket Kuota Marketplace', href: '/admin/transaction-quota', icon: <Package className="h-4 w-4" /> },
         { label: 'Toko & Komisi Referral', href: '/admin/verifier-commerce', icon: <Store className="h-4 w-4" /> },
-        { label: 'Pedagang Tier Gratis', href: '/admin/free-quota', icon: <Clock3 className="h-4 w-4" /> },
         { label: 'Kategori Produk', href: '/admin/categories', icon: <Tags className="h-4 w-4" /> },
         { label: 'Dispute Center', href: '/admin/disputes', icon: <FileText className="h-4 w-4" /> },
         { label: 'Laporan Transaksi', href: '/admin/reports', icon: <BarChart3 className="h-4 w-4" /> },
@@ -158,7 +156,7 @@ export function AdminSidebar({
         { label: 'Keuangan Desa', href: '/admin/finance/villages', icon: <MapPin className="h-4 w-4" /> },
         { label: 'Keuangan Ojek', href: '/admin/finance/couriers', icon: <Bike className="h-4 w-4" /> },
         { label: 'Keuangan Penyedia Jasa', href: '/admin/finance/services', icon: <Wrench className="h-4 w-4" /> },
-        { label: 'Penarikan Pedagang', href: '/admin/withdrawals', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
+        { label: 'Pengajuan Payout B2B', href: '/admin/payout-requests', icon: <Wallet className="h-4 w-4" />, badge: pendingWithdrawals },
         { label: 'WD Verifikator', href: '/admin/verifikator-withdrawals', icon: <Wallet className="h-4 w-4" /> },
         { label: 'Riwayat Pembayaran', href: '/admin/payment-history', icon: <Receipt className="h-4 w-4" /> },
         { label: 'Riwayat Transaksi GDC', href: '/admin/gdc-transaction-history', icon: <Receipt className="h-4 w-4" /> },
@@ -231,6 +229,15 @@ export function AdminSidebar({
     .filter((group) => group.items.length > 0);
 
   const pendingCount = pendingMerchants + pendingVillages + pendingCouriers + pendingOrders + pendingRefunds + pendingWithdrawals + pendingVerifikatorWithdrawals;
+  const pendingSummary = [
+    pendingMerchants > 0 ? `Pedagang: ${pendingMerchants}` : null,
+    pendingVillages > 0 ? `Desa: ${pendingVillages}` : null,
+    pendingCouriers > 0 ? `Ojek/Kurir: ${pendingCouriers}` : null,
+    pendingOrders > 0 ? `Pesanan: ${pendingOrders}` : null,
+    pendingRefunds > 0 ? `Refund: ${pendingRefunds}` : null,
+    pendingWithdrawals > 0 ? `Payout: ${pendingWithdrawals}` : null,
+    pendingVerifikatorWithdrawals > 0 ? `Payout Verifikator: ${pendingVerifikatorWithdrawals}` : null,
+  ].filter(Boolean).join(' · ');
   const isActive = (href: string) => location.pathname === href || (href !== '/admin' && href !== '/admin/users' && location.pathname.startsWith(href));
 
   const toggleGroup = (label: string) => {
@@ -268,6 +275,7 @@ export function AdminSidebar({
         <Link
           to="/admin/approval-center"
           onClick={onClose}
+          title={pendingSummary ? `Total antrean operasional — ${pendingSummary}` : 'Tidak ada antrean operasional tertunda'}
           className="flex items-center justify-between rounded-lg border border-border bg-background px-3 py-2 text-xs hover:border-primary/50 hover:bg-primary/5 transition-colors"
         >
           <span className="flex items-center gap-2"><FileCheck2 className="h-4 w-4 text-primary" /> Tugas perlu ditinjau</span>

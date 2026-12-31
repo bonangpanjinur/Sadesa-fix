@@ -43,7 +43,7 @@ describe('admin merchant finance history contract', () => {
   it('labels QRIS payment history as scoped and links to merchant ledger and payout history', () => {
     expect(paymentHistory).toContain('bukan gabungan seluruh transaksi merchant atau pencairan');
     expect(paymentHistory).toContain('to="/admin/finance/merchants"');
-    expect(paymentHistory).toContain('to="/admin/withdrawals"');
+    expect(paymentHistory).toContain('to="/admin/payout-requests"');
     expect(paymentHistory).toContain('partnerReferenceNo · ID partner');
     expect(paymentHistory).toContain('referenceNo / trxId · ID GDC');
     expect(paymentHistory).toContain('Status internal / reversal');

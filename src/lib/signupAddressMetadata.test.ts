@@ -67,6 +67,18 @@ describe('restoreSignupAddress', () => {
     expect(getSignupAddressBackfill(null, { ...signupMetadata, village_id: '' })).toEqual({});
   });
 
+  it('backfills and restores signup phone without overwriting an existing profile phone', () => {
+    expect(getSignupAddressBackfill(null, { phone: '081234567890' })).toEqual({ phone: '081234567890' });
+    expect(getSignupAddressBackfill({ phone: '089999999999' }, { phone: '081234567890' })).toEqual({});
+    expect(restoreSignupAddress(null, { full_name: 'Dewi', phone: '081234567890' })).toMatchObject({
+      full_name: 'Dewi',
+      phone: '081234567890',
+    });
+    expect(restoreSignupAddress({ phone: '089999999999' }, { phone: '081234567890' })).toMatchObject({
+      phone: '089999999999',
+    });
+  });
+
   it('maps a complete profile address into registration dropdown and detail values', () => {
     expect(toRegistrationAddressPrefill(signupMetadata)).toEqual({
       provinceCode: '32',

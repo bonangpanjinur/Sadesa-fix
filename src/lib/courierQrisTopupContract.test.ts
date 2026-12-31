@@ -9,14 +9,14 @@ const mapping = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/208_2026
  describe('courier QRIS top-up contracts', () => {
   it('routes authenticated create and status actions to the courier flow', () => {
     expect(edge).toContain("'courier_topup_create', 'courier_topup_status'");
-    expect(edge).toContain("processCourierTopup(input.action, input['amount_rupiah'], input.topup_id");
+    expect(edge).toContain('processCourierTopup(input.action, input.amount_rupiah, input.topup_id, input.request_key');
     expect(edge).toContain("action: 'courier_topup_create' | 'courier_topup_status'");
   });
 
   it('requires an approved active courier and active provider mapping', () => {
     expect(edge).toContain("courier.registration_status !== 'APPROVED' || courier.status !== 'ACTIVE'");
-    expect(edge).toContain("account.status !== 'ACTIVE' || !account.is_enabled");
-    expect(edge).toContain('!account.provider_merchant_reference || !account.provider_account_number');
+    expect(edge).toContain("config.status !== 'ACTIVE' || !config.is_enabled");
+    expect(edge).toContain('!config.gdc_merchant_id || !config.gdc_account_number');
     expect(migration).toContain("registration_status = 'APPROVED' AND status = 'ACTIVE'");
   });
 
@@ -37,7 +37,7 @@ const mapping = readFileSync(resolve(process.cwd(), 'supabase/bootstrap/208_2026
     expect(mapping).toContain('provider_account_number text');
     expect(mapping).toContain('p_provider_merchant_reference text');
     expect(mapping).toContain('p_provider_account_number text');
-    expect(edge).toContain(`additionalInfo: { ['account' + 'Number']: String(account.provider_account_number) }`);
-    expect(edge).toContain(`['account' + 'Number']: String(account.provider_account_number)`);
+    expect(edge).toContain('additionalInfo: { accountNumber: String(config.gdc_account_number) }');
+    expect(edge).toContain('receiver_gdc_account_number: config.gdc_account_number');
   });
 });

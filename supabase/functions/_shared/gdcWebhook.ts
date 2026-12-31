@@ -31,7 +31,7 @@ export interface GdcWithdrawCallback {
     transactionType: string;
     latestTransactionStatus: string;
     transactionStatusDesc: string;
-    transactionId?: string;
+    transactionId: string;
   };
 }
 
@@ -67,12 +67,11 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
   if (!isUuid(value.originalPartnerReferenceNo) || !isUuid(value.originalReferenceNo)) return null;
   if (value.latestTransactionStatus !== '00' && value.latestTransactionStatus !== '06') return null;
   if (typeof value.transactionStatusDesc !== 'string' || value.transactionStatusDesc.trim().length === 0) return null;
-  if (typeof value.paidAmount.value !== 'string' || typeof value.paidAmount.currency !== 'string'
-    || typeof value.feeAmount.value !== 'string' || typeof value.feeAmount.currency !== 'string') return null;
+  if (typeof value.paidAmount.value !== 'string' || value.paidAmount.currency !== 'IDR'
+    || typeof value.feeAmount.value !== 'string' || value.feeAmount.currency !== 'IDR') return null;
   if (typeof value.additionalInfo.paymentDate !== 'string'
     || !Number.isFinite(Date.parse(value.additionalInfo.paymentDate))
-    || typeof value.additionalInfo.paymentMethod !== 'string'
-    || value.additionalInfo.paymentMethod.trim().length === 0
+    || !['qris', 'qrisac'].includes(String(value.additionalInfo.paymentMethod).toLowerCase())
     || typeof value.additionalInfo.transactionType !== 'string'
     || value.additionalInfo.transactionType.trim().length === 0
     || (value.additionalInfo.remarks !== undefined && typeof value.additionalInfo.remarks !== 'string')) return null;
@@ -85,7 +84,7 @@ export function parseGdcQrisCallback(rawBody: string): GdcQrisCallback | null {
     feeAmount: { value: value.feeAmount.value, currency: value.feeAmount.currency },
     additionalInfo: {
       paymentDate: value.additionalInfo.paymentDate,
-      paymentMethod: value.additionalInfo.paymentMethod,
+      paymentMethod: 'qris',
       transactionType: value.additionalInfo.transactionType,
       ...(typeof value.additionalInfo.remarks === 'string' ? { remarks: value.additionalInfo.remarks } : {}),
     },
@@ -122,7 +121,7 @@ export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback |
   if (!/^\d{1,12}(?:\.\d{1,2})?$/.test(value.amount.value as string)) return null;
   const referenceNo = typeof value.referenceNo === 'string' ? value.referenceNo.trim() : '';
   const transactionId = typeof additionalInfo.transactionId === 'string' ? additionalInfo.transactionId.trim() : '';
-  if (!referenceNo && !transactionId) return null;
+  if (!transactionId) return null;
   return {
     partnerReferenceNo: value.partnerReferenceNo as string,
     ...(referenceNo ? { referenceNo } : {}),
@@ -138,7 +137,7 @@ export function parseGdcWithdrawCallback(rawBody: string): GdcWithdrawCallback |
       transactionType: additionalInfo.transactionType as string,
       latestTransactionStatus: additionalInfo.latestTransactionStatus as string,
       transactionStatusDesc: additionalInfo.transactionStatusDesc as string,
-      ...(transactionId ? { transactionId } : {}),
+      transactionId,
       ...(typeof additionalInfo.remarks === 'string' ? { remarks: additionalInfo.remarks } : {}),
     },
   };

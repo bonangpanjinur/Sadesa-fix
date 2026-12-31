@@ -2,9 +2,8 @@ import { useMemo, useState } from 'react';
 import { ArrowLeft, CheckCircle2, Clock3, FileClock, MessageCircle, RefreshCw, Send, ShieldCheck, Wallet, XCircle } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Header } from '@/components/layout/Header';
-import { BottomNav } from '@/components/layout/BottomNav';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
+import { ServiceProviderLayout } from '@/components/service-provider/ServiceProviderLayout';
 import { AdminStatePanel } from '@/components/admin/AdminPagePrimitives';
 import { ServiceRequestTimeline } from '@/components/service/ServiceRequestTimeline';
 import { Badge } from '@/components/ui/badge';
@@ -76,10 +75,13 @@ function DetailContent() {
     queryKey: ['service-provider-request-detail', user?.id, requestId],
     enabled: Boolean(user?.id && requestId),
     queryFn: async () => {
-      let { data: request, error: requestError } = await db.from('service_requests').select(phase2Select).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
+      const primary = await db.from('service_requests').select(phase2Select).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
+      let request: Request | null = primary.data as unknown as Request | null;
+      let requestError = primary.error;
       if (requestError?.code === '42703') {
         const fallback = await db.from('service_requests').select(baseSelect).eq('id', requestId!).eq('provider_id', user!.id).maybeSingle();
-        request = fallback.data;
+        // The legacy projection omits phase-two columns, which are optional on Request.
+        request = fallback.data as unknown as Request | null;
         requestError = fallback.error;
       }
       if (requestError) throw requestError;
@@ -142,10 +144,10 @@ function DetailContent() {
     setBusy(null);
   }
 
-  if (query.isLoading) return <div className="flex min-h-screen items-center justify-center" role="status"><RefreshCw className="h-7 w-7 animate-spin text-primary" /><span className="sr-only">Memuat detail request...</span></div>;
-  if (query.isError || !request) return <div className="mx-auto max-w-2xl p-6"><AdminStatePanel type="error" title="Detail request tidak dapat dimuat" description={query.error instanceof Error ? query.error.message : 'Periksa koneksi atau akses provider Anda lalu coba lagi.'} actionLabel="Coba lagi" onAction={invalidate} /></div>;
+  if (query.isLoading) return <ServiceProviderLayout title="Detail request" subtitle="Tinjau pekerjaan dan tindak lanjutnya."><div className="flex min-h-[50vh] items-center justify-center" role="status"><RefreshCw className="h-7 w-7 animate-spin text-primary" /><span className="sr-only">Memuat detail request...</span></div></ServiceProviderLayout>;
+  if (query.isError || !request) return <ServiceProviderLayout title="Detail request" subtitle="Tinjau pekerjaan dan tindak lanjutnya."><div className="mx-auto max-w-2xl p-6"><AdminStatePanel type="error" title="Detail request tidak dapat dimuat" description={query.error instanceof Error ? query.error.message : 'Periksa koneksi atau akses provider Anda lalu coba lagi.'} actionLabel="Coba lagi" onAction={invalidate} /></div></ServiceProviderLayout>;
 
-  return <div className="mobile-shell min-h-screen bg-background pb-32"><Header /><main className="mx-auto max-w-6xl px-4 py-5 sm:px-6"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link to="/services/provider-history" className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Kembali ke daftar request</Link><Button variant="outline" onClick={invalidate} className="gap-2 rounded-full"><RefreshCw className="h-4 w-4" />Segarkan</Button></div>
+  return <ServiceProviderLayout title="Detail request" subtitle="Tinjau pekerjaan, percakapan, dan payout."><main className="mx-auto max-w-6xl px-4 py-5 sm:px-6"><div className="mb-5 flex flex-wrap items-center justify-between gap-3"><Link to="/services/provider-history" className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground"><ArrowLeft className="h-4 w-4" />Kembali ke daftar request</Link><Button variant="outline" onClick={invalidate} className="gap-2 rounded-full"><RefreshCw className="h-4 w-4" />Segarkan</Button></div>
     <div className="mb-6"><div className="flex flex-wrap items-center gap-2"><p className="text-xs font-bold uppercase tracking-[0.16em] text-emerald-700">Detail operasional provider</p><Badge variant="secondary">{statusLabel}</Badge></div><h1 className="mt-2 font-heading text-3xl font-black">{request.title}</h1><p className="mt-1 text-sm text-muted-foreground">#{request.id.slice(0, 8).toUpperCase()} · {request.location} · dibuat {dateLabel(request.created_at)}</p><p className="mt-4 max-w-3xl text-sm text-muted-foreground">{request.description}</p></div>
     <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <div className="space-y-5"><Card className="rounded-3xl border-emerald-100"><CardHeader><CardTitle className="flex items-center gap-2"><Clock3 className="h-5 w-5 text-primary" />Aksi berikutnya</CardTitle></CardHeader><CardContent><p className="text-sm font-medium">{nextAction}</p><div className="mt-4 flex flex-wrap gap-2">{canStart && <Button onClick={() => void runAction('start', 'service_mark_started')} disabled={busy !== null} className="gap-2 rounded-full"><CheckCircle2 className="h-4 w-4" />Mulai pekerjaan</Button>}{canComplete && <Button onClick={() => void runAction('complete', 'service_mark_completed')} disabled={busy !== null} className="gap-2 rounded-full bg-emerald-700 hover:bg-emerald-800"><CheckCircle2 className="h-4 w-4" />Tandai selesai</Button>}{!canStart && !canComplete && <Button asChild variant="outline" className="rounded-full"><a href="#percakapan">Buka percakapan</a></Button>}</div></CardContent></Card>
@@ -156,7 +158,7 @@ function DetailContent() {
       </div>
       <aside className="space-y-5 lg:sticky lg:top-5"><Card className="rounded-3xl border-emerald-100"><CardHeader><CardTitle>Ringkasan dana</CardTitle></CardHeader><CardContent className="space-y-3 text-sm"><div className="flex justify-between gap-3"><span>Fee admin</span><b>{money(request.platform_fee)}</b></div><div className="flex justify-between gap-3"><span>Fee transfer</span><b>{money(request.transfer_fee)}</b></div><div className="flex justify-between gap-3 border-t pt-3"><span>Payout provider</span><b className="text-emerald-700">{money(data.payout?.net_amount || request.provider_payout)}</b></div><p className="rounded-xl bg-muted/50 p-3 text-xs text-muted-foreground">Dana ditahan admin sampai tahapan pekerjaan dan konfirmasi selesai terpenuhi.</p></CardContent></Card>{request.status === 'NEGOTIATING' && !request.provider_approved && <Card className="rounded-3xl border-red-100"><CardHeader><CardTitle className="text-base">Tolak request</CardTitle></CardHeader><CardContent><Textarea maxLength={500} value={rejectReason} onChange={(event) => setRejectReason(event.target.value)} placeholder="Alasan penolakan, minimal 5 karakter" /><Button variant="destructive" onClick={() => void reject()} disabled={busy !== null || rejectReason.trim().length < 5} className="mt-3 w-full rounded-full"><XCircle className="mr-2 h-4 w-4" />{busy === 'reject' ? 'Menyimpan...' : 'Konfirmasi penolakan'}</Button></CardContent></Card>}<Button asChild variant="outline" className="w-full rounded-full"><Link to="/services/provider/payout"><Wallet className="mr-2 h-4 w-4" />Metode payout</Link></Button></aside>
     </div>
-  </main><div className="fixed inset-x-0 bottom-16 z-20 border-t bg-background/95 p-3 backdrop-blur lg:hidden">{canStart ? <Button onClick={() => void runAction('start', 'service_mark_started')} disabled={busy !== null} className="w-full rounded-full">Mulai pekerjaan</Button> : canComplete ? <Button onClick={() => void runAction('complete', 'service_mark_completed')} disabled={busy !== null} className="w-full rounded-full bg-emerald-700">Tandai selesai</Button> : <Button asChild variant="outline" className="w-full rounded-full"><a href="#percakapan">Buka percakapan</a></Button>}</div><BottomNav /></div>;
+  </main><div className="fixed inset-x-0 bottom-16 z-20 border-t bg-background/95 p-3 backdrop-blur lg:hidden">{canStart ? <Button onClick={() => void runAction('start', 'service_mark_started')} disabled={busy !== null} className="w-full rounded-full">Mulai pekerjaan</Button> : canComplete ? <Button onClick={() => void runAction('complete', 'service_mark_completed')} disabled={busy !== null} className="w-full rounded-full bg-emerald-700">Tandai selesai</Button> : <Button asChild variant="outline" className="w-full rounded-full"><a href="#percakapan">Buka percakapan</a></Button>}</div></ServiceProviderLayout>;
 }
 
 export default function ServiceProviderRequestDetailPage() {

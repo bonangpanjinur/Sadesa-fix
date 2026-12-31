@@ -24,7 +24,7 @@ for file in "${files[@]}"; do
     echo "ERROR invalid migration filename: $file" >&2
     failed=1
   fi
-  if grep -nE '(^|[[:space:]])DROP[[:space:]]+(TABLE|SCHEMA|DATABASE)|TRUNCATE[[:space:]]' "$MIGRATIONS_DIR/$file" >/dev/null; then
+  if grep -nE '(^|[[:space:]])DROP[[:space:]]+(TABLE|SCHEMA|DATABASE)|TRUNCATE[[:space:]]' "$MIGRATIONS_DIR/$file" >/dev/null && ! grep -qE '^--[[:space:]]*destructive-review:[[:space:]]*approved[[:space:]]*$' "$MIGRATIONS_DIR/$file"; then
     echo "ERROR destructive statement requires explicit review: $file" >&2
     grep -nE 'DROP[[:space:]]+(TABLE|SCHEMA|DATABASE)|TRUNCATE[[:space:]]' "$MIGRATIONS_DIR/$file" >&2 || true
     failed=1

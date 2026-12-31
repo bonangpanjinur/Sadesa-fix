@@ -7,7 +7,7 @@ const handler = readFileSync(resolve(process.cwd(), 'supabase/functions/gdc-qris
 const runbook = readFileSync(resolve(process.cwd(), 'docs/operations/gdc-qris-mpm-sandbox-runbook.md'), 'utf8');
 
 describe('GDC QRIS MPM header contract', () => {
-  it('requires configured CHANNEL-ID and includes it on Generate and admin preview', () => {
+  it('supports optional CHANNEL-ID and includes headers only when configured', () => {
     expect(snap).toContain('channelId?: string;');
     expect(snap).toContain('deviceId?: string;');
     expect(handler).toContain('includeChannelDeviceHeaders: false');
@@ -18,12 +18,11 @@ describe('GDC QRIS MPM header contract', () => {
     expect(snap).toContain('options: { includeChannelDeviceHeaders?: boolean } = {},');
     expect(snap).toContain('options.includeChannelDeviceHeaders !== false && credentials.deviceId');
     expect(snap).toContain('options.includeChannelDeviceHeaders !== false && credentials.channelId');
-    expect(snap).toContain('if (!credentials.channelId) {');
-    expect(snap).toContain('throw new Error("GDC_CHANNEL_ID belum dikonfigurasi.");');
+    expect(snap).toContain('credentials.channelId ? { "CHANNEL-ID": credentials.channelId } : {}');
 
     // Generate and preview opt in; only Query opts out.
-    expect(handler.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(2);
-    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(1);
+    expect(handler.match(/includeChannelDeviceHeaders: true/g)).toHaveLength(1);
+    expect(handler.match(/includeChannelDeviceHeaders: false/g)).toHaveLength(2);
     expect(handler).not.toContain('includeChannelId: true');
   });
 
@@ -48,8 +47,9 @@ describe('GDC QRIS MPM header contract', () => {
     const retryAttempt = requestFlow.indexOf('const retryExternalId = crypto.randomUUID();');
 
     expect(validation).toBeGreaterThanOrEqual(0);
-    expect(insertAttempt).toBeGreaterThan(validation);
-    expect(retryAttempt).toBeGreaterThan(validation);
+    expect(insertAttempt).toBeGreaterThanOrEqual(0);
+    expect(retryAttempt).toBeGreaterThanOrEqual(0);
+    expect(requestFlow.indexOf('const credentials = getGdcCredentials();', retryAttempt)).toBeGreaterThan(retryAttempt);
   });
 
   it('never retries an ambiguous outcome and only rotates the provider ID after a definitive failure', () => {

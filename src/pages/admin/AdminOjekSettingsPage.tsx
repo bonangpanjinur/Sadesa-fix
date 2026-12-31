@@ -21,6 +21,9 @@ export default function AdminOjekSettingsPage() {
   const [saving, setSaving] = useState(false);
   const [minimumBalance, setMinimumBalance] = useState('2000');
   const [policyReason, setPolicyReason] = useState('');
+  const [maxRangeKm, setMaxRangeKm] = useState('20');
+  const [rangeReason, setRangeReason] = useState('');
+  const [savingRange, setSavingRange] = useState(false);
   const { data: setting, isLoading, isError, refetch } = useQuery({
     queryKey: SETTINGS_QUERY_KEY,
     queryFn: async () => {
@@ -44,6 +47,43 @@ export default function AdminOjekSettingsPage() {
       setMinimumBalance(String(balancePolicy.minimum_operational_balance_rupiah));
     }
   }, [balancePolicy?.minimum_operational_balance_rupiah]);
+
+  const { data: currentRangeKm, refetch: refetchRange } = useQuery({
+    queryKey: ['admin-ojek-max-range-km'],
+    queryFn: async () => {
+      const { data, error } = await supabase.rpc('get_ojek_max_range_km' as never);
+      if (error) return null;
+      const parsed = Number(data);
+      return Number.isFinite(parsed) && parsed > 0 ? parsed : 20;
+    },
+  });
+
+  useEffect(() => {
+    if (currentRangeKm != null) {
+      setMaxRangeKm(String(currentRangeKm));
+    }
+  }, [currentRangeKm]);
+
+  const saveMaxRange = async () => {
+    const km = Number(maxRangeKm);
+    if (!Number.isFinite(km) || km < 1 || km > 200 || rangeReason.trim().length < 3) {
+      toast.error('Masukkan batas jarak 1–200 km dan alasan minimal 3 karakter.');
+      return;
+    }
+    setSavingRange(true);
+    const { error } = await supabase.rpc('admin_configure_ojek_max_range' as never, {
+      p_max_distance_km: km,
+      p_reason: rangeReason.trim(),
+    } as never);
+    setSavingRange(false);
+    if (error) {
+      toast.error(`Gagal menyimpan batas jarak ojek: ${error.message}`);
+    } else {
+      toast.success(`Batas daya jelajah ojek berhasil diubah menjadi ${km} km.`);
+      setRangeReason('');
+      await refetchRange();
+    }
+  };
   const enabled = setting?.enabled ?? true;
 
   const toggleRegistration = async () => {
@@ -127,6 +167,31 @@ export default function AdminOjekSettingsPage() {
               <p>Kontrol wilayah layanan dan pemisahan khusus pengendara Ojek dari kurir pesanan belum tersedia pada model data saat ini.</p>
               <Button variant="link" className="h-auto p-0" onClick={() => void refetch()} disabled={saving}><RefreshCw className="mr-2 h-3.5 w-3.5" />Muat ulang pengaturan pendaftaran</Button>
             </div>
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2"><Bike className="h-5 w-5 text-primary" />Batas Daya Jelajah Ojek</CardTitle>
+            <CardDescription>Batas jarak maksimum perjalanan atau penarikan ojek (default 20 km). Dapat diubah dinamis kapan saja oleh admin.</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="rounded-lg border bg-muted/30 p-4 text-sm">
+              <p>Batas aktif saat ini: <strong>{currentRangeKm ?? 20} km</strong></p>
+              <p className="mt-1 text-muted-foreground">Nilai disimpan di server (<code>courier_financial_policy.max_ride_distance_km</code>) dan dicatat di audit log admin.</p>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-2">
+                <Label htmlFor="ojek-max-range-km">Batas maksimum (km)</Label>
+                <Input id="ojek-max-range-km" type="number" min="1" max="200" step="0.5" value={maxRangeKm} onChange={(e) => setMaxRangeKm(e.target.value)} disabled={savingRange} />
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="ojek-max-range-reason">Alasan perubahan (wajib)</Label>
+                <Input id="ojek-max-range-reason" value={rangeReason} onChange={(e) => setRangeReason(e.target.value)} placeholder="Contoh: penyesuaian jangkauan area" disabled={savingRange} />
+              </div>
+            </div>
+            <Button onClick={() => void saveMaxRange()} disabled={savingRange || rangeReason.trim().length < 3}>
+              <Save className="mr-2 h-4 w-4" />{savingRange ? 'Menyimpan...' : 'Simpan batas daya jelajah'}
+            </Button>
           </CardContent>
         </Card>
       </>}

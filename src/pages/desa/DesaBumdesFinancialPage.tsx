@@ -83,6 +83,7 @@ export default function DesaBumdesFinancialPage() {
   const { user } = useAuth();
   const location = useLocation();
   const isReport = location.pathname.endsWith('/reports');
+  const isPayout = location.pathname.endsWith('/payout');
   const [dates, setDates] = useState(initialDateRange);
   const [merchantId, setMerchantId] = useState('ALL');
   const [orderStatus, setOrderStatus] = useState('ALL');
@@ -219,6 +220,7 @@ export default function DesaBumdesFinancialPage() {
     { label: 'Toko & Pedagang', href: '/desa/bumdes/stores', active: false },
     { label: 'Transaksi', href: '/desa/bumdes/transactions', active: !isReport },
     { label: 'Laporan', href: '/desa/bumdes/reports', active: isReport },
+    { label: 'Payout', href: '/desa/bumdes/payout', active: isPayout },
   ];
   const title = isReport ? 'Laporan BUMDes' : 'Transaksi BUMDes';
 

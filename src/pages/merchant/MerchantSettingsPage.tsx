@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Save, Store, MapPin, FileText, Loader2, CreditCard, Bell, Shield, CheckCircle2, Link as LinkIcon, Eye, EyeOff, Navigation, Tags } from 'lucide-react';
+import { Save, Store, MapPin, FileText, Loader2, CreditCard, Bell, Shield, CheckCircle2, Link as LinkIcon, Eye, EyeOff, Navigation, Tags, Clock } from 'lucide-react';
 import { MerchantLayout } from '@/components/merchant/MerchantLayout';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -10,6 +10,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ImageUpload } from '@/components/ui/ImageUpload';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/contexts/AuthContext';
 import { useMerchantGuard } from '@/hooks/useMerchantGuard';
@@ -21,6 +22,7 @@ import { AddressDropdowns } from '@/components/admin/AddressDropdowns';
 import { MerchantLocationPicker } from '@/components/merchant/MerchantLocationPicker';
 import { fetchDistricts, fetchProvinces, fetchRegencies, fetchVillages } from '@/lib/addressApi';
 import { MerchantOperatingHoursCard } from '@/components/merchant/MerchantOperatingHoursCard';
+import { MerchantBiteshipServicesCard } from '@/components/merchant/MerchantBiteshipServicesCard';
 import { OrderAlarmSettingsControl } from '@/components/notifications/OrderAlarmSettingsControl';
 import { MerchantQrisApplicationCard } from '@/components/merchant/MerchantQrisApplicationCard';
 import { useMerchantQrisApplicationAccess } from '@/components/merchant/MerchantQrisApplicationAccessGate';
@@ -87,6 +89,8 @@ export default function MerchantSettingsPage() {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [coverImageUrl, setCoverImageUrl] = useState<string | null>(null);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [activeTab, setActiveTab] = useState('profil');
+  const [initialSnapshot, setInitialSnapshot] = useState<string | null>(null);
 
   const { data: merchant, isLoading: fetchLoading } = useQuery<MerchantData | null>({
     queryKey: ['merchant-settings', guardMerchantId],
@@ -172,6 +176,7 @@ export default function MerchantSettingsPage() {
     });
     setImageUrl(merchant.image_url);
     setCoverImageUrl(merchant.cover_image_url);
+    setInitialSnapshot(null);
 
     let active = true;
     const resolveAddressCodes = async () => {
@@ -195,6 +200,7 @@ export default function MerchantSettingsPage() {
             district_code: district.code,
             subdistrict_code: subdistrict?.code || '',
           }));
+          setInitialSnapshot(null);
         }
       } catch (error) {
         console.warn('Gagal memuat kode wilayah toko:', error);
@@ -240,6 +246,7 @@ export default function MerchantSettingsPage() {
       if (error) throw error;
     },
     onSuccess: () => {
+      setInitialSnapshot(null);
       toast.success('Pengaturan toko berhasil disimpan. COD belum tersedia di marketplace.');
       queryClient.invalidateQueries({ queryKey: ['merchant-settings', guardMerchantId] });
       queryClient.invalidateQueries({ queryKey: ['merchant-profile', user?.id] });
@@ -302,10 +309,14 @@ export default function MerchantSettingsPage() {
     && !!merchant?.bank_account_verified_at
     && !!merchant.bank_account_verified_bank_code;
 
+  useEffect(() => {
+    if (!merchant || initialSnapshot !== null || merchantCategoriesLoading || categoriesLoading) return;
+    setInitialSnapshot(JSON.stringify({ formData, imageUrl, coverImageUrl, selectedCategoryIds }));
+  }, [merchant, initialSnapshot, merchantCategoriesLoading, categoriesLoading, formData, imageUrl, coverImageUrl, selectedCategoryIds]);
+
   const verifyPayoutMutation = useMutation({
     mutationFn: async () => {
       if (!merchant) throw new Error('Toko belum dimuat.');
-      if (!payoutDetailsSaved) throw new Error('Simpan data rekening terlebih dahulu sebelum verifikasi.');
       if (!payoutAccountFieldsComplete || !selectedPayoutBank) throw new Error('Pilih bank dari katalog resmi dan lengkapi nomor serta nama pemilik rekening.');
       const { data, error } = await supabase.functions.invoke<{
         status?: string;
@@ -315,11 +326,14 @@ export default function MerchantSettingsPage() {
         bank_code?: string;
         verified_at?: string;
       }>('gdc-payout', {
-        body: { action: 'merchant_account_inquiry', merchant_id: merchant.id, bank_code: selectedPayoutBank.code },
+        body: { action: 'merchant_account_inquiry', merchant_id: merchant.id, bank_code: selectedPayoutBank.code, account_number: formData.bank_account_number.trim(), account_name: formData.bank_account_name.trim() },
       });
       if (error) {
         const context = (error as unknown as { context?: { clone?: () => Response } }).context;
-        const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string } | null : null;
+        const details = context?.clone ? await context.clone().json().catch(() => null) as { error?: string; beneficiary_name?: string } | null : null;
+        if (details?.beneficiary_name) {
+          throw new Error(`${details.error || 'Nama pemilik rekening tidak cocok dengan hasil GDC.'} Nama yang GDC temukan: ${details.beneficiary_name}. Data rekening di aplikasi tidak diubah.`);
+        }
         throw new Error(details?.error || error.message || 'Rekening belum dapat diperiksa.');
       }
       if (data?.status !== 'MERCHANT_ACCOUNT_INQUIRY_CONFIRMED') {
@@ -328,13 +342,23 @@ export default function MerchantSettingsPage() {
       return data;
     },
     onSuccess: async () => {
-      toast.success('Nama bank, nomor rekening, dan pemiliknya telah dikonfirmasi.');
+      toast.success('Inquiry berhasil. Data bank, nomor rekening, dan nama pemilik berhasil disimpan dan diverifikasi.');
       await queryClient.invalidateQueries({ queryKey: ['merchant-settings', guardMerchantId] });
     },
     onError: (error: unknown) => toast.error(error instanceof Error ? error.message : 'Verifikasi rekening gagal.'),
   });
 
   const loading = guardLoading || fetchLoading;
+
+  const currentSnapshot = JSON.stringify({ formData, imageUrl, coverImageUrl, selectedCategoryIds });
+  const hasUnsavedChanges = initialSnapshot !== null && currentSnapshot !== initialSnapshot;
+  const settingsTabs = [
+    { value: 'profil', label: 'Profil', Icon: Store },
+    { value: 'lokasi', label: 'Lokasi', Icon: MapPin },
+    { value: 'pembayaran', label: 'Pembayaran', Icon: CreditCard },
+    { value: 'operasional', label: 'Operasional', Icon: Clock },
+    { value: 'lainnya', label: 'Lainnya', Icon: Bell },
+  ];
 
   if (loading) {
     return (
@@ -357,6 +381,20 @@ export default function MerchantSettingsPage() {
   return (
     <MerchantLayout title="Pengaturan Toko" subtitle="Kelola informasi toko Anda">
       <form onSubmit={e => { e.preventDefault(); saveMutation.mutate(); }} className="space-y-6 max-w-2xl">
+        <p className="text-sm text-muted-foreground">
+          Pilih bagian di bawah ini — setiap bagian hanya menampilkan pengaturan terkait, jadi halaman tidak lagi panjang.
+          Perubahan formulir disimpan lewat tombol di bawah; jam operasional, layanan ekspedisi, pengajuan QRIS, dan suara alarm tersimpan sendiri dari kartunya masing-masing.
+        </p>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
+          <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto p-1" aria-label="Bagian pengaturan toko">
+            {settingsTabs.map(({ value, label, Icon }) => (
+              <TabsTrigger key={value} value={value} className="min-w-max flex-1 gap-1.5 px-3 py-2">
+                <Icon className="h-4 w-4" aria-hidden="true" />
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="profil" className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><Store className="h-5 w-5" />Foto Toko</CardTitle>
@@ -446,6 +484,48 @@ export default function MerchantSettingsPage() {
           </CardContent>
         </Card>
 
+        {formData.business_category === 'kuliner' && (
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base flex items-center gap-2"><Shield className="h-5 w-5" />Sertifikasi Halal</CardTitle>
+              <CardDescription>Status kehalalan usaha kuliner Anda</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
+                <div className="text-sm font-medium">Status Saat Ini:</div>
+                <div className={`text-xs font-bold px-2 py-1 rounded-full ${
+                  merchant.halal_status === 'VERIFIED' ? 'bg-green-100 text-green-700' :
+                  merchant.halal_status === 'PENDING_VERIFICATION' ? 'bg-yellow-100 text-yellow-700' :
+                  merchant.halal_status === 'REQUESTED' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'
+                }`}>
+                  {merchant.halal_status === 'VERIFIED' ? 'TERVERIFIKASI' :
+                   merchant.halal_status === 'PENDING_VERIFICATION' ? 'MENUNGGU VERIFIKASI' :
+                   merchant.halal_status === 'REQUESTED' ? 'PENGAJUAN BARU' : 'BELUM ADA'}
+                </div>
+              </div>
+              {merchant.halal_certificate_url && (
+                <div className="space-y-2">
+                  <Label>Sertifikat Halal</Label>
+                  <div className="relative aspect-video rounded-lg overflow-hidden border">
+                    <img src={merchant.halal_certificate_url} alt="Sertifikat Halal" className="object-cover w-full h-full" />
+                  </div>
+                </div>
+              )}
+              {merchant.halal_status === 'NONE' && (
+                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3 flex gap-3 items-start">
+                  <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" />
+                  <div className="text-xs">
+                    <p className="font-bold text-primary">Tingkatkan Kepercayaan Pelanggan!</p>
+                    <p className="text-muted-foreground">Ajukan sertifikasi halal gratis melalui admin atau unggah sertifikat jika sudah punya.</p>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
+
+          </TabsContent>
+          <TabsContent value="lokasi" className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><MapPin className="h-5 w-5" />Lokasi</CardTitle>
@@ -503,48 +583,14 @@ export default function MerchantSettingsPage() {
             </CardContent>
         </Card>
 
-        {formData.business_category === 'kuliner' && (
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-base flex items-center gap-2"><Shield className="h-5 w-5" />Sertifikasi Halal</CardTitle>
-              <CardDescription>Status kehalalan usaha kuliner Anda</CardDescription>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
-                <div className="text-sm font-medium">Status Saat Ini:</div>
-                <div className={`text-xs font-bold px-2 py-1 rounded-full ${
-                  merchant.halal_status === 'VERIFIED' ? 'bg-green-100 text-green-700' :
-                  merchant.halal_status === 'PENDING_VERIFICATION' ? 'bg-yellow-100 text-yellow-700' :
-                  merchant.halal_status === 'REQUESTED' ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'
-                }`}>
-                  {merchant.halal_status === 'VERIFIED' ? 'TERVERIFIKASI' :
-                   merchant.halal_status === 'PENDING_VERIFICATION' ? 'MENUNGGU VERIFIKASI' :
-                   merchant.halal_status === 'REQUESTED' ? 'PENGAJUAN BARU' : 'BELUM ADA'}
-                </div>
-              </div>
-              {merchant.halal_certificate_url && (
-                <div className="space-y-2">
-                  <Label>Sertifikat Halal</Label>
-                  <div className="relative aspect-video rounded-lg overflow-hidden border">
-                    <img src={merchant.halal_certificate_url} alt="Sertifikat Halal" className="object-cover w-full h-full" />
-                  </div>
-                </div>
-              )}
-              {merchant.halal_status === 'NONE' && (
-                <div className="bg-primary/5 border border-primary/20 rounded-lg p-3 flex gap-3 items-start">
-                  <CheckCircle2 className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                  <div className="text-xs">
-                    <p className="font-bold text-primary">Tingkatkan Kepercayaan Pelanggan!</p>
-                    <p className="text-muted-foreground">Ajukan sertifikasi halal gratis melalui admin atau unggah sertifikat jika sudah punya.</p>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        )}
-
+          </TabsContent>
+          <TabsContent value="operasional" className="space-y-6">
         <MerchantOperatingHoursCard merchantId={merchant.id} />
 
+        <MerchantBiteshipServicesCard />
+
+          </TabsContent>
+          <TabsContent value="pembayaran" className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><CreditCard className="h-5 w-5" />QRIS Dinamis & rekening payout</CardTitle>
@@ -554,7 +600,7 @@ export default function MerchantSettingsPage() {
             <div className="space-y-4 rounded-lg border p-4">
               <div>
                 <h3 className="text-sm font-semibold">Rekening payout / settlement</h3>
-                <p className="mt-1 text-xs text-muted-foreground">Isi rekening tujuan pencairan QRIS, simpan pengaturan toko, lalu periksa kecocokan nama rekening. Proses ini hanya inquiry dan tidak mengirim transfer.</p>
+                <p className="mt-1 text-xs text-muted-foreground">Isi atau sesuaikan bank, nomor, dan nama pemilik lalu inquiry langsung. Jika GDC mengonfirmasi kecocokan, data baru disimpan sebagai rekening payout terverifikasi; jika tidak cocok, data tersimpan tidak berubah. Inquiry tidak mengirim transfer.</p>
               </div>
               <div className="grid gap-4 sm:grid-cols-3">
                 <div className="space-y-2">
@@ -580,21 +626,17 @@ export default function MerchantSettingsPage() {
                   <Input id="payout-account-name" value={formData.bank_account_name} onChange={(event) => setFormData((prev) => ({ ...prev, bank_account_name: event.target.value }))} maxLength={150} placeholder="Sesuai buku rekening" />
                 </div>
               </div>
-              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening payout belum disimpan. Pengajuan QRIS Dinamis tetap dapat dikirim; simpan rekening secara terpisah jika ingin memperbarui data payout.</p>}
+              {!payoutDetailsSaved && <p className="text-xs text-amber-700" role="status">Perubahan rekening ini belum disimpan. Inquiry akan memeriksa nilai yang sedang diisi dan hanya menyimpannya jika GDC mengonfirmasi bank, nomor, serta nama pemiliknya.</p>}
               <p role="status" className={`text-xs ${payoutDetailsVerified ? 'text-emerald-700' : 'text-muted-foreground'}`}>
                 {payoutDetailsVerified
                   ? `Rekening terverifikasi pada ${new Date(merchant.bank_account_verified_at!).toLocaleString('id-ID')}.`
                   : 'Verifikasi rekening berlaku untuk rekening payout saja dan tidak diperlukan untuk mengajukan QRIS Dinamis.'}
               </p>
-              <div className="flex justify-end">
-                <div className="flex flex-wrap justify-end gap-2">
-                  <Button type="button" variant="outline" onClick={() => verifyPayoutMutation.mutate()} disabled={!payoutDetailsSaved || !payoutAccountFieldsComplete || !selectedPayoutBank || payoutBanksLoading || payoutBanksError || saveMutation.isPending || verifyPayoutMutation.isPending}>
-                    {verifyPayoutMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Memeriksa rekening...</> : 'Verifikasi rekening'}
-                  </Button>
-                  <Button type="submit" disabled={saveMutation.isPending}>
-                  {saveMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Menyimpan...</> : 'Simpan rekening & pengaturan'}
-                  </Button>
-                </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-muted-foreground">Periksa nilai yang sedang diisi sebelum menekan inquiry.</p>
+                <Button type="button" variant="outline" onClick={() => verifyPayoutMutation.mutate()} disabled={!payoutAccountFieldsComplete || !selectedPayoutBank || payoutBanksLoading || payoutBanksError || saveMutation.isPending || verifyPayoutMutation.isPending}>
+                  {verifyPayoutMutation.isPending ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Memeriksa rekening...</> : 'Verifikasi rekening'}
+                </Button>
               </div>
             </div>
             <div role="status" className="rounded-lg border border-warning/30 bg-warning/5 p-3">
@@ -619,6 +661,8 @@ export default function MerchantSettingsPage() {
           </CardContent>
         </Card>
 
+          </TabsContent>
+          <TabsContent value="lainnya" className="space-y-6">
         <Card>
           <CardHeader>
             <CardTitle className="text-base flex items-center gap-2"><Bell className="h-5 w-5" />Notifikasi</CardTitle>
@@ -681,9 +725,24 @@ export default function MerchantSettingsPage() {
           </CardContent>
         </Card>
 
-        <Button type="submit" className="w-full" disabled={saveMutation.isPending}>
-          {saveMutation.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Menyimpan...</> : <><Save className="h-4 w-4 mr-2" />Simpan Pengaturan</>}
-        </Button>
+          </TabsContent>
+        </Tabs>
+
+        <div className="sticky bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 lg:bottom-4">
+          <div className="flex flex-col gap-3 rounded-xl border bg-background/95 p-3 shadow-lg backdrop-blur sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-sm font-medium" role="status">
+                {hasUnsavedChanges ? 'Ada perubahan yang belum disimpan' : 'Tidak ada perubahan yang belum disimpan'}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Jam operasional, layanan ekspedisi, QRIS, dan suara alarm disimpan dari kartunya masing-masing.
+              </p>
+            </div>
+            <Button type="submit" disabled={saveMutation.isPending} className="shrink-0">
+              {saveMutation.isPending ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Menyimpan...</> : <><Save className="h-4 w-4 mr-2" />Simpan Pengaturan</>}
+            </Button>
+          </div>
+        </div>
       </form>
     </MerchantLayout>
   );

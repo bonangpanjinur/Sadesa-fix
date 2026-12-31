@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Building, Store, Bike, ArrowRight, CheckCircle, Users, Shield, Camera } from 'lucide-react';
+import { Building, Store, Bike, Wrench, ArrowRight, CheckCircle, Users, Shield, Camera } from 'lucide-react';
 import { Header } from '@/components/layout/Header';
 import { BottomNav } from '@/components/layout/BottomNav';
 import { getSettingByKey } from '@/lib/adminApi';
@@ -44,7 +44,7 @@ export default function RegisterPage() {
               Bergabung Bersama Kami
             </h1>
             <p className="text-sm text-muted-foreground max-w-xs mx-auto">
-               Pilih cara bergabung sebagai mitra Kuliner atau Ojek di SaDesa
+              Buat akun pembeli, lalu pilih satu kategori bisnis: Pedagang, Ojek, atau Penyedia Jasa.
             </p>
           </motion.div>
 
@@ -172,6 +172,43 @@ export default function RegisterPage() {
                 </Link>
               </motion.div>
             )}
+
+            {/* Service provider registration is completed from the signed-in account. */}
+            <motion.div
+              initial={{ opacity: 0, x: -20 }}
+              animate={{ opacity: 1, x: 0 }}
+              transition={{ delay: 0.4 }}
+            >
+              <Link
+                to="/account?provider=1"
+                className="block bg-card rounded-2xl border border-border p-5 hover:border-emerald-500/50 hover:shadow-lg transition-all group"
+              >
+                <div className="flex items-start gap-4">
+                  <div className="w-14 h-14 rounded-xl bg-emerald-500/10 flex items-center justify-center flex-shrink-0 group-hover:bg-emerald-500/20 transition">
+                    <Wrench className="h-7 w-7 text-emerald-700" />
+                  </div>
+                  <div className="flex-1">
+                    <div className="flex items-center justify-between">
+                      <h2 className="font-bold text-lg text-foreground">Penyedia Jasa</h2>
+                      <ArrowRight className="h-5 w-5 text-muted-foreground group-hover:text-emerald-700 group-hover:translate-x-1 transition-all" />
+                    </div>
+                    <p className="text-sm text-muted-foreground mt-1 mb-3">
+                      Daftarkan jasa dan keahlian Anda. Form pendaftaran tersedia setelah masuk ke akun.
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      <span className="inline-flex items-center gap-1 text-xs bg-emerald-500/10 text-emerald-800 px-2 py-1 rounded-full">
+                        <CheckCircle className="h-3 w-3" />
+                        Dashboard Tersendiri
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-xs bg-secondary text-secondary-foreground px-2 py-1 rounded-full">
+                        <Shield className="h-3 w-3" />
+                        Verifikasi Admin
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            </motion.div>
           </div>
 
           {/* Benefits Section */}

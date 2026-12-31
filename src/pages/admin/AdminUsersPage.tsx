@@ -59,8 +59,9 @@ import { id as idLocale } from 'date-fns/locale';
 import { logAdminAction } from '@/lib/auditLog';
 import { Link, useNavigate } from 'react-router-dom';
 import { isValidIndonesianPhone } from '@/lib/phoneValidation';
+import { UserRoleAssignmentFields } from '@/components/admin/UserRoleAssignmentFields';
+import type { AppRole } from '@/types/auth';
 
-type AppRole = 'admin' | 'verifikator' | 'merchant' | 'courier' | 'admin_desa' | 'buyer';
 type BadgeVariant = 'default' | 'destructive' | 'outline' | 'secondary' | 'success';
 
 interface UserProfile {
@@ -79,10 +80,12 @@ interface UserProfile {
 
 const AVAILABLE_ROLES = [
   { id: 'admin', label: 'Admin' },
+  { id: 'super_admin', label: 'Super Admin' },
   { id: 'verifikator', label: 'Verifikator' },
   { id: 'merchant', label: 'Pedagang' },
   { id: 'courier', label: 'Ojek' },
   { id: 'admin_desa', label: 'Admin Desa' },
+  { id: 'service_provider', label: 'Penyedia Jasa' },
   { id: 'buyer', label: 'Pembeli' },
 ];
 
@@ -100,7 +103,7 @@ export default function AdminUsersPage() {
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [roleDialogOpen, setRoleDialogOpen] = useState(false);
   const [roleUser, setRoleUser] = useState<UserProfile | null>(null);
-  const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [selectedRoles, setSelectedRoles] = useState<AppRole[]>([]);
   const [blockReason, setBlockReason] = useState('');
   const [actionLoading, setActionLoading] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
@@ -230,21 +233,13 @@ export default function AdminUsersPage() {
     try {
       setActionLoading(true);
       
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          is_blocked: true,
-          blocked_at: new Date().toISOString(),
-          block_reason: blockReason,
-        })
-        .eq('id', selectedUser.id);
+      const { error } = await supabase.rpc('admin_set_user_block_status' as never, {
+        p_target_user_id: selectedUser.userId,
+        p_is_blocked: true,
+        p_block_reason: blockReason.trim(),
+      } as never);
 
       if (error) throw error;
-
-      await logAdminAction('BLOCK_USER', 'user', selectedUser.userId, 
-        { is_blocked: false }, 
-        { is_blocked: true, block_reason: blockReason }
-      );
 
       toast.success('Pengguna berhasil diblokir');
       setBlockDialogOpen(false);
@@ -263,21 +258,13 @@ export default function AdminUsersPage() {
     try {
       setActionLoading(true);
       
-      const { error } = await supabase
-        .from('profiles')
-        .update({
-          is_blocked: false,
-          blocked_at: null,
-          block_reason: null,
-        })
-        .eq('id', user.id);
+      const { error } = await supabase.rpc('admin_set_user_block_status' as never, {
+        p_target_user_id: user.userId,
+        p_is_blocked: false,
+        p_block_reason: null,
+      } as never);
 
       if (error) throw error;
-
-      await logAdminAction('UNBLOCK_USER', 'user', user.userId,
-        { is_blocked: true, block_reason: user.blockReason },
-        { is_blocked: false }
-      );
 
       toast.success('Pengguna berhasil dibuka blokirnya');
       loadUsers();
@@ -328,7 +315,7 @@ export default function AdminUsersPage() {
 
   const openRoleDialog = (user: UserProfile) => {
     setRoleUser(user);
-    setSelectedRoles([...user.roles]);
+    setSelectedRoles([...user.roles] as AppRole[]);
     setRoleDialogOpen(true);
   };
 
@@ -337,16 +324,12 @@ export default function AdminUsersPage() {
     try {
       setActionLoading(true);
 
+      const rolesToSave = [...new Set(['buyer', ...selectedRoles])] as AppRole[];
       const { error: roleError } = await supabase.rpc('admin_replace_user_roles' as never, {
         p_target_user_id: roleUser.userId,
-        p_roles: (selectedRoles.length > 0 ? selectedRoles : ['buyer']) as AppRole[],
+        p_roles: rolesToSave,
       } as never);
       if (roleError) throw roleError;
-
-      await logAdminAction('UPDATE_ROLES', 'user', roleUser.userId,
-        { roles: roleUser.roles },
-        { roles: selectedRoles }
-      );
 
       toast.success('Role berhasil diperbarui');
       setRoleDialogOpen(false);
@@ -354,16 +337,10 @@ export default function AdminUsersPage() {
       loadUsers();
     } catch (error) {
       console.error('Error updating roles:', error);
-      toast.error('Gagal memperbarui role');
+      toast.error(error instanceof Error ? error.message : 'Gagal memperbarui role');
     } finally {
       setActionLoading(false);
     }
-  };
-
-  const toggleRole = (roleId: string) => {
-    setSelectedRoles(prev =>
-      prev.includes(roleId) ? prev.filter(r => r !== roleId) : [...prev, roleId]
-    );
   };
 
   const openDetailDialog = (user: UserProfile) => {
@@ -978,7 +955,7 @@ export default function AdminUsersPage() {
                       <SelectValue placeholder="Pilih Role" />
                     </SelectTrigger>
                     <SelectContent>
-                      {AVAILABLE_ROLES.map(role => (
+                      {AVAILABLE_ROLES.filter((role) => role.id !== 'super_admin').map(role => (
                         <SelectItem key={role.id} value={role.id}>{role.label}</SelectItem>
                       ))}
                     </SelectContent>
@@ -1065,24 +1042,15 @@ export default function AdminUsersPage() {
                 Kelola Role
               </DialogTitle>
               <DialogDescription>
-                Atur role untuk {roleUser?.fullName}
+                Atur akses untuk {roleUser?.fullName}. Pilih pembeli dan paling banyak satu kategori bisnis, atau role operasional.
               </DialogDescription>
             </DialogHeader>
-            <div className="space-y-3 py-4">
-              {AVAILABLE_ROLES.map(role => (
-                <label
-                  key={role.id}
-                  className="flex items-center gap-3 p-3 rounded-lg border border-border hover:bg-secondary/50 cursor-pointer transition"
-                >
-                  <Checkbox
-                    checked={selectedRoles.includes(role.id)}
-                    onCheckedChange={() => toggleRole(role.id)}
-                  />
-                  <div>
-                    <p className="font-medium text-sm">{role.label}</p>
-                  </div>
-                </label>
-              ))}
+            <div className="max-h-[65vh] overflow-y-auto px-1">
+              <UserRoleAssignmentFields
+                roles={[...new Set(['buyer', ...selectedRoles])] as AppRole[]}
+                onChange={(roles) => setSelectedRoles(roles)}
+                canManageSuperAdmin={false}
+              />
             </div>
             <DialogFooter>
               <Button variant="outline" onClick={() => setRoleDialogOpen(false)} disabled={actionLoading}>

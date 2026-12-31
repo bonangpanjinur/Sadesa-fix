@@ -84,7 +84,7 @@ DO $bootstrap_do_070dcf46be77$
 BEGIN
   EXECUTE $bootstrap_sql_070dcf46be77$DO $bootstrap_do_b56c9a326ff2$
 BEGIN
-  EXECUTE $bootstrap_sql_b56c9a326ff2$-- Mirror the existing verifier-owned codes into the generic referral code registry.
+  EXECUTE $bootstrap_sql_b56c9a326ff2$-- Mirror only codes whose owner still exists in auth.users.
 INSERT INTO public.merchant_referral_codes(
   code, owner_user_id, owner_role, legacy_verifikator_code_id, description,
   is_active, usage_count, max_usage, created_at
@@ -92,6 +92,9 @@ INSERT INTO public.merchant_referral_codes(
 SELECT upper(trim(vc.code)), vc.verifikator_id, 'VERIFIKATOR', vc.id, vc.description,
        vc.is_active, vc.usage_count, vc.max_usage, vc.created_at
 FROM public.verifikator_codes vc
+WHERE EXISTS (
+  SELECT 1 FROM auth.users u WHERE u.id = vc.verifikator_id
+)
 ON CONFLICT (legacy_verifikator_code_id) DO UPDATE
 SET code = EXCLUDED.code,
     owner_user_id = EXCLUDED.owner_user_id,

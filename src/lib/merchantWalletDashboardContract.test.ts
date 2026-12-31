@@ -25,7 +25,7 @@ describe('merchant wallet dashboard contract', () => {
   });
 
   it('explains GDC settlement and removes the obsolete merchant wallet tour step', () => {
-    expect(dashboard).toContain('Pembayaran pembeli memakai QRIS Dinamis GDC');
+    expect(dashboard).toContain('Pembayaran pembeli memakai QRIS');
     expect(dashboard).toContain('Merchant tidak perlu melakukan top-up wallet');
     expect(dashboard).toContain('Saldo payout belum dapat dimuat');
     expect(featureTour).not.toContain("title: 'Commission Wallet'");

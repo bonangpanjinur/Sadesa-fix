@@ -347,30 +347,56 @@ export default function RideTrackingPage() {
               <h2 className="text-lg font-bold">{statusInfo.label}</h2>
             </div>
 
-            {ride.status === 'SEARCHING' && (
-              <div className="space-y-3">
-                <div className="flex items-center gap-3 p-3 bg-amber-50 dark:bg-amber-950/20 rounded-lg">
-                  <Loader2 className="h-5 w-5 animate-spin text-amber-600" />
-                  <p className="text-sm text-amber-700 dark:text-amber-400">Sedang mencari driver terdekat...</p>
-                </div>
-                {/* Countdown timer */}
-                {searchCountdown !== null && searchCountdown > 0 && (
-                  <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm text-muted-foreground">Batas waktu pencarian</span>
+            {ride.status === 'SEARCHING' && (() => {
+              const rideAny = ride as unknown as { payment_method?: string | null; payment_status?: string | null };
+              const method = String(rideAny.payment_method || '').toUpperCase();
+              const payStatus = String(rideAny.payment_status || '').toUpperCase();
+              const waitingQrisPayment = (method === 'QRIS_MPM_GDC' || method === 'QRIS_DYNAMIC') && payStatus !== 'PAID' && payStatus !== 'SETTLED';
+              if (waitingQrisPayment) {
+                return (
+                  <div className="space-y-3">
+                    <div className="p-3 bg-amber-50 dark:bg-amber-950/20 rounded-lg border border-amber-200">
+                      <p className="text-sm font-medium text-amber-900 dark:text-amber-200">Menunggu Pembayaran QRIS</p>
+                      <p className="text-xs text-amber-800 dark:text-amber-300 mt-1">
+                        Pencarian driver belum dimulai sebelum pembayaran QRIS selesai.
+                      </p>
                     </div>
-                    <span className="font-mono font-bold text-lg">{formatCountdown(searchCountdown)}</span>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" onClick={() => navigate(`/transport/payment/ride/${ride.id}`)}>
+                        Lanjut Bayar QRIS
+                      </Button>
+                      <Button size="sm" variant="outline" onClick={() => navigate('/ride')}>
+                        Ganti Pembayaran
+                      </Button>
+                    </div>
                   </div>
-                )}
-                {searchCountdown === 0 && (
-                  <div className="p-3 bg-destructive/10 rounded-lg text-center space-y-2">
-                    <p className="text-sm font-medium text-destructive">Waktu pencarian habis</p>
-                    <p className="text-xs text-muted-foreground">Pembatalan otomatis sedang diproses. Pesanan baru bisa dibuat setelah status ini diperbarui.</p>
+                );
+              }
+              return (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-3 p-3 bg-amber-50 dark:bg-amber-950/20 rounded-lg">
+                    <Loader2 className="h-5 w-5 animate-spin text-amber-600" />
+                    <p className="text-sm text-amber-700 dark:text-amber-400">Sedang mencari driver terdekat...</p>
                   </div>
-                )}
-              </div>
-            )}
+                  {/* Countdown timer */}
+                  {searchCountdown !== null && searchCountdown > 0 && (
+                    <div className="flex items-center justify-between p-3 bg-muted rounded-lg">
+                      <div className="flex items-center gap-2">
+                        <Clock className="h-4 w-4 text-muted-foreground" />
+                        <span className="text-sm text-muted-foreground">Batas waktu pencarian</span>
+                      </div>
+                      <span className="font-mono font-bold text-lg">{formatCountdown(searchCountdown)}</span>
+                    </div>
+                  )}
+                  {searchCountdown === 0 && (
+                    <div className="p-3 bg-destructive/10 rounded-lg text-center space-y-2">
+                      <p className="text-sm font-medium text-destructive">Waktu pencarian habis</p>
+                      <p className="text-xs text-muted-foreground">Pembatalan otomatis sedang diproses. Pesanan baru bisa dibuat setelah status ini diperbarui.</p>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
             {ride.status === 'CANCELLED' && (
               <div className="space-y-3 rounded-lg bg-destructive/10 p-3">
                 <p className="text-sm text-destructive">{ride.cancellation_reason || 'Tidak ada driver yang merespons dalam 5 menit.'}</p>

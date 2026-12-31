@@ -39,10 +39,10 @@ describe('courier operational balance threshold', () => {
     expect(adminSettingsPage).toContain('audit log');
   });
 
-  it('explains the top-up requirement and keeps the cash-only ride payment path', () => {
+  it('explains the top-up requirement and keeps the guarded ride payment path', () => {
     expect(depositPage).toContain('Top-up wajib sebelum menerima pekerjaan baru.');
     expect(depositPage).toContain('Pekerjaan yang sedang berjalan tetap dapat diselesaikan.');
-    expect(read('src/pages/ride/RideBookingPage.tsx')).not.toContain('QRIS_DYNAMIC');
+    expect(read('src/pages/ride/RideBookingPage.tsx')).toContain('QRIS_DYNAMIC');
     expect(read('supabase/bootstrap/230_20261210114000_courier_qris_topup_security_and_cash_only_ride.sql')).toContain('enforce_cash_only_ride_payment');
   });
 

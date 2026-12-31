@@ -25,6 +25,9 @@ export interface GdcResponse {
   responseMessage?: string;
   accessToken?: string;
   expiresIn?: string;
+  refreshToken?: string;
+  accessTokenExpiryTime?: string;
+  refreshTokenExpiryTime?: string;
   partnerReferenceNo?: string;
   referenceNo?: string;
   qrContent?: string;
@@ -46,7 +49,7 @@ export class GdcSnapApiError extends Error {
     public readonly responseCode: string | null,
     public readonly rejectionReason: string,
   ) {
-    super("Layanan QRIS belum dapat memproses pembayaran.");
+    super("Layanan GDC belum dapat memproses transfer bank.");
     this.name = "GdcSnapApiError";
   }
 }
@@ -91,9 +94,6 @@ export function getGdcCredentials(): GdcCredentials {
   };
   if ([credentials.clientKey, credentials.clientSecret, credentials.privateKeyPem, credentials.partnerId].some((value) => !value)) {
     throw new Error("Konfigurasi pembayaran GDC belum lengkap.");
-  }
-  if (!credentials.channelId) {
-    throw new Error("GDC_CHANNEL_ID belum dikonfigurasi.");
   }
   if (!/^[0-9a-f-]{36}$/i.test(credentials.partnerId)) throw new Error("Konfigurasi partner GDC tidak valid.");
   if (!GDC_API_BASE.startsWith("https://")) throw new Error("Base URL GDC harus menggunakan HTTPS.");

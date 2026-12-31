@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Clock3, FileUp, Send, Upload, Wrench, XCircle } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -39,7 +40,9 @@ type ProviderApplication = {
 type Props = { userId: string; openOnMount?: boolean; pageMode?: boolean };
 
 export function ServiceProviderRegistration({ userId, openOnMount = false, pageMode = false }: Props) {
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { refetchRoles } = useAuth();
   const [open, setOpen] = useState(openOnMount);
   const [confirmReReviewOpen, setConfirmReReviewOpen] = useState(false);
   const [referralError, setReferralError] = useState('');
@@ -306,7 +309,9 @@ export function ServiceProviderRegistration({ userId, openOnMount = false, pageM
     setOpen(false);
     setConfirmReReviewOpen(false);
     await refetch();
+    await refetchRoles();
     queryClient.invalidateQueries({ queryKey: ['service-providers'] });
+    navigate('/services/provider', { replace: true });
     } finally {
       setIsSubmitting(false);
     }

@@ -80,7 +80,10 @@ function getRange(fromRaw: unknown, toRaw: unknown) {
 }
 function safeText(value: unknown, max = 500): string | null {
   if (typeof value !== "string") return null;
-  const text = value.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max);
+  const text = Array.from(value, (character) => {
+    const code = character.charCodeAt(0);
+    return code <= 0x1f || code === 0x7f ? " " : character;
+  }).join("").trim().slice(0, max);
   return text || null;
 }
 function safeAmount(value: unknown): number | null {

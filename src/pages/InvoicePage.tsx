@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { formatPrice } from '@/lib/utils';
 import { format } from 'date-fns';
 import { id as idLocale } from 'date-fns/locale';
+import { useWhitelabel } from '@/hooks/useWhitelabel';
 
 interface InvoiceOrder {
   id: string;
@@ -15,8 +16,8 @@ interface InvoiceOrder {
   status: string;
   created_at: string;
   payment_method: string | null;
-  shipping_address: string | null;
-  delivery_fee: number | null;
+  delivery_address: string | null;
+  shipping_cost: number | null;
   merchant_id: string;
   merchants: { name: string; address?: string | null; phone?: string | null } | null;
   order_items: Array<{
@@ -32,13 +33,14 @@ export default function InvoicePage() {
   const { orderId } = useParams<{ orderId: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { settings } = useWhitelabel();
 
   const { data: order, isLoading, isError } = useQuery<InvoiceOrder | null>({
     queryKey: ['invoice-order', orderId, user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
         .from('orders')
-        .select('id, total, status, created_at, payment_method, shipping_address, delivery_fee, merchant_id, merchants(name, address, phone), order_items(id, product_name, product_price, quantity)')
+        .select('id, total, status, created_at, payment_method, delivery_address, shipping_cost, merchant_id, merchants(name, address, phone), order_items(id, product_name, product_price, quantity)')
         .eq('id', orderId!)
         .eq('buyer_id', user!.id)
         .maybeSingle();
@@ -86,7 +88,7 @@ export default function InvoicePage() {
   }
 
   const subtotal = order.order_items.reduce((s, i) => s + i.product_price * i.quantity, 0);
-  const deliveryFee = order.delivery_fee || 0;
+  const deliveryFee = order.shipping_cost || 0;
   const orderNumber = order.id.slice(0, 8).toUpperCase();
 
   return (
@@ -106,12 +108,11 @@ export default function InvoicePage() {
         {/* Header */}
         <div className="flex items-start justify-between mb-8 pb-6 border-b-2 border-gray-200">
           <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="w-8 h-8 bg-green-500 rounded-lg flex items-center justify-center">
-                <span className="text-white font-bold text-sm">D</span>
-              </div>
-              <span className="text-xl font-bold text-green-600">SaDesa</span>
-            </div>
+            <img
+              src={settings.logoUrl || '/branding/sadesa-logo.webp'}
+              alt={settings.siteName || 'SaDesa'}
+              className="mb-2 h-10 max-w-[220px] object-contain object-left"
+            />
             <p className="text-xs text-gray-500">Ekosistem UMKM & Desa Wisata Indonesia</p>
           </div>
           <div className="text-right">
@@ -129,8 +130,8 @@ export default function InvoicePage() {
             <h3 className="text-xs font-semibold text-gray-400 uppercase tracking-wider mb-2">Pembeli</h3>
             <p className="font-semibold text-sm">{order.profiles?.full_name || 'Pelanggan SaDesa'}</p>
             {order.profiles?.phone && <p className="text-xs text-gray-500 mt-0.5">{order.profiles.phone}</p>}
-            {order.shipping_address && (
-              <p className="text-xs text-gray-500 mt-1 leading-relaxed">{order.shipping_address}</p>
+            {order.delivery_address && (
+              <p className="text-xs text-gray-500 mt-1 leading-relaxed">{order.delivery_address}</p>
             )}
           </div>
           <div>

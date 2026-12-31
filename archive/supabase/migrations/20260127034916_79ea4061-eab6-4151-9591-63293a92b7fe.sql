@@ -118,6 +118,7 @@ CREATE TABLE public.tourism (
     name TEXT NOT NULL,
     description TEXT,
     image_url TEXT,
+    google_maps_url TEXT,
     location_lat DECIMAL(10, 8),
     location_lng DECIMAL(11, 8),
     wa_link TEXT,

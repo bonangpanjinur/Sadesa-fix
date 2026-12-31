@@ -1,4 +1,3 @@
-import { callGoogleMapsFunction, type GoogleMapsFunctionRoute } from '@/lib/maps/googleMapsApi';
 import type { MapPoint, RoadRoute } from '@/lib/maps/types';
 
 export type RoutePoint = MapPoint;
@@ -84,7 +83,7 @@ function rememberRoute(key: string, route: RoadRoute): void {
   routeCache.set(key, { route, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
 }
 
-/** Google Routes is called through the server function; no server key reaches the browser. */
+/** Compatibility alias; Google Maps is intentionally not called. */
 export async function getGoogleRoadRoute(
   from: RoutePoint,
   to: RoutePoint,
@@ -99,31 +98,13 @@ export async function getGoogleRoadRoute(
   if (cached && cached.expiresAt > Date.now()) return cached.route;
   if (cached) routeCache.delete(key);
 
-  const result = await callGoogleMapsFunction<GoogleMapsFunctionRoute>({
-    action: 'route',
-    origin: from,
-    destination: to,
-  }, signal);
-
-  if (!Number.isFinite(result.distanceKm) || result.distanceKm <= 0
-    || !Number.isFinite(result.durationMinutes) || result.durationMinutes <= 0
-    || !Array.isArray(result.geometry)
-    || result.geometry.some((point) => !isValidRoutePoint(point))
-    || (result.provider !== 'google' && result.provider !== 'fallback')) {
-    throw new Error('Maps service returned an invalid route');
-  }
-
-  const route: RoadRoute = {
-    distanceKm: result.distanceKm,
-    durationMinutes: result.durationMinutes,
-    geometry: result.geometry,
-    provider: result.provider,
-  };
+  const route = await getRoadRoute(from, to, signal);
+  if (!route) return null;
   rememberRoute(key, route);
   return route;
 }
 
-/** Checkout prefers Google road distance and degrades to road/straight-line estimates. */
+/** Checkout uses OSRM road distance and degrades to a straight-line estimate. */
 export async function getDeliveryDistanceKm(
   from: RoutePoint,
   to: RoutePoint,
@@ -133,7 +114,7 @@ export async function getDeliveryDistanceKm(
     throw new Error('Koordinat pengiriman tidak valid');
   }
   try {
-    const route = await getGoogleRoadRoute(from, to, signal);
+    const route = await getRoadRoute(from, to, signal);
     if (route && Number.isFinite(route.distanceKm) && route.distanceKm > 0) {
       return { distanceKm: route.distanceKm, source: route.provider };
     }

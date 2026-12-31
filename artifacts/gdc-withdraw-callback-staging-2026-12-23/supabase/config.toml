@@ -1,0 +1,85 @@
+project_id = "oinpwkiztwthtefsrvdo"
+
+[functions.wilayah-proxy]
+verify_jwt = false
+
+[functions.track-visitor]
+# The function accepts anonymous page views and validates optional user tokens itself.
+verify_jwt = false
+
+[functions.google-maps]
+# Public/guest checkout calls are rate-limited inside the handler before any
+# billable Google request. Do not enable gateway JWT verification for anon keys.
+verify_jwt = false
+
+[functions.assign-courier]
+verify_jwt = true
+
+[functions.push-subscription]
+# The handler validates the user token with auth.getUser() and returns CORS-aware errors.
+verify_jwt = false
+
+[functions.send-push-notification]
+verify_jwt = true
+
+[functions.process-notification-queue]
+# The handler validates WORKER_CRON_SECRET before accessing the service-role-backed queue.
+verify_jwt = false
+
+[functions.xendit-payment]
+verify_jwt = true
+
+[functions.xendit-webhook]
+verify_jwt = false
+
+[functions.gdc-webhook]
+# GDC callbacks do not carry a Supabase user JWT. The handler validates the
+# provider bearer token, partner ID, timestamp, SNAP HMAC API signature, and payload.
+verify_jwt = false
+
+[functions.gdc-callback-access-token]
+# GDC obtains the short-lived partner callback token from this endpoint.
+# The handler validates the GDC client signature with GDC_PUBLIC_KEY_PEM.
+verify_jwt = false
+
+[functions.gdc-withdraw-webhook]
+# GDC withdraw callbacks are authenticated inside the handler with the
+# provider callback contract, not with a Supabase user JWT.
+verify_jwt = false
+
+[functions.gdc-qris-payment]
+# Generate/query validate the Supabase user token in the handler; callback uses
+# the GDC callback token because provider callbacks do not carry a user JWT.
+verify_jwt = false
+
+[functions.gdc-tourism-payment]
+# Buyer authentication is required; the function also validates user ownership itself.
+verify_jwt = true
+
+[functions.admin-create-user]
+verify_jwt = true
+
+[functions.gdc-qris-mpm]
+# Guest order access is a scoped token validated in the handler against its
+# SHA-256 hash and expiry. Buyer JWTs are still verified in the handler.
+verify_jwt = false
+
+[functions.gdc-qris-reconcile]
+# pg_cron/pg_net calls this worker with the dedicated CRON_SECRET header.
+# It must not use a service-role JWT as its scheduler credential.
+verify_jwt = false
+
+[functions.gdc-tourism-reconcile]
+# Scheduler authentication uses the dedicated CRON_SECRET header; the worker creates
+# its own service-role client and must not accept a service-role JWT from the scheduler.
+verify_jwt = false
+
+[functions.admin-delete-user]
+verify_jwt = true
+
+[functions.gdc-payout]
+verify_jwt = true
+
+[functions.gdc-transaction-history]
+# The handler additionally checks the authenticated user and admin role.
+verify_jwt = true
